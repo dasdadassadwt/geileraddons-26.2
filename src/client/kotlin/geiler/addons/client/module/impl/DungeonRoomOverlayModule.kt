@@ -1321,6 +1321,8 @@ class DungeonRoomOverlayModule private constructor(private val settings: Setting
                     val direction = exit.direction() ?: continue
                     val color = exitColor(exit, data, roomColors)
                     val adjacent = neighbor(cell, direction)
+                    // A door into a hidden room would be a stub pointing at nothing.
+                    if ((adjacent.x() to adjacent.z()) in hidden) continue
                     val neighborKnown = data.visibleCellAt(adjacent.x(), adjacent.z()) != null
                     if (direction == DungeonRoomOverlayGeometry.Direction.EAST ||
                         direction == DungeonRoomOverlayGeometry.Direction.SOUTH || !neighborKnown) {
@@ -1331,10 +1333,10 @@ class DungeonRoomOverlayModule private constructor(private val settings: Setting
                     }
                 }
             }
-            drawUnopenedDoorHints(graphics, data.plan(), layout, gridX, gridY, roomColors)
+            drawUnopenedDoorHints(graphics, data.plan(), layout, gridX, gridY, roomColors, hidden)
             if (!preview) DungeonAutoSplitModule.INSTANCE.drawOverlay(graphics, state, gridX, gridY, layout.cellSize,
-                layout.cellGap) { cx, cz -> data.visibleCellAt(cx, cz) != null }
-            drawPredictions(graphics, data, layout, gridX, gridY, roomColors)
+                layout.cellGap) { cx, cz -> data.visibleCellAt(cx, cz) != null && (cx to cz) !in hidden }
+            drawPredictions(graphics, data, layout, gridX, gridY, roomColors, hidden)
             drawRoomTextAndIcons(graphics, font, data, roomsById, layout, gridX, gridY, hidden)
             if (settings.showPlayers.value()) drawPlayers(graphics, font, state, layout, gridX, gridY, preview)
         }
@@ -1532,9 +1534,11 @@ class DungeonRoomOverlayModule private constructor(private val settings: Setting
         gridX: Int,
         gridY: Int,
         colors: DungeonRoomOverlayStyle.RoomColors,
+        hidden: kotlin.collections.Set<Pair<Int, Int>> = emptySet(),
     ) {
         if (!DungeonRoomOverlayStyle.predictionsVisible(settings.disablePredictions.value())) return
         for (prediction in data.predictions()) {
+            if ((prediction.x() to prediction.z()) in hidden) continue
             val mapped = data.cellAt(prediction.x(), prediction.z())
             // Map pixels and catalog identities stay authoritative, even for unrevealed rooms.
             if (!DungeonRoomOverlayStyle.predictionTargetAllowed(mapped)) continue
@@ -1554,9 +1558,11 @@ class DungeonRoomOverlayModule private constructor(private val settings: Setting
         gridX: Int,
         gridY: Int,
         colors: DungeonRoomOverlayStyle.RoomColors,
+        hidden: kotlin.collections.Set<Pair<Int, Int>> = emptySet(),
     ) {
         if (settings.revealUnopened.value() || !settings.showExits.value()) return
         for (hint in plan.unopenedDoorHints()) {
+            if ((hint.x to hint.z) in hidden) continue
             val left = gridX + hint.x * (layout.cellSize + layout.cellGap)
             val top = gridY + hint.z * (layout.cellSize + layout.cellGap)
             val size = layout.cellSize

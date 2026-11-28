@@ -70,6 +70,7 @@ class ClickGuiModuleSearch {
             ModuleManager.modules(category).filter { ClickGuiModuleSearchBehavior.categoryMatches(category, it, filterId ?: "all") }
         } else {
             ClickGuiModuleSearchBehavior.matchingModules(moduleSearchIndex(), query)
+                .filter { category != Category.FAVORITES || geiler.addons.client.config.ClickGuiState.isFavorite(it) }
         }
         visibleSnapshot = ClickGuiScreenCategoryBehavior.orderFavoriteModules(matches)
         visibleCategory = category

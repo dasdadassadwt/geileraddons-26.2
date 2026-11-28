@@ -154,7 +154,9 @@ object GuiTheme {
         return (color and 0xFF000000.toInt()) or (clamp(r) shl 16) or (clamp(g) shl 8) or clamp(b)
     }
 
-    private fun withAlpha(color: Int, newAlpha: Int): Int =
+    /** [color] with its alpha replaced by [newAlpha] (0-255, clamped). The shared alpha helper. */
+    @JvmStatic
+    fun withAlpha(color: Int, newAlpha: Int): Int =
         (clamp(newAlpha) shl 24) or (color and 0x00FFFFFF)
 
     /** Applies animation opacity without changing hue or accidentally brightening a colour. */
@@ -165,7 +167,9 @@ object GuiTheme {
         return (clamp(newAlpha) shl 24) or (color and 0x00FFFFFF)
     }
 
-    private fun opaque(color: Int): Int = 0xFF000000.toInt() or (color and 0x00FFFFFF)
+    /** [color] fully opaque. */
+    @JvmStatic
+    fun opaque(color: Int): Int = 0xFF000000.toInt() or (color and 0x00FFFFFF)
     private fun alpha(color: Int): Int = (color ushr 24) and 0xFF
     private fun channel(color: Int, shift: Int): Int = (color ushr shift) and 0xFF
 

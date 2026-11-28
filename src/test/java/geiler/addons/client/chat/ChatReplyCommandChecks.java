@@ -168,7 +168,7 @@ public final class ChatReplyCommandChecks {
 					"reply command rules keep public static Java entrypoint " + entryPoint[0]);
 			}
 			check(Arrays.stream(ChatReplyCommandRules.Command.values()).map(Enum::name).toList().equals(List.of(
-				"HELP", "COORDS", "ODIN_LINK", "COIN_FLIP", "EIGHT_BALL", "DICE", "PING", "TPS", "FPS",
+				"HELP", "COORDS", "COIN_FLIP", "EIGHT_BALL", "DICE", "PING", "TPS", "FPS",
 				"TIME", "LOBBY", "HOLDING", "PARTY_TRANSFER", "PARTY_WARP", "PARTY_ALLINVITE", "PARTY_BOOP",
 				"PARTY_KICK", "PARTY_PROMOTE", "PARTY_DEMOTE", "PARTY_KICK_OFFLINE", "PARTY_QUEUE_INSTANCE",
 				"PRIVATE_INVITE", "PARTY_DOWNTIME", "PARTY_UNDOWNTIME", "PARTY_REINVITE", "CUSTOM_REPLY")),
@@ -502,9 +502,15 @@ public final class ChatReplyCommandChecks {
 	}
 
 	private static void parsesLowRiskOdinRepliesAndCustomEntries() {
-		for (String command : List.of("odin", "od", "cf", "8ball", "dice", "ping", "tps", "fps", "time", "lobby", "location", "holding")) {
+		for (String command : List.of("cf", "8ball", "dice", "ping", "tps", "fps", "time", "lobby", "location", "holding")) {
 			check(ChatReplyCommandRules.parse("Guild > Alice: !" + command, "!").isPresent(),
 				"supported low-risk Odin chat reply parses: " + command);
+		}
+		for (String removed : List.of("odin", "od")) {
+			for (String line : List.of("Party > Alice: !", "Guild > Alice: !", "From Alice: !")) {
+				check(ChatReplyCommandRules.parse(line + removed, "!").isEmpty(),
+					"removed other-mod link command stays unanswered: " + line + removed);
+			}
 		}
 		for (String excluded : List.of("racism", "invite", "inv")) {
 			check(ChatReplyCommandRules.parse("Party > Alice: !" + excluded, "!").isEmpty(),

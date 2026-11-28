@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.WorldTracer
 import geiler.addons.client.location.Island
 import geiler.addons.client.mining.CorpseTracker
 import geiler.addons.client.mining.MineshaftRules
@@ -105,7 +106,6 @@ class CorpseFinderModule private constructor(settings: Settings) : Module(
         val cam = camera.position()
         val buffer = WorldRenderBuffer.current()
         val pose = context.poseStack()
-        val forward = camera.forwardVector()
         for (item in tracker.entries()) {
             val done = item.looted
             if (done && hideLooted.value()) continue
@@ -117,10 +117,7 @@ class CorpseFinderModule private constructor(settings: Settings) : Module(
                 )
             }
             if (lineToCorpse.value() && !done) {
-                EspRenderer.renderLine(
-                    pose, buffer, forward.x() * 0.5, forward.y() * 0.5, forward.z() * 0.5,
-                    item.x - cam.x, item.y + 0.8 - cam.y, item.z - cam.z, color, LINE_WIDTH,
-                )
+                WorldTracer.draw(pose, buffer, Vec3(item.x, item.y + 0.8, item.z), color, LINE_WIDTH)
             }
         }
         GeilerAddonsRenderTypes.endBatches(buffer)

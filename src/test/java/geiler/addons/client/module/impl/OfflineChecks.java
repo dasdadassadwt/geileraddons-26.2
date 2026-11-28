@@ -152,6 +152,7 @@ public final class OfflineChecks {
 		step("CosmeticsChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsChecks.run());
 		step("CosmeticsAChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsAChecks.run());
 		step("CosmeticsBChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsBChecks.run());
+		step("PizzaRodChecks.run", () -> geiler.addons.client.cosmetics.PizzaRodChecks.run());
 		step("CosmeticsCChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsCChecks.run());
 		step("CosmeticsDChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsDChecks.run());
 		step("CosmeticsEChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsEChecks.run());
@@ -203,6 +204,8 @@ public final class OfflineChecks {
 		step("CarnivalChecks.run", () -> geiler.addons.client.carnival.CarnivalChecks.run());
 		step("CollectionTrackerChecks.run", () -> geiler.addons.client.collection.CollectionTrackerChecks.run());
 		step("SpotifyChecks.run", () -> geiler.addons.client.spotify.SpotifyChecks.run());
+		step("DiscordChecks.run", () -> geiler.addons.client.discord.DiscordChecks.run());
+		step("DiscordEmojiChecks.run", () -> geiler.addons.client.discord.DiscordEmojiChecks.run());
 		step("DojoChecks.run", () -> geiler.addons.client.dojo.DojoChecks.run());
 		step("checkFreshModuleEnableDefaults", () -> checkFreshModuleEnableDefaults());
 		step("SpiritLeapModuleEnabledMigrationChecks.run", () -> SpiritLeapModuleEnabledMigrationChecks.run());
@@ -365,6 +368,7 @@ public final class OfflineChecks {
 		step("ChatReplyTagChecks.run", () -> geiler.addons.client.chat.ChatReplyTagChecks.run());
 		step("ChatReplyGapChecks.run", () -> geiler.addons.client.chat.ChatReplyGapChecks.run());
 		step("DungeonServerTickChecks.run", () -> geiler.addons.client.dungeon.helpers.DungeonServerTickChecks.run());
+		step("SharedHelperChecks.run", () -> geiler.addons.client.utility.SharedHelperChecks.run());
 		step("KeyMappingMirrorChecks.run", () -> geiler.addons.client.module.KeyMappingMirrorChecks.run());
 		step("ClickGuiGroupFlatteningChecks.run", () -> geiler.addons.client.gui.ClickGuiGroupFlatteningChecks.run());
 		step("ChatStringSemanticsChecks.run", () -> geiler.addons.client.chat.ChatStringSemanticsChecks.run());
@@ -437,6 +441,16 @@ public final class OfflineChecks {
 		step("EquipmentInInventoryChecks.run", () -> EquipmentInInventoryChecks.run());
 		step("BundledDefaultsChecks.run", () -> geiler.addons.client.config.BundledDefaultsChecks.run());
 		step("DeviceSimChecks.run", () -> geiler.addons.client.sim.DeviceSimChecks.run());
+		step("ChatStackingChecks.run", () -> ChatStackingChecks.run());
+		step("RareDropEffectChecks.run", () -> RareDropEffectChecks.run());
+		step("ScreenshotCopyChecks.run", () -> ScreenshotCopyChecks.run());
+		step("AttributeMenuChecks.run", () -> geiler.addons.client.hunting.AttributeMenuChecks.run());
+		step("HuntingProfitChecks.run", () -> geiler.addons.client.hunting.HuntingProfitChecks.run());
+		step("ClickTimingChecks.run", () -> ClickTimingChecks.run());
+		step("HttpTimeoutRulesChecks.run", () -> geiler.addons.client.net.HttpTimeoutRulesChecks.run());
+		step("MainMenuScenesChecks.run", () -> geiler.addons.client.visual.MainMenuScenesChecks.run());
+		step("DungeonWaterBoardRecoveryChecks.run", () -> geiler.addons.client.dungeon.helpers.DungeonWaterBoardRecoveryChecks.run());
+		step("FavoritesCategoryChecks.run", () -> geiler.addons.client.gui.FavoritesCategoryChecks.run());
 		step("KillerChecks.run", () -> geiler.addons.client.macros.killer.KillerChecks.run());
 		if (!FAILURES.isEmpty()) {
 			System.err.println(FAILURES.size() + " offline check(s) failed:");

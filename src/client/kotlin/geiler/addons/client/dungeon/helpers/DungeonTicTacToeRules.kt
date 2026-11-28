@@ -36,10 +36,6 @@ class DungeonTicTacToeRules private constructor() {
 
         @JvmStatic
         fun analyze(pieces: List<Piece?>?): Analysis = DungeonTicTacToeRulesLogic.analyze(pieces)
-
-        @JvmStatic
-        fun predict(pieces: List<Piece?>?, analysis: Analysis?): Prediction =
-            DungeonTicTacToeRulesLogic.predict(pieces, analysis)
     }
 
     enum class Status { READY, REJECTED, FINISHED, NOT_O_TURN }
@@ -48,7 +44,6 @@ class DungeonTicTacToeRules private constructor() {
         BOTH_WINNERS, ILLEGAL_WINNER_TURN, FINISHED, NOT_O_TURN,
     }
     enum class Turn { X, O, DONE, UNKNOWN }
-    enum class PredictionStatus { READY, UNAVAILABLE, AMBIGUOUS_X_REPLY, TERMINAL_AFTER_O, TERMINAL_AFTER_X }
 
     @JvmRecord
     data class Cell(val row: Int, val column: Int) {
@@ -111,29 +106,5 @@ class DungeonTicTacToeRules private constructor() {
 
         override fun toString(): String =
             "Analysis[status=$statusValue, rejection=$rejectionValue, observedPieces=$observedPiecesValue, xCount=$xCountValue, oCount=$oCountValue, turn=$turnValue, suggestedCell=$suggestedCellValue]"
-    }
-
-    /** A value class because its former compact record constructor normalizes nullable cells/status. */
-    class Prediction(status: PredictionStatus?, xReply: Cell?, nextOMove: Cell?) {
-        private val statusValue = status ?: PredictionStatus.UNAVAILABLE
-        private val xReplyValue = xReply?.takeIf(Cell::inBounds)
-        private val nextOMoveValue = nextOMove?.takeIf(Cell::inBounds)
-
-        fun status(): PredictionStatus = statusValue
-        fun xReply(): Cell? = xReplyValue
-        fun nextOMove(): Cell? = nextOMoveValue
-
-        override fun equals(other: Any?): Boolean = other is Prediction && statusValue == other.statusValue &&
-            xReplyValue == other.xReplyValue && nextOMoveValue == other.nextOMoveValue
-
-        override fun hashCode(): Int {
-            var result = statusValue.hashCode()
-            result = 31 * result + (xReplyValue?.hashCode() ?: 0)
-            result = 31 * result + (nextOMoveValue?.hashCode() ?: 0)
-            return result
-        }
-
-        override fun toString(): String =
-            "Prediction[status=$statusValue, xReply=$xReplyValue, nextOMove=$nextOMoveValue]"
     }
 }

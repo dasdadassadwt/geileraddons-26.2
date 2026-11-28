@@ -1,5 +1,7 @@
 package geiler.addons.client.tree
 
+import geiler.addons.client.utility.ActiveTimeClock
+
 /**
  * One tree type's gift counters, for the current session and for every session before it.
  * Active time is accumulated from capped gaps between gifts; the current gap is displayed live
@@ -72,7 +74,7 @@ class TreeStats {
         @JvmStatic
         fun ratePerHour(count: Int, millis: Long): Int {
             if (millis <= 0) return -1
-            return Math.round(count * 3_600_000.0 / millis).toInt()
+            return Math.round(ActiveTimeClock.perHour(count.toDouble(), millis, ActiveTimeClock.MILLIS_PER_HOUR)).toInt()
         }
     }
 }

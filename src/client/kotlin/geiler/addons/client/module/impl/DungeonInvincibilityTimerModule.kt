@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.DurationText
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.helpers.DungeonMaskProcTimers
 import geiler.addons.client.hud.TitleAlertStack
@@ -114,10 +115,13 @@ class DungeonInvincibilityTimerModule private constructor() : DungeonTextHudModu
     }
 
     /** Called for the exact proc chat event; this does not infer procs from health changes. */
-    fun onProc(proc: DungeonMaskProcTimers.Proc?) {
+    /** [simulated] procs come from Device Simulator: local sound and alert only, nothing is sent to the party. */
+    @JvmOverloads
+    fun onProc(proc: DungeonMaskProcTimers.Proc?, simulated: Boolean = false) {
         if (!isEnabled() || proc == null) return
+        if (simulated) diagnostics.event("SIM_PROC proc=${proc.name},partyAnnounce=skipped")
 
-        if (partyAnnounce.value() && procEnabled(proc)) {
+        if (!simulated && partyAnnounce.value() && procEnabled(proc)) {
             val player = Minecraft.getInstance().player
             player?.connection?.sendCommand("pc ${partyMessage(proc)}")
             diagnostics.event("ANNOUNCE proc=${proc.name},result=${if (player != null) "sent" else "no_player"}")
@@ -558,6 +562,6 @@ class DungeonInvincibilityTimerModule private constructor() : DungeonTextHudModu
         }
 
         private fun formatSeconds(ticks: Int): String =
-            String.format(Locale.ROOT, "%.1fs", maxOf(0, ticks) / 20.0)
+            DurationText.ticks(ticks.toLong())
     }
 }

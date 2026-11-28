@@ -1,5 +1,6 @@
 package geiler.addons.client.carnival
 
+import geiler.addons.client.utility.RomanNumerals
 import java.util.Locale
 
 /**
@@ -43,17 +44,7 @@ object CarnivalPatterns {
 
     /** Roman numeral to number, for upgrade tiers; 0 when it is not one. */
     @JvmStatic
-    fun roman(text: String): Int {
-        val values = mapOf('I' to 1, 'V' to 5, 'X' to 10, 'L' to 50, 'C' to 100, 'D' to 500, 'M' to 1000)
-        var total = 0
-        var previous = 0
-        for (char in text.uppercase(Locale.ROOT).reversed()) {
-            val value = values[char] ?: return 0
-            total += if (value < previous) -value else value
-            previous = maxOf(previous, value)
-        }
-        return total
-    }
+    fun roman(text: String): Int = RomanNumerals.parse(text.uppercase(Locale.ROOT)) ?: 0
 }
 
 /** Carnival daily goals, from SkyHanni's `CarnivalGoal` in plain text. */

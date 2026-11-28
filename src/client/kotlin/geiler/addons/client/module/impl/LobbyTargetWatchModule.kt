@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.hud.TitleAlertStack
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
@@ -206,9 +207,10 @@ class LobbyTargetWatchModule private constructor(private val ui: Settings) : Mod
                 gui.hud.getChat().addClientSystemMessage(
                     Component.literal("[Lobby Sniper] $name is present in this lobby."),
                 )
-                gui.hud.setTimes(0, TITLE_DURATION_TICKS, 0)
-                gui.hud.setTitle(Component.literal(customTitle ?: DEFAULT_TITLE))
-                gui.hud.setSubtitle(Component.literal("$name is present in this lobby."))
+                TitleAlertStack.show(
+                    Component.literal(customTitle ?: DEFAULT_TITLE), Component.literal("$name is present in this lobby."),
+                    TITLE_DURATION_TICKS,
+                )
                 outputs++
                 titleOutputs++
                 matchDiagnostic("chat+title", customTitle = customTitle != null, durationTicks = TITLE_DURATION_TICKS)

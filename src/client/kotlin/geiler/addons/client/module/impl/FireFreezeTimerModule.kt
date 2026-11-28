@@ -1,5 +1,7 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.dungeon.helpers.ServerTickPump
+import geiler.addons.client.dungeon.helpers.ServerTickClock
 import geiler.addons.client.location.Island
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.f7.FireFreezeTimerLogic
@@ -25,13 +27,13 @@ class FireFreezeTimerModule private constructor(private val s: Settings) : Modul
 ), HudElement {
     private val logic = FireFreezeTimerLogic()
     private var lastLevel: Any? = null
-    private var lastServerTicks = -1L
+    private val tickPump = ServerTickPump()
     private var ticksApplied = 0L
     private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
 
     override fun onEnable() {
         logic.reset()
-        lastServerTicks = -1L
+        tickPump.reset()
         diagnostics.enable(
             "ticks=${s.displayInTicks.value()} symbol=${s.displaySymbol.value()} prefix=${s.showPrefix.value()} sample=$SAMPLE",
         )
@@ -60,12 +62,11 @@ class FireFreezeTimerModule private constructor(private val s: Settings) : Modul
         if (level !== lastLevel) {
             lastLevel = level
             logic.reset()
-            lastServerTicks = -1L
+            tickPump.reset()
             diagnostics.event("WORLD_CHANGED levelPresent=${level != null} timerReset=true")
         }
-        val now = DungeonAssistModule.INSTANCE.serverTicks()
-        val delta = if (lastServerTicks < 0L || now < lastServerTicks) 0L else minOf(now - lastServerTicks, MAX_CATCH_UP)
-        lastServerTicks = now
+        val now = ServerTickClock.count()
+        val delta = tickPump.pump(now)
         val boss = inBoss()
         for (i in 0 until delta) logic.onServerTick(boss)
         ticksApplied += if (boss) delta else 0L
@@ -101,7 +102,6 @@ class FireFreezeTimerModule private constructor(private val s: Settings) : Modul
     }
 
     companion object {
-        private const val MAX_CATCH_UP = 40L
         private const val DEFAULT_COLOR = 0xFFAA0000.toInt()
         private const val SAMPLE = "Fire Freeze: §a2.50s"
 

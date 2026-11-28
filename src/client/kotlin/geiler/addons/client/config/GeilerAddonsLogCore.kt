@@ -151,6 +151,7 @@ object GeilerAddonsLogCore {
     private fun initializeModuleFiles() {
         val session = sessionDirectory ?: return
         for (category in Category.values()) {
+            if (category == Category.FAVORITES) continue
             Files.createDirectories(session.resolve(safe(category.displayName())))
         }
         for (module in ModuleManager.modules()) {

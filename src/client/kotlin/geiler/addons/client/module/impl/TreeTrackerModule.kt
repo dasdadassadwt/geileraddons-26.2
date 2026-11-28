@@ -1,5 +1,7 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.DurationText
+import geiler.addons.client.hud.TextLinesPanel
 import geiler.addons.client.location.Island
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.config.ModConfig
@@ -252,16 +254,7 @@ class TreeTrackerModule private constructor(settings: Settings) : Module(
     ): Int {
         val background = showBackground.value()
         val panelWidth = if (background || collectGeometry) width(font, lines) else 0
-        if (background) {
-            GuiTheme.roundedRect(graphics, x, y, panelWidth, contentHeight(lines), 3, GuiTheme.PANEL_TOP)
-        }
-        var textY = y + PADDING
-        for (i in lines.indices) {
-            // The header is dimmed so the numbers under it are what the eye lands on first.
-            val color = if (i == 0) GuiTheme.TEXT_SECONDARY else GuiTheme.TEXT_PRIMARY
-            graphics.text(font, lines[i], x + PADDING, textY, color)
-            textY += LINE_HEIGHT
-        }
+        TextLinesPanel.drawHeaderLines(graphics, font, x, y, lines, background, panelWidth, contentHeight(lines), PADDING, PADDING)
         return panelWidth
     }
 
@@ -361,16 +354,6 @@ class TreeTrackerModule private constructor(settings: Settings) : Module(
 
         /** mm:ss until it passes an hour, then h:mm:ss. */
         @JvmStatic
-        fun formatDuration(millis: Long): String {
-            val totalSeconds = maxOf(0L, millis) / 1000L
-            val hours = totalSeconds / 3600L
-            val minutes = (totalSeconds % 3600L) / 60L
-            val seconds = totalSeconds % 60L
-            return if (hours > 0) {
-                java.lang.String.format("%d:%02d:%02d", hours, minutes, seconds)
-            } else {
-                java.lang.String.format("%02d:%02d", minutes, seconds)
-            }
-        }
+        fun formatDuration(millis: Long): String = DurationText.clock(millis / 1000L, padMinutes = true, hours = true)
     }
 }

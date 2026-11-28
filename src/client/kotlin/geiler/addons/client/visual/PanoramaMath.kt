@@ -21,8 +21,8 @@ import kotlin.math.sqrt
 object PanoramaMath {
     /** One full flight; the path and time repeat after this, so float time stays precise. */
     const val LOOP_SECONDS = 360.0
-    /** Thirteen vec4s, in the order `PanoramaParams` declares them. */
-    const val PARAM_FLOATS = 52
+    /** Sixteen vec4s, in the order `PanoramaParams` declares them. */
+    const val PARAM_FLOATS = 64
     const val MAX_BANK = 0.08f
     const val MAX_TARGET_SIDE = 4096
     const val MARCH_STEPS = 160
@@ -46,11 +46,46 @@ object PanoramaMath {
         }
     }
 
-    /** The four colours the desert takes from settings (ARGB, sRGB) and the dune style. */
-    data class DesertLook(val sandDark: Int, val sandLight: Int, val sky: Int, val sunset: Int, val style: DuneStyle) {
+    /**
+     * The colours the scenes take from settings (ARGB, sRGB) and the dune style. [scene] is the index into [SCENES];
+     * the shader draws scenes 0 to 4, the Fluid scene is drawn on the CPU. The three scene colours and numbers belong
+     * to the chosen scene (water, leaves or clouds and their heights and speeds); 1 is each number's original look.
+     */
+    data class DesertLook @JvmOverloads constructor(
+        val sandDark: Int, val sandLight: Int, val sky: Int, val sunset: Int, val style: DuneStyle, val scene: Int = 0,
+        val sceneColorA: Int = 0, val sceneColorB: Int = 0, val sceneColorC: Int = 0,
+        val sceneX: Float = 1f, val sceneY: Float = 1f, val sceneZ: Float = 1f,
+    ) {
         companion object {
             /** The original golden-hour colours, written as sRGB so the shader's linear constants come out unchanged. */
             val DEFAULT = DesertLook(0xFFD3AE8D.toInt(), 0xFFECCDA8.toInt(), 0xFF688DC2.toInt(), 0xFFFFD09C.toInt(), DuneStyle.DEFAULT)
+        }
+    }
+
+    /** Main menu scenes; the index is what the shader reads in `Style1.w`. */
+    @JvmField
+    val SCENES: List<String> = listOf("Desert", "Ocean", "Beach", "Forest", "Clouds", "Fluid")
+
+    const val SCENE_FLUID = 5
+
+    @JvmStatic
+    fun sceneIndex(choice: String?): Int = SCENES.indexOf(choice).coerceAtLeast(0)
+
+    /**
+     * Camera height of the shader scenes other than the desert, which follows the sand instead: just above the
+     * waves, over the beach, above the forest canopy, above the cloud layer. A slow bob keeps it alive.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun sceneCameraHeight(scene: Int, seconds: Double, islandHeight: Float = 1f): Float {
+        val bob = sin(seconds * 0.35).toFloat()
+        return when (scene) {
+            1 -> 6.5f + 0.8f * bob
+            // Taller beach islands lift the camera with them; flatter ones keep the original height.
+            2 -> 15f * islandHeight.coerceAtLeast(1f) + 1.5f * bob
+            3 -> 74f + 3f * bob
+            4 -> 96f + 4f * bob
+            else -> 0f
         }
     }
 
@@ -305,6 +340,10 @@ object PanoramaMath {
         val s = look.style
         out[44] = s.ridge.toFloat(); out[45] = s.wave.toFloat(); out[46] = s.star.toFloat(); out[47] = s.swell.toFloat()
         out[48] = s.linearBias.toFloat(); out[49] = s.starBias.toFloat(); out[50] = s.height.toFloat()
+        out[51] = look.scene.toFloat()
+        rgb(look.sceneColorA, out, 52); out[55] = look.sceneX
+        rgb(look.sceneColorB, out, 56); out[59] = look.sceneY
+        rgb(look.sceneColorC, out, 60); out[63] = look.sceneZ
     }
 
     /**

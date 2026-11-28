@@ -6,6 +6,7 @@ package geiler.addons.client.performance
  * echoing another clock (vanilla's F3 pinger sends millis) give an implausible round trip and are ignored.
  */
 object PingTracker {
+    private val window = RttWindow()
     private const val SEND_INTERVAL_NANOS = 2_000_000_000L
     private const val MAX_RTT_NANOS = 10_000_000_000L
     private const val STALE_NANOS = 10_000_000_000L
@@ -30,6 +31,7 @@ object PingTracker {
         if (rtt < 0L || rtt > MAX_RTT_NANOS) return
         latestRttNanos = rtt
         latestAtNanos = nowNanos
+        window.add(rtt / 1_000_000.0, nowNanos / 1_000_000L)
     }
 
     /** Latest round trip in ms, or null when none arrived in the last 10 s. */
@@ -40,11 +42,28 @@ object PingTracker {
         return (latestRttNanos / 1_000_000L).toInt()
     }
 
+    /**
+     * The one ping sender: every feature that needs ping calls this each tick while it needs it (Performance HUD,
+     * Dragon Stack Aimer, Dojo Helper); a request goes out at most every 2 s, shared by all of them.
+     */
+    @JvmStatic
+    fun request(connection: net.minecraft.client.multiplayer.ClientPacketListener?, nowNanos: Long): Boolean {
+        if (connection == null || !shouldSend(nowNanos)) return false
+        connection.send(net.minecraft.network.protocol.ping.ServerboundPingRequestPacket(nowNanos))
+        return true
+    }
+
+    /** Median round trip in ms over the last 30 s, or 0 without samples. */
+    @JvmStatic
+    @Synchronized
+    fun medianMs(nowNanos: Long): Double = window.median(nowNanos / 1_000_000L)
+
     @JvmStatic
     @Synchronized
     fun reset() {
         lastSentNanos = Long.MIN_VALUE
         latestRttNanos = -1L
         latestAtNanos = Long.MIN_VALUE
+        window.clear()
     }
 }

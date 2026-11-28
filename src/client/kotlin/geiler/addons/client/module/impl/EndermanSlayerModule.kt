@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.DurationText
 import geiler.addons.client.hud.TitleAlertStack
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
@@ -226,7 +227,7 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
         }
     }
 
-    private fun format(seconds: Double): String = String.format(Locale.ROOT, "%.1fs", Math.max(0.0, seconds))
+    private fun format(seconds: Double): String = DurationText.seconds(seconds)
 
     /** Declared in `module-settings.json`; this module only binds behaviour to the setting ids. */
     private class Settings {

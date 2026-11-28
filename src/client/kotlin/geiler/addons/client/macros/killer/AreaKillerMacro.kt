@@ -1,5 +1,6 @@
 package geiler.addons.client.macros.killer
 
+import geiler.addons.client.utility.DurationText
 import geiler.addons.client.macros.area.Paint
 import geiler.addons.client.macros.area.GateArea
 import geiler.addons.client.macros.area.PaintStore
@@ -2371,15 +2372,7 @@ class AreaKillerMacro private constructor(private val config: AreaKillerConfig) 
 
         /** A duration as a clock: 04:05, or 1:04:05 once it is an hour or more. */
         @JvmStatic
-        fun clock(millis: Long): String {
-            val seconds = max(0L, millis / 1000L)
-            val hours = seconds / 3600L
-            return if (hours > 0L) {
-                String.format("%d:%02d:%02d", hours, seconds / 60L % 60L, seconds % 60L)
-            } else {
-                String.format("%02d:%02d", seconds / 60L, seconds % 60L)
-            }
-        }
+        fun clock(millis: Long): String = DurationText.clock(millis / 1000L, padMinutes = true, hours = true)
 
         /** One line about the state of the macro, for the status command. */
         @JvmStatic

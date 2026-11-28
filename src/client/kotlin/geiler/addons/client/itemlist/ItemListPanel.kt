@@ -1,5 +1,6 @@
 package geiler.addons.client.itemlist
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.access.AbstractContainerScreenAccess
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.gui.InventorySurfaces
@@ -260,7 +261,7 @@ class ItemListPanel(private val host: Host) {
             slotTotal++
             val x = access.left + slot.x
             val y = access.top + slot.y
-            val lore = stack.get(DataComponents.LORE)?.lines()?.map { it.string } ?: emptyList()
+            val lore = SkyblockItems.loreLines(stack)
             if (SlotSearch.matches(terms, stack.hoverName.string, lore)) {
                 slotMatches++
                 g.outline(x - 1, y - 1, 18, 18, SEARCH_YELLOW)

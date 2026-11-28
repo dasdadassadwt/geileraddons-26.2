@@ -1,10 +1,10 @@
-package geiler.addons.client.module.impl
+package geiler.addons.client.render
 
 import net.minecraft.world.phys.Vec3
 import org.joml.Vector3fc
 
 /** Camera-relative tracer endpoints whose start stays on the camera's crosshair ray. */
-object BlockEspTracerGeometry {
+object TracerGeometry {
     @JvmStatic
     fun endpoints(cameraPosition: Vec3, cameraForward: Vector3fc, target: Vec3, startDistance: Double): Endpoints {
         val lengthSquared = cameraForward.x() * cameraForward.x() +

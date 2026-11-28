@@ -87,7 +87,19 @@ object DungeonPuzzleVisualRendererLogic {
                 false,
             )
         }
+        // Water path preview: blue where the water runs now, yellow if the looked-at lever were flipped.
+        for (line in water?.flowLines().orEmpty()) {
+            val from = Vec3(line.from().x() + 0.5, line.from().y() + 0.5, line.from().z() + 0.5)
+            val to = Vec3(line.to().x() + 0.5, line.to().y() + 0.5, line.to().z() + 0.5)
+            renderLine(
+                poseStack, buffers, from, to, cameraPosition,
+                if (line.preview()) WATER_PREVIEW_COLOR else WATER_PATH_COLOR, SOURCE_LINE_WIDTH, false,
+            )
+        }
     }
+
+    private const val WATER_PATH_COLOR = 0xFF55AAFF.toInt()
+    private const val WATER_PREVIEW_COLOR = 0xFFFFFF55.toInt()
 
     private fun renderCreeper(
         poseStack: PoseStack,

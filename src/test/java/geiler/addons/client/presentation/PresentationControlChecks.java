@@ -144,6 +144,7 @@ public final class PresentationControlChecks {
 			"Front Facing", false,
 			"No Camera Clip", false,
 			"Show Your Name", false,
+			"Crosshair In Third Person", false,
 			"Free Look Enabled", false)),
 			"camera toggle config IDs and defaults remain stable");
 		NumberSetting cameraDistance = camera.cameraDistanceSetting();

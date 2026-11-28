@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.TracerGeometry
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.chat.ChatStringSemantics
 import geiler.addons.client.dungeon.DungeonContextTracker
@@ -395,7 +396,7 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
                     (box.minY + box.maxY) * 0.5,
                     (box.minZ + box.maxZ) * 0.5,
                 )
-                val endpoints = BlockEspTracerGeometry.endpoints(
+                val endpoints = TracerGeometry.endpoints(
                     camera,
                     client.gameRenderer.mainCamera().forwardVector(),
                     targetPoint,

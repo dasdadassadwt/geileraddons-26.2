@@ -1,5 +1,9 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.hud.TitleAlertStack
+import geiler.addons.client.utility.DurationText
+import geiler.addons.client.hud.TextLinesPanel
+import geiler.addons.client.scoreboard.ScoreboardSnapshotCapture
 import geiler.addons.client.location.Island
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.farming.GardenCurrentPlotParser
@@ -410,16 +414,8 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
         renderLines(graphics, font, x, y, previewLines())
     }
 
-    private fun renderLines(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, lines: Array<String>) {
-        if (showBackground.value()) {
-            GuiTheme.roundedRect(graphics, x, y, width(font, lines), height(lines, font), 3, GuiTheme.PANEL_TOP)
-        }
-        var textY = y + 4
-        lines.forEachIndexed { index, line ->
-            graphics.text(font, line, x + 5, textY, if (index == 0) GuiTheme.TEXT_SECONDARY else GuiTheme.TEXT_PRIMARY)
-            textY += font.lineHeight + 1
-        }
-    }
+    private fun renderLines(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, lines: Array<String>) =
+        TextLinesPanel.drawHeaderLines(graphics, font, x, y, lines, showBackground.value(), width(font, lines), height(lines, font))
 
     private fun previewLines(): Array<String> =
         if (visible()) {
@@ -543,8 +539,7 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
         if (gui != null) {
             if (alertChat.value()) gui.hud.chat.addClientSystemMessage(Component.literal("[Pests] $text"))
             if (alertTitle.value()) {
-                gui.hud.setTimes(0, 40, 0)
-                gui.hud.setTitle(Component.literal(text))
+                TitleAlertStack.show(Component.literal(text), stayTicks = 40)
             }
         }
         if (alertSound.value()) {
@@ -672,10 +667,7 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
         @JvmStatic
         fun warpToInfestedPlotKeybind(): KeyMapping = registeredWarpKey
 
-        private fun formatDuration(seconds: Long): String {
-            val safe = max(0L, seconds)
-            return String.format(Locale.ROOT, "%02d:%02d", safe / 60, safe % 60)
-        }
+        private fun formatDuration(seconds: Long): String = DurationText.clock(seconds, padMinutes = true)
 
         private fun resetSession() {
             val module = INSTANCE
@@ -690,19 +682,9 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
             val level = mc.level ?: return Optional.empty()
             val player = mc.player ?: return Optional.empty()
             val scoreboard = level.scoreboard
-            val sidebar = scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR)
-            if (sidebar != null) {
-                val text = StringBuilder(ChatText.plain(sidebar.displayName.string))
-                for (entry in scoreboard.listPlayerScores(sidebar)) {
-                    if (entry == null || entry.isHidden()) continue
-                    var line = entry.display()
-                    if (line == null) {
-                        val team = scoreboard.getPlayersTeam(entry.owner())
-                        line = team?.getFormattedName(entry.ownerName()) ?: entry.ownerName()
-                    }
-                    text.append('\n').append(ChatText.plain(line.getString()))
-                }
-                val scoreName = GardenCurrentPlotParser.parse(text.toString())
+            if (scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR) != null) {
+                val text = ScoreboardSnapshotCapture.sidebarText(scoreboard)
+                val scoreName = GardenCurrentPlotParser.parse(text)
                 if (scoreName.isPresent) return scoreName
             }
             return GardenPlotGrid.plotAt(player.x, player.y, player.z).map { plot -> "Plot ${plot.id}" }

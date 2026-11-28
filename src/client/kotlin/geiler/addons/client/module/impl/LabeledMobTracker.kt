@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.WorldTracer
 import geiler.addons.client.entity.Nameplates
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
@@ -62,18 +63,16 @@ class LabeledMobTracker<T : Any>(
         if (sightings.isEmpty()) return 0
         val camera = Minecraft.getInstance().gameRenderer.mainCamera()
         val cam = camera.position()
-        val forward = camera.forwardVector()
         val poseStack = context.poseStack()
         val buffer = WorldRenderBuffer.current()
         for (s in sightings) {
-            val box = s.body.boundingBox
+            val box = ProjectedLabelRenderer.entityBox(s.body)
             val argb = color(s.tag)
             EspRenderer.renderBox(poseStack, buffer, box.minX - cam.x, box.minY - cam.y, box.minZ - cam.z,
                 box.xsize, box.ysize, box.zsize, argb, argb, 2.0f)
             if (tracer) {
                 val c = box.center
-                EspRenderer.renderLine(poseStack, buffer, forward.x().toDouble(), forward.y().toDouble(), forward.z().toDouble(),
-                    c.x - cam.x, c.y - cam.y, c.z - cam.z, argb, 2.0f)
+                WorldTracer.draw(poseStack, buffer, c, argb, 2.0f)
             }
         }
         GeilerAddonsRenderTypes.endBatches(buffer)

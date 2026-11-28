@@ -121,8 +121,11 @@ object PanoramaRenderer {
 
             val theme = geiler.addons.client.gui.GuiTheme
             val camera = PanoramaMath.camera(time.toDouble(), look.style)
+            // Only the desert follows the sand; the other scenes fly at their own height over their own ground.
+            if (look.scene != 0) camera[5] = PanoramaMath.sceneCameraHeight(look.scene, time.toDouble(), look.sceneZ)
             lastCameraHeight = camera[5]
-            lastClearance = camera[5] - PanoramaMath.terrainHeight(camera[0].toDouble(), camera[1].toDouble(), look.style).toFloat()
+            lastClearance = if (look.scene != 0) camera[5]
+                else camera[5] - PanoramaMath.terrainHeight(camera[0].toDouble(), camera[1].toDouble(), look.style).toFloat()
             PanoramaMath.writeParams(
                 paramFloats, time, fbWidth.toFloat() / fbHeight, PanoramaMath.MARCH_STEPS, h,
                 camera, theme.SWITCH_ON, theme.PANEL_TOP, theme.TEXT_PRIMARY, look,
@@ -152,6 +155,82 @@ object PanoramaRenderer {
                 smooth.getColorTextureView()!!, RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR),
                 0, 0, guiWidth, guiHeight, 0f, 1f, 1f, 0f,
             )
+            true
+        } catch (error: RuntimeException) {
+            failure = "${error.javaClass.simpleName}: ${error.message}".take(200)
+            release()
+            false
+        }
+    }
+
+    private var fluid: geiler.addons.client.visual.FluidSim? = null
+    private var fluidTexture: DynamicTexture? = null
+    private var fluidLastTime = Float.NaN
+    private var fluidLastMouseX = Float.NaN
+    private var fluidLastMouseY = Float.NaN
+    var fluidMillis = 0.0
+        private set
+
+    /**
+     * The Fluid scene: a CPU stable-fluids grid stirred by two slow jets and by the mouse ([mouseX], [mouseY] in 0..1
+     * of the screen), drawn as a texture. [colors] are the two jet dyes, the mouse dye and the background (ARGB);
+     * [fade] is the share of dye kept per second.
+     */
+    fun drawFluid(
+        graphics: GuiGraphicsExtractor, guiWidth: Int, guiHeight: Int, time: Float, mouseX: Float, mouseY: Float,
+        colors: IntArray, fade: Float = 0.55f,
+    ): Boolean {
+        if (failure != null) return false
+        return try {
+            val started = System.nanoTime()
+            val sim = fluid ?: geiler.addons.client.visual.FluidSim(FLUID_W, FLUID_H).also { fluid = it }
+            val texture = fluidTexture ?: DynamicTexture({ "GeilerAddons panorama fluid" }, FLUID_W, FLUID_H, false)
+                .also { fluidTexture = it }
+            val dt = if (fluidLastTime.isNaN()) 1f / 60f else (time - fluidLastTime).coerceIn(0f, 0.05f)
+            fluidLastTime = time
+            val c0 = colors.getOrElse(0) { 0xFF55AAFF.toInt() }
+            val c1 = colors.getOrElse(1) { 0xFFFF77AA.toInt() }
+            val c2 = colors.getOrElse(2) { 0xFFFFD09C.toInt() }
+            fun r(c: Int) = ((c shr 16) and 255) / 255f
+            fun g(c: Int) = ((c shr 8) and 255) / 255f
+            fun b(c: Int) = (c and 255) / 255f
+            // Two jets circle the screen so the fluid moves on its own.
+            val a = time * 0.4f
+            val j1x = FLUID_W * (0.5f + 0.32f * cos(a))
+            val j1y = FLUID_H * (0.5f + 0.3f * sin(a * 1.3f))
+            val j2x = FLUID_W * (0.5f - 0.32f * cos(a * 0.8f))
+            val j2y = FLUID_H * (0.5f - 0.3f * sin(a))
+            val amount = dt * 3f
+            sim.splat(j1x, j1y, -sin(a) * 45f, cos(a * 1.3f) * 35f, r(c0) * amount, g(c0) * amount, b(c0) * amount, 4f)
+            sim.splat(j2x, j2y, sin(a) * 45f, -cos(a) * 35f, r(c1) * amount, g(c1) * amount, b(c1) * amount, 4f)
+            if (mouseX in 0f..1f && mouseY in 0f..1f && !fluidLastMouseX.isNaN() && dt > 0f) {
+                val dx = (mouseX - fluidLastMouseX) * FLUID_W / dt
+                val dy = (mouseY - fluidLastMouseY) * FLUID_H / dt
+                if (dx * dx + dy * dy > 1f) {
+                    sim.splat(
+                        mouseX * FLUID_W, mouseY * FLUID_H, dx.coerceIn(-400f, 400f), dy.coerceIn(-400f, 400f),
+                        r(c2) * 0.25f, g(c2) * 0.25f, b(c2) * 0.25f, 3f,
+                    )
+                }
+            }
+            fluidLastMouseX = mouseX
+            fluidLastMouseY = mouseY
+            sim.step(dt, fade, 16)
+            val image = texture.getPixels() ?: return false
+            val bg = colors.getOrElse(3) { 0xFF101018.toInt() }
+            for (y in 0 until FLUID_H) for (x in 0 until FLUID_W) {
+                val i = sim.index(x + 1, y + 1)
+                val rr = (r(bg) + sim.dye[0][i]).coerceIn(0f, 1f)
+                val gg = (g(bg) + sim.dye[1][i]).coerceIn(0f, 1f)
+                val bb = (b(bg) + sim.dye[2][i]).coerceIn(0f, 1f)
+                image.setPixel(x, y, (0xFF shl 24) or ((rr * 255).toInt() shl 16) or ((gg * 255).toInt() shl 8) or (bb * 255).toInt())
+            }
+            texture.upload()
+            graphics.blit(
+                texture.getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR),
+                0, 0, guiWidth, guiHeight, 0f, 1f, 0f, 1f,
+            )
+            fluidMillis = (System.nanoTime() - started) / 1e6
             true
         } catch (error: RuntimeException) {
             failure = "${error.javaClass.simpleName}: ${error.message}".take(200)
@@ -300,6 +379,11 @@ object PanoramaRenderer {
         params = null
         timingPool?.close()
         timingPool = null
+        fluidTexture?.close()
+        fluidTexture = null
+        fluid = null
+        fluidLastTime = Float.NaN
+        fluidLastMouseX = Float.NaN
         timingPending = false
         if (includePhoto) reloadPhoto()
     }
@@ -308,5 +392,10 @@ object PanoramaRenderer {
         failure = null
     }
 
-    fun hasGpuResources(): Boolean = target != null || smoothTarget != null || noise != null || params != null || photo != null
+    fun hasGpuResources(): Boolean = target != null || smoothTarget != null || noise != null || params != null ||
+        photo != null || fluidTexture != null
+
+    // Fluid grid: 16:9, small enough to solve in about a millisecond on the CPU.
+    private const val FLUID_W = 160
+    private const val FLUID_H = 90
 }

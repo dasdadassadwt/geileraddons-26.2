@@ -91,8 +91,8 @@ public final class DungeonObservationChecks {
 			methodNames.add(method.getName());
 			if (method.getName().equals("observe")) observeOverloadCount++;
 		}
-		check(publicMethodCount == 39 && observeOverloadCount == 6,
-			"all 39 Java-facing methods and six observe overloads remain on the facade");
+		check(publicMethodCount == 38 && observeOverloadCount == 5,
+			"all 38 Java-facing methods and five observe overloads remain on the facade");
 		check(methodNames.containsAll(Set.of("onChat", "visualSnapshot", "currentPuzzleRoomDisplayName",
 			"currentPuzzleRoomIdentity", "currentPuzzleRoomMapIdentity", "tpMazeDiagnosticSummary",
 			"ticTacToeVisualTargets", "ticTacToeDiagnosticSummary", "tickQuizTimer", "quizTimerSnapshot",

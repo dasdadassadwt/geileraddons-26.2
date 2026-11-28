@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.TracerGeometry
 import com.mojang.authlib.GameProfile
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.GeilerAddons
@@ -1173,7 +1174,7 @@ class DungeonMobEspModule private constructor(
             )
             targetPoint = Vec3(ring.x, ring.y, ring.z)
         }
-        val endpoints = BlockEspTracerGeometry.endpoints(camera, forward, targetPoint, 0.5)
+        val endpoints = TracerGeometry.endpoints(camera, forward, targetPoint, 0.5)
         val start = endpoints.start
         val end = endpoints.end
         EspRenderer.renderLine(
@@ -1433,7 +1434,7 @@ class DungeonMobEspModule private constructor(
                     )
                     targetPoint = Vec3(ring.x, ring.y, ring.z)
                 }
-                val endpoints = BlockEspTracerGeometry.endpoints(camera, forward, targetPoint, 0.5)
+                val endpoints = TracerGeometry.endpoints(camera, forward, targetPoint, 0.5)
                 EspRenderer.renderLine(
                     pose, buffers, endpoints.start.x, endpoints.start.y, endpoints.start.z,
                     endpoints.end.x, endpoints.end.y, endpoints.end.z,
@@ -1533,7 +1534,7 @@ class DungeonMobEspModule private constructor(
                     )
                     target = Vec3(ring.x, ring.y, ring.z)
                 }
-                val endpoints = BlockEspTracerGeometry.endpoints(camera, forward, target, 0.5)
+                val endpoints = TracerGeometry.endpoints(camera, forward, target, 0.5)
                 val start = endpoints.start
                 val end = endpoints.end
                 val verticesSubmitted = hasLineVertices(start, end)

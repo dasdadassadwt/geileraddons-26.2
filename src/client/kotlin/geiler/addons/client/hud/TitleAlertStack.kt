@@ -49,6 +49,19 @@ object TitleAlertStack {
         hud.setSubtitle(Component.literal(subtitle.orEmpty()).withStyle { it.withColor(TextColor.fromRgb(colorArgb and 0x00FFFFFF)) })
     }
 
+    /**
+     * The one way a module shows a vanilla title: sets the timing every time (so a title never inherits another
+     * caller's duration), then the title and optional subtitle. Ignored before the HUD exists.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun show(title: Component, subtitle: Component? = null, stayTicks: Int, fadeInTicks: Int = 0, fadeOutTicks: Int = 0) {
+        val gui = Minecraft.getInstance().gui ?: return
+        gui.hud.setTimes(fadeInTicks, stayTicks.coerceIn(1, 1200), fadeOutTicks)
+        gui.hud.setTitle(title)
+        if (subtitle != null) gui.hud.setSubtitle(subtitle)
+    }
+
     /** Clear requests are intentionally ignored because clearing could erase another module's alert. */
     @Suppress("UNUSED_PARAMETER")
     fun clearSource(source: String?) { }

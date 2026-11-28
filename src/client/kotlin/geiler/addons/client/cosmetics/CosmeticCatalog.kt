@@ -78,6 +78,8 @@ enum class CosmeticStyle(
     PROPELLER_BEANIE(CosmeticSlot.HAT, "propeller_beanie", "Propeller Beanie", 0xC41E24, 0x1F1B22),
     FLOWER_CROWN(CosmeticSlot.HAT, "flower_crown", "Flower Crown", 0xE04A5A, 0x3E8B3A),
     HEADPHONES(CosmeticSlot.HAT, "headphones", "Over-Ear Headphones", 0xC8222B, 0x1D1C21),
+    /** Fixed colors (headband, metal, wood, pizza); the tints are unused. Also poses the arms, see [PizzaRodModelPose]. */
+    PIZZA_ROD(CosmeticSlot.HAT, "pizza_rod", "Pizza on a Stick", 0x222226, 0x8D9198),
     SUNGLASSES(CosmeticSlot.FACE, "sunglasses", "Pixel Sunglasses", 0xD1242D, 0x14141A),
     FOX_MASK(CosmeticSlot.FACE, "fox_mask", "Fox Mask", 0xC8202A, 0xF4F1EC),
     PLAGUE_MASK(CosmeticSlot.FACE, "plague_mask", "Plague Doctor Mask", 0xCC2A2A, 0x2A2A30),

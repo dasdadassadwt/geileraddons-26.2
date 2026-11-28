@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.gui.GuiTheme
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.dungeon.DungeonContextTracker
@@ -411,7 +412,7 @@ class SecretWaypointsModule private constructor(private val settings: Settings) 
             val size = half * 2.0
             EspRenderer.renderBox(
                 pose, buffers, target.x - half - camera.x, target.y - half - camera.y,
-                target.z - half - camera.z, size, size, size, withAlpha(color, 48), color, 1.5f, true,
+                target.z - half - camera.z, size, size, size, GuiTheme.withAlpha(color, 48), color, 1.5f, true,
             )
             lastWorldWaypointBoxSubmissions++
             drew = true
@@ -438,7 +439,7 @@ class SecretWaypointsModule private constructor(private val settings: Settings) 
             EspRenderer.renderBox(
                 pose, buffers, bounds.minX - camera.x, bounds.minY - camera.y, bounds.minZ - camera.z,
                 bounds.maxX - bounds.minX, bounds.maxY - bounds.minY, bounds.maxZ - bounds.minZ,
-                if (fill) withAlpha(outline, minOf(selectedColor.alpha(), 36)) else 0,
+                if (fill) GuiTheme.withAlpha(outline, minOf(selectedColor.alpha(), 36)) else 0,
                 if (drawOutline) outline else 0, 2.6f, SecretClickedModule.depthCheck.value(),
             )
             lastWorldClickBoxSubmissions++
@@ -1456,8 +1457,6 @@ class SecretWaypointsModule private constructor(private val settings: Settings) 
         val gui = client.gui ?: return
         gui.hud.getChat().addClientSystemMessage(Component.literal(text))
     }
-
-    private fun withAlpha(color: Int, alpha: Int): Int = (color and 0x00FFFFFF) or (alpha shl 24)
 
     @JvmRecord private data class RoomCell(val gridX: Int, val gridZ: Int, val baseX: Int, val baseZ: Int)
     @JvmRecord private data class Target(

@@ -1,5 +1,6 @@
 package geiler.addons.client.macros.input
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.macros.config.AreaKillerConfig
 import geiler.addons.client.macros.module.EtherwarpSimModule
 import geiler.addons.client.macros.sim.TeleportItem
@@ -44,7 +45,7 @@ object TeleportDetect {
         if (stack.isEmpty) return null
         if (simulated && stack.`is`(Items.DIAMOND_SHOVEL)) return TeleportItem.simulated(sim.tuners())
         val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: return null
-        return TeleportItem.classify(tag.getStringOr("id", ""), tag.getIntOr("ethermerge", 0), tag.getIntOr("tuned_transmission", 0))
+        return TeleportItem.classify(SkyblockItems.skyBlockId(tag), tag.getIntOr("ethermerge", 0), tag.getIntOr("tuned_transmission", 0))
     }
 
     /** What the last [apply] put in the configuration, for the log line that is written when it changes. */

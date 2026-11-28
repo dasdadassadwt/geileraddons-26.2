@@ -27,7 +27,6 @@ public final class DungeonAcceptanceChecks {
 		DungeonWaterBoardOfflineChecks.run();
 		DungeonLividSnapshotGateChecks.run();
 		DungeonTicTacToeRulesChecks.run();
-		DungeonTicTacToeTargetHoldChecks.run();
 		DungeonMapChecks.run();
 		DungeonRoomPlayerProjectionChecks.run();
 		ThreeWeirdosLogicChecks.run();

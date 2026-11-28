@@ -1,5 +1,6 @@
 package geiler.addons.client.hud
 
+import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.macro.MacroStep
 import geiler.addons.client.macro.MacroTitleTiming
 import net.minecraft.client.Minecraft
@@ -59,7 +60,7 @@ object MacroTitleOverlay {
                 (x + textWidth + paddingX).toInt(), (y + textHeight + paddingY).toInt(), background,
             )
         }
-        val text = withAlpha(state.textColor, alpha)
+        val text = GuiTheme.withOpacity(state.textColor, alpha)
         graphics.pose().pushMatrix()
         graphics.pose().translate(x, y)
         graphics.pose().scale(scale, scale)
@@ -70,11 +71,6 @@ object MacroTitleOverlay {
     private fun opacity(state: State, now: Long): Float {
         val elapsed = maxOf(0L, (now - state.startedAt) / 1_000_000L)
         return MacroTitleTiming.opacity(elapsed, state.fadeInMillis, state.holdMillis, state.fadeOutMillis)
-    }
-
-    private fun withAlpha(color: Int, multiplier: Float): Int {
-        val alpha = Math.round((color ushr 24) * maxOf(0.0f, minOf(1.0f, multiplier)))
-        return (alpha shl 24) or (color and 0x00FFFFFF)
     }
 
     private data class State(

@@ -1,0 +1,18 @@
+package geiler.addons.client.mixin;
+
+import geiler.addons.client.module.impl.ChatStackingModule;
+import net.minecraft.client.gui.components.ChatComponent;
+import net.minecraft.network.chat.Component;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
+
+/** Chat Stacking: a repeated line replaces its previous copy and carries an (xN) counter. */
+@Mixin(value = ChatComponent.class, priority = 900)
+public abstract class ChatComponentStackingMixin {
+	@ModifyVariable(method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/multiplayer/chat/GuiMessageSource;Lnet/minecraft/client/multiplayer/chat/GuiMessageTag;)V",
+		at = @At("HEAD"), argsOnly = true, ordinal = 0)
+	private Component geileraddons$stackRepeatedLine(Component component) {
+		return component == null ? null : ChatStackingModule.INSTANCE.stack((ChatComponent) (Object) this, component);
+	}
+}

@@ -1,5 +1,7 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.dungeon.helpers.ServerTickPump
+import geiler.addons.client.dungeon.helpers.ServerTickClock
 import geiler.addons.client.location.Island
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.f7.TickTimersLogic
@@ -8,6 +10,7 @@ import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.Setting
+import geiler.addons.client.sim.DeviceSimService
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -27,7 +30,7 @@ class TickTimersModule private constructor(private val s: Settings) : Module(
 ) {
     private val logic = TickTimersLogic()
     private var lastLevel: Any? = null
-    private var lastServerTicks = -1L
+    private val tickPump = ServerTickPump()
     private var ticksApplied = 0L
     private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
 
@@ -36,7 +39,7 @@ class TickTimersModule private constructor(private val s: Settings) : Module(
 
     override fun onEnable() {
         logic.reset()
-        lastServerTicks = -1L
+        tickPump.reset()
         diagnostics.enable(settingsText())
     }
 
@@ -61,12 +64,11 @@ class TickTimersModule private constructor(private val s: Settings) : Module(
         if (level !== lastLevel) {
             lastLevel = level
             logic.reset()
-            lastServerTicks = -1L
+            tickPump.reset()
             diagnostics.event("WORLD_CHANGED levelPresent=${level != null} timersReset=true")
         }
-        val now = DungeonAssistModule.INSTANCE.serverTicks()
-        val delta = if (lastServerTicks < 0L || now < lastServerTicks) 0L else minOf(now - lastServerTicks, MAX_CATCH_UP)
-        lastServerTicks = now
+        val now = ServerTickClock.count()
+        val delta = tickPump.pump(now)
         val inBoss = DungeonContextTracker.inDungeon() && !DungeonContextTracker.isMobEspPhase()
         for (i in 0 until delta) logic.onServerTick(inBoss, s.goldorHud.value(), s.stormPadHud.value())
         ticksApplied += if (inBoss) delta else 0L
@@ -89,7 +91,17 @@ class TickTimersModule private constructor(private val s: Settings) : Module(
         time, max, prefix, override, s.displayInTicks.value(), s.displaySymbol.value(), s.showPrefix.value(),
     )
 
+    private var simGoldorTick = -1
+
+    /** Device Simulator's i4 shows its Goldor death tick here; -1 hides it. */
+    fun showSimGoldorTick(ticksLeft: Int) {
+        if (ticksLeft < 0 && simGoldorTick >= 0) diagnostics.event("SIM_GOLDOR stopped")
+        else if (ticksLeft >= 0 && simGoldorTick < 0) diagnostics.event("SIM_GOLDOR started ticksLeft=$ticksLeft")
+        simGoldorTick = ticksLeft
+    }
+
     private fun goldorText(): String? = when {
+        simGoldorTick >= 0 && DeviceSimService.running() -> fmt(simGoldorTick, 60, "§7Tick:")
         logic.goldorStart >= 0 && s.startTimer.value() -> fmt(logic.goldorStart, 64, "§aStart:")
         logic.goldorTick >= 0 -> fmt(logic.goldorTick, 60, "§7Tick:")
         else -> null
@@ -111,7 +123,7 @@ class TickTimersModule private constructor(private val s: Settings) : Module(
         private val sample: () -> String,
         private val live: () -> String?,
     ) : HudElement {
-        override fun hudIslands(): Set<Island> = setOf(Island.CATACOMBS)
+        override fun hudIslands(): Set<Island> = if (DeviceSimService.running()) emptySet() else setOf(Island.CATACOMBS)
 
         override fun id(): String = id
         override fun module(): Module = this@TickTimersModule
@@ -156,7 +168,6 @@ class TickTimersModule private constructor(private val s: Settings) : Module(
     }
 
     companion object {
-        private const val MAX_CATCH_UP = 40L
         private const val DEFAULT_COLOR = 0xFFAA0000.toInt()
 
         @JvmField

@@ -300,13 +300,13 @@ public final class ClickGuiScrollChecks {
 		int compactContent = ClickGuiScreen.categoryContentHeightForPanelHeight(367);
 		check(ClickGuiScreen.categoryContentHeightForPanelHeight(367, 12) == 300,
 			"the compact rail fits twelve categories below its header gap");
-		check(compactContent == 300, "the twelve categories fill the compact rail");
-		check(ClickGuiScreen.categoryMaxScroll(367, 276) == 24,
-			"the compact rail scrolls by the one row that no longer fits");
+		check(compactContent == 324, "the twelve categories and Favorites fill the compact rail");
+		check(ClickGuiScreen.categoryMaxScroll(367, 276) == 48,
+			"the compact rail scrolls by the two rows that no longer fit");
 		check(ClickGuiScreen.categoryMaxScroll(367, compactContent) == 0,
 			"the compact rail needs no scroll when all category rows fit");
 		int referenceContent = ClickGuiScreen.categoryContentHeightForPanelHeight(783);
-		check(ClickGuiScreen.categoryContentHeightForPanelHeight(783, 12) == 495 && referenceContent == 495,
+		check(ClickGuiScreen.categoryContentHeightForPanelHeight(783, 12) == 495 && referenceContent == 534,
 			"the reference rail uses compact responsive row spacing");
 		check(ClickGuiScreen.categoryMaxScroll(783, 637) == 0,
 			"the full-height reference rail fits every category without scrolling");

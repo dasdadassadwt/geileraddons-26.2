@@ -28,6 +28,7 @@ public final class DeviceSimChecks {
 		solverAims();
 		cooldown();
 		guardAndGate();
+		schedule();
 	}
 
 	private static void ticks(SimonDevice device, int count) {
@@ -270,6 +271,24 @@ public final class DeviceSimChecks {
 		check(!DeviceSimGeometry.allowed(false, Island.HUB, true, true), "not on other islands");
 		check(!DeviceSimGeometry.allowed(false, Island.PRIVATE_ISLAND, false, true), "unknown location fails closed");
 		check(!DeviceSimGeometry.allowed(false, Island.NONE, true, true), "guest islands report no island");
+	}
+
+	private static void schedule() {
+		check(DeviceSimSchedule.countdownSecond(60) == 3 && DeviceSimSchedule.countdownSecond(41) == 3
+			&& DeviceSimSchedule.countdownSecond(40) == 2 && DeviceSimSchedule.countdownSecond(1) == 1
+			&& DeviceSimSchedule.countdownSecond(0) == 0, "the start countdown shows 3, 2, 1 over 60 ticks");
+		check(DeviceSimSchedule.goldorTicksLeft(0) == 60 && DeviceSimSchedule.goldorTicksLeft(59) == 1
+			&& DeviceSimSchedule.goldorTicksLeft(60) == 60, "the Goldor tick timer repeats every 3 seconds");
+		check(!DeviceSimSchedule.deathTick(0) && DeviceSimSchedule.deathTick(60) && !DeviceSimSchedule.deathTick(61)
+			&& DeviceSimSchedule.deathTick(120), "a death tick lands every 60 ticks, never at the start");
+		var bonzo = geiler.addons.client.dungeon.helpers.DungeonMaskProcTimers.Proc.BONZO;
+		var spirit = geiler.addons.client.dungeon.helpers.DungeonMaskProcTimers.Proc.SPIRIT;
+		var phoenix = geiler.addons.client.dungeon.helpers.DungeonMaskProcTimers.Proc.PHOENIX;
+		check(DeviceSimSchedule.procOn(0) == bonzo && DeviceSimSchedule.procOn(1) == spirit
+			&& DeviceSimSchedule.procOn(2) == phoenix && DeviceSimSchedule.procOn(3) == null,
+			"death ticks proc Bonzo, Spirit, then Phoenix, each once");
+		check(DeviceSimSchedule.effectivePing(null, 120) == 120 && DeviceSimSchedule.effectivePing(40L, 120) == 40
+			&& DeviceSimSchedule.effectivePing(null, 5000) == 1000, "a ping given to the command beats the setting");
 	}
 
 	private static void check(boolean condition, String message) {

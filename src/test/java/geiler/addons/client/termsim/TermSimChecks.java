@@ -42,6 +42,7 @@ public final class TermSimChecks {
 		checkCommandFailuresStayLocal();
 		checkOpenPathHasOneHop();
 		checkNoOtherModuleReactsToTheSimulator();
+		checkSimulatorMatchesSolver();
 	}
 
 	private static int count(TermSim sim, String path) {
@@ -120,6 +121,29 @@ public final class TermSimChecks {
 			}
 		}
 		require(out != null && out.getCompleted(), "numbers: clicking 1 to 10 completes");
+	}
+
+	/** The simulator models the server; the real solver must read every simulated terminal as its own type and size. */
+	private static void checkSimulatorMatchesSolver() {
+		geiler.addons.client.dungeon.terminal.TerminalConfig config = new geiler.addons.client.dungeon.terminal.TerminalConfig() {
+			public boolean getClickPrediction() { return false; }
+			public boolean getRubixLeftClicksOnly() { return false; }
+			public boolean getRubixReplaceClicks() { return false; }
+			public boolean getMelodyBlockWrongClicks() { return false; }
+			public int getFirstClickProtectionMillis() { return 0; }
+			public boolean getProtectWithServerTicks() { return false; }
+			public int getProtectionTicks() { return 0; }
+		};
+		for (int seed = 0; seed < 40; seed++) {
+			for (SimKind kind : SimKind.getEntries()) {
+				TermSim sim = kind.create(kotlin.random.RandomKt.Random(seed), pool());
+				geiler.addons.client.dungeon.terminal.TerminalHandler handler =
+					geiler.addons.client.dungeon.terminal.TerminalHandler.open(sim.getTitle(), config, () -> 0L);
+				require(handler != null && handler.getType().name().equals(kind.name()),
+					"solver reads the simulated " + kind + " title '" + sim.getTitle() + "'");
+				require(handler.getType().getWindowSize() == sim.getSize(), "simulated " + kind + " has the real window size");
+			}
+		}
 	}
 
 	private static ItemPool pool() {

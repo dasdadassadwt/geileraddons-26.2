@@ -15,7 +15,7 @@ object ChatReplyConfigRules {
     private val COMMAND = Pattern.compile("[a-z][a-z0-9_-]{0,23}")
     private val USERNAME = ChatStringSemantics.MINECRAFT_USERNAME
     private val RESERVED_COMMANDS = setOf(
-        "help", "h", "coords", "co", "odin", "od", "cf", "8ball", "dice", "ping", "tps", "fps", "time",
+        "help", "h", "coords", "co", "cf", "8ball", "dice", "ping", "tps", "fps", "time",
         "lobby", "location", "inv", "invite", "holding", "pt", "ptme", "transfer", "warp", "w", "allinvite", "allinv", "boop",
         "kick", "k", "promote", "demote", "kickoffline", "ko", "dt", "downtime", "undt", "undowntime", "reinv", "reinvite",
         "f1", "f2", "f3", "f4", "f5", "f6", "f7",

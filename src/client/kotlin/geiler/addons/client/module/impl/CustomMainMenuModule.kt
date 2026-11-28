@@ -45,12 +45,34 @@ class CustomMainMenuModule private constructor() : Module(
     BUTTONS,
     RESOLUTION,
     ANIMATE,
+    SCENE,
     DUNES,
     DUNE_HEIGHT,
     SAND_DARK,
     SAND_LIGHT,
     SKY,
     SUNSET,
+    DEEP_WATER,
+    SHALLOW_WATER,
+    FOAM,
+    WAVE_HEIGHT,
+    WAVE_SPEED,
+    BEACH_SAND_DARK,
+    BEACH_SAND_LIGHT,
+    ISLAND_HEIGHT,
+    LEAVES_DARK,
+    LEAVES_LIGHT,
+    DRY_PATCHES,
+    HILL_HEIGHT,
+    CLOUD_SHADOW,
+    CLOUD_LIGHT,
+    CLOUD_COVER,
+    CLOUD_SPEED,
+    FLUID_DYE_1,
+    FLUID_DYE_2,
+    MOUSE_DYE,
+    FLUID_BACKGROUND,
+    DYE_FADE,
     LOGO,
     VERSION,
     COPYRIGHT,
@@ -85,16 +107,53 @@ class CustomMainMenuModule private constructor() : Module(
         BUTTONS -> "Click GUI draws every vanilla button as a see-through rounded button in the theme background colour. Sliders stay vanilla."
         RESOLUTION -> "The desert is drawn at this share of the window and scaled up. Lower is faster on weak graphics cards."
         ANIMATE -> "Off stops the camera on one view and the photo drift."
+        SCENE -> "The animated scene behind the menus: the desert, an ocean at sunset, a beach, a forest, a flight above the clouds, or Fluid, a live 2D fluid you stir with the mouse."
         DUNES -> "The mix of dunes in the desert: Mixed is the original; Gentle is calm, Towering is tall and wild, Long ridges and Star dunes favour one dune type, Rolling is soft hills."
         DUNE_HEIGHT -> "Scales the height of every dune; 1 is the original."
         SAND_DARK -> "Sand in the shadowed troughs of the desert."
         SAND_LIGHT -> "Sunlit sand on the crests of the desert."
-        SKY -> "The sky overhead in the desert; it fades to the sunset colour toward the horizon."
-        SUNSET -> "The glow on the horizon toward the sun in the desert."
+        SKY -> "The sky overhead; it fades to the sunset colour toward the horizon."
+        SUNSET -> "The glow on the horizon toward the sun."
+        DEEP_WATER -> "Water colour far from the shore and between the waves."
+        SHALLOW_WATER -> "Water colour where the sea is shallow, near the beach."
+        FOAM -> "Foam on wave crests and along the waterline."
+        WAVE_HEIGHT -> "Scales the height of the waves; 1 is the original."
+        WAVE_SPEED -> "Scales how fast the waves roll; 1 is the original."
+        BEACH_SAND_DARK -> "Beach sand in the shade and the wet sand by the water."
+        BEACH_SAND_LIGHT -> "Sunlit beach sand, also seen through shallow water."
+        ISLAND_HEIGHT -> "Scales the height of the sand islands; 1 is the original. Taller islands lift the camera."
+        LEAVES_DARK -> "Tree canopy in its darker patches."
+        LEAVES_LIGHT -> "Tree canopy in its lighter patches."
+        DRY_PATCHES -> "Colour of the scattered dry, autumn-tinted patches in the canopy."
+        HILL_HEIGHT -> "Scales the hills under the forest; 1 is the original."
+        CLOUD_SHADOW -> "Cloud colour at the bottom of the puffs."
+        CLOUD_LIGHT -> "Cloud colour on the sunlit tops."
+        CLOUD_COVER -> "How much of the view the clouds cover; 1 is the original."
+        CLOUD_SPEED -> "How fast the clouds drift; 0 stops them, 1 is the original."
+        FLUID_DYE_1 -> "Dye of the first jet circling the screen."
+        FLUID_DYE_2 -> "Dye of the second jet circling the screen."
+        MOUSE_DYE -> "Dye your mouse stirs into the fluid."
+        FLUID_BACKGROUND -> "Colour behind the fluid where no dye is."
+        DYE_FADE -> "Share of the dye kept each second; higher leaves longer trails."
         LOGO -> "The Minecraft logo, the Java Edition banner and the yellow splash text on the title screen."
         VERSION -> "The version line in the title screen's bottom-left corner, including mod counts other mods add."
         COPYRIGHT -> "The Mojang copyright line in the title screen's bottom-right corner."
         else -> null
+    }
+
+    /** Each scene shows only its own look settings; the general ones stay. */
+    override fun isSettingVisible(setting: geiler.addons.client.module.Setting): Boolean {
+        val scene = SCENE.value()
+        return when (setting) {
+            DUNES, DUNE_HEIGHT, SAND_DARK, SAND_LIGHT -> scene == "Desert"
+            SKY, SUNSET, RESOLUTION -> scene != "Fluid"
+            DEEP_WATER, SHALLOW_WATER, FOAM, WAVE_HEIGHT, WAVE_SPEED -> scene == "Ocean" || scene == "Beach"
+            BEACH_SAND_DARK, BEACH_SAND_LIGHT, ISLAND_HEIGHT -> scene == "Beach"
+            LEAVES_DARK, LEAVES_LIGHT, DRY_PATCHES, HILL_HEIGHT -> scene == "Forest"
+            CLOUD_SHADOW, CLOUD_LIGHT, CLOUD_COVER, CLOUD_SPEED -> scene == "Clouds"
+            FLUID_DYE_1, FLUID_DYE_2, MOUSE_DYE, FLUID_BACKGROUND, DYE_FADE -> scene == "Fluid"
+            else -> true
+        }
     }
 
     override fun onEnable() {
@@ -105,9 +164,10 @@ class CustomMainMenuModule private constructor() : Module(
         photoStamp = null
         diagnostics.enable(
             "title=${TITLE.value()} menus=${MENUS.value()} buttons=${BUTTONS.value()} resolution=${RESOLUTION.value()} " +
-                "animate=${ANIMATE.value()} dunes=${DUNES.value()} height=${DUNE_HEIGHT.value()} " +
+                "animate=${ANIMATE.value()} scene=${SCENE.value()} dunes=${DUNES.value()} height=${DUNE_HEIGHT.value()} " +
                 "sand=#${hex(SAND_DARK.argb())}/#${hex(SAND_LIGHT.argb())} sky=#${hex(SKY.argb())} sunset=#${hex(SUNSET.argb())} " +
-                "logo=${LOGO.value()} version=${VERSION.value()} copyright=${COPYRIGHT.value()} photo=${photoPath()}",
+                "logo=${LOGO.value()} version=${VERSION.value()} copyright=${COPYRIGHT.value()} photo=${photoPath()} " +
+                "sceneLook=${sceneSummary()}",
         )
     }
 
@@ -150,7 +210,7 @@ class CustomMainMenuModule private constructor() : Module(
             "desertFrames=$desertFrames photoFrames=$photoFrames desertFps=$lastFps gameFps=${Minecraft.getInstance().fps} cpuMsAvg=${"%.3f".format(lastAvgMs)} " +
                 "cpuMsMax=${"%.3f".format(lastMaxMs)} gpuMs=${"%.2f".format(PanoramaRenderer.gpuMillis)} target=${PanoramaRenderer.lastTargetWidth}x${PanoramaRenderer.lastTargetHeight} " +
                 "scale=${PanoramaMath.resolutionScale(RESOLUTION.value())} cameraY=${"%.1f".format(PanoramaRenderer.lastCameraHeight)} " +
-                "clearance=${"%.1f".format(PanoramaRenderer.lastClearance)} photo=$photo styledButtons=$styledButtons titleInits=$titleInits " +
+                "clearance=${"%.1f".format(PanoramaRenderer.lastClearance)} fluidMs=${"%.2f".format(PanoramaRenderer.fluidMillis)} photo=$photo styledButtons=$styledButtons titleInits=$titleInits " +
                 "hiddenLogoFrames=$hiddenLogoFrames hiddenVersionFrames=$hiddenVersionFrames failure=${failure ?: "none"} suppressedEvents=$it"
         }
     }
@@ -169,7 +229,19 @@ class CustomMainMenuModule private constructor() : Module(
             photoFrames++
             return true
         }
-        val drawn = PanoramaRenderer.drawDesert(graphics, screen.width, screen.height, time, PanoramaMath.resolutionScale(RESOLUTION.value()), desertLook())
+        val scene = PanoramaMath.sceneIndex(SCENE.value())
+        val drawn = if (scene == PanoramaMath.SCENE_FLUID) {
+            val client = Minecraft.getInstance()
+            val window = client.window
+            val mx = (client.mouseHandler.xpos() / window.screenWidth.coerceAtLeast(1)).toFloat()
+            val my = (client.mouseHandler.ypos() / window.screenHeight.coerceAtLeast(1)).toFloat()
+            PanoramaRenderer.drawFluid(
+                graphics, screen.width, screen.height, (now - startNanos) / 1e9f, mx, my,
+                intArrayOf(FLUID_DYE_1.argb(), FLUID_DYE_2.argb(), MOUSE_DYE.argb(), FLUID_BACKGROUND.argb()), DYE_FADE.value(),
+            )
+        } else {
+            PanoramaRenderer.drawDesert(graphics, screen.width, screen.height, time, PanoramaMath.resolutionScale(RESOLUTION.value()), desertLook())
+        }
         if (drawn) {
             desertFrames++
             recordFrame(System.nanoTime() - now)
@@ -185,11 +257,44 @@ class CustomMainMenuModule private constructor() : Module(
         return true
     }
 
-    /** The desert's colours and dune style as set now; the style and height also move the camera over the sand. */
-    private fun desertLook() = PanoramaMath.DesertLook(
-        SAND_DARK.argb(), SAND_LIGHT.argb(), SKY.argb(), SUNSET.argb(),
-        PanoramaMath.duneStyle(DUNES.value(), DUNE_HEIGHT.value()),
-    )
+    /**
+     * The chosen scene's look as set now. The desert's dune style and height also move the camera over the sand; the
+     * beach puts its own sand in the sand slots; the other scenes fill the three scene slots (see `SceneA` in the shader).
+     */
+    private fun desertLook(): PanoramaMath.DesertLook {
+        val scene = PanoramaMath.sceneIndex(SCENE.value())
+        val style = PanoramaMath.duneStyle(DUNES.value(), DUNE_HEIGHT.value())
+        val beach = scene == 2
+        val sandDark = if (beach) BEACH_SAND_DARK.argb() else SAND_DARK.argb()
+        val sandLight = if (beach) BEACH_SAND_LIGHT.argb() else SAND_LIGHT.argb()
+        return when (scene) {
+            1, 2 -> PanoramaMath.DesertLook(
+                sandDark, sandLight, SKY.argb(), SUNSET.argb(), style, scene,
+                DEEP_WATER.argb(), SHALLOW_WATER.argb(), FOAM.argb(),
+                WAVE_HEIGHT.value(), WAVE_SPEED.value(), if (beach) ISLAND_HEIGHT.value() else 1f,
+            )
+            3 -> PanoramaMath.DesertLook(
+                sandDark, sandLight, SKY.argb(), SUNSET.argb(), style, scene,
+                LEAVES_DARK.argb(), LEAVES_LIGHT.argb(), DRY_PATCHES.argb(), HILL_HEIGHT.value(), 1f, 1f,
+            )
+            4 -> PanoramaMath.DesertLook(
+                sandDark, sandLight, SKY.argb(), SUNSET.argb(), style, scene,
+                CLOUD_SHADOW.argb(), CLOUD_LIGHT.argb(), 0, CLOUD_COVER.value(), CLOUD_SPEED.value(), 1f,
+            )
+            else -> PanoramaMath.DesertLook(sandDark, sandLight, SKY.argb(), SUNSET.argb(), style, scene)
+        }
+    }
+
+    private fun sceneSummary(): String = when (SCENE.value()) {
+        "Ocean", "Beach" -> "water=#${hex(DEEP_WATER.argb())}/#${hex(SHALLOW_WATER.argb())} foam=#${hex(FOAM.argb())} " +
+            "waves=${WAVE_HEIGHT.value()}x${WAVE_SPEED.value()} beachSand=#${hex(BEACH_SAND_DARK.argb())}/#${hex(BEACH_SAND_LIGHT.argb())} " +
+            "islands=${ISLAND_HEIGHT.value()}"
+        "Forest" -> "leaves=#${hex(LEAVES_DARK.argb())}/#${hex(LEAVES_LIGHT.argb())} dry=#${hex(DRY_PATCHES.argb())} hills=${HILL_HEIGHT.value()}"
+        "Clouds" -> "clouds=#${hex(CLOUD_SHADOW.argb())}/#${hex(CLOUD_LIGHT.argb())} cover=${CLOUD_COVER.value()} speed=${CLOUD_SPEED.value()}"
+        "Fluid" -> "dyes=#${hex(FLUID_DYE_1.argb())}/#${hex(FLUID_DYE_2.argb())} mouse=#${hex(MOUSE_DYE.argb())} " +
+            "bg=#${hex(FLUID_BACKGROUND.argb())} fade=${DYE_FADE.value()}"
+        else -> "desert"
+    }
 
     /** Title-screen pieces; each stays when the module is off. Counted so a broken hook shows in the log. */
     fun showLogo(): Boolean = (!isEnabled() || LOGO.value()).also { if (!it) hiddenLogoFrames++ }
@@ -326,12 +431,35 @@ class CustomMainMenuModule private constructor() : Module(
         private val BUTTONS = ChoiceSetting("Buttons", "Minecraft", "Minecraft", "Click GUI")
         private val RESOLUTION = ChoiceSetting("Resolution", "Balanced", "Performance", "Balanced", "Quality")
         private val ANIMATE = BooleanSetting("Animate", true)
+        private val SCENE = ChoiceSetting("Scene", "Desert", *PanoramaMath.SCENES.toTypedArray())
         private val DUNES = ChoiceSetting("Dune style", "Mixed", *PanoramaMath.DUNE_STYLES.toTypedArray())
         private val DUNE_HEIGHT = NumberSetting("Dune height", PanoramaMath.MIN_DUNE_HEIGHT, PanoramaMath.MAX_DUNE_HEIGHT, 1.0f)
         private val SAND_DARK = ColorSetting("Sand shadow", 211, 174, 141)
         private val SAND_LIGHT = ColorSetting("Sand light", 236, 205, 168)
         private val SKY = ColorSetting("Sky", 104, 141, 194)
         private val SUNSET = ColorSetting("Sunset glow", 255, 208, 156)
+        // Scene defaults are the shader's original linear constants written as sRGB.
+        private val DEEP_WATER = ColorSetting("Deep water", 31, 71, 97)
+        private val SHALLOW_WATER = ColorSetting("Shallow water", 52, 143, 148)
+        private val FOAM = ColorSetting("Foam", 237, 241, 243)
+        private val WAVE_HEIGHT = NumberSetting("Wave height", 0.25f, 2f, 1f)
+        private val WAVE_SPEED = NumberSetting("Wave speed", 0.25f, 2f, 1f)
+        private val BEACH_SAND_DARK = ColorSetting("Beach sand shadow", 211, 174, 141)
+        private val BEACH_SAND_LIGHT = ColorSetting("Beach sand light", 236, 205, 168)
+        private val ISLAND_HEIGHT = NumberSetting("Island height", 0.5f, 1.5f, 1f)
+        private val LEAVES_DARK = ColorSetting("Leaves dark", 52, 90, 52)
+        private val LEAVES_LIGHT = ColorSetting("Leaves light", 90, 128, 65)
+        private val DRY_PATCHES = ColorSetting("Dry patches", 128, 111, 65)
+        private val HILL_HEIGHT = NumberSetting("Hill height", 0.5f, 1.5f, 1f)
+        private val CLOUD_SHADOW = ColorSetting("Cloud shadow", 205, 208, 222)
+        private val CLOUD_LIGHT = ColorSetting("Cloud light", 255, 255, 255)
+        private val CLOUD_COVER = NumberSetting("Cloud cover", 0f, 2f, 1f)
+        private val CLOUD_SPEED = NumberSetting("Cloud speed", 0f, 3f, 1f)
+        private val FLUID_DYE_1 = ColorSetting("Fluid dye 1", 104, 141, 194)
+        private val FLUID_DYE_2 = ColorSetting("Fluid dye 2", 255, 119, 170)
+        private val MOUSE_DYE = ColorSetting("Mouse dye", 255, 208, 156)
+        private val FLUID_BACKGROUND = ColorSetting("Fluid background", 12, 14, 22)
+        private val DYE_FADE = NumberSetting("Dye fade", 0.2f, 0.9f, 0.55f)
         private val LOGO = BooleanSetting("Minecraft logo", false)
         private val VERSION = BooleanSetting("Version text", false)
         private val COPYRIGHT = BooleanSetting("Copyright", false)

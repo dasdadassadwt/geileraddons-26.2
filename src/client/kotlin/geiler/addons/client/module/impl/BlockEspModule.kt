@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.TracerGeometry
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.collections.FolderTree
 import geiler.addons.client.config.GeilerAddonsLog
@@ -259,7 +260,7 @@ class BlockEspModule private constructor(
                 clusters += result.clusters().size
                 result.clusters().forEach { cluster ->
                     if (entry.tracer().value()) {
-                        val endpoints = BlockEspTracerGeometry.endpoints(
+                        val endpoints = TracerGeometry.endpoints(
                             cameraPosition,
                             mainCamera.forwardVector(),
                             cluster.center()!!,
@@ -287,7 +288,7 @@ class BlockEspModule private constructor(
                 if (entry.tracer().value()) {
                     result.blocks().forEach { block ->
                         val center = Vec3(block.x + 0.5, block.y + 0.5, block.z + 0.5)
-                        val endpoints = BlockEspTracerGeometry.endpoints(
+                        val endpoints = TracerGeometry.endpoints(
                             cameraPosition,
                             mainCamera.forwardVector(),
                             center,

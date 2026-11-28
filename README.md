@@ -106,7 +106,7 @@ transfer helpers. Its settings include the command prefix, reply delay, allowed 
 and a Manage Replies editor for bounded command entries and folders.
 
 Incoming chat replies support `<prefix>help`/`<prefix>h`, `<prefix>coords`/`<prefix>co`,
-`<prefix>odin`/`<prefix>od`, `<prefix>cf`, `<prefix>8ball`, `<prefix>dice`, `<prefix>ping`,
+`<prefix>cf`, `<prefix>8ball`, `<prefix>dice`, `<prefix>ping`,
 `<prefix>tps`, `<prefix>fps`, `<prefix>time`, and `<prefix>holding`, plus Party-only
 `<prefix>pt [username]`/`<prefix>ptme [username]`/`<prefix>transfer [username]`, `<prefix>warp`, `<prefix>allinv`,
 `<prefix>boop`, `<prefix>kick`, `<prefix>promote`, `<prefix>demote`, `<prefix>ko`, the queue commands
@@ -229,13 +229,14 @@ then by floor. Each cue can independently show a title, HUD hint, chat line, or 
 Three Weirdos, Quiz, Boulder, and Tic Tac Toe. Room detection chooses the applicable solver
 automatically; there is no global puzzle-mode selector. Puzzle solutions use world-space markings and
 paths. Water Board countdowns appear as projected floating labels above pending levers; its tracer and
-the other puzzle markings remain in the world. Tic Tac Toe checks every occupied map frame for a unique board
+the other puzzle markings remain in the world. A wrong Water Board lever before the water starts gets a red `UNDO`
+label and a "CLICK ME ... (undo the wrong click)" line until you flip it back; levers already flipped when the route
+locks count as done or are flagged the same way. **Water Path Preview** (on) draws a blue line where the water runs
+through the board right now, and a yellow one for where it would run if the toggle block or lever under your crosshair
+were flipped, so you can fix a late or wrong click after the water started. Tic Tac Toe checks every occupied map frame for a unique board
 square and a recognized X/O mark; empty squares are allowed. On a legal board when it is O's turn, it
-shows a green box and short guidance line. **Predict Machine Moves** is a separate, off-by-default
-option: when the player follows the hint and exactly one minimax-optimal X reply exists, amber and
-cyan plates show that reply and O's next move. If multiple X replies are equally strong, future moves
-are hidden. Inactive, ambiguous, illegal, completed, or unrecognized board state clears stale
-guidance. It does not click for you and is not included in Puzzle Timers.
+shows a green box and short guidance line for your move only; it does not predict the machine's
+reply. Inactive, illegal, completed, or unrecognized board state clears stale guidance. It does not click for you and is not included in Puzzle Timers.
 Solver settings expose only their relevant choices, such as route variant, Blaze room position, TP Maze
 colors and tracer, or Creeper Beam sounds.
 Unsupported or ambiguous room state is left unknown rather than guessed. Solver catalogs and their
@@ -1574,7 +1575,9 @@ In-world colours — waypoint states, solver directions, device highlights — s
 - Modules are flat cards without outlines or icons: the name, up to two lines of description, and on the right a heart, an on/off **switch** and a small key box. Click the card to open its settings; the switch and key box keep their own actions. The switch is a filled pill whose white knob stretches as it slides (Theme → Motion sets the animation; None makes it jump). The key box shows the bound key, a dash when nothing is bound, and "…" while it listens for a key.
 - The left rail shows only the ten main categories. Inside a category, module subcategories appear as titled sections with a divider above their cards: **Dungeons** has **F7**, **M7**, **Highlight**, **Room / Map**, and **General** (the Classic menu shows it as two columns, **Dungeons** and **F7**, the F7 column holding the F7 and M7 modules, Auto Terms, Terminal Times and Blessing Display); **Hunting** has **Critter Safari** and **General**, with **Tiki Helper** under General; **Visual** separates **Player & Camera**, **Highlights & Effects**, and **Interface**; **Miscellaneous** separates **Chat & Party**, **Utilities**, **Inventory**, **Player**, **World**, **Display**, and **Fix**.
 - Smooth heart icons on categories and module cards mark favorites. Favorite categories and modules
-  sort to the top, with multiple modules ordered alphabetically. The fixed GitHub, General, Theme, and
+  sort to the top, with multiple modules ordered alphabetically. The **Favorites** entry at the top of the rail (and
+  its column in the Classic menu) lists every hearted module from all categories; a search inside it only finds
+  favorites. The Favorites entry itself cannot be hearted. The fixed GitHub, General, Theme, and
   Move HUD Elements toolbar buttons are not favoritable; their icons stay centered in their buttons.
 - The heart and enable switch have separate non-overlapping click targets, and the heart, switch, and key box align on one control column. All menu text uses whole or half scales so it stays sharp at GUI scale 2.
 - Settings are grouped into sections you can fold shut. It remembers which ones you closed.
@@ -1597,8 +1600,10 @@ is remembered until the game closes, and searching always looks across every sub
 Category, per-category grid, and settings-list positions persist.
 
 The top bar shows the mod version on the left, a search bar without icon or placeholder that starts at the card
-grid's left edge, and five toolbar buttons that end at the grid's right edge: **Macros** (a lightning bolt; it
-switches workspaces), GitHub, General settings, Theme and Move HUD elements, each with a short tooltip. The
+grid's left edge, and seven toolbar buttons that end at the grid's right edge: **Macros** (a lightning bolt; it
+switches workspaces), GitHub, **Discord** (the Discord logo in Discord blue; opens Discord Chat like `/ga discord`, or its
+settings page while Discord Chat is off), General settings, Theme, Cosmetics (a top hat) and Move HUD elements, each with a
+short tooltip. The
 panel has no outline, shadow or screen dimming; one line runs under the top bar on the module side and one beside
 the category list. **Miscellaneous** is shown as **Misc**. The General Settings and Theme modules have no module
 cards; their toolbar buttons keep opening their settings. Scrollbars are thin and only show while you scroll.
@@ -1783,7 +1788,14 @@ Diagnostics are automatic while enabled under `Visual/` and `Miscellaneous/`.
   distant mountains. Crest silhouettes blend over about a pixel and edges are smoothed in a second pass; ripples and grain fade where
   a pixel covers too much sand (far away or at a grazing view), so near dunes do not shimmer. Your Click GUI accent lightly tints the haze. Vanilla's menu blur
   still applies. **Vanilla** keeps Minecraft's panorama. Menus in a world keep the blurred game.
-- **Dune style** and **Dune height**: Mixed is the original desert; Gentle is calm, Towering is tall and wild, Long ridges and Star dunes favour one dune type, Rolling is soft hills. Dune height scales every dune (0.5 to 1.5). **Sand shadow**, **Sand light**, **Sky** and **Sunset glow** are the desert's colours (they only apply to the desert, not to your photo).
+- **Scene** (Desert): what flies behind the menus. **Desert** is the original. **Ocean** skims sunset waves, **Beach** flies over sandy islands in shallow water, **Forest** over a tree canopy on rolling hills, **Clouds** above a drifting cloud layer. **Fluid** is a live 2D fluid: two slow jets stir it, and moving the mouse pushes it and adds its own dye. Fluid runs on the CPU (160 by 90 cells) and ignores Resolution.
+  The settings panel shows only the chosen scene's settings; each number's default 1 is the original look.
+- **Dune style** and **Dune height** (Desert): Mixed is the original desert; Gentle is calm, Towering is tall and wild, Long ridges and Star dunes favour one dune type, Rolling is soft hills. Dune height scales every dune (0.5 to 1.5). **Sand shadow** and **Sand light** are the desert's sand.
+- **Sky** and **Sunset glow** (every scene but Fluid): the sky overhead and the glow toward the sun. Scene colours never apply to your photo.
+- Ocean and Beach: **Deep water**, **Shallow water** and **Foam** colours, **Wave height** and **Wave speed** (0.25 to 2). Beach also has **Beach sand shadow**, **Beach sand light** and **Island height** (0.5 to 1.5; taller islands lift the camera).
+- Forest: **Leaves dark**, **Leaves light**, **Dry patches** (the autumn-tinted spots) and **Hill height** (0.5 to 1.5).
+- Clouds: **Cloud shadow**, **Cloud light**, **Cloud cover** (0 to 2) and **Cloud speed** (0 stops the drift, up to 3).
+- Fluid: **Fluid dye 1** and **Fluid dye 2** (the two jets), **Mouse dye**, **Fluid background** and **Dye fade** (0.2 to 0.9, the share of dye kept each second; higher leaves longer trails).
 - **Buttons**: **Click GUI** draws every vanilla button (title, options, pause menu, and any screen built from vanilla buttons)
   as a see-through rounded button in your Click GUI background colour, without a border; hovering tints it toward the accent.
   **Minecraft** keeps vanilla. Sliders and text boxes stay vanilla.
@@ -1854,6 +1866,32 @@ Diagnostics are automatic while enabled under `Miscellaneous/Hide_Spam.log`.
 </details>
 
 <details>
+<summary><b>Rare Drop Effect</b> — a pickup animation for chosen rare drops</summary>
+
+<br>
+
+**Unreleased.** **Rare Drop Effect** (Visual, Highlights & Effects, off by default): when a `RARE DROP!`, `CRAZY RARE
+DROP!`, `RNG METER!` or similar chat line names an item from **Drops** (comma separated; default Judgement Core,
+Necron's Handle, Implosion, Shadow Warp, Wither Shield), the item's icon spins while it grows above the crosshair, with
+its name under it in gold, then fades. The icon comes from the Item List once it has loaded, otherwise a Nether Star.
+**Size**, **Grow Time**, **Hold Time**, **Fade Time** and **Spin Time** (one turn) shape it. Diagnostics are automatic
+while enabled under `Visual/Rare_Drop_Effect.log`.
+
+</details>
+
+<details>
+<summary><b>Chat Stacking</b> — merges repeated chat lines</summary>
+
+<br>
+
+**Unreleased.** **Chat Stacking** (Miscellaneous, Chat & Party, off by default): when a chat line repeats within 60
+seconds of its last copy, the older copy is removed and the new line ends in a grey counter, `(x2)`, `(x3)` and so on.
+Lines in between do not break a stack. Blank lines and separator bars (`-----`, `▬▬▬`) never stack. Up to 256
+different lines are tracked. Diagnostics are automatic while enabled under `Miscellaneous/Chat_Stacking.log`.
+
+</details>
+
+<details>
 <summary><b>Hide Players, Hide F7 Boss Sounds, Boss Bar Percent</b> — quieter, cleaner boss fights</summary>
 
 <br>
@@ -1913,7 +1951,7 @@ reason a use was dropped (`noId`, `noAbility`, ...) and records the first action
 - **Relic Timer** (F7, M7): a green countdown for the 45 server ticks between Necron's death line and the relics spawning (Devonian's timer).
 - **Wither Dragons** (F7, M7 phase 5): Odin's dragon tools: spawn timer (HUD and world label, Milliseconds / Seconds / Ticks), dragon boxes, **Statue Boxes** (off by default: a 3×3×3 box in the dragon's color at each dragon statue until its block turns to air; the box size is not verified in game), a tracer to the dragon that spawns first, dragon health, a spawn title, and optional chat lines (confirmation, time alive with personal bests, spawned, ice sprayed).
 - **King Relic** (F7, M7 phase 5): marks the cauldron that matches the relic in your inventory with a beam and, new, a tracer; the place time is kept as a personal best.
-- **Dragon Stack Aimer** (F7, M7, Archer / Berserk / unknown class): shows where to aim an arrow stack for the next dragon (a box and tracer at the aim direction) and a millisecond timer for when to start running. Settings: Account for Ping, HUD Display, Run Timer Offset, Aim Color, Aim Tracer Color (Devonian's aimer).
+- **Dragon Stack Aimer** (F7, M7, Archer / Berserk / unknown class): shows where to aim an arrow stack for the next dragon (a box and tracer at the aim direction) and a millisecond timer for when to start running. Settings: Account for Ping (median round trip of the last 30 seconds, from the shared ping measurement), HUD Display, Run Timer Offset, Aim Color, Aim Tracer Color (Devonian's aimer).
 - **Terminal Simulator** (F7): Odin's simulator for the panes, rubix, numbers, starts-with, select-all and melody terminals, with a start menu (personal bests, reset, random). Open it with `/ga termsim [ping]` or `/ga termsim <panes|rubix|numbers|starts_with|select|melody> [ping]`, or enable the module (it opens the menu and switches itself off). Settings: Ping, First Click Prot. It runs entirely on your client: the simulator is a chest the server never opened, it sends no packet and no chat line, and a firewall drops any container packet while it is open. The Terminal Solver works inside it.
 - **Compact Damage** (Visual): Skyblocker's damage numbers: `3,825` becomes `3.825k`, crits get a gradient. Settings: Precision, Normal Damage Color, Crit Damage Gradient Start / End Color.
 - **Terminal Solver** (F7): Odin's solver with its custom GUI: the solved slots of the panes, rubix, numbers, starts-with, select-all and melody terminals as a compact grid you click, with Client Prediction, first-click protection, Rubix Mode, Rubix Replace Clicks (a wrong-button click on a rubix slot is sent as the button it needs), all colors, and Click / Completion Sounds. Three optional helpers, all off by default: **Aim Assist** (a click that misses a clickable slot by up to **Aim Assist Range** still presses it, up to 30 blocks; with two slots in range it picks the nearer one, and one of them at random when they are equally near), **Block Wrong Melody Clicks** (a melody button sends only while the pointer is lined up with the column, and only the lit row) and **Melody Auto Cursor** (the cursor jumps to the middle melody button when the terminal opens). Only the custom GUI render type exists; Odin's Odin and Normal render types were not ported. **Analyse Terms** (off by default, Analysis group) records every terminal you solve by hand, in a real run or in the Terminal Simulator, to a local file (`config/geileraddons/recordings/terminals/<session>.N.jsonl`, at most 20 MB, nothing is sent anywhere): the cursor path every frame, each click with the slot it hovered and whether it was sent, and the slot updates. The chat shows `Analyse Terms: PANES #7 ...` after each run. Turn Aim Assist off while recording. `python tools/analyze_terminals.py <folder>` turns the file into reaction time, click delays, cursor movement and target-choice numbers, to tune Auto Terms against.
@@ -1924,8 +1962,8 @@ reason a use was dropped (`noId`, `noAbility`, ...) and records the first action
 - **Item List** (Miscellaneous): a REI-style SkyBlock item and recipe viewer beside every inventory and chest screen. The grid (page arrows and a `1/5` counter on top, wheel flips pages) shows the NotEnoughUpdates repository: SkyBlock items, pets, enchanted books, mobs, NPCs and vanilla items; the eight filter buttons under it pick a kind, and the search bar sits below them. **Search**: words (name first, then id, then lore), aliases and acronyms (`hype`, `aote`), `"phrase"`, `/regex/`, `r:legendary`, `t:sword`, `%pet`, `is:craftable|forgeable|npc|bazaar|pet|mob|dungeon|soulbound|vanilla`, and stat compares such as `damage>200`; a gray suggestion completes with Tab or Right. **Calculator**: `1.5m*3+250k`, `1b/4`, `2 x 3`, `bz(enchanted diamond)*160`, `lb(hyperion)-lb(necron blade)` (`+ - * / ^ %`, `k m b t`, `bz lb npc` by id or name) show `= result`; Enter copies it. It is forgiving: `x`, `X`, `×` and `*` all multiply, `÷` and `:` divide, `**` is a power, and a missing closing parenthesis is fine. **Keys** (Controls, category GeilerAddons Item List): hover an item and press R for its recipe, U for what it is used in, F to favorite; left click opens the recipe, right click the uses. Ctrl+F focuses the search, Ctrl+O hides the list, Backspace goes back in the recipe window, Esc closes it. Favorites float top left. The recipe window (over the current screen, so a chest stays open) has a tab per recipe type (crafting, forge, NPC shop, trade, mob drops, Kat upgrade, essence upgrade), clickable ingredients with a back history, a cost breakdown (ingredient prices from the Bazaar, Lowest BIN or NPC, the total and what buying costs instead; a long name is cut so it never runs into its price), an essence upgrade also lists every later star with its cost and the total still to pay, and buttons for `/bz`, `/ahs`, the wiki, copying the id and `/recipe` (these close the window and the inventory so the screen the command opens is the only one). Hovered items get Price Display's lines. **Style** is Click GUI or Minecraft; **Craft Cost Prices** picks Buy Order or Buy Instantly. **Sort** is the button at the left of the toolbar (click for the next sort, right click for the previous): Best match, A-Z, Z-A, Price low to high, Price high to low; the price is the same Bazaar, Lowest BIN or NPC price the cost breakdown uses, items with no price go last, and the choice is saved with the favorites. **Rarity Backgrounds** (on by default) colors the slot behind each item and favorite with its rarity, in the square or disc style, opacity and legacy colors set in Item Rarity Backgrounds (it works even while that module is off). **Columns** (4 to 20, default 11) and **Rows** (0 fills the screen height, up to 30) set how wide and tall the grid is; items per page is columns times rows, and a capped grid moves the filter buttons and search bar up under it. The list is hidden when the window is too narrow (less than 8 columns of room, or fewer if Columns is lower). With the official Hypixel SkyBlock resource pack loaded (it downloads when you join Hypixel) items use its models, the same as in game. Without the pack, the 850 or so items NEU now lists as plain paper (Abiphones and many more, formerly skull items) get their old head texture or a stand-in item (data from PackDisabler, CC0); about 90 stay paper. Data comes from the NEU repository, kept in `config/geileraddons/neu-item-list.json.gz` and loaded in the background as soon as the game starts, so the list is ready seconds later and works offline; every item icon (heads and other custom items included, with their textures) is built in the background too and saved in `config/geileraddons/neu-item-stacks.nbt.gz`, so the next start restores them from disk instead of rebuilding (it is rebuilt when the repository has a new commit). One tiny GitHub request per start (and every 6 hours) asks for the repository's current commit (`neu-item-list.commit`); only a new commit downloads the zip (about 20 MB) again. Favorites are in `config/geileraddons/item-list.json`. **Inventory search**: double-click the search bar and it turns yellow; the typed words (all must match, `"quoted phrase"` stays one term, any case) then also search the name and lore of every item in the open inventory or chest, outlining matches in yellow and dimming the rest. Double-click again to switch it off.
 - **Terminal ESP** (Dungeons): outlines the hitbox of each inactive Phase 3 terminal. **Show All Terminals** (on by default) also covers the other sections: from Goldor's opening line every terminal gets a marker at its known spot (**Unloaded Fill / Outline Color**) until its real stand loads. A marker disappears when its stand vanishes within 48 blocks of you, or when the `X activated a terminal!` line names a player who is standing next to it. The marker size and spot are estimates and not yet checked in game. Settings: Style, Show Through Walls, Fill / Outline Color, Line Width, Flash On Click, Flash Color.
 - **Lever Aim Assist** (F7): helps with the two levers of each Phase 3 section (not the device). A lever is the block next to a `Not Activated` armor stand; pulled levers and levers out of **Max Reach** are skipped. Off by default. **Pull** turns the view part of the way to the nearest lever inside **Pull FOV** and then stops: **Pull Strength** is the share of the angle that gets closed, **Pull Speed** how fast. **Trigger Bot** turns the view onto a lever inside **Trigger FOV** with the Rotation Engine's settings and right-clicks it once the crosshair is on it, after a random delay between **Delay Min** and **Delay Max** (ms); a clicked lever rests for 1.5 s. Nothing is sent while a screen is open. Automatic aiming and clicking can get an account banned on servers that forbid it. The stand name is taken from Odin and not yet checked in game.
-- **Auto Simon Says** (F7, off by default, needs **Simon Says**): presses the Simon Says buttons that Simon Says has solved, in order, and never a button that is not next. **Mode**: **Aim Assist** pulls the view part of the way to the next button inside **Pull FOV** (**Pull Strength**, **Pull Speed**) and never clicks; **Trigger Bot** (default) clicks when your crosshair is on the right button inside **Trigger FOV**; **Auto** turns the view to each button with the Rotation Engine and clicks it. Every click waits a delay drawn between **Click Delay Min** and **Max** (90-160 ms) and only within **Max Reach**. **Auto Start** (on): in Auto mode, while the device has not been started (no sequence and no start press seen), it turns to the start button and presses it. Auto aims straight at the button face (no walking pitch limits). **SS Skip** (off by default): after you press the start button yourself, it presses it twice more, each after a gap between **Skip Gap Min** and **Max** (115-145 ms), while you keep looking at it; looking away cancels it. With **Block Wrong On Start** on in Simon Says, set **Max Start Clicks** to at least 3. Works in `/ga sim ss`. It pauses while Auto Mask is running.
-- **Auto i4** (F7, off by default, needs **i4 helper**): while you stand on the 4th device plate, turns the view to the aim spot of the current emerald (the yellow sphere of i4 helper) and right-clicks the held bow once the view is within **Aim Tolerance** degrees of the sphere's centre (aimed straight, no walking pitch limits), after a reaction delay between **Reaction Min** and **Max** (80-150 ms) and the bow's `Shot Cooldown` from its lore. A miss is shot again after the cooldown. A movement or jump key stops it until you let go. **Bow Only** (on) skips it unless you hold a bow. **Prefire** (on): while no target is lit, it aims at the orange sphere nearest the crosshair (the spots of the targets still to come) and shoots it, so the next emerald is hit as it lights up; a lit target always comes first. Works in `/ga sim i4`. It pauses while Auto Mask is running.
+- **Auto Simon Says** (F7, off by default; Simon Says does not need to be on, unreleased): presses the Simon Says buttons that Simon Says has solved, in order, and never a button that is not next. **Mode**: **Aim Assist** pulls the view part of the way to the next button inside **Pull FOV** (**Pull Strength**, **Pull Speed**) and never clicks; **Trigger Bot** (default) clicks when your crosshair is on the right button inside **Trigger FOV**; **Auto** turns the view to each button with the Rotation Engine and clicks it. Every click waits a delay drawn between **Click Delay Min** and **Max** (90-160 ms) and only within **Max Reach**. **Auto Start** (on): in Auto mode, while the device has not been started (no sequence and no start press seen), it turns to the start button and presses it. Auto aims straight at the button face (no walking pitch limits). **SS Skip** (off by default): after you press the start button yourself, it presses it twice more, each after a gap between **Skip Gap Min** and **Max** (115-145 ms), while you keep looking at it; looking away cancels it. With **Block Wrong On Start** on in Simon Says, set **Max Start Clicks** to at least 3. Works in `/ga sim ss`. It pauses while Auto Mask is running.
+- **Auto i4** (F7, off by default; i4 helper does not need to be on, unreleased): while you stand on the 4th device plate, turns the view to the aim spot of the current emerald (the yellow sphere of i4 helper) and right-clicks the held bow once the view is within **Aim Tolerance** degrees of the sphere's centre (aimed straight, no walking pitch limits), after a reaction delay between **Reaction Min** and **Max** (80-150 ms) and the bow's `Shot Cooldown` from its lore. A miss is shot again after the cooldown. A movement or jump key stops it until you let go. **Bow Only** (on) skips it unless you hold a bow. **Prefire** (on): while no target is lit, it aims at the orange sphere nearest the crosshair (the spots of the targets still to come) and shoots it, so the next emerald is hit as it lights up; a lit target always comes first. Works in `/ga sim i4`. It pauses while Auto Mask is running.
 - **Auto Mask** (F7, off by default): after a Bonzo's Mask or Spirit Mask proc in a dungeon, casts the first fishing rod in your hotbar once (**Cast Rod**, so an autopet rule on the rod can swap to Phoenix) and switches back, runs `/stats`, clicks the other mask (Spirit after Bonzo, Bonzo after Spirit) in the inventory part of that menu and closes the screen if it is still open. If the click picks the mask up instead of equipping it, it is put straight back. Each step waits a pause between **Step Delay Min** and **Max** (180-320 ms); it gives up after **Give Up After** seconds. While it runs, Auto Simon Says, Auto i4 and the Lever Aim Assist trigger neither turn the view nor click.
 - **Rare Drop Rat** (F7, off by default): a rat grows in the middle of the screen and shakes when Necron's Handle (also Shiny), the Implosion, Shadow Warp or Wither Shield scroll or the Fifth Master Star drops: from a drop chat line (`RARE DROP!` and similar) or when the item shows in a dungeon reward chest or a Croesus chest preview, once per item and chest. **Size**, **Grow Time**, **Hold Time**, **Fade Time** and **Shake** set the animation. It is drawn above an open chest screen, otherwise on the HUD. The image is `assets/geileraddons/textures/gui/rat.png` (128x128); without that file nothing is drawn. Try it with `/ga chat RARE DROP! Necron's Handle`.
 - **Auto Croesus** (F7, off by default): claims your Croesus chests. Set **Start/Stop Key**, open the Croesus menu and press the key. It opens each run with no chest opened, claims the most profitable chest (the same prices as **Croesus**), walks back with the menu's own **Go Back** arrow and moves through the pages with **Next Page**. It never closes the menu and never clicks the NPC. **Min Profit** skips runs whose best chest is worth less (they stay unclaimed). **Use Chest Keys** also opens the next best chest when its profit minus the Dungeon Chest Key price is at least **Key Min Profit**. **Use Kismet** rerolls Bedrock once per run when its profit is below **Kismet Below** (a run whose Kismet Feather is
@@ -1999,7 +2037,8 @@ Font import supports local `.ttf` and `.otf` files up to 20 MiB. Portable config
 selected layout but not user-imported font files. **Animations** adjusts first-person item position
 with X/Y/Z sliders, yaw/pitch/roll rotation sliders, actual item-size scale, and swing controls.
 **Particles** clears existing particles and suppresses new ones while enabled. **Third Person Camera**
-adjusts rear third-person distance, collision clipping, and whether your name appears. While enabled,
+adjusts rear third-person distance, collision clipping, and whether your name appears. **Crosshair In
+Third Person** (off) also draws the crosshair while you are in F5. While enabled,
 F5 cycles between rear third-person and first-person; front-facing view is unavailable. Its optional
 **Free Look** is off and unbound by default; once you pick a key it is held to look around temporarily, and
 releasing it restores the normal camera view.
@@ -2088,7 +2127,7 @@ legacy opaque metadata and has no potion or gameplay behavior; use `color`, `gra
 
 <br>
 
-**Unreleased.** Open **Cosmetics** with the wing button in the Click GUI's top bar (right of Theme); there is no
+**Unreleased.** Open **Cosmetics** with the top hat button in the Click GUI's top bar (right of Theme); there is no
 module card or on/off switch. The menu shows your player on the left and a card per cosmetic on the right, each
 with a live picture in your colors. Click a card to wear it or take it off (a tick marks what you wear); one per
 slot. The gear on a card opens that slot's settings: style, **Use Style Colors** or your own **Color** and
@@ -2113,7 +2152,15 @@ reopen the menu (until the game closes).
 - **Hat:** its own slot, so a hat can be worn together with ears or horns. Top Hat (still, bounces with steps), Royal
   Crown (gold ring, velvet cap, gems that glint in turn), Witch Hat (the bent tip lags behind head turns and
   walking), Propeller Beanie (the propeller spins faster when moving and much faster in the air), Flower Crown
-  (petals and leaves flutter; **Size** grows the flowers and leaves, the ring stays on the head) and Over-Ear Headphones (the cups pulse to a beat). Color is the main part (band,
+  (petals and leaves flutter; **Size** grows the flowers and leaves, the ring stays on the head), Over-Ear Headphones (the cups pulse to a beat)
+  and Pizza on a Stick: a headband with a metal clamp holds a fishing rod that arcs forward over your face, and a
+  pepperoni slice hangs from it on a string. The slice always hangs straight down, swings when you start, stop,
+  turn or jump, twists on its string, steams and drips cheese; the rod flexes. While worn your arms flail forward
+  at the slice (up toward it in the air), you lean toward it while walking, your head follows it while you stand,
+  and sweat drops fly off now and then. Arms that aim, block or swing keep their normal pose, and first person is
+  unchanged. Pizza on a Stick keeps its own colors and ignores Color and Second Color; **Size** grows the rod and
+  slice, **Motion Speed** 0 freezes it. The player Ich_liebe_Pizza1 wears it built in (shown like a hosted piece while Show Hosted
+  Cosmetics is on; a hosted profile for that player replaces it). Color is the main part (band,
   gold ring, petals, cups), Second Color the rest (brim, velvet, leaves, headband); gems, buckle, flower hearts and
   the propeller keep their own color. A worn helmet (any head item) hides the hat. The slot's **Motion Speed** 0
   freezes it.
@@ -2187,7 +2234,7 @@ Hosted format, for the owner: inside a player entry of the hosted player profile
 (`wings`, `head`, `halo`, `tail`, `aura`, `hat`, `face`, `back`, `pet`, `skirt`, `trail`, `cape`) to a piece:
 `style` (`angel`, `devil`, `demon_horns`, `cute_horns`, `ram_horns`, `cat_ears`, `unicorn_horn`, `bunny_ears`,
 `fox_ears`, `deer_antlers`, `top_hat`, `royal_crown`, `witch_hat`, `propeller_beanie`, `flower_crown`,
-`headphones`, `straight`, `curled`, `fluffy`, `glow`, `stink`, `storm_cloud`, `flame_ring`, `heart_aura`,
+`headphones`, `pizza_rod`, `straight`, `curled`, `fluffy`, `glow`, `stink`, `storm_cloud`, `flame_ring`, `heart_aura`,
 `music_notes`, `frost`, `cherry_blossom`; wings also `dragon`, `fairy`, `phoenix`, `mechanical`, `crystal`; tails
 also `dragon`, `fox`, `devil`; for `pet`: `baby_dragon`, `ghost`, `bee`, `slime_cube`, `axolotl`, `owl`; for
 `skirt`: `pleated`, `ruffled`, `long`, `tutu`, `kilt`, `maid`; for `trail`: `flame_footprints`, `flower_steps`,
@@ -2223,8 +2270,9 @@ extra dropdown; choose 12/24-hour time, show or hide seconds, and configure text
 **Performance HUD** (Miscellaneous → Display) is a movable panel with your ping, the server TPS, your FPS
 and memory use (used / maximum MB of the Java heap, with a percentage).
 Show Ping, Show TPS, Show FPS and Show Memory each switch one stat off; Style is a Click GUI themed panel (default) or
-plain text in a chosen color. Ping is a real round trip: the HUD sends a ping packet every 2 seconds and times the
-server's reply (the tab-list latency always reads 0 on Hypixel). Ping and TPS read `--` until the server has
+plain text in a chosen color. Ping is a real round trip: one ping packet every 2 seconds, timed to the server's reply
+(the tab-list latency always reads 0 on Hypixel). The measurement is shared: it runs while Show Ping, Dragon Stack
+Aimer's Account for Ping or Dojo Helper needs it, and all of them read the same value (unreleased). Ping and TPS read `--` until the server has
 answered (TPS is the same client-observed estimate as the TPS chat command, read from the server's time packets).
 **Lobby Sniper** lets you add multiple player names, enable or disable each entry, and choose a custom
 title. It matches names case-insensitively against the current lobby roster and alerts once per
@@ -2311,6 +2359,37 @@ background, hide when paused, and a switch per element. Position and scale come 
 
 Data: `config/geileraddons/spotify-token.json` (login, never logged) and `spotify-blocklist.json`.
 
+### Discord Chat (Miscellaneous)
+
+**Discord Chat** reads and writes the Discord server's channels inside the game. Open it with the **Discord** button
+in the top right of the chat screen (setting **Chat Button**) or `/ga discord`. Channels are on the left: every text
+and announcement channel a normal member can see, plus forums (marked `»`), grouped by category. Read-only channels
+(such as announcements) show messages but no input. A forum lists its posts, newest activity first; click one to read
+and reply, or **New Post** to start one (type the title, Enter, then the first message). Mentions show names
+(`@name`, `@role`, `#channel`, dates) and emoji show as images, Discord's custom emoji included. Messages refresh every **Refresh Seconds** (default 3) while the screen is open; scroll up
+for older ones. Click an image to open it in the browser.
+
+- **Sending:** type and press Enter. Your message shows in Discord under your Minecraft name with your skin face
+  (through a webhook named `GeilerAddons Bridge`, so Discord marks it `APP`). `@everyone`, role and user mentions are
+  sent as plain text and never ping.
+- **Emoji:** type Discord's shortcodes, such as `:v:` (✌️), `:joy:` or `:flag_de:`; they turn into emoji when sent.
+  Typing `:` and two letters opens suggestions (Up/Down, Tab or Enter picks one, Esc hides them). **Emoji** opens a
+  picker with search, the server's own emoji and Discord's categories. Skin tones work by name (`:thumbsup_tone3:`).
+- **Attachments:** Ctrl+V pastes a copied image (Snipping Tool, Print Screen) or a file copied in Explorer, **Shots** picks one of your latest
+  screenshots, **File** opens a file dialog, and files dropped on the window are attached. Up to 10 files and 10 MB
+  per message; click a file chip to remove it.
+- **Setup (server owner):** create an application and bot at discord.com/developers, turn on **Message Content
+  Intent** (without it other people's messages arrive empty), and invite the bot with only View Channels, Read Message
+  History, Send Messages, Attach Files and Manage Webhooks. Give the bot token to trusted players only.
+- **Setup (player):** open the screen, **Settings**, paste the token, **Save**, then **Test**. The Server ID defaults to
+  the GeilerAddons server.
+- **Risk:** anyone who has the token controls the bot and can post under any name. If it leaks, reset it in the
+  developer portal and hand out the new one.
+
+Data: `config/geileraddons/discord-token.json` (token and server ID; never logged, not part of config profiles or
+exports). Emoji images are Twemoji (CC-BY 4.0), loaded from jsDelivr; the shortcode table (`geileraddons/discord-emoji.json`,
+5,940 names) comes from the MIT-licensed discord_emoji project, licence in `geileraddons/discord-emoji.LICENSE.txt`. Not verified in a live client yet.
+
 ### Bazaar Buy Presets and the lucky wheel
 
 Neither has been verified in a live client yet.
@@ -2376,7 +2455,8 @@ Clicking the column runs `/stats`.
 
 1. Stand where you want to practice, face where the wall should be and run `/ga sim setpos`. The spot is saved per
    singleplayer world, and one for your island.
-2. Run `/ga sim ss [ping]` or `/ga sim i4 [ping]`. Ping is 0 to 1000 ms.
+2. Run `/ga sim ss [ping]` or `/ga sim i4 [ping]`. Ping is 0 to 1000 ms. Without a number the sim uses
+   **Artificial Ping (ms)** (0 to 300, default 0), which delays every click result in both sims.
 3. `/ga sim stop` ends it. Finishing, leaving the area, changing world, disconnecting, turning the module off or
    standing on a sim block also ends it and removes the blocks.
 
@@ -2394,6 +2474,13 @@ blocks. Mods on Hypixel are used at your own risk, and this island mode has not 
   out that leave one tick later from half a block lower. **Shoot Three Arrows Like A Terminator** (on) and **Shot
   Cooldown (Ticks)** (5 with Terror armor, 7 without). The next target lights on a 10 tick grid and leaving the plate
   resets the run.
+- **i4 Boss** (both on): **Goldor Death Tick** shows the 3 second Goldor death tick on the Tick Timers Goldor HUD
+  (needs Tick Timers and its Goldor Hud on). **Mask Proc Alert** makes the first three death ticks proc Bonzo, Spirit
+  and Phoenix through Invincibility Timers (its sound and alert, never its party message, and never Auto Mask). You
+  never take damage or die.
+- **Auto Restart** (off): after a finished run, and after a wrong Simon Says button, the sim restarts by itself. Every
+  start then waits for a 3, 2, 1 countdown on screen. The sim blocks already stand during the countdown, so you can
+  line up your camera; clicks do nothing until Go. `/ga sim stop` cancels it.
 
 Times are shown after each run and personal bests are saved in `config/geileraddons/device-sim-personal-bests.json`.
 Turn on **i4 helper** or **Simon Says** to use that solver inside its simulator. The Simon Says solver sends no party
@@ -2414,19 +2501,36 @@ before. The block outline (selection box) shows the enlarged hitbox, so you see 
 the profile id inside its texture when Hypixel sends the head without one.
 
 **Map Auto Split** (Dungeons) needs **Dungeon Map**. It dims the rooms other classes do, so the map shows your job in a
-run without duplicate classes. Mage, Archer and Healer rush blood together; Mage also takes the first room outside
-blood. Archer and Healer then clear the rooms closer to blood, Berserk and Tank the rooms closer to the entrance.
-Each pair splits its side into two connected parts with about the same number of secrets. The split uses only the
-map, so every player sees the same one, and two players of one class see the same rooms. Rooms you share (blood for
-Mage, Archer and Healer) get a border in each class colour (**Shared Room Borders**). **Dim Other Rooms** sets how
+run without duplicate classes. Mage, Archer and Healer rush blood together; Mage takes the first room outside blood
+and then stays in blood (both are shown for Mage only). Berserk and Tank clear from the entrance; Archer and Healer
+leap to the free parts of the map (Archer to the part farthest from the entrance, Healer to the part farthest from
+both). Work is counted in seconds: 2 per secret, 3 per room cell for the mobs, plus 0.6 times the
+puzzle's solve time (Ice Fill 20, Teleport Maze 10, Creeper Beams 15, Tic Tac Toe 10, Water Board 25, Boulder 20,
+Three Weirdos 5, Higher or Lower Blaze 20, Quiz 30, Ice Path 15, Bomb Defuse 20, other puzzles 15), 5 for a trap and
+3 for a miniboss; a room not identified yet counts 2 secrets per cell. Archer and Healer also count 15 seconds of
+blood rush. The map's doors link rooms (rooms that only share a wall are not linked). Each class grows an area from
+its start, then rooms move between classes until all four clearers have about the same time. A class's rooms
+always stay in one area: each of its rooms is next door to another of its rooms or at most one room away (the
+entrance, blood and Mage room join areas, since everyone walks through them). A group reached through one other
+room counts 21 seconds and each grid cell of spread 10 seconds, so compact areas come before perfectly even work. Berserk and Tank then share the
+heaviest pair of rooms where their areas meet (each counts half). On uneven maps one class can end up with
+clearly more work than another. Every grid cell no known room covers counts
+as a typical room nobody has seen yet, so the split leaves room for it. A room no known door leads to yet is
+nobody's job until one does. Once blood is on the map, no unseen cells are left and every clearer has
+rooms, the split is kept for the run instead of redrawing as rooms change. The split uses only the
+map, so every player sees the same one, and two players of one class see the same rooms. Rooms you share (where Berserk's and
+Tank's areas meet) get one outline around the whole room per class colour (**Shared Room Borders**). **Dim Other Rooms** sets how
 dark the other rooms get; a room darkens as one piece, the gaps between its cells included. **Hide Other Rooms** (off
-by default) leaves the other classes' rooms off the map entirely: no cells, doors or room text. Rooms not on your map yet are not in the split; until blood is on the map the known room
-farthest from the entrance stands in for it, so the split works on a partly loaded or legal map and moves toward blood
-as rooms appear. **Reveal Unopened Rooms** gives the full split from the start. Your class comes from the party data
+by default) leaves the other classes' rooms off the map entirely: no cells, doors (also none pointing into them),
+question marks or room text. **Class Borders** (off by default) draws one outline per class around the rooms that
+class does, in the class colour, so the whole split is visible at once; shared rooms get the stacked per-class border.
+With Class Borders on, other rooms are not dimmed, so puzzle, trap and fairy colours stay readable. Rooms found in loaded chunks count even when the map does not show them. Until blood is on the map, the unseen
+cell farthest from the entrance is taken as blood (the dungeon size comes from the floor), so the split works on a
+partly loaded or legal map. **Reveal Unopened Rooms** gives the full split from the start. Your class comes from the party data
 or, solo, from the tab list.
 
-**Hunting Methods** (Hunting) has its own screen, opened with the shard button in the Click GUI top bar (right of
-Cosmetics), `/ga hunt`, `/ga hunt <fortune>` (sets Hunting Fortune first) or **Open Hunting Methods**. Every huntable
+**Hunting Methods** (Hunting) has its own screen, opened with `/ga hunting` (or `/ga hunt`), `/ga hunting <fortune>`
+(sets Hunting Fortune first) or **Open Hunting Methods**; it has no Click GUI toolbar button. Every huntable
 shard is a row with its item icon: coins per hour after bazaar tax, lost per hour against the best one, sell offer,
 insta-sell, 3-day and 7-day averages, kills per hour and shards per kill. Click a column header to sort (again to flip),
 type in the search box to filter by shard, mob or place, set **Hunting Fortune** (100 fortune doubles the shards) and
@@ -2544,6 +2648,48 @@ in the name. Items in these screens, Party Finder, Hunting Methods, Profile View
 the item picker show the **Item Rarity Backgrounds** square when that module is on. Every control clicks the real menu slot (right
 click works where Hypixel uses it), hovering shows the real tooltip, and **Vanilla** shows the normal menu until it
 closes.
+
+### Mod-ideas batch 4 (screenshot copy, cata in Profile Viewer, attribute costs, hunting profit, clickers)
+
+All modules here are off by default and have not been checked in a live client yet.
+
+**Screenshot Copy** (Miscellaneous): every screenshot (F2) is also put on the clipboard as an image, so Ctrl+V pastes
+it into Discord or a browser. A chat line says whether it worked. Minecraft runs Java's desktop toolkit headless, so on
+Windows the copy runs a short hidden PowerShell call; elsewhere it needs a non-headless toolkit.
+
+**Profile Viewer, Dungeons page**: a **Cata target level** box sits at the top right. Type a level from 1 to 99 and
+press Enter to see the `/ga cata` answer (XP needed, S+ runs per floor, boosts applied, missing and unknown) over the
+floor table, built from the profile already loaded. Only the mayor bonus is read once per screen; clear the box to
+hide the card.
+
+**Attribute Menu Helper** (Hunting): in the Attribute Menu, each attribute's tooltip shows the shards and coins to the
+next level (or to unlock) and to max. The shards left for the next level come from the item's "Syphon N shards" line;
+later levels use the NEU levelling table. A panel left of the menu lists the cheapest attributes on the open page to
+level up, to max and to unlock (**Rows Per List**, default 3). Coins use the instant-buy price (the lowest sell offer),
+or buy orders when nobody sells. Shard prices refresh every two minutes while the module is on, so the numbers show
+as soon as the menu opens.
+
+**Hunting Profit Tracker** (Hunting): a movable panel that counts the shards you get from every hunting method:
+captures, nets and black holes ("You caught..."), fishing ("GOOD CATCH!"), loot share and charms. It shows hunting time,
+shard count, mob count, total coins after bazaar tax, shards per hour, mobs per hour, coins per hour and the best shards
+(**Shard Rows**). A mob is each catch, capture or charm line; loot share adds shards but not a mob, since someone else
+caught it. **Price** picks insta-sell or sell offer; a left click on the panel (with chat open) switches it, and the
+header shows the mode. After **Pause After (s)** (default 30) without a shard the clock stops and the panel hides;
+the totals stay, and the next shard brings the panel back and restarts the clock. Fusion results and "sent to your Hunting Box" lines are
+not counted. `/ga huntprofit reset` starts a new session. **Hide Until First Shard** keeps the panel hidden until a
+shard arrives.
+
+**Auto Clicker** (Miscellaneous, Player): while **Hold Key** is down, clicks **Left Click**, **Right Click** or a
+**Custom Key** at a random rate between **Min CPS** and **Max CPS** (default 9 to 12). Each gap varies by about 12% and
+now and then a short pause is added, so the clicks never keep a fixed beat. It never clicks with a screen open.
+
+**Trigger Bot** (Miscellaneous, Player): left clicks while the crosshair is on a living, visible mob, after a reaction
+delay between **Reaction Min** and **Reaction Max** (default 120 to 220 ms), at the same random CPS model (default 8
+to 11). Real players, yourself and armor stands are never targets. Skyblock creatures are player entities without an
+account behind them, so they count as mobs. With a **Hold Key** set it only works while that key is down; **Wait For
+Attack Cooldown** waits for a full swing.
+
+Hypixel's rules forbid automated clicking; Auto Clicker and Trigger Bot can get an account punished.
 
 ## Macros workspace
 

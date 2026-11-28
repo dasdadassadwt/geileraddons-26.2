@@ -397,11 +397,12 @@
         { "id": "noCameraClip", "type": "toggle", "name": "No Camera Clip", "default": false },
         { "id": "cameraDistance", "type": "slider", "name": "Camera Distance", "min": 0.1, "max": 16.0, "default": 4.0 },
         { "id": "showOwnPlayerName", "type": "toggle", "name": "Show Your Name", "default": false },
+        { "id": "crosshairInThirdPerson", "type": "toggle", "name": "Crosshair In Third Person", "label": "Show The Crosshair In F5", "default": false },
         { "id": "freeLookEnabled", "type": "toggle", "name": "Free Look Enabled", "label": "Enable Free Look", "default": false },
         { "id": "freeLookKeybind", "type": "text", "name": "Free Look Keybind", "default": "key.keyboard.unknown", "maxLength": 48, "keybind": true }
       ],
       "groups": [
-        { "name": "Camera", "settings": ["frontFacing", "noCameraClip", "cameraDistance", "showOwnPlayerName"] },
+        { "name": "Camera", "settings": ["frontFacing", "noCameraClip", "cameraDistance", "showOwnPlayerName", "crosshairInThirdPerson"] },
         { "name": "Free Look", "settings": ["freeLookEnabled", "freeLookKeybind"] }
       ]
     },
@@ -942,6 +943,16 @@
         {"id": "holdMs", "type": "slider", "name": "Hold Time", "min": 0, "max": 5000, "default": 1500, "integer": true},
         {"id": "fadeMs", "type": "slider", "name": "Fade Time", "min": 100, "max": 2000, "default": 400, "integer": true},
         {"id": "shake", "type": "slider", "name": "Shake", "min": 0, "max": 20, "default": 6}
+      ]
+    },
+    "Rare Drop Effect": {
+      "settings": [
+        {"id": "drops", "type": "text", "name": "Drops", "label": "Drops (comma separated)", "default": "Judgement Core, Necron's Handle, Implosion, Shadow Warp, Wither Shield", "maxLength": 300},
+        {"id": "size", "type": "slider", "name": "Size", "min": 1, "max": 8, "default": 3},
+        {"id": "growMs", "type": "slider", "name": "Grow Time", "min": 100, "max": 3000, "default": 600, "integer": true},
+        {"id": "holdMs", "type": "slider", "name": "Hold Time", "min": 0, "max": 5000, "default": 2000, "integer": true},
+        {"id": "fadeMs", "type": "slider", "name": "Fade Time", "min": 100, "max": 2000, "default": 400, "integer": true},
+        {"id": "spinMs", "type": "slider", "name": "Spin Time", "label": "One Turn (ms)", "min": 300, "max": 4000, "default": 1200, "integer": true}
       ]
     },
     "Auto Croesus": {

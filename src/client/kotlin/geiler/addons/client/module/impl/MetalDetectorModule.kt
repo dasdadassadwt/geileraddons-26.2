@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.WorldTracer
 import geiler.addons.client.location.Island
 import geiler.addons.client.mining.MetalDetectorRules
 import geiler.addons.client.mining.MiningContext
@@ -225,7 +226,6 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
         val client = Minecraft.getInstance()
         val camera = client.gameRenderer.mainCamera()
         val cam = camera.position()
-        val forward = camera.forwardVector()
         val buffer = WorldRenderBuffer.current()
         val pose = context.poseStack()
         for (spot in predicted) {
@@ -237,10 +237,7 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
                 pose, buffer, spot.x + 0.35 - cam.x, spot.y + 1.0 - cam.y, spot.z + 0.35 - cam.z, 0.3, 60.0, 0.3,
                 0x30FF5555, 0xFFFF5555.toInt(), 1.5f,
             )
-            EspRenderer.renderLine(
-                pose, buffer, forward.x() * 0.5, forward.y() * 0.5, forward.z() * 0.5,
-                spot.x + 0.5 - cam.x, spot.y + 0.5 - cam.y, spot.z + 0.5 - cam.z, 0xFFFFFFFF.toInt(), LINE_WIDTH,
-            )
+            WorldTracer.draw(pose, buffer, Vec3(spot.x + 0.5, spot.y + 0.5, spot.z + 0.5), 0xFFFFFFFF.toInt(), LINE_WIDTH)
         }
         GeilerAddonsRenderTypes.endBatches(buffer)
     }

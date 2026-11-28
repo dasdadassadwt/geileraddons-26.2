@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.dungeon.helpers.ServerTickClock
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.f7.SpiritBearState
 import geiler.addons.client.hud.HudElement
@@ -39,7 +40,7 @@ class SpiritBearModule private constructor() : Module(
 
     private fun master(): Boolean = DungeonContextTracker.currentFloor()?.master() == true
 
-    private fun serverTicks(): Long = DungeonAssistModule.INSTANCE.serverTicks()
+    private fun serverTicks(): Long = ServerTickClock.count()
 
     /** Called for every client block change (`LevelChunk.setBlockState`). */
     fun onBlockChange(pos: BlockPos, old: BlockState, state: BlockState) {

@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.WorldTracer
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.entity.ClientEntitySnapshot
@@ -30,7 +31,6 @@ import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
-import org.joml.Vector3fc
 import java.util.ArrayList
 import java.util.Collections
 import java.util.HashSet
@@ -277,7 +277,6 @@ class PestHighlighterModule private constructor(settings: Settings) : Module(
         val cameraPosition = camera.position()
         val poseStack: PoseStack = context.poseStack()
         val bufferSource: WorldRenderBuffer.BufferSource = WorldRenderBuffer.current()
-        val forward: Vector3fc = camera.forwardVector()
         val depth = depthCheck.value()
         val partialTick = minecraft.getDeltaTracker().getGameTimeDeltaPartialTick(true)
         val elapsedTicks: Double =
@@ -297,7 +296,7 @@ class PestHighlighterModule private constructor(settings: Settings) : Module(
                 continue
             }
             targets++
-            val bounds: AABB = entity.boundingBox
+            val bounds: AABB = ProjectedLabelRenderer.entityBox(entity)
             val center: Vec3 = bounds.getCenter()
 
             if ((worldLayers and PestHighlighterBehavior.BOX_LAYER) != 0) {
@@ -344,13 +343,7 @@ class PestHighlighterModule private constructor(settings: Settings) : Module(
                     targetY = target.y
                     targetZ = target.z
                 }
-                EspRenderer.renderLine(
-                    poseStack, bufferSource,
-                    forward.x() * TRACER_START_DISTANCE, forward.y() * TRACER_START_DISTANCE,
-                    forward.z() * TRACER_START_DISTANCE,
-                    targetX - cameraPosition.x, targetY - cameraPosition.y, targetZ - cameraPosition.z,
-                    tracerColor.argb(), tracerWidth.value(), depth,
-                )
+                WorldTracer.draw(poseStack, bufferSource, Vec3(targetX, targetY, targetZ), tracerColor.argb(), tracerWidth.value(), depth)
                 tracerCalls++
                 drew = true
             }
@@ -563,7 +556,6 @@ class PestHighlighterModule private constructor(settings: Settings) : Module(
         val INSTANCE = PestHighlighterModule(Settings())
 
         /** Beyond this distance a pest is not useful to the player, whatever the view distance is. */
-        private const val TRACER_START_DISTANCE = 1.0
         private const val RING_ENDPOINT_PADDING = 0.05
         private const val LABEL_HEIGHT = 0.4
         private const val DIAGNOSTIC_MIN_INTERVAL_TICKS = 20L

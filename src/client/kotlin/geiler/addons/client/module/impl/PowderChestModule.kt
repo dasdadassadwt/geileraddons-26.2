@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.WorldTracer
 import geiler.addons.client.location.Island
 import geiler.addons.client.mining.MiningContext
 import geiler.addons.client.mining.PowderChestTracker
@@ -156,10 +157,10 @@ class PowderChestModule private constructor(private val settings: Settings) : Mi
             }
         }
         if (settings.connect.value()) {
-            val forward = camera.forwardVector()
-            var fromX = forward.x() * LINE_START
-            var fromY = forward.y() * LINE_START
-            var fromZ = forward.z() * LINE_START
+            val start = WorldTracer.startWorld()
+            var fromX = start.x - cam.x
+            var fromY = start.y - cam.y
+            var fromZ = start.z - cam.z
             for (chest in chests) {
                 val toX = chest.x + 0.5 - cam.x
                 val toY = chest.y + 0.5 - cam.y
@@ -238,7 +239,6 @@ class PowderChestModule private constructor(private val settings: Settings) : Mi
     companion object {
         private const val FILL_ALPHA = 0x40000000
         private const val LINE_WIDTH = 3.0f
-        private const val LINE_START = 0.5
 
         @JvmField
         val INSTANCE = PowderChestModule(Settings())

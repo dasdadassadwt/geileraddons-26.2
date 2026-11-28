@@ -107,7 +107,7 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleSetTime", at = @At("TAIL"))
 	private void geileraddons$recordServerTpsSample(ClientboundSetTimePacket packet, CallbackInfo ci) {
 		ChatTpsTracker.record(packet.gameTime(), System.nanoTime());
-		DungeonAssistModule.INSTANCE.onServerGameTime(packet.gameTime());
+		geiler.addons.client.dungeon.helpers.ServerTickClock.onGameTime(packet.gameTime());
 	}
 
 	@Inject(method = "handleLogin", at = @At("TAIL"))
@@ -277,7 +277,7 @@ public abstract class ClientPacketListenerMixin {
 		Minecraft client = Minecraft.getInstance();
 		if (client.isSameThread() && client.level != null)
 			DungeonDoorBlockOverlayController.onServerBlockState(client.level, packet.getPos(), packet.getBlockState());
-		geiler.addons.client.GeilerAddonsClient.onLividMarkerBlockUpdate(packet.getPos(), packet.getBlockState());
+		geiler.addons.client.dungeon.helpers.DungeonLividHighlight.onMarkerBlockUpdate(packet.getPos(), packet.getBlockState());
 		I4HelperModule.INSTANCE.onBlockChange(packet.getPos(), packet.getBlockState());
 		TikiHelperModule.INSTANCE.onBlockChange(packet.getPos(), packet.getBlockState());
 		DungeonDoorTracker.onBlockChange(packet.getPos());
@@ -312,7 +312,7 @@ public abstract class ClientPacketListenerMixin {
 			changes.add(new BlockChange(pos.immutable(), oldState, state));
 		});
 		for (BlockChange change : changes) {
-			geiler.addons.client.GeilerAddonsClient.onLividMarkerBlockUpdate(change.position(), change.state());
+			geiler.addons.client.dungeon.helpers.DungeonLividHighlight.onMarkerBlockUpdate(change.position(), change.state());
 			I4HelperModule.INSTANCE.onBlockChange(change.position(), change.state());
 			TikiHelperModule.INSTANCE.onBlockChange(change.position(), change.state());
 			DungeonDoorTracker.onBlockChange(change.position());
@@ -344,10 +344,9 @@ public abstract class ClientPacketListenerMixin {
 		DungeonDoorBlockOverlayController.onChunkUnloaded(client.level, pos.x(), pos.z());
 	}
 
-	/** Round-trip samples for the dragon stack aimer; the response echoes the nanosecond time we sent. */
+	/** Round-trip samples for the shared ping tracker; the response echoes the nanosecond time we sent. */
 	@Inject(method = "handlePongResponse", at = @At("HEAD"))
 	private void geileraddons$onPongResponse(net.minecraft.network.protocol.ping.ClientboundPongResponsePacket packet, CallbackInfo ci) {
-		geiler.addons.client.module.impl.DragonStackAimerModule.INSTANCE.onPong(packet.time());
 		geiler.addons.client.performance.PingTracker.onPong(packet.time(), System.nanoTime());
 	}
 

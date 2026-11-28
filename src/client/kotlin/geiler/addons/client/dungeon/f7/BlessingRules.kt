@@ -1,5 +1,7 @@
 package geiler.addons.client.dungeon.f7
 
+import geiler.addons.client.utility.RomanNumerals
+
 /** Reads the dungeon blessings Hypixel lists in the tab-list footer, after Odin's Blessing Display. */
 object BlessingRules {
     enum class Blessing(@JvmField val label: String, @JvmField val code: String) {
@@ -14,16 +16,7 @@ object BlessingRules {
     private val BLESSING = Regex("Blessing of (Power|Time|Stone|Life|Wisdom) ([IVXLCDM]+)")
 
     @JvmStatic
-    fun roman(text: String): Int {
-        if (text.isEmpty() || !text.all { it in "IVXLCDM" }) return 0
-        fun value(c: Char) = when (c) { 'I' -> 1; 'V' -> 5; 'X' -> 10; 'L' -> 50; 'C' -> 100; 'D' -> 500; else -> 1000 }
-        var total = 0
-        for (i in text.indices) {
-            val v = value(text[i])
-            total += if (i + 1 < text.length && v < value(text[i + 1])) -v else v
-        }
-        return total
-    }
+    fun roman(text: String): Int = RomanNumerals.parse(text) ?: 0
 
     /** Blessing levels found in [footer]; colour codes are ignored. */
     @JvmStatic

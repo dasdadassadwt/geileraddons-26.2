@@ -1,5 +1,7 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.hud.TitleAlertStack
+import geiler.addons.client.dungeon.helpers.ServerTickClock
 import com.mojang.authlib.properties.Property
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.config.GeilerAddonsLog
@@ -209,8 +211,7 @@ class DungeonBloodCampModule private constructor() : Module(
             if (DungeonContextTracker.isMobEspPhase() && movePrediction.value() && killTitle.value()) {
                 val gui = client.gui
                 if (gui != null) {
-                    gui.hud.setTimes(0, 40, 0)
-                    gui.hud.setTitle(Component.literal("Kill Mobs"))
+                    TitleAlertStack.show(Component.literal("Kill Mobs"), stayTicks = 40)
                     detail("move-title result=submitted,scheduledTick=$scheduled")
                 } else {
                     detail("move-title result=suppressed,reason=gui-unavailable")
@@ -782,7 +783,7 @@ class DungeonBloodCampModule private constructor() : Module(
 
     /** Blood Camp timings follow server ticks (Odin counts them too) so server lag does not skew predictions. */
     private fun trackerTimeNanos(): Long {
-        val server = DungeonAssistModule.INSTANCE.serverTicks()
+        val server = ServerTickClock.count()
         return Math.max(0L, if (server > 0L) server else clientTick) * 50_000_000L
     }
 

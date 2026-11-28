@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl;
 
+import geiler.addons.client.render.TracerGeometry;
 import geiler.addons.client.gui.BlockPickerScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
@@ -108,7 +109,7 @@ public final class BlockEspChecks {
 			"combined yaw and pitch use a normalized camera-relative start and exact cluster target");
 		checkTracerRay(camera, new Vector3f(0.37f, -0.21f, 0.89f), new Vec3(-22.5, 91.0, 44.5), 0.75,
 			"non-axis-aligned tracer start preserves the original float-vector normalization");
-		BlockEspTracerGeometry.Endpoints noDirection = BlockEspTracerGeometry.endpoints(camera,
+		TracerGeometry.Endpoints noDirection = TracerGeometry.endpoints(camera,
 			new Vector3f(), new Vec3(15, 70, -4), 0.5);
 		check(noDirection.start().equals(Vec3.ZERO)
 			&& noDirection.end().equals(new Vec3(15, 70, -4).subtract(camera)),
@@ -293,8 +294,8 @@ public final class BlockEspChecks {
 				"cluster entrypoint remains a public static List-returning method");
 			check(java.lang.reflect.Modifier.isPublic(constructor.getModifiers()),
 				"cluster result retains its public List/Vec3 constructor");
-			var endpointComponents = BlockEspTracerGeometry.Endpoints.class.getRecordComponents();
-			check(BlockEspTracerGeometry.Endpoints.class.isRecord() && endpointComponents != null
+			var endpointComponents = TracerGeometry.Endpoints.class.getRecordComponents();
+			check(TracerGeometry.Endpoints.class.isRecord() && endpointComponents != null
 				&& endpointComponents.length == 2 && endpointComponents[0].getName().equals("start")
 				&& endpointComponents[0].getType() == Vec3.class && endpointComponents[1].getName().equals("end")
 				&& endpointComponents[1].getType() == Vec3.class,
@@ -355,7 +356,7 @@ public final class BlockEspChecks {
 
 	private static void checkTracerRay(Vec3 camera, Vector3f direction, Vec3 target,
 		double distance, String message) {
-		BlockEspTracerGeometry.Endpoints endpoints = BlockEspTracerGeometry.endpoints(camera, direction, target, distance);
+		TracerGeometry.Endpoints endpoints = TracerGeometry.endpoints(camera, direction, target, distance);
 		float lengthSquared = direction.x() * direction.x() + direction.y() * direction.y()
 			+ direction.z() * direction.z();
 		double length = Math.sqrt(lengthSquared);

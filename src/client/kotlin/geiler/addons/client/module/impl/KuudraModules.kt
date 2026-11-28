@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.hud.HudElement
 import geiler.addons.client.kuudra.KuudraData
 import geiler.addons.client.kuudra.KuudraPhase
@@ -92,7 +93,7 @@ class KuudraInfoModule private constructor() : Module(
         val camera = Minecraft.getInstance().gameRenderer.mainCamera()
         val camPos = camera.position()
         val buffers = WorldRenderBuffer.current()
-        val box = boss.boundingBox
+        val box = ProjectedLabelRenderer.entityBox(boss)
         if (highlight.value()) {
             EspRenderer.renderBox(
                 context.poseStack(), buffers, box.minX - camPos.x, box.minY - camPos.y, box.minZ - camPos.z,
@@ -102,7 +103,7 @@ class KuudraInfoModule private constructor() : Module(
         if (showHealth.value()) {
             val raw = Math.round(boss.health)
             EspRenderer.renderLabel(
-                context.poseStack(), buffers, camera.rotation(), boss.x - camPos.x, box.maxY + 0.8 - camPos.y, boss.z - camPos.z,
+                context.poseStack(), buffers, camera.rotation(), box.center.x - camPos.x, box.maxY + 0.8 - camPos.y, box.center.z - camPos.z,
                 stripColor(KuudraRules.healthText(boss.health, KuudraState.tier, scaled.value())), healthArgb(raw), size.value(), LABEL_LINE_WIDTH,
             )
         }

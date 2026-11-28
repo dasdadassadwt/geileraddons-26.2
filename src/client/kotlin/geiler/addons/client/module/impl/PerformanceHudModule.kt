@@ -12,7 +12,6 @@ import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.performance.PerformanceHudRules
 import geiler.addons.client.performance.PingTracker
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
-import net.minecraft.network.protocol.ping.ServerboundPingRequestPacket
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -92,8 +91,7 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
     private fun tick() {
         if (!isEnabled()) return
         val connection = Minecraft.getInstance().connection
-        if (showPing.value() && connection != null && PingTracker.shouldSend(System.nanoTime())) {
-            connection.send(ServerboundPingRequestPacket(System.nanoTime()))
+        if (showPing.value() && PingTracker.request(connection, System.nanoTime())) {
             if (pingRequestsSinceStatus < MAX_DIAGNOSTIC_COUNT) pingRequestsSinceStatus++
         }
         diagnostics.advance()

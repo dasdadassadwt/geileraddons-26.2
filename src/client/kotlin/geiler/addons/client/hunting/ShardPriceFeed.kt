@@ -109,11 +109,16 @@ object ShardPriceFeed {
     private val critterIds: Set<String> = CritterSpecies.all().map { it.bazaarId() }.toSet()
     @Volatile private var wanted: Set<String> = critterIds
 
-    /** Hunting Methods asks for its shards too; ids must look like bazaar shard products. Bounded to 400. */
+    /**
+     * Hunting Methods and the Attribute Menu helper ask for their shards too; ids must look like bazaar shard products.
+     * Requests add up (one caller never drops another's ids), bounded to 400 extra ids. True when the set grew.
+     */
     @JvmStatic
-    fun extraWanted(ids: Collection<String>) {
+    fun extraWanted(ids: Collection<String>): Boolean {
         val extra = ids.asSequence().filter { it.matches(SHARD_ID) }.take(400).toSet()
-        if (!critterIds.containsAll(extra) && !wanted.containsAll(extra)) wanted = critterIds + extra
+        if (wanted.containsAll(extra)) return false
+        wanted = critterIds + ((wanted - critterIds) + extra).take(400)
+        return true
     }
 
     private val SHARD_ID = Regex("SHARD_[A-Z0-9_]{1,40}")

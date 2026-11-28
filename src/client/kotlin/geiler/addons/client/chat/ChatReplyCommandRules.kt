@@ -14,7 +14,6 @@ object ChatReplyCommandRules {
     enum class Command {
         HELP,
         COORDS,
-        ODIN_LINK,
         COIN_FLIP,
         EIGHT_BALL,
         DICE,
@@ -209,9 +208,6 @@ object ChatReplyCommandRules {
         }
         if (name == "coords" || name == "co") {
             return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.COORDS)
-        }
-        if (name == "odin" || name == "od") {
-            return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.ODIN_LINK)
         }
         if (name == "cf") {
             return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.COIN_FLIP)
@@ -640,7 +636,6 @@ object ChatReplyCommandRules {
                 listOf(
                     safePrefix + "help/" + safePrefix + "h",
                     safePrefix + "coords/" + safePrefix + "co",
-                    safePrefix + "odin/" + safePrefix + "od",
                     safePrefix + "cf",
                     safePrefix + "8ball",
                     safePrefix + "dice",

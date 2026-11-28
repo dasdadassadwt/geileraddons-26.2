@@ -77,6 +77,11 @@ class ProfileViewerModule private constructor(
         diagnostics.event("NETWORTH total=${total.toLong()} museum=$museum ms=$millis " + categories.entries.joinToString(" ") { "${it.key.replace(' ', '_')}=${it.value}" })
     }
 
+    /** A Dungeons-page cata answer: the target level and whether the mayor bonus was readable; no names. */
+    fun onCata(target: Int, mayorKnown: Boolean) {
+        diagnostics.event("CATA target=$target mayorKnown=$mayorKnown")
+    }
+
     fun onBackend(text: String) {
         diagnostics.event(text)
     }

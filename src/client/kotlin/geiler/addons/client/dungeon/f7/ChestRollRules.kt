@@ -1,5 +1,6 @@
 package geiler.addons.client.dungeon.f7
 
+import geiler.addons.client.utility.RomanNumerals
 import com.google.gson.JsonParser
 import java.util.Random
 
@@ -56,15 +57,7 @@ object ChestRollRules {
     @JvmStatic
     fun pickFloor(dungeonFloor: String?, croesusFloor: String?): String? = dungeonFloor ?: croesusFloor
 
-    private fun roman(text: String): Int {
-        val values = mapOf('I' to 1, 'V' to 5, 'X' to 10)
-        var total = 0
-        for ((i, c) in text.withIndex()) {
-            val v = values.getValue(c)
-            total += if (i + 1 < text.length && v < values.getValue(text[i + 1])) -v else v
-        }
-        return total
-    }
+    private fun roman(text: String): Int = RomanNumerals.parse(text) ?: 0
 
     @JvmStatic
     fun rarityIndex(name: String): Int = RARITIES.indexOf(name.uppercase()).coerceAtLeast(0)

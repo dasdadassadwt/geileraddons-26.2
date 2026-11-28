@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.DurationText
 import geiler.addons.client.dungeon.ClientJsonFile
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.hud.HudElement
@@ -426,9 +427,6 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
             (if (durationMs > 0) "${clock(progressMs)} / ${clock(durationMs)}" else clock(progressMs)) + if (!playing) "  paused" else ""
 
         @JvmStatic
-        fun clock(ms: Long): String {
-            val seconds = (ms / 1000).coerceAtLeast(0)
-            return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60)
-        }
+        fun clock(ms: Long): String = DurationText.clock(ms / 1000)
     }
 }

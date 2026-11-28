@@ -1,5 +1,6 @@
 package geiler.addons.client.hud
 
+import net.minecraft.network.chat.Component
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.location.Island
 import geiler.addons.client.module.Module
@@ -22,7 +23,10 @@ class TextLinesPanel(
     private val sample: List<HudLine>,
     private val islands: Set<Island> = emptySet(),
     private val background: Boolean = true,
+    /** Offered a click on the panel (chat open); returns true when the click was used. Null: the panel takes no clicks. */
+    private val onClick: ((button: Int) -> Boolean)? = null,
 ) : HudElement {
+    override fun mouseClicked(localX: Double, localY: Double, button: Int): Boolean = onClick?.invoke(button) ?: false
     override fun id(): String = panelId
     override fun displayName(): String = title
     override fun module(): Module = owner
@@ -50,6 +54,63 @@ class TextLinesPanel(
         for (line in lines) {
             graphics.text(font, line.text, x + pad(), row, line.argb)
             row += font.lineHeight + 1
+        }
+    }
+
+    companion object {
+        /**
+         * The tracker panel look shared by modules that draw their own [HudElement]: optional rounded background, a
+         * dimmed header line, then primary text. [width] and [height] are the panel size the module reports.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun drawHeaderLines(
+            graphics: GuiGraphicsExtractor,
+            font: Font,
+            x: Int,
+            y: Int,
+            lines: Array<String>,
+            background: Boolean,
+            width: Int,
+            height: Int,
+            padX: Int = 5,
+            padY: Int = 4,
+        ) {
+            if (background) GuiTheme.roundedRect(graphics, x, y, width, height, 3, GuiTheme.PANEL_TOP)
+            var row = y + padY
+            for (i in lines.indices) {
+                // The header is dimmed so the numbers under it are what the eye lands on first.
+                graphics.text(font, lines[i], x + padX, row, if (i == 0) GuiTheme.TEXT_SECONDARY else GuiTheme.TEXT_PRIMARY)
+                row += font.lineHeight + 1
+            }
+        }
+
+        /**
+         * Scaled lines on an optional rounded box in [background] (null: no box), for panels with their own text
+         * scale and colors (Tab Widget, Crop Fever). [width] and [height] are the panel size the module reports.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun drawScaledLines(
+            graphics: GuiGraphicsExtractor,
+            font: Font,
+            x: Int,
+            y: Int,
+            width: Int,
+            height: Int,
+            lines: List<Component>,
+            scale: Float,
+            background: Int?,
+            textColor: Int,
+            pad: Int = 4,
+            lineStep: Int = font.lineHeight + 2,
+        ) {
+            if (background != null) GuiTheme.roundedRect(graphics, x, y, width, height, 3, background)
+            graphics.pose().pushMatrix()
+            graphics.pose().translate((x + pad).toFloat(), (y + pad).toFloat())
+            graphics.pose().scale(scale, scale)
+            for ((index, line) in lines.withIndex()) graphics.text(font, line, 0, index * lineStep, textColor)
+            graphics.pose().popMatrix()
         }
     }
 }

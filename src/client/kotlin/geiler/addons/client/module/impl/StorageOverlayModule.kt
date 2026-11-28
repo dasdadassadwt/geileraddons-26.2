@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.gui.InventorySurfaces
 import geiler.addons.client.gui.TextFieldInput
@@ -680,8 +681,7 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         private val SCREEN_SHADE = 0x70000000
         private val NOT_MATCHED = 0x99000000.toInt()
 
-        private fun lore(stack: ItemStack): List<String> =
-            if (stack.isEmpty) emptyList() else stack.get(DataComponents.LORE)?.lines()?.map { it.string } ?: emptyList()
+        private fun lore(stack: ItemStack): List<String> = SkyblockItems.loreLines(stack)
 
         @JvmField
         val INSTANCE = StorageOverlayModule(Settings())

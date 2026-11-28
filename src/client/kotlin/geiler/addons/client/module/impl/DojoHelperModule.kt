@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.TracerGeometry
 import geiler.addons.client.dojo.DojoRules
 import geiler.addons.client.dojo.DojoRules.Test
 import geiler.addons.client.location.HypixelModApi
@@ -146,6 +147,7 @@ class DojoHelperModule private constructor(private val s: Settings) : Module(
     fun tick() {
         if (!isEnabled()) return
         diagnostics.advance()
+        PingTracker.request(Minecraft.getInstance().connection, System.nanoTime())
         tickCount++
         if (!live()) return
         // Skyblocker updates Stamina and Control every 3 ticks.
@@ -288,7 +290,7 @@ class DojoHelperModule private constructor(private val s: Settings) : Module(
             Test.SWIFTNESS -> swiftnessBlock?.let { box(AABB(it), 0x8000FF00.toInt(), 0, 0f, false) }
             Test.MASTERY -> {
                 masteryOrder.firstOrNull()?.let { first ->
-                    val ends = BlockEspTracerGeometry.endpoints(camera, mc.gameRenderer.mainCamera().forwardVector(), Vec3.atCenterOf(first), 0.5)
+                    val ends = TracerGeometry.endpoints(camera, mc.gameRenderer.mainCamera().forwardVector(), Vec3.atCenterOf(first), 0.5)
                     EspRenderer.renderLine(pose, buffers, ends.start.x, ends.start.y, ends.start.z, ends.end.x, ends.end.y, ends.end.z,
                         0xFFC0C0C0.toInt(), 2f)
                 }

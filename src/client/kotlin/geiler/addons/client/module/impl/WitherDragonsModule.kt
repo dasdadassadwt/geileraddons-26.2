@@ -1,5 +1,8 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.dungeon.helpers.ServerTickPump
+import geiler.addons.client.dungeon.helpers.ServerTickClock
+import geiler.addons.client.render.TracerGeometry
 import geiler.addons.client.location.Island
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.dungeon.DungeonContextTracker
@@ -95,7 +98,7 @@ class WitherDragonsModule private constructor(private val s: Settings) : Module(
     private val health = HashMap<Int, Float>()
     private val idByUuid = HashMap<UUID, Int>()
     private var lastLevel: Any? = null
-    private var lastServerTicks = -1L
+    private val tickPump = ServerTickPump()
     private var labelsDrawn = 0
     private var statuesDrawn = 0L
     private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 12, 100L, 320)
@@ -128,7 +131,7 @@ class WitherDragonsModule private constructor(private val s: Settings) : Module(
         tracker.reset()
         health.clear()
         idByUuid.clear()
-        lastServerTicks = -1L
+        tickPump.reset()
     }
 
     private fun active() = isEnabled() && F7Support.inPhase5()
@@ -191,12 +194,12 @@ class WitherDragonsModule private constructor(private val s: Settings) : Module(
             resetState()
             diagnostics.event("WORLD_CHANGED dragonsReset=true")
         }
-        val now = DungeonAssistModule.INSTANCE.serverTicks()
-        if (lastServerTicks >= 0L && now < lastServerTicks) {
-            diagnostics.event("TICK_CLOCK_RESTARTED was=$lastServerTicks now=$now tick=${tracker.currentTick}")
+        val now = ServerTickClock.count()
+        val wasTicks = tickPump.last()
+        val delta = tickPump.pump(now)
+        if (tickPump.restarted) {
+            diagnostics.event("TICK_CLOCK_RESTARTED was=$wasTicks now=$now tick=${tracker.currentTick}")
         }
-        val delta = if (lastServerTicks < 0L || now < lastServerTicks) 0L else minOf(now - lastServerTicks, 40L)
-        lastServerTicks = now
         for (i in 0 until delta) tracker.onServerTick()
         diagnostics.status {
             "phase5=${F7Support.inPhase5()} inDungeon=${DungeonContextTracker.inDungeon()} " +
@@ -270,7 +273,7 @@ class WitherDragonsModule private constructor(private val s: Settings) : Module(
         val priority = tracker.priority
         if (wantTracer && priority != null && tracker.entry(priority).state == WitherDragonState.SPAWNING) {
             val target = Vec3(priority.spawnX + 0.5, priority.spawnY + 0.5, priority.spawnZ + 0.5)
-            val endpoints = BlockEspTracerGeometry.endpoints(camera, client.gameRenderer.mainCamera().forwardVector(), target, 0.5)
+            val endpoints = TracerGeometry.endpoints(camera, client.gameRenderer.mainCamera().forwardVector(), target, 0.5)
             EspRenderer.renderLine(
                 pose, buffers, endpoints.start.x, endpoints.start.y, endpoints.start.z,
                 endpoints.end.x, endpoints.end.y, endpoints.end.z, priority.argb, 2f, true,

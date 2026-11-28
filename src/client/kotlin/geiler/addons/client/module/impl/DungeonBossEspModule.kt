@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.ProjectedLabelRenderer
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.DungeonMimicChestDetector
@@ -156,7 +157,7 @@ class DungeonBossEspModule private constructor(
             if (entity.isRemoved() || !entity.isAlive() || entity is ArmorStand ||
                 player.distanceToSqr(entity) > rangeSquared
             ) continue
-            val bounds = entity.boundingBox
+            val bounds = ProjectedLabelRenderer.entityBox(entity)
             EspRenderer.renderBox(
                 pose, buffers, bounds.minX - camera.x, bounds.minY - camera.y, bounds.minZ - camera.z,
                 bounds.xsize, bounds.ysize, bounds.zsize, settings.mobFill.argb(), settings.mobOutline.argb(),

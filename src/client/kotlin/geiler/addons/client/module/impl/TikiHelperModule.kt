@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.WorldTracer
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.config.TikiCoords
@@ -43,7 +44,6 @@ import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
-import org.joml.Vector3fc
 import java.util.Arrays
 import java.util.HashMap
 import java.util.HashSet
@@ -752,12 +752,8 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
 
     private fun renderTracer(poseStack: PoseStack, bufferSource: WorldRenderBuffer.BufferSource, camera: Camera, camPos: Vec3): Boolean {
         val target = closestValid(camPos) ?: return false
-        val forward: Vector3fc = camera.forwardVector()
         val center = Vec3.atCenterOf(target)
-        EspRenderer.renderLine(poseStack, bufferSource,
-            forward.x() * TRACER_START_DISTANCE, forward.y() * TRACER_START_DISTANCE, forward.z() * TRACER_START_DISTANCE,
-            center.x - camPos.x, center.y - camPos.y, center.z - camPos.z,
-            tracerColor.argb(), tracerWidth.value())
+        WorldTracer.draw(poseStack, bufferSource, center, tracerColor.argb(), tracerWidth.value())
         return true
     }
 
@@ -912,7 +908,6 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
     companion object {
         private const val SCAN_HEIGHT = TikiStacks.STACK_HEIGHT
         private const val REQUIRED_SKULLS = 2
-        private const val TRACER_START_DISTANCE = 0.5
         private const val BOX_LINE_WIDTH = 2.0f
         private const val LOCKED_LABEL = "."
         private const val UNKNOWN_LABEL = "?"

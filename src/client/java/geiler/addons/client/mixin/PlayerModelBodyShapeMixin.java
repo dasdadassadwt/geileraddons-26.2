@@ -3,6 +3,7 @@ package geiler.addons.client.mixin;
 import geiler.addons.client.cosmetics.ArmorBodyWarp;
 import geiler.addons.client.cosmetics.BodyShape;
 import geiler.addons.client.cosmetics.CosmeticsRenderLayer;
+import geiler.addons.client.cosmetics.PizzaRodModelPose;
 import geiler.addons.client.module.impl.CosmeticsModule;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
@@ -31,5 +32,7 @@ public abstract class PlayerModelBodyShapeMixin {
 		} else {
 			ArmorBodyWarp.arm(self.body, shape);
 		}
+		// Pizza on a Stick poses arms, lean and head; skin and armor models get the same pose.
+		if (state != null) PizzaRodModelPose.apply(self, state);
 	}
 }

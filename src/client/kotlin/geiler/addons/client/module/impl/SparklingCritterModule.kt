@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.WorldTracer
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.entity.Nameplates
@@ -32,7 +33,6 @@ import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.level.entity.EntityTypeTest
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
-import org.joml.Vector3fc
 import java.util.ArrayList
 import java.util.HashSet
 import java.util.UUID
@@ -388,12 +388,11 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
         val poseStack: PoseStack = context.poseStack()
         val bufferSource = WorldRenderBuffer.current()
         val argb = color.argb()
-        val forward: Vector3fc = camera.forwardVector()
 
         var boxesSubmitted = 0
         var tracersSubmitted = 0
         for (sighting in sightings) {
-            val box = sighting.body.getBoundingBox()
+            val box = ProjectedLabelRenderer.entityBox(sighting.body)
             EspRenderer.renderBox(
                 poseStack,
                 bufferSource,
@@ -411,18 +410,7 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
 
             if (tracer.value()) {
                 val center = box.getCenter()
-                EspRenderer.renderLine(
-                    poseStack,
-                    bufferSource,
-                    forward.x() * TRACER_START_DISTANCE,
-                    forward.y() * TRACER_START_DISTANCE,
-                    forward.z() * TRACER_START_DISTANCE,
-                    center.x - camPos.x,
-                    center.y - camPos.y,
-                    center.z - camPos.z,
-                    argb,
-                    TRACER_WIDTH,
-                )
+                WorldTracer.draw(poseStack, bufferSource, center, argb, TRACER_WIDTH)
                 tracersSubmitted++
             }
         }
@@ -509,7 +497,6 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
         private const val TRACER_WIDTH = 2.0f
 
         /** Started a little ahead of the camera, or the line is a dot in the middle of the screen. */
-        private const val TRACER_START_DISTANCE = 1.0
 
         /** Clear of the critter's own nameplate rather than fighting it for the same pixels. */
         private const val LABEL_HEIGHT = 0.4

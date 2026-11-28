@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.WorldTracer
 import geiler.addons.client.fishing.HotspotRules
 import geiler.addons.client.fishing.ParticlePathFitter
 import geiler.addons.client.module.Category
@@ -114,16 +115,8 @@ class HotspotRadarModule private constructor(settings: Settings) : Module(
         val client = Minecraft.getInstance()
         val player = client.player ?: return
         if (spot.distanceTo(player.eyePosition) <= HotspotRules.REACHED_DISTANCE) return
-        val camera = client.gameRenderer.mainCamera()
-        val camPos = camera.position()
-        val forward = camera.forwardVector()
         val buffer = WorldRenderBuffer.current()
-        EspRenderer.renderLine(
-            context.poseStack(), buffer,
-            forward.x() * LINE_START, forward.y() * LINE_START, forward.z() * LINE_START,
-            spot.x - camPos.x, spot.y - camPos.y, spot.z - camPos.z,
-            LINE_COLOR, LINE_WIDTH,
-        )
+        WorldTracer.draw(context.poseStack(), buffer, spot, LINE_COLOR, LINE_WIDTH)
         GeilerAddonsRenderTypes.endBatches(buffer)
     }
 
@@ -170,7 +163,6 @@ class HotspotRadarModule private constructor(settings: Settings) : Module(
         private const val WHITE = 0xFFFFFFFF.toInt()
         private const val LINE_COLOR = 0xFFFF55FF.toInt()
         private const val LINE_WIDTH = 3.0f
-        private const val LINE_START = 0.5
         private const val MAX_GUESS_DISTANCE = 1000.0
         private const val DISTANCE_GAP_PIXELS = 14f
         private const val RADAR_RECLICK_NANOS = 200_000_000L

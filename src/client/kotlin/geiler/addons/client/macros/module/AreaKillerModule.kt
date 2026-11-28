@@ -1,5 +1,6 @@
 package geiler.addons.client.macros.module
 
+import geiler.addons.client.hud.TextLinesPanel
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonNull
@@ -318,16 +319,8 @@ class AreaKillerModule private constructor(private val c: Carrier) : Module(
         renderLines(graphics, font, x, y, if (visible()) lines() else sampleLines())
 
     /** The panel of the other trackers: a rounded background (optional) and plain lines, the title in the secondary colour. */
-    private fun renderLines(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, lines: Array<String>) {
-        if (c.showBackground.rawValue()) {
-            GuiTheme.roundedRect(graphics, x, y, width(font, lines), height(font, lines), 3, GuiTheme.PANEL_TOP)
-        }
-        var textY = y + 4
-        lines.forEachIndexed { index, line ->
-            graphics.text(font, line, x + 5, textY, if (index == 0) GuiTheme.TEXT_SECONDARY else GuiTheme.TEXT_PRIMARY)
-            textY += font.lineHeight + 1
-        }
-    }
+    private fun renderLines(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, lines: Array<String>) =
+        TextLinesPanel.drawHeaderLines(graphics, font, x, y, lines, c.showBackground.rawValue(), width(font, lines), height(font, lines))
 
     // ------------------------------------------------------------------ what is saved beside the settings
 

@@ -4,12 +4,15 @@ import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.dungeon.f7.F7Support
 import geiler.addons.client.dungeon.f7.PersonalBestFile
 import geiler.addons.client.dungeon.f7.PersonalBests
+import geiler.addons.client.hud.TitleAlertStack
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.impl.DeviceSimulatorModule
+import geiler.addons.client.module.impl.DungeonInvincibilityTimerModule
 import geiler.addons.client.module.impl.I4HelperModule
 import geiler.addons.client.module.impl.ModuleSounds
 import geiler.addons.client.module.impl.SimonSaysModule
+import geiler.addons.client.module.impl.TickTimersModule
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
@@ -62,6 +65,10 @@ object DeviceSimService {
         /** Last Simon Says use: a second use of the same block inside the button delay is one click, not two. */
         var lastUsePos: net.minecraft.core.BlockPos? = null
         var lastUseTick = -100L
+        /** Goldor death ticks so far; each one may fire a simulated mask proc. */
+        var deathTicks = 0
+        /** Auto Restart's countdown ticks left: the blocks already stand, but the device waits and clicks do nothing. */
+        var countdownLeft = 0
     }
 
     private const val LOG = "Device_Simulator"
@@ -103,7 +110,30 @@ object DeviceSimService {
         log("SETPOS facing=${player.direction.serializedName}")
     }
 
-    fun start(kind: Kind, pingMillis: Long) {
+    /** `/ga sim ss|i4 [ping]`: [commandPing] null uses the Artificial Ping setting. */
+    fun request(kind: Kind, commandPing: Long?) {
+        val module = DeviceSimulatorModule.INSTANCE
+        val ping = DeviceSimSchedule.effectivePing(commandPing, module.artificialPing())
+        start(kind, ping, countdown = module.autoRestart())
+    }
+
+    /** One countdown tick: 3, 2, 1 titles, then Go! and the device starts on the next tick. */
+    private fun tickCountdown(current: Session) {
+        if (current.countdownLeft % 20 == 0) {
+            TitleAlertStack.submit(LOG, "${DeviceSimSchedule.countdownSecond(current.countdownLeft)}", 20, 0xFFFFFF55.toInt())
+            ModuleSounds.play("minecraft:block.note_block.hat", 1f, 1f)
+        }
+        current.countdownLeft--
+        if (current.countdownLeft > 0) return
+        TitleAlertStack.submit(LOG, "Go!", 15, 0xFF55FF55.toInt())
+        log("COUNTDOWN_DONE kind=${current.kind.id}")
+    }
+
+    /**
+     * Places the sim. With [countdown] the blocks stand at once, so you can line up your camera, and the device waits
+     * 3 seconds. [restart] (Auto Restart) skips the start chat lines.
+     */
+    fun start(kind: Kind, pingMillis: Long, countdown: Boolean = false, restart: Boolean = false) {
         val client = Minecraft.getInstance()
         val level = client.level ?: return
         client.player ?: return
@@ -140,7 +170,8 @@ object DeviceSimService {
             log("REFUSED reason=space_not_free kind=${kind.id}")
             return
         }
-        val created = Session(kind, level, spot, blocks, pingMillis.coerceIn(0L, MAX_PING))
+        val created = Session(kind, level, spot, blocks, pingMillis.coerceIn(0L, DeviceSimSchedule.MAX_PING))
+        if (countdown) created.countdownLeft = DeviceSimSchedule.COUNTDOWN_TICKS
         session = created
         DeviceSimGuard.arm(true)
         val solverOn = if (kind == Kind.SS) {
@@ -151,6 +182,8 @@ object DeviceSimService {
             I4HelperModule.INSTANCE.isEnabled()
         }
         sync(created)
+        if (countdown) log("COUNTDOWN kind=${kind.id} ping=${created.pingMillis} ticks=${created.countdownLeft} restart=$restart")
+        if (restart) return
         say(
             "§a${kind.title} sim started (ping ${created.pingMillis} ms). Your clicks are not sent to the server while " +
                 "it runs. Do not stand on the sim blocks. §e/ga sim stop§a ends it.",
@@ -166,6 +199,7 @@ object DeviceSimService {
     /** Takes the blocks out and lets clicks through again. Safe to call at any time. */
     fun stop(reason: String, announce: Boolean = false) {
         val current = session ?: return
+        TickTimersModule.INSTANCE.showSimGoldorTick(-1)
         log("STOP reason=$reason shots=${current.shots} blockedPackets=${DeviceSimGuard.blockedCount}")
         // A world that was left takes its blocks with it.
         if (Minecraft.getInstance().level === current.level) current.blocks.restore() else current.blocks.forget()
@@ -192,7 +226,12 @@ object DeviceSimService {
             stop("you stood on a sim block, which the server does not have", announce = true)
             return
         }
+        if (current.countdownLeft > 0) {
+            tickCountdown(current)
+            return
+        }
         current.ticks++
+        if (current.kind == Kind.I4) bossTick(current)
         // Presses and arrows arriving this tick come before the device's own tick, as on the server.
         val due = current.delayed.filter { it.due <= current.ticks }
         current.delayed.removeAll(due.toSet())
@@ -217,6 +256,19 @@ object DeviceSimService {
                     "shots=${current.shots} blockedPackets=${DeviceSimGuard.blockedCount}",
             )
         }
+    }
+
+    /** i4 happens during Goldor: his 3 second death tick runs, and death ticks proc your masks without killing you. */
+    private fun bossTick(current: Session) {
+        val module = DeviceSimulatorModule.INSTANCE
+        TickTimersModule.INSTANCE.showSimGoldorTick(
+            if (module.goldorTick()) DeviceSimSchedule.goldorTicksLeft(current.ticks) else -1,
+        )
+        if (!DeviceSimSchedule.deathTick(current.ticks)) return
+        val proc = if (module.maskProc()) DeviceSimSchedule.procOn(current.deathTicks) else null
+        current.deathTicks++
+        if (proc != null) DungeonInvincibilityTimerModule.INSTANCE.onProc(proc, simulated = true)
+        log("DEATH_TICK n=${current.deathTicks} proc=${proc?.name ?: "none"} goldorTimer=${module.goldorTick()}")
     }
 
     private fun standsOnSimBlock(current: Session, player: LocalPlayer): Boolean {
@@ -281,6 +333,7 @@ object DeviceSimService {
     @JvmStatic
     fun onUse(): Boolean {
         val current = session ?: return false
+        if (current.countdownLeft > 0) return true
         if (current.kind == Kind.I4) {
             shoot(current)
             return true
@@ -320,6 +373,7 @@ object DeviceSimService {
     @JvmStatic
     fun onAttack(): Boolean {
         val current = session ?: return false
+        if (current.countdownLeft > 0) return true
         if (current.kind == Kind.I4) shoot(current)
         return true
     }
@@ -354,6 +408,12 @@ object DeviceSimService {
             SimonDevice.Press.WRONG -> {
                 ModuleSounds.play("minecraft:entity.villager.no", 1f, 1f)
                 say("§cWrong button.")
+                if (DeviceSimulatorModule.INSTANCE.autoRestart()) {
+                    log("SS_WRONG cell=$cell autoRestart=true")
+                    stop("failed")
+                    start(current.kind, current.pingMillis, countdown = true, restart = true)
+                    return
+                }
                 // The run restarts from the new two lamp round the device shows by itself.
                 current.startNanos = System.nanoTime()
                 log("SS_WRONG cell=$cell")
@@ -412,9 +472,9 @@ object DeviceSimService {
         say("§a${current.kind.title} sim done in §6${String.format(Locale.ROOT, "%.2f", seconds)}s $tail")
         log("DONE kind=${current.kind.id} seconds=${(seconds * 1000).roundToInt()}ms newBest=${outcome.newBest}")
         stop("finished")
+        if (DeviceSimulatorModule.INSTANCE.autoRestart()) start(current.kind, current.pingMillis, countdown = true, restart = true)
     }
 
-    private const val MAX_PING = 1000L
     private const val START_BUTTON_TICKS = 20
     private const val CLICK_SOUND = "minecraft:block.stone_button.click_on"
 }

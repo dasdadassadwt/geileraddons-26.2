@@ -1,16 +1,29 @@
 package geiler.addons.client.utility
 
+import net.minecraft.nbt.CompoundTag
+import net.minecraft.world.item.component.CustomData
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
-import geiler.addons.client.macro.MacroCarriedInventory
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.item.ItemStack
 
 /** SkyBlock item facts read from a stack: its Hypixel id, unique id, plain lore and right-click ability line. */
 object SkyblockItems {
-    /** The Hypixel `id` from the stack's custom data, or an empty string. */
+    /** The Hypixel `id` from the stack's custom data, or an empty string. The one id reader; do not parse it again. */
     @JvmStatic
-    fun skyBlockId(stack: ItemStack): String = if (stack.isEmpty) "" else MacroCarriedInventory.skyBlockId(stack)
+    fun skyBlockId(stack: ItemStack): String = if (stack.isEmpty) "" else skyBlockId(stack.get(DataComponents.CUSTOM_DATA))
+
+    @JvmStatic
+    fun skyBlockId(data: CustomData?): String = if (data == null || data.isEmpty) "" else skyBlockId(data.copyTag())
+
+    /** Top-level `id` (26.x Hypixel items), falling back to the legacy `ExtraAttributes.id`. Reads the tag, never its text. */
+    @JvmStatic
+    fun skyBlockId(tag: CompoundTag): String =
+        tag.getStringOr("id", "").ifEmpty { tag.getCompoundOrEmpty("ExtraAttributes").getStringOr("id", "") }
+
+    /** [skyBlockId] or null when the stack has none. */
+    @JvmStatic
+    fun skyBlockIdOrNull(stack: ItemStack): String? = skyBlockId(stack).ifEmpty { null }
 
     /** The Hypixel per-item `uuid` from the stack's custom data, or an empty string. */
     @JvmStatic

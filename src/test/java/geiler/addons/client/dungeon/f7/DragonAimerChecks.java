@@ -77,7 +77,7 @@ public final class DragonAimerChecks {
 	}
 
 	private static void checkPingAndText() {
-		PingTracker ping = new PingTracker();
+		geiler.addons.client.performance.RttWindow ping = new geiler.addons.client.performance.RttWindow();
 		ping.add(40, 1000);
 		ping.add(100, 2000);
 		ping.add(60, 3000);

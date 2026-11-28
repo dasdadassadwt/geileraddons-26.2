@@ -1,6 +1,9 @@
 package geiler.addons.client.profileviewer
 
+import geiler.addons.client.utility.DurationText
+import geiler.addons.client.utility.RomanNumerals
 import geiler.addons.client.module.impl.rarityItem
+import geiler.addons.client.dungeon.CataCalculator
 import geiler.addons.client.dungeon.DungeonStatsServiceCore
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.gui.InventorySurfaces
@@ -88,6 +91,11 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
     private val targets = ArrayList<Pair<Rect, () -> Unit>>()
     private lateinit var nameBox: EditBox
     private lateinit var filterBox: EditBox
+    private lateinit var cataBox: EditBox
+    /** `/ga cata` answer for the target level in [cataBox]; null hides the card. */
+    private var cataLines: List<String>? = null
+    private var mayor: Pair<Double, String>? = null
+    private var mayorState = 0 // 0 not asked, 1 asking, 2 answered (mayor may still be null)
     private var tooltipFallbackLogged = false
 
     override fun isPauseScreen(): Boolean = false
@@ -111,6 +119,13 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         filterBox.setValue(filterText)
         filterBox.setResponder { scroll = 0 }
         addRenderableWidget(filterBox)
+        val cataText = if (::cataBox.isInitialized) cataBox.value else ""
+        cataBox = EditBox(font, p.right - 128, p.y + 4, 120, 12, Component.literal("Cata target"))
+        cataBox.setMaxLength(2)
+        cataBox.setHint(Component.literal("§8Cata target level ↵"))
+        cataBox.setValue(cataText)
+        cataBox.setResponder { if (it.isEmpty()) cataLines = null }
+        addRenderableWidget(cataBox)
         skin?.let { removeWidget(it) }
         skin = null
         skinFor = null
@@ -172,6 +187,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         worth = null
         worthMuseumTried = false
         ownedIds = null
+        cataLines = null
         scroll = 0
         accessoryPage = 0
         container = "inv_contents"
@@ -194,6 +210,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         GuiTheme.roundedRectBordered(graphics, p.x, p.y, p.w, p.h, GuiTheme.RADIUS_SMALL, GuiTheme.PANEL_TOP, GuiTheme.PANEL_BOTTOM, GuiTheme.BORDER)
         val profile = current
         filterBox.visible = profile != null && (page == Page.PETS || page == Page.HUNTING || (page == Page.INVENTORIES && container in STORAGE_KEYS))
+        cataBox.visible = profile != null && page == Page.DUNGEONS
         PvPages.bar = null
         skin?.visible = profile != null && page == Page.BASIC
         graphics.text(font, "§l${page.title}", p.x + 8, p.y + 6, GuiTheme.TEXT_PRIMARY, false)
@@ -412,6 +429,51 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             if (floor > 0) {
                 graphics.text(font, (pr.masterCompletions[floor] ?: 0).toString(), x + cols[3], ry, GuiTheme.TEXT_PRIMARY, false)
                 graphics.text(font, time(pr.masterFastestSPlus[floor]), x + cols[4], ry, GuiTheme.TEXT_SECONDARY, false)
+            }
+        }
+        cataLines?.let { drawCataCard(graphics, Rect(x - 6, p.y + 18, p.right - x, p.h - 22), it) }
+    }
+
+    /** The `/ga cata` answer over the floor table, wrapped to the card width. */
+    private fun drawCataCard(graphics: GuiGraphicsExtractor, r: Rect, lines: List<String>) {
+        GuiTheme.roundedRectBordered(graphics, r.x, r.y, r.w, r.h, GuiTheme.RADIUS_SMALL, GuiTheme.PANEL_TOP, GuiTheme.PANEL_BOTTOM, GuiTheme.BORDER)
+        var y = r.y + 6
+        for (line in lines) {
+            for (part in font.split(Component.literal(line), r.w - 12)) {
+                if (y > r.bottom - 10) return
+                graphics.text(font, part, r.x + 6, y, GuiTheme.TEXT_PRIMARY, false)
+                y += 10
+            }
+            y += 2
+        }
+    }
+
+    /** Enter in [cataBox]: answers from the loaded profile; only the mayor bonus is fetched, once per screen. */
+    private fun runCata() {
+        val pr = current ?: return
+        val target = cataBox.value.toIntOrNull()?.takeIf { it in 1..99 } ?: run {
+            cataLines = listOf("§cEnter a level from 1 to 99.")
+            return
+        }
+        val profile = pr.cata.value ?: run {
+            cataLines = listOf("§cNo Catacombs data in this profile.")
+            return
+        }
+        val show = {
+            cataLines = CataCalculator.report(name, profile, target, mayor?.first, mayor?.second ?: "")
+            ProfileViewerModule.INSTANCE.onCata(target, mayor != null)
+        }
+        when (mayorState) {
+            2 -> show()
+            1 -> cataLines = listOf("§7Reading the mayor...")
+            else -> {
+                mayorState = 1
+                cataLines = listOf("§7Reading the mayor...")
+                DungeonStatsServiceCore.fetchMayorAsync { result ->
+                    mayor = result
+                    mayorState = 2
+                    if (minecraft.gui.screen() === this && current === pr && cataBox.value.toIntOrNull() == target) show()
+                }
             }
         }
     }
@@ -872,7 +934,8 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
     }
 
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
-        val onWidget = nameBox.isMouseOver(event.x(), event.y()) || (filterBox.visible && filterBox.isMouseOver(event.x(), event.y()))
+        val onWidget = nameBox.isMouseOver(event.x(), event.y()) || (filterBox.visible && filterBox.isMouseOver(event.x(), event.y())) ||
+            (cataBox.visible && cataBox.isMouseOver(event.x(), event.y()))
         val bar = PvPages.bar
         if (event.button() == 0 && !onWidget && !dropdown && bar != null && event.x() >= bar.x - 3 && event.x() < bar.x + 6 && event.y() >= bar.y && event.y() < bar.y + bar.h) {
             draggingBar = true
@@ -903,6 +966,10 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
     override fun keyPressed(event: KeyEvent): Boolean {
         if (nameBox.isFocused && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
             lookupBox()
+            return true
+        }
+        if (cataBox.visible && cataBox.isFocused && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
+            runCata()
             return true
         }
         return super.keyPressed(event)
@@ -985,12 +1052,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
 
         fun n(value: Number): String = String.format(Locale.ROOT, "%,d", value.toLong())
 
-        fun roman(value: Int): String {
-            if (value <= 0) return "0"
-            val numerals = listOf(10 to "X", 9 to "IX", 5 to "V", 4 to "IV", 1 to "I")
-            var left = value
-            return buildString { for ((v, s) in numerals) while (left >= v) { append(s); left -= v } }
-        }
+        fun roman(value: Int): String = RomanNumerals.format(value)
 
         fun short(value: Double): String = when {
             value >= 1e9 -> String.format(Locale.ROOT, "%.2fB", value / 1e9)
@@ -999,11 +1061,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             else -> String.format(Locale.ROOT, "%.0f", value)
         }
 
-        fun time(ms: Long?): String {
-            if (ms == null || ms <= 0) return "-"
-            val s = ms / 1000
-            return String.format(Locale.ROOT, "%d:%02d", s / 60, s % 60)
-        }
+        fun time(ms: Long?): String = if (ms == null || ms <= 0) "-" else DurationText.clock(ms / 1000)
 
         fun parseUuid(compact: String): UUID = try {
             val c = compact.replace("-", "")

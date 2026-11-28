@@ -122,8 +122,9 @@ object GeilerAddonsCommand {
             geiler.addons.client.module.impl.CrystalHollowsCommands.appendTo(root)
             geiler.addons.client.termsim.TermSimCommand.appendTo(root)
             geiler.addons.client.dungeon.CataCommand.appendTo(root)
-            root.then(
-                ClientCommands.literal("hunt")
+            geiler.addons.client.module.impl.HuntingProfitTrackerModule.appendTo(root)
+            for (name in listOf("hunt", "hunting")) root.then(
+                ClientCommands.literal(name)
                     .executes { geiler.addons.client.module.impl.HuntingMethodsModule.INSTANCE.openScreen(null); 1 }
                     .then(ClientCommands.argument("fortune", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 1000))
                         .executes {
@@ -132,6 +133,7 @@ object GeilerAddonsCommand {
                             1
                         }),
             )
+            root.then(ClientCommands.literal("discord").executes { geiler.addons.client.module.impl.DiscordChatModule.INSTANCE.command() })
             geiler.addons.client.sim.DeviceSimCommand.appendTo(root)
             geiler.addons.client.spin.SpinCommand.appendTo(root)
             geiler.addons.client.rename.AnyRenameCommand.appendTo(root)

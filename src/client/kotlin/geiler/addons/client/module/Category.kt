@@ -33,6 +33,8 @@ enum class Category(private val label: String, val workspace: Workspace = Worksp
     MISCELLANEOUS("Miscellaneous"),
     VISUAL("Visual"),
     DEV("Dev"),
+    /** Rail entry only: lists every hearted module; no module belongs to it. */
+    FAVORITES("Favorites"),
     ENGINE("Engine", Workspace.MACROS),
     AREA_KILLER("Area Killer", Workspace.MACROS),
     SIM("Sim", Workspace.MACROS);

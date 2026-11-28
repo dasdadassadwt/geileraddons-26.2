@@ -16,6 +16,7 @@ public final class DungeonServerTickChecks {
 	public static void run() {
 		checkGameTimeAnchoring();
 		checkPacketIdsAndSplitBoundaries();
+		checkPump();
 		DungeonRunSplitsServerTickChecks.run();
 	}
 
@@ -73,6 +74,20 @@ public final class DungeonServerTickChecks {
 			&& live.stream().filter(row -> row.id().equals("RUN")).findFirst().orElseThrow()
 				.elapsedServerTicks() == 21L,
 			"active phase, Camp, and Run rows use separate server-tick baselines");
+	}
+
+	/** One pump replaces the per-module last-tick bookkeeping: full catch-up, no backwards or absurd jumps. */
+	private static void checkPump() {
+		ServerTickPump pump = new ServerTickPump();
+		require(pump.pump(100L) == 0L, "the first sample only anchors the pump");
+		require(pump.pump(101L) == 1L, "one server tick advances by one");
+		require(pump.pump(161L) == 60L, "a 3 s client freeze is applied in full");
+		require(pump.pump(50L) == 0L && pump.getRestarted(), "a clock restart applies nothing and is reported");
+		require(pump.pump(51L) == 1L && !pump.getRestarted(), "the pump continues from the restarted clock");
+		require(pump.pump(51L + ServerTickPump.MAX_JUMP_TICKS) == ServerTickPump.MAX_JUMP_TICKS, "the cap itself still applies");
+		require(pump.pump(52L + 3L * ServerTickPump.MAX_JUMP_TICKS) == 0L, "a jump over the cap is dropped");
+		pump.reset();
+		require(pump.pump(5_000L) == 0L, "reset re-anchors on the next sample");
 	}
 
 	private static void require(boolean condition, String message) {

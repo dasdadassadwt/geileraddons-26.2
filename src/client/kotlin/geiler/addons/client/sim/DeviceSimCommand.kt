@@ -8,8 +8,6 @@ import net.minecraft.client.Minecraft
 
 /** `/ga sim setpos|ss [ping]|i4 [ping]|stop`. Client commands: they are never sent to the server. */
 object DeviceSimCommand {
-    private const val MAX_PING = 1000L
-
     @JvmStatic
     fun appendTo(root: LiteralArgumentBuilder<FabricClientCommandSource>) {
         val sim = ClientCommands.literal("sim")
@@ -18,11 +16,11 @@ object DeviceSimCommand {
         for (kind in DeviceSimService.Kind.entries) {
             sim.then(
                 ClientCommands.literal(kind.id)
-                    .executes { run { DeviceSimService.start(kind, 0L) } }
+                    .executes { run { DeviceSimService.request(kind, null) } }
                     .then(
-                        ClientCommands.argument("ping", LongArgumentType.longArg(0L, MAX_PING)).executes {
+                        ClientCommands.argument("ping", LongArgumentType.longArg(0L, DeviceSimSchedule.MAX_PING)).executes {
                             val ping = LongArgumentType.getLong(it, "ping")
-                            run { DeviceSimService.start(kind, ping) }
+                            run { DeviceSimService.request(kind, ping) }
                         },
                     ),
             )

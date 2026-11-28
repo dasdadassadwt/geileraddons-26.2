@@ -1,12 +1,15 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.dungeon.helpers.ServerTickPump
+import geiler.addons.client.dungeon.helpers.ServerTickClock
+import geiler.addons.client.render.TracerGeometry
 import geiler.addons.client.location.Island
 import geiler.addons.client.dungeon.DungeonClass
 import geiler.addons.client.dungeon.f7.AimDragon
 import geiler.addons.client.dungeon.f7.DragonAimerLogic
 import geiler.addons.client.dungeon.f7.DragonSpawnQueue
 import geiler.addons.client.dungeon.f7.F7Support
-import geiler.addons.client.dungeon.f7.PingTracker
+import geiler.addons.client.performance.PingTracker
 import geiler.addons.client.dungeon.f7.ProjectileSolver
 import geiler.addons.client.dungeon.helpers.DungeonPlayerRoster
 import geiler.addons.client.hud.HudElement
@@ -26,7 +29,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
-import net.minecraft.network.protocol.ping.ServerboundPingRequestPacket
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.boss.enderdragon.EnderDragon
@@ -48,8 +50,6 @@ class DragonStackAimerModule private constructor(private val s: Settings) : Modu
     false,
     s.accountForPing, s.hudDisplay, s.timerOffset, s.aimColor, s.tracerColor,
 ) {
-    private val ping = PingTracker()
-    private var lastPingSent = 0L
     private var spawned: DragonSpawnQueue.Spawn? = null
     private var done = false
     private var previousBest = 0
@@ -57,7 +57,7 @@ class DragonStackAimerModule private constructor(private val s: Settings) : Modu
     private var hudText: String? = null
     private val alive = HashMap<Int, AimDragon>()
     private var lastLevel: Any? = null
-    private var lastServerTicks = -1L
+    private val tickPump = ServerTickPump()
     private var solved = 0
 
     private val listener: DragonSpawnQueue.Listener = object : DragonSpawnQueue.Listener {
@@ -95,14 +95,7 @@ class DragonStackAimerModule private constructor(private val s: Settings) : Modu
         previousBest = 0
         data = null
         hudText = null
-        lastServerTicks = -1L
-        ping.clear()
-    }
-
-    /** Pong response from the server; [echoedNanos] is the value we sent in the ping request. */
-    fun onPong(echoedNanos: Long) {
-        val rtt = (System.nanoTime() - echoedNanos) * 1e-6
-        ping.add(rtt, System.currentTimeMillis())
+        tickPump.reset()
     }
 
     private fun selfClassAllowed(): Boolean {
@@ -126,7 +119,7 @@ class DragonStackAimerModule private constructor(private val s: Settings) : Modu
         if (!active()) return
         queue.onParticle(
             packet.x, packet.y, packet.z, packet.count, packet.xDist, packet.yDist, packet.zDist, packet.maxSpeed,
-            packet.particle.type == ParticleTypes.FLAME, DungeonAssistModule.INSTANCE.serverTicks().toInt(),
+            packet.particle.type == ParticleTypes.FLAME, ServerTickClock.count().toInt(),
         )
     }
 
@@ -146,21 +139,18 @@ class DragonStackAimerModule private constructor(private val s: Settings) : Modu
             reset()
             diagnostics.event("WORLD_CHANGED aimerReset=true")
         }
-        val now = DungeonAssistModule.INSTANCE.serverTicks()
-        if (lastServerTicks >= 0L && now < lastServerTicks) {
+        val now = ServerTickClock.count()
+        val wasTicks = tickPump.last()
+        val delta = tickPump.pump(now)
+        if (tickPump.restarted) {
             // The run clock restarted (dungeon context blip): stored spawn ticks belong to the old clock.
-            diagnostics.event("TICK_CLOCK_RESTARTED was=$lastServerTicks now=$now queued=${queue.queued.size}")
+            diagnostics.event("TICK_CLOCK_RESTARTED was=$wasTicks now=$now queued=${queue.queued.size}")
             queue.reset()
             spawned = null
             data = null
         }
-        val delta = if (lastServerTicks < 0L || now < lastServerTicks) 0L else now - lastServerTicks
-        lastServerTicks = now
         val enabledHere = active()
-        if (enabledHere && System.currentTimeMillis() - lastPingSent > PING_INTERVAL_MILLIS) {
-            lastPingSent = System.currentTimeMillis()
-            mc.connection?.send(ServerboundPingRequestPacket(System.nanoTime()))
-        }
+        if (enabledHere && s.accountForPing.value()) PingTracker.request(mc.connection, System.nanoTime())
         val iterator = alive.entries.iterator()
         while (iterator.hasNext()) {
             val (id, type) = iterator.next()
@@ -178,7 +168,7 @@ class DragonStackAimerModule private constructor(private val s: Settings) : Modu
         updateHud(now)
         diagnostics.status {
             "active=true spawned=${spawned?.type?.label} high=${spawned?.high} queued=${queue.queued.size} " +
-                "ping=${"%.1f".format(Locale.ROOT, ping.median(System.currentTimeMillis()))} " +
+                "ping=${"%.1f".format(Locale.ROOT, PingTracker.medianMs(System.nanoTime()))} " +
                 "flight=${data?.ticks?.let { "%.2f".format(Locale.ROOT, it) }} solved=$solved suppressedEvents=$it"
         }
     }
@@ -190,7 +180,7 @@ class DragonStackAimerModule private constructor(private val s: Settings) : Modu
             data = null
             return
         }
-        if (s.accountForPing.value()) ttl -= ping.median(System.currentTimeMillis()) / 50.0
+        if (s.accountForPing.value()) ttl -= PingTracker.medianMs(System.nanoTime()) / 50.0
         val player = Minecraft.getInstance().player ?: return
         val last = player as LocalPlayerLastPositionAccessor
         val px = last.`geileraddons$getXLast`()
@@ -209,7 +199,7 @@ class DragonStackAimerModule private constructor(private val s: Settings) : Modu
         val aim = data ?: return
         if (!s.hudDisplay.value() || !aim.valid) return
         val remaining = (spawn.spawnTick - serverTicks).toInt()
-        val pingMillis = if (s.accountForPing.value()) ping.median(System.currentTimeMillis()) else 0.0
+        val pingMillis = if (s.accountForPing.value()) PingTracker.medianMs(System.nanoTime()) else 0.0
         hudText = DragonAimerLogic.hudText(remaining, aim.ticks, pingMillis, s.timerOffset.intValue())
     }
 
@@ -226,7 +216,7 @@ class DragonStackAimerModule private constructor(private val s: Settings) : Modu
         val pose = context.poseStack()
         EspRenderer.renderBox(pose, buffers, x - 0.5, y - 0.5, z - 0.5, 1.0, 1.0, 1.0, s.aimColor.argb(), 0, 1f, false)
         val target = Vec3(camera.x + x, camera.y + y, camera.z + z)
-        val endpoints = BlockEspTracerGeometry.endpoints(camera, client.gameRenderer.mainCamera().forwardVector(), target, 0.5)
+        val endpoints = TracerGeometry.endpoints(camera, client.gameRenderer.mainCamera().forwardVector(), target, 0.5)
         EspRenderer.renderLine(
             pose, buffers, endpoints.start.x, endpoints.start.y, endpoints.start.z,
             endpoints.end.x, endpoints.end.y, endpoints.end.z, s.tracerColor.argb(), 2.5f, false,
@@ -263,7 +253,6 @@ class DragonStackAimerModule private constructor(private val s: Settings) : Modu
     }
 
     companion object {
-        private const val PING_INTERVAL_MILLIS = 2_000L
         private const val WITHER_KING_DEAD = "[BOSS] Wither King: Incredible. You did what I couldn't do myself."
         private const val SAMPLE = "§62500"
         private const val WHITE = 0xFFFFFFFF.toInt()

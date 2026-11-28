@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.hud.TitleAlertStack
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.hud.HudElement
 import geiler.addons.client.module.Category
@@ -143,8 +144,7 @@ class UtilityTimerModule private constructor() : HudElement {
                 chatSubmitted = true
             }
             if (presentation.showTitle) {
-                gui.hud.setTimes(0, presentation.titleDurationTicks, 0)
-                gui.hud.setTitle(Component.literal(presentation.message))
+                TitleAlertStack.show(Component.literal(presentation.message), stayTicks = presentation.titleDurationTicks)
                 titleSubmitted = true
             }
         }

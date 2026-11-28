@@ -21,6 +21,7 @@ class DungeonPuzzleSolversModule private constructor() : Module(
     waterBoardTracer,
     waterBoardTracerFirstColor,
     waterBoardTracerSecondColor,
+    waterPathPreview,
     resetWaterBoard,
     tpMaze,
     tpMazeSingleCandidateColor,
@@ -66,7 +67,6 @@ class DungeonPuzzleSolversModule private constructor() : Module(
     boulderStyle,
     boulderColor,
     ticTacToe,
-    ticTacToePrediction,
     puzzleTimers,
     draftPrompt,
 ) {
@@ -79,6 +79,7 @@ class DungeonPuzzleSolversModule private constructor() : Module(
                 waterBoardTracer,
                 waterBoardTracerFirstColor,
                 waterBoardTracerSecondColor,
+                waterPathPreview,
                 resetWaterBoard,
             ),
             SettingGroup.switched(
@@ -126,7 +127,7 @@ class DungeonPuzzleSolversModule private constructor() : Module(
             ),
             SettingGroup.switched("Quiz", quiz, quizColor, quizDepth, resetQuiz),
             SettingGroup.switched("Boulder", boulder, showAllBoulderClicks, boulderStyle, boulderColor),
-            SettingGroup.switched("Tic Tac Toe", ticTacToe, ticTacToePrediction),
+            SettingGroup.switched("Tic Tac Toe", ticTacToe),
             SettingGroup("General", puzzleTimers, draftPrompt),
         )
     }
@@ -184,6 +185,10 @@ class DungeonPuzzleSolversModule private constructor() : Module(
 
         @JvmField
         val waterBoardTracer = BooleanSetting("Water Tracer", true)
+
+        /** Where the water runs now, and where it would run with the lever you look at flipped. */
+        @JvmField
+        val waterPathPreview = BooleanSetting("Water Path Preview", true)
 
         @JvmField
         val waterBoardTracerFirstColor = ColorSetting("Tracer Color First", 85, 255, 85, 255)
@@ -381,9 +386,6 @@ class DungeonPuzzleSolversModule private constructor() : Module(
 
         @JvmField
         val ticTacToe = BooleanSetting("Tic Tac Toe Solver", true)
-
-        @JvmField
-        val ticTacToePrediction = BooleanSetting("Predict Machine Moves", false)
 
         @JvmField
         val puzzleTimers = BooleanSetting("Puzzle Timers", true)

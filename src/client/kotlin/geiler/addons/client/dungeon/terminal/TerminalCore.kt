@@ -125,7 +125,9 @@ abstract class TerminalHandler(val type: TerminalType, protected val config: Ter
             }
         }
 
-        private val DYES = listOf(
+        /** Dye names the select-all terminal can ask for; the terminal simulator uses the same list. */
+        @JvmField
+        val DYES = listOf(
             "WHITE", "ORANGE", "MAGENTA", "LIGHT_BLUE", "YELLOW", "LIME", "PINK", "GRAY", "LIGHT_GRAY", "CYAN",
             "PURPLE", "BLUE", "BROWN", "GREEN", "RED", "BLACK",
         )
@@ -215,8 +217,11 @@ class RubixHandler(config: TerminalConfig, clock: () -> Long) : TerminalHandler(
         return SlotVisual(color, required.toString())
     }
 
-    private companion object {
-        const val LAST_PANE_SLOT = 32
+    companion object {
+        private const val LAST_PANE_SLOT = 32
+
+        /** Click order of the rubix colors; the terminal simulator uses the same list. */
+        @JvmField
         val ORDER = listOf("ORANGE", "YELLOW", "GREEN", "BLUE", "RED")
     }
 }

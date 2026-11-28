@@ -132,9 +132,7 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
     }
 
     private fun segmentColors(): IntArray = if (pastel()) PASTEL else intArrayOf(
-        opaque(GuiTheme.SWITCH_ON), opaque(GuiTheme.CARD_BG), opaque(GuiTheme.BUTTON_BG), opaque(GuiTheme.PANEL_TOP))
-
-    private fun opaque(color: Int): Int = color or (0xFF shl 24)
+        GuiTheme.opaque(GuiTheme.SWITCH_ON), GuiTheme.opaque(GuiTheme.CARD_BG), GuiTheme.opaque(GuiTheme.BUTTON_BG), GuiTheme.opaque(GuiTheme.PANEL_TOP))
 
     private fun drawWheel(graphics: GuiGraphicsExtractor, layout: Layout) {
         val cx = layout.centerX
@@ -154,7 +152,7 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
         graphics.blit(RenderPipelines.GUI_TEXTURED, wheel, -radius, -radius, 0f, 0f, size, size, size, size)
         pose.popMatrix()
 
-        val textColor = if (pastel()) PASTEL_TEXT else opaque(GuiTheme.TEXT_PRIMARY)
+        val textColor = if (pastel()) PASTEL_TEXT else GuiTheme.opaque(GuiTheme.TEXT_PRIMARY)
         val inner = (radius * HUB_SHARE).toInt()
         for ((index, entry) in entries.withIndex()) {
             // A segment too thin for a line of text stays unlabeled.
@@ -181,7 +179,7 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
 
     /** A triangle on the right, pointing into the wheel. */
     private fun drawPointer(graphics: GuiGraphicsExtractor, edge: Int, cy: Int, size: Int) {
-        val color = if (pastel()) POINTER else opaque(GuiTheme.TEXT_PRIMARY)
+        val color = if (pastel()) POINTER else GuiTheme.opaque(GuiTheme.TEXT_PRIMARY)
         for (dy in -size..size) {
             val half = size - kotlin.math.abs(dy)
             val tip = edge - size + kotlin.math.abs(dy)
@@ -192,7 +190,7 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
     /** "Tap to spin" along an arc over the top half of the wheel. */
     private fun drawCurvedHint(graphics: GuiGraphicsExtractor, cx: Int, cy: Int, radius: Double) {
         val text = "Tap to spin"
-        val color = if (pastel()) PASTEL_TEXT else opaque(GuiTheme.TEXT_PRIMARY)
+        val color = if (pastel()) PASTEL_TEXT else GuiTheme.opaque(GuiTheme.TEXT_PRIMARY)
         val halfArc = font.width(text) * HINT_SCALE / 2.0 / radius
         var angle = -Math.PI / 2 - halfArc
         val pose = graphics.pose()
@@ -216,7 +214,7 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
         val guiScale = minecraft.window.guiScale.toDouble()
         val pixels = (radius * 2 * guiScale).roundToInt().coerceIn(64, 1024)
         val colors = segmentColors()
-        val hubColor = if (pastel()) WHITE else opaque(GuiTheme.PANEL_BOTTOM)
+        val hubColor = if (pastel()) WHITE else GuiTheme.opaque(GuiTheme.PANEL_BOTTOM)
         val key = "$pixels/${colors.joinToString()}/$hubColor/${entries.joinToString { it.chance.toString() }}"
         if (key == textureKey && wheelTexture != null) return
         releaseTextures()

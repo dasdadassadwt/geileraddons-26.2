@@ -23,7 +23,13 @@ object ModuleManager {
 
     @JvmStatic
     fun modules(category: Category?): List<Module> =
-        Collections.unmodifiableList(modules.filterTo(ArrayList()) { it.category() == category })
+        if (category == Category.FAVORITES) {
+            Collections.unmodifiableList(modules.filterTo(ArrayList()) {
+                it.category().workspace == Workspace.NORMAL && geiler.addons.client.config.ClickGuiState.isFavorite(it)
+            })
+        } else {
+            Collections.unmodifiableList(modules.filterTo(ArrayList()) { it.category() == category })
+        }
 
     /** Tests registry membership without rebuilding and scanning a category list. */
     @JvmStatic

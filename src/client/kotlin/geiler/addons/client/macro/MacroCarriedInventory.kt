@@ -26,10 +26,6 @@ object MacroCarriedInventory {
         return MacroItemCountRules.count(stacks, skyBlockId, vanillaId)
     }
 
-    /** Hypixel stores its item id in the custom-data component's textual NBT form. */
     @JvmStatic
-    fun skyBlockId(stack: ItemStack): String {
-        val customData = stack.get(DataComponents.CUSTOM_DATA)
-        return customData?.toString()?.let(MacroItemCountRules::skyBlockIdFromCustomData) ?: ""
-    }
+    fun skyBlockId(stack: ItemStack): String = geiler.addons.client.utility.SkyblockItems.skyBlockId(stack)
 }

@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.dungeon.helpers.ServerTickClock
 import geiler.addons.client.foraging.ForagingRules
 import geiler.addons.client.foraging.TunerSpeedMeter
 import geiler.addons.client.module.Category
@@ -32,7 +33,6 @@ class TunerSolverModule private constructor() : Module(
     private var open = false
     private var lastTargetSlot = -1
     private val speedMeter = TunerSpeedMeter()
-    private var serverTicks = 0L
     private var lastMoveTick = 0L
     private var speedLoreLogged = false
     private var targetSpeed = -1
@@ -120,15 +120,11 @@ class TunerSolverModule private constructor() : Module(
     private fun path(stack: ItemStack): String =
         if (stack.isEmpty) "" else BuiltInRegistries.ITEM.getKey(stack.item).path
 
-    /** One server tick, from the server's ping stream (negative ids, as Run Splits counts them). Client thread. */
-    fun onServerPing(id: Int) {
-        if (id < 0) serverTicks++
-    }
-
     /** The target pane moves along the top row; the server ticks between its moves say how fast the target speed is. */
     private fun trackTargetMovement(stacks: List<ItemStack>) {
         val current = TARGET_SLOTS.firstOrNull { ForagingRules.paneIndex(path(stacks[it])) >= 0 } ?: return
         if (lastTargetSlot != -1 && current != lastTargetSlot) {
+            val serverTicks = ServerTickClock.count()
             val interval = serverTicks - lastMoveTick
             lastMoveTick = serverTicks
             val measured = speedMeter.move(serverTicks)

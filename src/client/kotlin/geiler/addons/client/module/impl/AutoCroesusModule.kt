@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.dungeon.f7.AutoCroesusRules
 import geiler.addons.client.dungeon.f7.CroesusPrices
 import geiler.addons.client.dungeon.f7.CroesusRules
@@ -281,7 +282,7 @@ class AutoCroesusModule private constructor() : Module(
 
     private fun containerSlots(screen: AbstractContainerScreen<*>): List<Slot> = screen.menu.slots.filter { it.container !is Inventory && !it.item.isEmpty }
 
-    private fun lore(stack: ItemStack): List<String> = stack.get(DataComponents.LORE)?.lines()?.map { it.string } ?: emptyList()
+    private fun lore(stack: ItemStack): List<String> = SkyblockItems.loreLines(stack)
 
     companion object {
         private const val MILLION = 1_000_000.0

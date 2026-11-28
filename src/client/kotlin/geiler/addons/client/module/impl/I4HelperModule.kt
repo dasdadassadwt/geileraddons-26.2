@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.hud.TitleAlertStack
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.dungeon.DungeonContextTracker
@@ -101,7 +102,15 @@ class I4HelperModule private constructor(settings: Settings) : Module(
     /** Called on the client tick; Minecraft state remains on its owning thread. */
     fun tick() {
         if (diagnosticTick < Long.MAX_VALUE) diagnosticTick++
-        if (!isEnabled()) return
+        if (!solverActive()) {
+            // Auto i4 alone was turned off: drop the device state nothing reads any more.
+            if (onDevice || contextLevel != null) {
+                clearDeviceState()
+                contextLevel = null
+                contextFloor = null
+            }
+            return
+        }
         try {
             tickEnabled()
         } finally {
@@ -161,13 +170,19 @@ class I4HelperModule private constructor(settings: Settings) : Module(
         }
     }
 
+    /**
+     * The emerald tracking runs while this helper or Auto i4 is on, so Auto i4 works without the visuals. Drawing,
+     * titles, sounds and subtitle hiding stay on this module's own toggle.
+     */
+    private fun solverActive(): Boolean = isEnabled() || AutoI4Module.INSTANCE.isEnabled()
+
     private fun sim(): DeviceSimGeometry.Frame? = DeviceSimService.frame(DeviceSimService.Kind.I4)
 
     private fun toWorld(real: BlockPos): BlockPos = sim()?.toSim(real) ?: real
 
     /** For Auto i4: the panel index of the current emerald while standing on the device, or -1. */
     fun activeTargetIndex(): Int {
-        if (!isEnabled() || !onDevice || !hasCurrentDeviceContext()) return -1
+        if (!solverActive() || !onDevice || !hasCurrentDeviceContext()) return -1
         return highlighted.indexOfFirst { it == I4HelperRules.ACTIVE }
     }
 
@@ -185,7 +200,7 @@ class I4HelperModule private constructor(settings: Settings) : Module(
      * without the spots of the current emerald. Empty off the device.
      */
     fun prefireAimPoints(): List<Pair<Int, Vec3>> {
-        if (!isEnabled() || !onDevice || !hasCurrentDeviceContext()) return emptyList()
+        if (!solverActive() || !onDevice || !hasCurrentDeviceContext()) return emptyList()
         val done = highlighted.indices.filter { highlighted[it] == I4HelperRules.COMPLETED }
         val active = highlighted.indexOfFirst { it == I4HelperRules.ACTIVE }
         val activeSpots = if (active >= 0) I4HelperRules.aimSpots(active, done) else emptyList()
@@ -202,7 +217,7 @@ class I4HelperModule private constructor(settings: Settings) : Module(
 
     /** A new sim device: drop what was seen of the last one. */
     fun onSimStart() {
-        if (!isEnabled()) return
+        if (!solverActive()) return
         clearDeviceState()
         contextLevel = null
         recordEvent("SIM_ATTACH")
@@ -246,7 +261,7 @@ class I4HelperModule private constructor(settings: Settings) : Module(
     }
 
     fun onBlockChange(pos: BlockPos, state: BlockState) {
-        if (!isEnabled() || !onDevice || !hasCurrentDeviceContext()) return
+        if (!solverActive() || !onDevice || !hasCurrentDeviceContext()) return
         val index = I4HelperRules.findPanelIndex(sim()?.toReal(pos) ?: pos)
         if (index == -1) return
 
@@ -390,9 +405,10 @@ class I4HelperModule private constructor(settings: Settings) : Module(
         notified = true
 
         val client = Minecraft.getInstance()
-        client.gui.hud.setTimes(0, I4HelperRules.DONE_TITLE_DURATION_TICKS, 0)
-        client.gui.hud.setTitle(Component.literal(""))
-        client.gui.hud.setSubtitle(Component.literal(I4HelperRules.DONE_TITLE).withStyle(ChatFormatting.GREEN))
+        TitleAlertStack.show(
+            Component.literal(""), Component.literal(I4HelperRules.DONE_TITLE).withStyle(ChatFormatting.GREEN),
+            I4HelperRules.DONE_TITLE_DURATION_TICKS,
+        )
 
         val player = client.player
         if (player != null) {
@@ -455,7 +471,7 @@ class I4HelperModule private constructor(settings: Settings) : Module(
         val pending = delayedSounds.joinToString(",") { it.ticksRemaining.toString() }.ifEmpty { "none" }
         val location = if (player == null) "none" else
             Mth.floor(player.x).toString() + "," + Mth.floor(player.y) + "," + Mth.floor(player.z)
-        return "enabled=${isEnabled()}," +
+        return "enabled=${isEnabled()},autoI4=${AutoI4Module.INSTANCE.isEnabled()}," +
             "inDungeon=${DungeonContextTracker.inDungeon()}," +
             "floor=${DungeonContextTracker.currentFloor()?.name ?: "unknown"}," +
             "level=${level != null}," +

@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.config.ConfigTransferService
 import geiler.addons.client.misc.InventoryCaptureRules
 import geiler.addons.client.module.Category
@@ -63,7 +64,7 @@ class InventoryCaptureModule private constructor() : Module(
             lines += InventoryCaptureRules.slotLine(
                 slot.index, slot.container === player.inventory,
                 BuiltInRegistries.ITEM.getKey(stack.item).toString(), stack.count, stack.hoverName.string,
-                stack.get(DataComponents.LORE)?.lines()?.map { it.string } ?: emptyList(),
+                SkyblockItems.loreLines(stack),
             )
         }
         val directory = ConfigTransferService.configDirectory().resolve("captures")

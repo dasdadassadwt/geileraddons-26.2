@@ -1,5 +1,7 @@
 package geiler.addons.client.foraging
 
+import geiler.addons.client.utility.DurationText
+
 /**
  * Pure Foraging rules with no Minecraft state, so the offline checks can prove them. The behavior follows what
  * Skyblocker's Foraging features do (LGPL-3.0, read 2026-11-18, behavior only); the code is local.
@@ -48,10 +50,7 @@ object ForagingRules {
     }
 
     @JvmStatic
-    fun clock(seconds: Int): String {
-        val total = seconds.coerceAtLeast(0)
-        return "%02d:%02d".format(total / 60, total % 60)
-    }
+    fun clock(seconds: Int): String = DurationText.clock(seconds.toLong(), padMinutes = true)
 
     // ---- highlights ---------------------------------------------------------------------------
 

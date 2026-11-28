@@ -1,5 +1,6 @@
 package geiler.addons.client
 
+import geiler.addons.client.render.WorldTracer
 import geiler.addons.GeilerAddons
 import geiler.addons.client.chat.ChatChannelsLocalStore
 import geiler.addons.client.chat.ChatCommandReplyBackend
@@ -32,8 +33,7 @@ import geiler.addons.client.dungeon.DungeonQueueFloorTracker
 import geiler.addons.client.dungeon.DungeonRoomTracker
 import geiler.addons.client.dungeon.DungeonSplitPersonalBestStore
 import geiler.addons.client.dungeon.DungeonStatsService
-import geiler.addons.client.dungeon.helpers.DungeonLividSnapshotGate
-import geiler.addons.client.dungeon.helpers.DungeonLividTracker
+import geiler.addons.client.dungeon.helpers.DungeonLividHighlight
 import geiler.addons.client.dungeon.helpers.DungeonPlayerMap
 import geiler.addons.client.dungeon.helpers.DungeonPlayerRoster
 import geiler.addons.client.dungeon.helpers.SpiritLeapRoster
@@ -352,6 +352,7 @@ class GeilerAddonsClient : ClientModInitializer {
         HudManager.register(CarnivalModule.INSTANCE.goalsHud, 0.02f, 0.05f)
         HudManager.register(CarnivalModule.INSTANCE.lampHud, 0.02f, 0.25f)
         HudManager.register(CarnivalModule.INSTANCE.tokenShopHud, 0.02f, 0.4f)
+        HudManager.register(geiler.addons.client.module.impl.HuntingProfitTrackerModule.INSTANCE.hud, 0.02f, 0.55f)
         HudManager.register(SpotifyModule.INSTANCE, 0.98f, 0.02f)
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents.ENTITY_LOAD.register { entity, _ ->
             DojoHelperModule.INSTANCE.onEntityLoad(entity)
@@ -456,6 +457,8 @@ class GeilerAddonsClient : ClientModInitializer {
             SimonSaysModule.INSTANCE.onChatMessage(content)
             AutoMaskModule.INSTANCE.onChatMessage(content)
             RareDropRatModule.INSTANCE.onChatMessage(content)
+            if (!overlay) geiler.addons.client.module.impl.RareDropEffectModule.INSTANCE.onChatMessage(content)
+            if (!overlay) geiler.addons.client.module.impl.HuntingProfitTrackerModule.INSTANCE.onChatMessage(content)
             KuudraState.onChat(content)
             SupplyHelperModule.INSTANCE.onChatMessage(content)
             RareCropTitleModule.INSTANCE.onChatMessage(content)
@@ -551,6 +554,7 @@ class GeilerAddonsClient : ClientModInitializer {
             DungeonRoomTracker.tick(client, mapGeometryConsumerEnabled)
             DungeonHelperModule.INSTANCE.tick()
             BoxDoorsModule.INSTANCE.tick(false)
+            geiler.addons.client.dungeon.helpers.ServerTickClock.onClientTick()
             DungeonAssistModule.INSTANCE.tick(clientTick, System.nanoTime())
             TickTimersModule.INSTANCE.tick()
             RelicTimerModule.INSTANCE.tick()
@@ -568,6 +572,7 @@ class GeilerAddonsClient : ClientModInitializer {
             AutoI4Module.INSTANCE.tick()
             AutoMaskModule.INSTANCE.tick()
             RareDropRatModule.INSTANCE.tick()
+            geiler.addons.client.module.impl.RareDropEffectModule.INSTANCE.tick()
             AutoCroesusModule.INSTANCE.tick()
             PriceDisplayModule.INSTANCE.tick()
             ItemListModule.INSTANCE.tick()
@@ -610,6 +615,7 @@ class GeilerAddonsClient : ClientModInitializer {
             CarnivalModule.INSTANCE.tick()
             CollectionTrackerModule.INSTANCE.tick()
             SpotifyModule.INSTANCE.tick()
+            geiler.addons.client.module.impl.DiscordChatModule.INSTANCE.tick()
             DojoHelperModule.INSTANCE.tick()
             if (SlayerBossHighlightModule.INSTANCE.isEnabled() || EndermanSlayerModule.INSTANCE.isEnabled() ||
                 BlazeSlayerModule.INSTANCE.isEnabled() || VampireSlayerModule.INSTANCE.isEnabled() ||
@@ -635,6 +641,12 @@ class GeilerAddonsClient : ClientModInitializer {
             DungeonAutoSplitModule.INSTANCE.tick()
             BazaarBuyPresetsModule.INSTANCE.tick()
             HideSpamModule.INSTANCE.tick()
+            geiler.addons.client.module.impl.ChatStackingModule.INSTANCE.tick()
+            geiler.addons.client.module.impl.ScreenshotCopyModule.INSTANCE.tick()
+            geiler.addons.client.module.impl.AttributeMenuHelperModule.INSTANCE.tick()
+            geiler.addons.client.module.impl.HuntingProfitTrackerModule.INSTANCE.tick()
+            geiler.addons.client.module.impl.AutoClickerModule.INSTANCE.tick()
+            geiler.addons.client.module.impl.TriggerBotModule.INSTANCE.tick()
             BossBarPercentModule.INSTANCE.tick()
             SnapTapModule.INSTANCE.tick(clientTick)
             AutoSprintModule.INSTANCE.tick()
@@ -774,7 +786,7 @@ class GeilerAddonsClient : ClientModInitializer {
             client.execute { geiler.addons.client.sim.DeviceSimService.stop("disconnected") }
             DungeonRoomOverlayModule.INSTANCE.onDisconnect()
             DungeonHelperModule.INSTANCE.onDisconnect()
-            clearLividHighlightSnapshot(null)
+            DungeonLividHighlight.clear(null)
             DungeonMobEspModule.INSTANCE.clearDungeonMinibossProfiles()
             DungeonAssistModule.INSTANCE.resetAfterDisconnect(handler, client)
             GardenPlotBordersModule.INSTANCE.onWorldChanged()
@@ -835,7 +847,7 @@ class GeilerAddonsClient : ClientModInitializer {
                 SimonSaysModule.INSTANCE.render(context)
                 GhostVisionModule.INSTANCE.render(context)
                 if (SecretWaypointsModule.INSTANCE.hasRuntimeConsumer()) SecretWaypointsModule.INSTANCE.render(context)
-                renderLividHighlight(context)
+                DungeonLividHighlight.render(context)
                 MobHighlightModule.INSTANCE.render(context)
                 DungeonMobEspModule.INSTANCE.render(context)
                 DungeonBossEspModule.INSTANCE.render(context)
@@ -873,6 +885,9 @@ class GeilerAddonsClient : ClientModInitializer {
         }
         HudElementRegistry.addLast(GeilerAddons.id("rare_drop_rat")) { graphics, _ ->
             RareDropRatModule.INSTANCE.renderHud(graphics)
+        }
+        HudElementRegistry.addLast(GeilerAddons.id("rare_drop_effect")) { graphics, _ ->
+            geiler.addons.client.module.impl.RareDropEffectModule.INSTANCE.renderHud(graphics)
         }
         HudElementRegistry.addLast(GeilerAddons.id("terracotta_labels")) { graphics, _ ->
             TerracottaTimerModule.INSTANCE.renderHud(graphics)
@@ -975,11 +990,6 @@ class GeilerAddonsClient : ClientModInitializer {
     }
 
     companion object {
-        private val LIVID_MARKER_WOOL = BlockPos(5, 108, 43)
-
-        @Volatile
-        private var lividHighlightSnapshot = LividHighlightSnapshot.empty(null)
-
         /** Registers the same module catalog used at client startup; kept separate for offline checks. */
         @JvmStatic
         fun registerModules() {
@@ -1062,6 +1072,12 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(geiler.addons.client.module.impl.FancyAuctionHouseModule.INSTANCE)
             registerModule(BazaarBuyPresetsModule.INSTANCE)
             registerModule(HideSpamModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.ChatStackingModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.ScreenshotCopyModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.AttributeMenuHelperModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.HuntingProfitTrackerModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.AutoClickerModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.TriggerBotModule.INSTANCE)
             registerModule(BossBarPercentModule.INSTANCE)
             registerModule(ItemAnimationsModule.INSTANCE)
             registerModule(LobbyTargetWatchModule.INSTANCE)
@@ -1156,10 +1172,12 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(AutoI4Module.INSTANCE)
             registerModule(AutoMaskModule.INSTANCE)
             registerModule(RareDropRatModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.RareDropEffectModule.INSTANCE)
             registerModule(AutoCroesusModule.INSTANCE)
             registerModule(PriceDisplayModule.INSTANCE)
             registerModule(ItemListModule.INSTANCE)
             ItemListModule.INSTANCE.registerScreenEvents()
+            geiler.addons.client.module.impl.DiscordChatModule.INSTANCE.registerScreenEvents()
             registerModule(TerminalSimulatorModule.INSTANCE)
             registerModule(DeviceSimulatorModule.INSTANCE)
             registerModule(TerminalTimesModule.INSTANCE)
@@ -1194,6 +1212,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(CarnivalModule.INSTANCE)
             registerModule(CollectionTrackerModule.INSTANCE)
             registerModule(SpotifyModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.DiscordChatModule.INSTANCE)
             registerModule(DojoHelperModule.INSTANCE)
             registerModule(BiggerSecretHitboxesModule.INSTANCE)
             registerModule(HuntingMethodsModule.INSTANCE)
@@ -1214,42 +1233,21 @@ class GeilerAddonsClient : ClientModInitializer {
             if (!ModuleManager.contains(module.category(), module)) ModuleManager.register(module)
         }
 
-        /** Learns Livid's marker from the server block update, not from the player's crosshair. */
-        @JvmStatic
-        fun onLividMarkerBlockUpdate(position: BlockPos?, state: BlockState?) {
-            if (position == null || position != LIVID_MARKER_WOOL) return
-            val client = Minecraft.getInstance()
-            if (!client.isSameThread) return
-            val level = client.level ?: return
-            val floor = DungeonContextTracker.currentFloor()
-            val odin = DungeonAssistModule.INSTANCE
-            if (!DungeonLividSnapshotGate.shouldScan(
-                    odin.isLividHighlightEnabled(),
-                    DungeonContextTracker.inDungeon(),
-                    floor?.number() ?: -1,
-                    DungeonContextTracker.isMobEspPhase(),
-                )
-            ) return
-            val dye = state?.let(::lividWoolDye)
-            val markerBlock = state?.let { BuiltInRegistries.BLOCK.getKey(it.block).path } ?: "unknown"
-            odin.observeLividMarkerEvidence(markerBlock, dye, "block-update", true)
-        }
-
         private fun updateOdinClientObservations(client: Minecraft) {
             val odin = DungeonAssistModule.INSTANCE
             val level = client.level
             val player = client.player
-            if (lividHighlightSnapshot.level !== level) clearLividHighlightSnapshot(level)
+            DungeonLividHighlight.onLevel(level)
             if (player == null || level == null || !DungeonContextTracker.inDungeon()) {
                 odin.updateLeapRoster(emptyList(), null)
-                odin.skipLividCandidateScan(
+                DungeonLividHighlight.skip(
                     when {
                         player == null -> "player-unavailable"
                         level == null -> "world-unavailable"
                         else -> "outside-dungeon"
                     },
+                    level,
                 )
-                clearLividHighlightSnapshot(level)
                 return
             }
 
@@ -1284,202 +1282,7 @@ class GeilerAddonsClient : ClientModInitializer {
             }
             odin.updateLeapRoster(members, localName)
 
-            val floor = DungeonContextTracker.currentFloor()
-            val lividRoom = DungeonLividSnapshotGate.shouldScan(
-                odin.isLividHighlightEnabled(),
-                true,
-                floor?.number() ?: -1,
-                DungeonContextTracker.isMobEspPhase(),
-            )
-            val trackWatcher = DungeonRunSplitsModule.INSTANCE.isEnabled()
-            if (!lividRoom) {
-                odin.skipLividCandidateScan(
-                    when {
-                        !odin.isLividHighlightEnabled() -> "feature-disabled"
-                        floor == null -> "floor-unknown"
-                        floor.number() != 5 -> "outside-f5"
-                        DungeonContextTracker.isMobEspPhase() -> "pre-boss"
-                        else -> "gate-closed"
-                    },
-                )
-            }
-            if (!lividRoom && !trackWatcher) {
-                clearLividHighlightSnapshot(level)
-                return
-            }
-            if (lividRoom) {
-                if (level.hasChunkAt(LIVID_MARKER_WOOL)) {
-                    val markerState = level.getBlockState(LIVID_MARKER_WOOL)
-                    val markerBlock = BuiltInRegistries.BLOCK.getKey(markerState.block).path
-                    odin.observeLividMarkerEvidence(markerBlock, lividWoolDye(markerState), "loaded-block", true)
-                } else {
-                    odin.observeLividMarkerEvidence("unloaded", null, "loaded-block", false)
-                }
-            }
-
-            val entitiesById = LinkedHashMap<Int, LivingEntity>()
-            var scannedLividEntities = 0
-            var namedLividCandidates = 0
-            var markerMatches = 0
-            val candidateSamples = ArrayList<String>()
-            for (entity in level.getEntitiesOfClass(LivingEntity::class.java, player.boundingBox.inflate(64.0))) {
-                val displayName = entity.customName?.string ?: entity.name.string
-                if (trackWatcher) odin.observeWatcherName(displayName)
-                if (lividRoom) {
-                    scannedLividEntities++
-                    if (DungeonLividTracker.isLividEntityName(displayName)) {
-                        namedLividCandidates++
-                        if (candidateSamples.size < 6) candidateSamples += "$displayName:${entity.id}"
-                        if (odin.observeLividPlayerEntity(entity.uuid, entity.id, displayName)) markerMatches++
-                    }
-                    entitiesById[entity.id] = entity
-                }
-            }
-            if (lividRoom) {
-                odin.observeLividTargetPresence(entitiesById)
-                odin.recordLividCandidateScan(
-                    scannedLividEntities,
-                    namedLividCandidates,
-                    markerMatches,
-                    candidateSamples,
-                )
-                lividHighlightSnapshot = LividHighlightSnapshot(level, entitiesById)
-            } else {
-                clearLividHighlightSnapshot(level)
-            }
-        }
-
-        private fun lividWoolDye(state: BlockState): String? = when {
-            state.`is`(Blocks.WOOL.pick(DyeColor.WHITE)) -> "white"
-            state.`is`(Blocks.WOOL.pick(DyeColor.MAGENTA)) -> "magenta"
-            state.`is`(Blocks.WOOL.pick(DyeColor.YELLOW)) -> "yellow"
-            state.`is`(Blocks.WOOL.pick(DyeColor.LIME)) -> "lime"
-            state.`is`(Blocks.WOOL.pick(DyeColor.GRAY)) -> "gray"
-            state.`is`(Blocks.WOOL.pick(DyeColor.PURPLE)) -> "purple"
-            state.`is`(Blocks.WOOL.pick(DyeColor.BLUE)) -> "blue"
-            state.`is`(Blocks.WOOL.pick(DyeColor.GREEN)) -> "green"
-            state.`is`(Blocks.WOOL.pick(DyeColor.RED)) -> "red"
-            else -> null
-        }
-
-        private fun renderLividHighlight(context: LevelRenderContext) {
-            val odin = DungeonAssistModule.INSTANCE
-            odin.setLividHudLabel(null, null)
-            val client = Minecraft.getInstance()
-            val floor = DungeonContextTracker.currentFloor()
-            val lividRoom = DungeonLividSnapshotGate.shouldScan(
-                odin.isLividHighlightEnabled(),
-                DungeonContextTracker.inDungeon(),
-                floor?.number() ?: -1,
-                DungeonContextTracker.isMobEspPhase(),
-            )
-            val player = client.player
-            val level = client.level
-            if (!lividRoom || player == null || level == null) {
-                val reason = when {
-                    !odin.isLividHighlightEnabled() -> "feature-disabled"
-                    !DungeonContextTracker.inDungeon() -> "outside-dungeon"
-                    floor == null -> "floor-unknown"
-                    floor.number() != 5 -> "outside-f5"
-                    DungeonContextTracker.isMobEspPhase() -> "pre-boss"
-                    player == null -> "player-unavailable"
-                    else -> "world-unavailable"
-                }
-                odin.recordLividRenderDiagnostic("skip=$reason")
-                clearLividHighlightSnapshot(level)
-                return
-            }
-            val snapshot = lividHighlightSnapshot
-            if (snapshot.level !== level) {
-                odin.recordLividRenderDiagnostic("skip=snapshot-level-mismatch")
-                clearLividHighlightSnapshot(level)
-                return
-            }
-            val blinded = player.hasEffect(MobEffects.BLINDNESS)
-            val target = odin.publishedLividTarget(blinded)
-            if (target == null) {
-                odin.recordLividRenderDiagnostic("skip=${if (blinded) "blinded" else "no-published-target"}")
-                return
-            }
-            val entity = snapshot.entitiesById[target.entityId]
-            if (entity == null) {
-                odin.recordLividRenderDiagnostic("skip=target-entity-missing id=${target.entityId}")
-                return
-            }
-            if (entity.isRemoved || !entity.isAlive || target.uuid != entity.uuid) {
-                odin.recordLividRenderDiagnostic("skip=target-entity-invalid id=${target.entityId}")
-                return
-            }
-            val camera = client.gameRenderer.mainCamera().position()
-            val pose = context.poseStack()
-            val buffers = WorldRenderBuffer.current()
-            val range = player.boundingBox.inflate(64.0)
-            val bounds = entity.boundingBox
-            if (!bounds.intersects(range)) {
-                odin.recordLividRenderDiagnostic("skip=target-out-of-range id=${target.entityId}")
-                return
-            }
-            val lividModule = DungeonLividSolverModule.INSTANCE
-            val useTargetColor = lividModule.useTargetColor()
-            val selectedColor = if (useTargetColor) target.colorArgb else lividModule.tracerColorArgb()
-            val fillColor = 0x24000000 or (selectedColor and 0x00FFFFFF)
-            EspRenderer.renderBox(
-                pose,
-                buffers,
-                bounds.minX - camera.x,
-                bounds.minY - camera.y,
-                bounds.minZ - camera.z,
-                bounds.xsize,
-                bounds.ysize,
-                bounds.zsize,
-                fillColor,
-                selectedColor,
-                2.5f,
-                true,
-            )
-            val tracerSubmitted = lividModule.showTracer()
-            if (tracerSubmitted) {
-                val targetCenter = bounds.center
-                EspRenderer.renderLine(
-                    pose,
-                    buffers,
-                    0.0,
-                    0.0,
-                    0.0,
-                    targetCenter.x - camera.x,
-                    targetCenter.y - camera.y,
-                    targetCenter.z - camera.z,
-                    selectedColor,
-                    lividModule.tracerWidth(),
-                    false,
-                )
-            }
-            val timerLabel = odin.lividWorldTimerLabel()
-            if (timerLabel != null) {
-                val targetCenter = bounds.center
-                odin.setLividHudLabel(Vec3(targetCenter.x, bounds.maxY + 0.25, targetCenter.z), timerLabel)
-            }
-            GeilerAddonsRenderTypes.endBatches(buffers)
-            odin.recordLividRenderDiagnostic(
-                "box=submitted tracer=${if (tracerSubmitted) "submitted" else "disabled"}" +
-                    " timerLabel=${if (timerLabel == null) "hidden" else "submitted"}" +
-                    " target=${target.entityName}:${target.entityId} colorSource=" +
-                    "${if (useTargetColor) "target" else "custom"} width=${lividModule.tracerWidth()} origin=camera",
-            )
-        }
-
-        private fun clearLividHighlightSnapshot(level: ClientLevel?) {
-            lividHighlightSnapshot = LividHighlightSnapshot.empty(level)
-        }
-    }
-
-    private class LividHighlightSnapshot(level: ClientLevel?, entitiesById: Map<Int, LivingEntity>?) {
-        val level: ClientLevel? = level
-        val entitiesById: Map<Int, LivingEntity> =
-            entitiesById?.let { java.util.Map.copyOf(it) } ?: emptyMap()
-
-        companion object {
-            fun empty(level: ClientLevel?) = LividHighlightSnapshot(level, emptyMap())
+            DungeonLividHighlight.observeEntities(level, player, DungeonRunSplitsModule.INSTANCE.isEnabled())
         }
     }
 }

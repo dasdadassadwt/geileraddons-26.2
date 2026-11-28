@@ -1,5 +1,6 @@
 package geiler.addons.client.dungeon
 
+import geiler.addons.client.scoreboard.ScoreboardSnapshotCapture
 import geiler.addons.client.tree.ChatText
 import java.time.Duration
 import java.util.Locale
@@ -435,19 +436,8 @@ object DungeonContextTracker {
     }
 
     private fun readSidebar(scoreboard: Scoreboard?): DungeonContextTracker.Signal {
-        if (scoreboard == null) return DungeonContextTracker.Signal(false, null)
-        val sidebar = scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR)
-            ?: return DungeonContextTracker.Signal(false, null)
-        val text = StringBuilder(ChatText.plain(sidebar.displayName.string))
-        for (entry in scoreboard.listPlayerScores(sidebar)) {
-            if (entry == null || entry.isHidden()) continue
-            val lineComponent: Component = entry.display() ?: run {
-                val team: PlayerTeam? = scoreboard.getPlayersTeam(entry.owner())
-                if (team == null) entry.ownerName() else team.getFormattedName(entry.ownerName())
-            }
-            val line: String? = lineComponent.string
-            if (!line.isNullOrBlank()) text.append('\n').append(ChatText.plain(line))
-        }
+        if (scoreboard?.getDisplayObjective(DisplaySlot.SIDEBAR) == null) return DungeonContextTracker.Signal(false, null)
+        val text = ScoreboardSnapshotCapture.sidebarText(scoreboard, true)
         lastSidebarText = text.toString()
         return readSidebarText(lastSidebarText)
     }

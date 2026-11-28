@@ -45,7 +45,7 @@ public abstract class ClientCommonPacketListenerMixin {
 
 	@Inject(method = "handlePing", at = @At("TAIL"))
 	private void geileraddons$countServerPingPacket(ClientboundPingPacket packet, CallbackInfo ci) {
+		geiler.addons.client.dungeon.helpers.ServerTickClock.onPing(packet.getId());
 		DungeonAssistModule.INSTANCE.onServerPingPacket(packet.getId());
-		geiler.addons.client.module.impl.TunerSolverModule.INSTANCE.onServerPing(packet.getId());
 	}
 }

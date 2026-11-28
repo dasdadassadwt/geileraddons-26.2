@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.SkyblockItems
 import com.mojang.blaze3d.platform.InputConstants
 import geiler.addons.client.farming.GardenBazaarRules
 import geiler.addons.client.farming.GardenCurrentPlotParser
@@ -40,7 +41,7 @@ import org.lwjgl.glfw.GLFW
 
 private fun gardenIsland(): Boolean = HypixelModApi.currentIsland() == Island.GARDEN
 
-private fun loreOf(stack: ItemStack): List<String> = stack.get(DataComponents.LORE)?.lines()?.map { it.string } ?: emptyList()
+private fun loreOf(stack: ItemStack): List<String> = SkyblockItems.loreLines(stack)
 
 /** The open container screen, never the terminal simulator, which must not receive real clicks. */
 private fun containerScreen(): AbstractContainerScreen<*>? =
@@ -113,8 +114,7 @@ class GardenKeybindsModule private constructor() : Module(
         KeyMapping.releaseAll()
     }
 
-    private fun skyblockId(stack: ItemStack): String? =
-        stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getStringOr("id", "")?.ifEmpty { null }
+    private fun skyblockId(stack: ItemStack): String? = SkyblockItems.skyBlockIdOrNull(stack)
 
     private fun keyFor(mapping: String): InputConstants.Key? {
         val setting = keys[mapping]?.value()?.let { ContainerKeybindRules.normalize(it) }?.takeIf { it.isNotEmpty() } ?: return null

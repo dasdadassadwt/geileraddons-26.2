@@ -1,5 +1,8 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.DurationText
+import geiler.addons.client.utility.SkyblockItems
+import geiler.addons.client.render.TracerGeometry
 import geiler.addons.client.carnival.CarnivalFruit
 import geiler.addons.client.carnival.CarnivalGoal
 import geiler.addons.client.carnival.CarnivalPatterns
@@ -416,7 +419,7 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
     }
 
     private fun lore(stack: ItemStack): List<String> =
-        stack.get(DataComponents.LORE)?.lines()?.map { ChatText.plain(it.string) } ?: emptyList()
+        SkyblockItems.loreLines(stack).map(ChatText::plain)
 
     private fun boardBlock(state: BlockState): FruitDiggingGame.Block = when {
         state.`is`(Blocks.SAND) -> FruitDiggingGame.Block.SAND
@@ -542,7 +545,7 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
                 }
             }
             if (s.coloredLine.value()) lampPos?.let {
-                val end = BlockEspTracerGeometry.endpoints(camera, mc.gameRenderer.mainCamera().forwardVector(),
+                val end = TracerGeometry.endpoints(camera, mc.gameRenderer.mainCamera().forwardVector(),
                     Vec3(it.x + 0.5, it.y + 0.5, it.z + 0.5), 0.5)
                 EspRenderer.renderLine(context.poseStack(), buffers, end.start.x, end.start.y, end.start.z,
                     end.end.x, end.end.y, end.end.z, 0xFFFF0000.toInt(), 3f, false)
@@ -664,7 +667,7 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
         fun percent(value: Double): String = String.format(java.util.Locale.ROOT, "%.1f%%", value * 100)
 
         @JvmStatic
-        fun seconds(ms: Long): String = String.format(java.util.Locale.ROOT, "%.1fs", ms / 1000.0)
+        fun seconds(ms: Long): String = DurationText.seconds(ms / 1000.0)
 
         /** Green for the first third of a lifetime, yellow for the second, red for the last (SkyHanni's prefix rule). */
         @JvmStatic

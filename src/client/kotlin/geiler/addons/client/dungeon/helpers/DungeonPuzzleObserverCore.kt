@@ -1,5 +1,6 @@
 package geiler.addons.client.dungeon.helpers
 
+import geiler.addons.client.utility.DurationText
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.DungeonFloor
 import geiler.addons.client.dungeon.DungeonGridRules
@@ -73,6 +74,20 @@ class DungeonPuzzleObserverCore {
             WaterBoardLever("hardened_clay", "Clay", BlockPos(10, 61, 10)),
             WaterBoardLever("water", "Water", BlockPos(15, 60, 5)),
         )
+
+        /**
+         * Where each lever's toggle block starts on board patterns 0 to 3, offset from the water entrance (15, 78, 26);
+         * null when that pattern has none. From Skyblocker's `Waterboard.LeverType` (LGPL-3.0), whose variants 1 to 4
+         * are this mod's patterns 0 to 3 (the entrance probes match).
+         */
+        private val WATER_BOARD_INITIAL: Map<String, List<BlockPos?>> = mapOf(
+            "coal_block" to listOf(BlockPos(0, -2, 0), BlockPos(2, -1, 1), null, BlockPos(5, -1, 0)),
+            "gold_block" to listOf(BlockPos(1, -1, 0), BlockPos(3, -2, 0), BlockPos(-4, -1, 1), BlockPos(1, 0, 0)),
+            "quartz_block" to listOf(BlockPos(1, -4, 1), BlockPos(-1, 0, 0), BlockPos(1, 0, 0), BlockPos(-1, 0, 1)),
+            "diamond_block" to listOf(BlockPos(0, -5, 1), BlockPos(-2, -1, 0), BlockPos(-1, 0, 1), BlockPos(-3, -4, 1)),
+            "emerald_block" to listOf(BlockPos(-1, -10, 1), BlockPos(1, 0, 1), BlockPos(-6, 0, 0), BlockPos(1, -4, 0)),
+            "hardened_clay" to listOf(BlockPos(-1, -1, 1), BlockPos(0, -3, 1), null, BlockPos(-4, -5, 1)),
+        )
     }
 
     private var roomSignature: String? = null
@@ -84,10 +99,7 @@ class DungeonPuzzleObserverCore {
     private var ticTacToeRoomIdentity: String? = null
     private var ticTacToeLevelIdentity: Any? = null
     private val ticTacToeSuggestion = DungeonTicTacToeSuggestionHold<DungeonPuzzleObserver.WorldBlock>()
-    private var ticTacToePredictedXTarget: DungeonPuzzleObserver.WorldBlock? = null
-    private var ticTacToePredictedOTarget: DungeonPuzzleObserver.WorldBlock? = null
-    private val ticTacToeHold = DungeonTicTacToeTargetHold()
-    private var ticTacToeDiagnostic = "board=unknown;reason=not-scanned;pieces=0;X=0;O=0;turn=unknown;suggested=-;prediction=off;xReply=-;nextO=-"
+    private var ticTacToeDiagnostic = "board=unknown;reason=not-scanned;pieces=0;X=0;O=0;turn=unknown;suggested=-"
     private var waterBoardRoomIdentity: String? = null
     private var waterBoardLevelIdentity: Any? = null
     private var creeperBeamsRoomIdentity: String? = null
@@ -151,10 +163,7 @@ class DungeonPuzzleObserverCore {
         observe(client, clientTick, selection, blazeRoomPosition, waterBoardStrategy, iceFillStrategy, creeperBeamGuidanceEnabled,
             setOf("WATER_BOARD", "TP_MAZE", "ICE_PATH", "ICE_FILL", "BLAZE", "CREEPER_BEAMS", "THREE_WEIRDOS", "QUIZ", "BOULDER", "TIC_TAC_TOE"))
 
-    fun observe(client: Minecraft?, clientTick: Long, selection: String?, blazeRoomPosition: String?, waterBoardStrategy: String?, iceFillStrategy: DungeonPuzzleObserver.IceFillStrategy?, creeperBeamGuidanceEnabled: Boolean, enabledSolvers: Set<String>?): DungeonPuzzleObserver.Guidance? =
-        observe(client, clientTick, selection, blazeRoomPosition, waterBoardStrategy, iceFillStrategy, creeperBeamGuidanceEnabled, enabledSolvers, false)
-
-    fun observe(client: Minecraft?, clientTick: Long, selection: String?, blazeRoomPosition: String?, waterBoardStrategy: String?, iceFillStrategy: DungeonPuzzleObserver.IceFillStrategy?, creeperBeamGuidanceEnabled: Boolean, enabledSolvers: Set<String>?, ticTacToePredictionEnabled: Boolean): DungeonPuzzleObserver.Guidance? {
+    fun observe(client: Minecraft?, clientTick: Long, selection: String?, blazeRoomPosition: String?, waterBoardStrategy: String?, iceFillStrategy: DungeonPuzzleObserver.IceFillStrategy?, creeperBeamGuidanceEnabled: Boolean, enabledSolvers: Set<String>?): DungeonPuzzleObserver.Guidance? {
         activeIceFillStrategy = iceFillStrategy ?: DungeonPuzzleObserver.IceFillStrategy.EASY
         val allowed = enabledSolvers ?: emptySet()
         val automaticWaterBoard = selection == "AUTO" && allowed.contains("WATER_BOARD")
@@ -204,7 +213,7 @@ class DungeonPuzzleObserverCore {
         if (selection == "BOULDER" && allowed.contains("BOULDER"))
             return orFallback(observeBoulder(client, clientTick, room), "Boulder", "The exact Boulder room and a unique loaded signature are required.")
         if (selection == "TIC_TAC_TOE" && allowed.contains("TIC_TAC_TOE") && room.roomName == "Tic Tac Toe")
-            return observeTicTacToe(client, room, ticTacToePredictionEnabled)
+            return observeTicTacToe(client, room)
         if (selection != "AUTO") return null
 
         val autoMode = DungeonPuzzleAutoSelectionRules.selectedMode(room.roomName, creeperBeamGuidanceEnabled)
@@ -242,7 +251,7 @@ class DungeonPuzzleObserverCore {
             "QUIZ" -> orFallback(observeQuiz(client), "Quiz", "Waiting for an Oruo question in the detected Puzzle room.")
             "BOULDER" -> orFallback(observeBoulder(client, clientTick, room), "Boulder",
                 "The exact Boulder room and a unique loaded signature are required.")
-            "TIC_TAC_TOE" -> observeTicTacToe(client, room, ticTacToePredictionEnabled)
+            "TIC_TAC_TOE" -> observeTicTacToe(client, room)
             else -> null
         }
     }
@@ -369,7 +378,7 @@ class DungeonPuzzleObserverCore {
         val room = currentRoom(client)
         if (room == null || room.roomName != "Tic Tac Toe" || client.level !== ticTacToeLevelIdentity || roomIdentity(room) != ticTacToeRoomIdentity)
             return DungeonPuzzleObserver.TicTacToeVisualTargets.empty()
-        return DungeonPuzzleObserver.TicTacToeVisualTargets(ticTacToeSuggestion.current(), ticTacToePredictedXTarget, ticTacToePredictedOTarget)
+        return DungeonPuzzleObserver.TicTacToeVisualTargets(ticTacToeSuggestion.current())
     }
 
     fun ticTacToeDiagnosticSummary(): String = boundedDiagnostic(ticTacToeDiagnostic, 240)
@@ -377,10 +386,7 @@ class DungeonPuzzleObserverCore {
     private fun observeTicTacToe(
         client: Minecraft?,
         room: Room,
-        predictionEnabled: Boolean,
     ): DungeonPuzzleObserver.Guidance {
-        ticTacToePredictedXTarget = null
-        ticTacToePredictedOTarget = null
         ticTacToeSuggestion.scanWithoutSuggestion()
         if (client == null || !client.isSameThread || client.player == null || client.level == null)
             return ticTacToeUnavailable("client-unavailable", "Board not confirmed: client world is unavailable.")
@@ -437,63 +443,13 @@ class DungeonPuzzleObserverCore {
             val suggested = cellLabel(analysis.suggestedCell())
             val lines = ArrayList<String>()
             lines.add("Place O at row ${analysis.suggestedCell()!!.row + 1}, column ${analysis.suggestedCell()!!.column + 1}.")
-            val prediction = if (predictionEnabled) DungeonTicTacToeRules.predict(pieces, analysis) else
-                DungeonTicTacToeRules.Prediction(DungeonTicTacToeRules.PredictionStatus.UNAVAILABLE, null, null)
-            var predictionState = if (predictionEnabled)
-                prediction.status().name.lowercase(Locale.ROOT).replace('_', '-') else "disabled"
-            var xReply = "-"
-            var nextO = "-"
-            if (predictionEnabled && prediction.xReply() != null) {
-                val xTarget = ticTacToeWorldPosition(prediction.xReply(), clayPosition, transform.rotation())
-                if (xTarget != null && level.hasChunkAt(xTarget)) {
-                    ticTacToePredictedXTarget = DungeonPuzzleObserver.WorldBlock(xTarget.x, xTarget.y, xTarget.z)
-                    xReply = cellLabel(prediction.xReply())
-                    val xReplyCell = prediction.xReply()!!
-                    lines.add("If you place it, X's unique best reply is row ${xReplyCell.row + 1}, column ${xReplyCell.column + 1}.")
-                    if (prediction.nextOMove() != null) {
-                        val nextOMoveCell = prediction.nextOMove()!!
-                        val oTarget = ticTacToeWorldPosition(nextOMoveCell, clayPosition, transform.rotation())
-                        if (oTarget != null && level.hasChunkAt(oTarget)) {
-                            ticTacToePredictedOTarget = DungeonPuzzleObserver.WorldBlock(oTarget.x, oTarget.y, oTarget.z)
-                            nextO = cellLabel(nextOMoveCell)
-                            lines.add("Then O's best move is row ${nextOMoveCell.row + 1}, column ${nextOMoveCell.column + 1}.")
-                        }
-                    } else {
-                        lines.add("That X reply ends the board.")
-                    }
-                } else {
-                    predictionState = "target-unloaded"
-                }
-            } else if (predictionEnabled && prediction.status() == DungeonTicTacToeRules.PredictionStatus.AMBIGUOUS_X_REPLY) {
-                lines.add("Prediction hidden: X has multiple equally strong replies.")
-            } else if (predictionEnabled && prediction.status() == DungeonTicTacToeRules.PredictionStatus.TERMINAL_AFTER_O) {
-                lines.add("That O move ends the board.")
-            }
-            if (predictionEnabled) ticTacToeHold.plan(pieces, analysis, prediction)
-            updateTicTacToeDiagnostic("recognized", "none", analysis, suggested, predictionState, xReply, nextO)
+            updateTicTacToeDiagnostic("recognized", "none", analysis, suggested)
             return DungeonPuzzleObserver.Guidance(
-                "Tic Tac Toe", lines, DungeonPuzzleObserver.ScanStatus.COMPLETE,
-                if (predictionEnabled) "Recognized board; conditional minimax prediction." else "Recognized board; O to move.",
+                "Tic Tac Toe", lines, DungeonPuzzleObserver.ScanStatus.COMPLETE, "Recognized board; O to move.",
             )
         }
         if (analysis.status() == DungeonTicTacToeRules.Status.NOT_O_TURN) {
-            val held = if (predictionEnabled) ticTacToeHold.hold(pieces, analysis) else null
-            var heldX = "-"
-            var heldO = "-"
-            if (held != null) {
-                val xTarget = ticTacToeWorldPosition(held.xReply(), clayPosition, transform.rotation())
-                if (xTarget != null && level.hasChunkAt(xTarget)) {
-                    ticTacToePredictedXTarget = DungeonPuzzleObserver.WorldBlock(xTarget.x, xTarget.y, xTarget.z)
-                    heldX = cellLabel(held.xReply())
-                }
-                val oTarget = ticTacToeWorldPosition(held.nextOMove(), clayPosition, transform.rotation())
-                if (oTarget != null && level.hasChunkAt(oTarget)) {
-                    ticTacToePredictedOTarget = DungeonPuzzleObserver.WorldBlock(oTarget.x, oTarget.y, oTarget.z)
-                    heldO = cellLabel(held.nextOMove())
-                }
-            }
-            updateTicTacToeDiagnostic("recognized", "not-o-turn", analysis, "-",
-                if (held != null) "held-until-x" else if (predictionEnabled) "waiting-x" else "disabled", heldX, heldO)
+            updateTicTacToeDiagnostic("recognized", "not-o-turn", analysis, "-")
             return DungeonPuzzleObserver.Guidance(
                 "Tic Tac Toe", listOf("Waiting for X to move."), DungeonPuzzleObserver.ScanStatus.INCOMPLETE,
                 "The board is valid, but it is not O's turn.",
@@ -501,14 +457,14 @@ class DungeonPuzzleObserverCore {
         }
         if (analysis.status() == DungeonTicTacToeRules.Status.FINISHED) {
             ticTacToeSuggestion.clear()
-            updateTicTacToeDiagnostic("recognized", "finished", analysis, "-", "finished", "-", "-")
+            updateTicTacToeDiagnostic("recognized", "finished", analysis, "-")
             return DungeonPuzzleObserver.Guidance(
                 "Tic Tac Toe", listOf("Board finished; no move suggested."), DungeonPuzzleObserver.ScanStatus.INCOMPLETE,
                 "The game is finished.",
             )
         }
         val reason = analysis.rejection().name.lowercase(Locale.ROOT).replace('_', '-')
-        updateTicTacToeDiagnostic("rejected", reason, analysis, "-", "board-rejected", "-", "-")
+        updateTicTacToeDiagnostic("rejected", reason, analysis, "-")
         return DungeonPuzzleObserver.Guidance(
             "Tic Tac Toe", listOf("Board not confirmed: $reason."), DungeonPuzzleObserver.ScanStatus.INCOMPLETE,
             "Board rejected: $reason.",
@@ -516,17 +472,14 @@ class DungeonPuzzleObserverCore {
     }
 
     private fun ticTacToeUnavailable(reason: String, guidance: String): DungeonPuzzleObserver.Guidance {
-        ticTacToePredictedXTarget = null
-        ticTacToePredictedOTarget = null
         // Streaming chunks must not blink the marker: keep the held suggestion and its room until a real reset.
         if (reason != "cell-unloaded" && reason != "target-unloaded") {
-            ticTacToeHold.clear()
             ticTacToeSuggestion.clear()
             ticTacToeRoomIdentity = null
             ticTacToeLevelIdentity = null
         }
         ticTacToeDiagnostic = boundedDiagnostic(
-            "board=unknown;reason=$reason;pieces=0;X=0;O=0;turn=unknown;suggested=-;prediction=unavailable;xReply=-;nextO=-", 240,
+            "board=unknown;reason=$reason;pieces=0;X=0;O=0;turn=unknown;suggested=-", 240,
         )
         return DungeonPuzzleObserver.Guidance("Tic Tac Toe", listOf(guidance), DungeonPuzzleObserver.ScanStatus.INCOMPLETE, guidance)
     }
@@ -536,13 +489,10 @@ class DungeonPuzzleObserverCore {
         reason: String,
         analysis: DungeonTicTacToeRules.Analysis,
         suggested: String,
-        prediction: String,
-        xReply: String,
-        nextO: String,
     ) {
         ticTacToeDiagnostic = boundedDiagnostic(
             "board=$board;reason=$reason;pieces=${analysis.observedPieces()};X=${analysis.xCount()};O=${analysis.oCount()};" +
-                "turn=${analysis.turn().name.lowercase(Locale.ROOT)};suggested=$suggested;prediction=$prediction;xReply=$xReply;nextO=$nextO", 240,
+                "turn=${analysis.turn().name.lowercase(Locale.ROOT)};suggested=$suggested", 240,
         )
     }
 
@@ -611,7 +561,11 @@ class DungeonPuzzleObserverCore {
 
     fun boulderDiagnosticSummary(): String = boundedDiagnostic(boulderScanDiagnostic, 180)
 
-    fun waterBoardDiagnosticSummary(): String {
+    private var waterFlowDiagnostic = "segments=0;preview=none"
+
+    fun waterBoardDiagnosticSummary(): String = boundedDiagnostic(waterBoardStateSummary() + ";flow=" + waterFlowDiagnostic, 220)
+
+    private fun waterBoardStateSummary(): String {
         if (waterBoardFallbackDiagnostic.startsWith("source=signature-fallback;state=rejected;"))
             return boundedDiagnostic("locked=false;$waterBoardFallbackDiagnostic", 180)
         val progress = waterBoardProgress
@@ -652,7 +606,71 @@ class DungeonPuzzleObserverCore {
             upcoming.add(DungeonPuzzleObserver.WorldBlock(position.x, position.y, position.z))
             if (upcoming.size == 2) break
         }
-        return DungeonPuzzleObserver.WaterBoardVisual(upcoming, progress.scheduleLabels(client.level!!.gameTime), true)
+        val flow = if (geiler.addons.client.module.impl.DungeonPuzzleSolversModule.waterPathPreview.value()) waterFlowLines(client, room, progress) else emptyList()
+        return DungeonPuzzleObserver.WaterBoardVisual(upcoming, progress.scheduleLabels(client.level!!.gameTime), true, flow)
+    }
+
+    /** Toggle blocks of each lever; [WATER_BOARD_INITIAL] says where each one starts on each board pattern. */
+    private val waterBoardLeverBlocks: Map<String, net.minecraft.world.level.block.Block> = mapOf(
+        "coal_block" to Blocks.COAL_BLOCK, "gold_block" to Blocks.GOLD_BLOCK, "quartz_block" to Blocks.QUARTZ_BLOCK,
+        "diamond_block" to Blocks.DIAMOND_BLOCK, "emerald_block" to Blocks.EMERALD_BLOCK, "hardened_clay" to Blocks.TERRACOTTA,
+    )
+
+    /** Levers whose toggle block has left its starting cell, so the lever was already used on this board. */
+    private fun waterBoardActiveLevers(client: Minecraft, room: Room, detection: DungeonWaterBoardRules.Detection): Set<String> {
+        val active = LinkedHashSet<String>()
+        val pattern = detection.patternId()
+        for ((lever, offsets) in WATER_BOARD_INITIAL) {
+            val offset = offsets.getOrNull(pattern) ?: continue
+            val block = waterBoardLeverBlocks[lever] ?: continue
+            val relative = BlockPos(
+                DungeonWaterBoardFlow.ENTRANCE_X + offset.x, DungeonWaterBoardFlow.ENTRANCE_Y + offset.y,
+                DungeonWaterBoardFlow.BOARD_Z + offset.z,
+            )
+            val state = loadedState(client, waterBoardPosition(room, detection.rotation(), relative)) ?: continue
+            if (!state.`is`(block)) active.add(lever)
+        }
+        return active
+    }
+
+    private fun waterFlowLines(client: Minecraft, room: Room, progress: WaterBoardProgress): List<DungeonPuzzleObserver.WaterFlowLine> {
+        val rotation = progress.rotation()
+        val prospective = lookedAtWaterLever(client, room, progress)
+        fun cell(x: Int, y: Int, z: Int) = loadedState(client, waterBoardPosition(room, rotation, BlockPos(x, y, z)))
+        fun open(x: Int, y: Int): Boolean {
+            val state = cell(x, y, DungeonWaterBoardFlow.BOARD_Z) ?: return false
+            val clear = state.isAir || state.`is`(Blocks.WATER)
+            if (prospective == null) return clear
+            val behind = cell(x, y, DungeonWaterBoardFlow.BOARD_Z + 1)
+            return clear && behind?.`is`(prospective) != true || state.`is`(prospective)
+        }
+        fun toLine(segment: DungeonWaterBoardFlow.Segment): DungeonPuzzleObserver.WaterFlowLine {
+            val from = waterBoardPosition(room, rotation, BlockPos(segment.x1, segment.y1, DungeonWaterBoardFlow.BOARD_Z))
+            val to = waterBoardPosition(room, rotation, BlockPos(segment.x2, segment.y2, DungeonWaterBoardFlow.BOARD_Z))
+            return DungeonPuzzleObserver.WaterFlowLine(
+                DungeonPuzzleObserver.WorldBlock(from.x, from.y, from.z),
+                DungeonPuzzleObserver.WorldBlock(to.x, to.y, to.z), prospective != null,
+            )
+        }
+        val segments = DungeonWaterBoardFlow.path { x, y -> open(x, y) }
+        waterFlowDiagnostic = "segments=${segments.size};preview=${waterBoardLeverBlocks.entries.firstOrNull { it.value == prospective }?.key ?: "none"}"
+        return segments.map(::toLine)
+    }
+
+    /** The toggle block the crosshair is on (on the board or its lever), whose flip the preview shows. */
+    private fun lookedAtWaterLever(client: Minecraft, room: Room, progress: WaterBoardProgress): net.minecraft.world.level.block.Block? {
+        val hit = client.hitResult as? net.minecraft.world.phys.BlockHitResult ?: return null
+        if (hit.type != net.minecraft.world.phys.HitResult.Type.BLOCK) return null
+        val pos = hit.blockPos
+        progress.leverPositions().entries.firstOrNull { it.value == pos }?.let { return waterBoardLeverBlocks[it.key] }
+        val block = loadedState(client, pos)?.block ?: return null
+        if (block !in waterBoardLeverBlocks.values) return null
+        val rotation = progress.rotation()
+        val a = waterBoardPosition(room, rotation, BlockPos(DungeonWaterBoardFlow.MIN_X, DungeonWaterBoardFlow.MIN_Y, DungeonWaterBoardFlow.BOARD_Z))
+        val b = waterBoardPosition(room, rotation, BlockPos(DungeonWaterBoardFlow.MAX_X, DungeonWaterBoardFlow.MAX_Y, DungeonWaterBoardFlow.BOARD_Z + 1))
+        val inside = pos.x in minOf(a.x, b.x)..maxOf(a.x, b.x) && pos.y in minOf(a.y, b.y)..maxOf(a.y, b.y) &&
+            pos.z in minOf(a.z, b.z)..maxOf(a.z, b.z)
+        return if (inside) block else null
     }
 
     private fun creeperPairVisuals(client: Minecraft, room: Room): List<DungeonPuzzleObserver.CreeperPairVisual> {
@@ -1584,7 +1602,10 @@ class DungeonPuzzleObserverCore {
         }
         val identity = "${room.floor}|${room.signature}|${detection.rotation()}|${detection.patternId()}|${detection.extendedSlots()}" +
             if (signatureFallback) "|signature-fallback" else "|room-catalog"
-        waterBoardProgress = WaterBoardProgress(identity, optimized, detection, route, scan.leverPositions, signatureFallback)
+        val activeLevers = waterBoardActiveLevers(client, room, detection)
+        waterBoardProgress = WaterBoardProgress(
+            identity, optimized, detection, route, scan.leverPositions, signatureFallback, activeLevers,
+        )
         return waterBoardProgress!!.guidance(clientTick)
     }
 
@@ -1896,15 +1917,11 @@ class DungeonPuzzleObserverCore {
     }
 
     private fun clearTicTacToe(reason: String?) {
-        ticTacToeHold.clear()
         ticTacToeRoomIdentity = null
         ticTacToeLevelIdentity = null
         ticTacToeSuggestion.clear()
-        ticTacToePredictedXTarget = null
-        ticTacToePredictedOTarget = null
         ticTacToeDiagnostic = boundedDiagnostic(
-            "board=inactive;reason=${reason ?: "unknown"};pieces=0;X=0;O=0;turn=unknown;suggested=-;" +
-                "prediction=inactive;xReply=-;nextO=-", 240,
+            "board=inactive;reason=${reason ?: "unknown"};pieces=0;X=0;O=0;turn=unknown;suggested=-", 240,
         )
     }
 
@@ -1980,55 +1997,63 @@ class DungeonPuzzleObserverCore {
         route: List<DungeonWaterBoardCatalog.Click>,
         leverPositions: Map<String, BlockPos>,
         private val signatureFallback: Boolean,
+        private val activeAtLock: Set<String>,
     ) {
         private val route = route.toList()
         private val leverPositions = leverPositions.toMap()
-        private val clicksByLever = HashMap<String, Int>()
+        private val recovery = DungeonWaterBoardRecovery(this.route, activeAtLock)
         private var waterStartedTick = Long.MIN_VALUE
+        private var lastOutcome = "none"
+        private var wrongClicks = 0
 
         fun identity(): String = identity
         fun optimized(): Boolean = optimized
         fun signatureFallback(): Boolean = signatureFallback
         fun leverPositions(): Map<String, BlockPos> = leverPositions
+        fun rotation(): Int = detection.rotation()
 
         fun diagnosticSummary(): String = boundedDiagnostic(
             "source=${if (signatureFallback) "signature-fallback" else "room-catalog"}" +
                 ";locked=true;strategy=${if (optimized) "optimized" else "standard"}" +
                 ";rotation=${detection.rotation()};pattern=${detection.patternId()}" +
-                ";slots=${detection.extendedSlots()};remaining=${pending().size}/${route.size}", 180,
+                ";slots=${detection.extendedSlots()};remaining=${pending().size}/${route.size}" +
+                ";activeAtLock=${activeAtLock.size};undo=${recovery.undoLevers().joinToString("/")}" +
+                ";wrong=$wrongClicks;last=$lastOutcome", 180,
         )
 
         fun observeClick(position: BlockPos?, tick: Long): Boolean {
             if (position == null) return false
             val leverId = leverPositions.entries.firstOrNull { it.value == position }?.key ?: return false
-            clicksByLever[leverId] = (clicksByLever[leverId] ?: 0) + 1
+            val outcome = recovery.clicked(leverId)
+            if (outcome == DungeonWaterBoardRecovery.Outcome.WRONG_NEEDS_UNDO) wrongClicks++
+            lastOutcome = "${outcome.name.lowercase(Locale.ROOT)}:$leverId"
             if (leverId == "water" && waterStartedTick == Long.MIN_VALUE) waterStartedTick = tick
             return true
         }
 
-        fun pending(): List<DungeonWaterBoardCatalog.Click> {
-            val seen = HashMap<String, Int>()
-            val pending = ArrayList<DungeonWaterBoardCatalog.Click>()
-            for (click in route) {
-                val leverId = click.leverId ?: continue
-                val index = seen.getOrDefault(leverId, 0)
-                seen[leverId] = index + 1
-                if (index >= (clicksByLever[leverId] ?: 0)) pending.add(click)
-            }
-            return pending.toList()
-        }
+        fun pending(): List<DungeonWaterBoardCatalog.Click> = recovery.pending()
 
         fun scheduleLabels(tick: Long): List<DungeonPuzzleObserver.WaterBoardLabel> {
             val labels = ArrayList<DungeonPuzzleObserver.WaterBoardLabel>()
             val stackOffsets = HashMap<String, Int>()
             val seen = HashMap<String, Int>()
+            // A wrong lever is flipped back before anything else, so its label sits lowest.
+            for (lever in recovery.undoLevers()) {
+                val position = leverPositions[lever] ?: continue
+                stackOffsets[lever] = 1
+                labels.add(
+                    DungeonPuzzleObserver.WaterBoardLabel(
+                        DungeonPuzzleObserver.WorldBlock(position.x, position.y, position.z), "UNDO", 0xFFFF5555.toInt(),
+                    ),
+                )
+            }
             for (click in route) {
                 val lever = click.leverId ?: continue
                 val stack = stackOffsets.getOrDefault(lever, 0)
                 stackOffsets[lever] = stack + 1
                 val occurrence = seen.getOrDefault(lever, 0)
                 seen[lever] = occurrence + 1
-                if (occurrence < (clicksByLever[lever] ?: 0)) continue
+                if (occurrence < recovery.clickCount(lever)) continue
                 val position = leverPositions[lever] ?: continue
                 val text: String
                 val color: Int
@@ -2062,8 +2087,12 @@ class DungeonPuzzleObserverCore {
             }
             if (waterStartedTick == Long.MIN_VALUE) {
                 val beforeFlow = pending.filter { it.seconds == 0.0 }
+                val undo = recovery.undoLevers()
                 if (beforeFlow.isEmpty()) lines.add("CLICK ME: Water lever")
-                else beforeFlow.take(3).forEach { lines.add("CLICK ME: ${leverLabel(it.leverId ?: "unknown")} lever") }
+                else beforeFlow.take(3).forEach {
+                    val lever = it.leverId ?: "unknown"
+                    lines.add("CLICK ME: ${leverLabel(lever)} lever" + if (lever in undo) " (undo the wrong click)" else "")
+                }
                 return DungeonPuzzleObserver.Guidance("Water Board", lines)
             }
             val next = pending.first()
@@ -2085,7 +2114,7 @@ class DungeonPuzzleObserverCore {
 
         private fun leverLabel(id: String): String = WATER_BOARD_LEVERS.firstOrNull { it.id == id }?.label ?: "unknown"
 
-        private fun formattedSeconds(seconds: Double): String = String.format(Locale.ROOT, "%.1fs", maxOf(0.0, seconds))
+        private fun formattedSeconds(seconds: Double): String = DurationText.seconds(seconds)
     }
 
     private fun manual(name: String, reason: String, action: String): DungeonPuzzleObserver.Guidance =

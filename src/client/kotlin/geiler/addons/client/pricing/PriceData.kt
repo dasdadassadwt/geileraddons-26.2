@@ -1,5 +1,6 @@
 package geiler.addons.client.pricing
 
+import geiler.addons.client.utility.SkyblockItems
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import net.minecraft.nbt.CompoundTag
@@ -86,7 +87,7 @@ object SkyblockItemIds {
 
     /** The plain Skyblock `id` of the item's custom data, or an empty string. */
     @JvmStatic
-    fun id(tag: CompoundTag): String = tag.getStringOr("id", "")
+    fun id(tag: CompoundTag): String = SkyblockItems.skyBlockId(tag)
 
     /** The id the Bazaar and auction APIs use for this item. */
     @JvmStatic

@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.dungeon.helpers.ServerTickClock
 import geiler.addons.client.location.Island
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.f7.RelicTimerLogic
@@ -24,7 +25,7 @@ class RelicTimerModule private constructor() : Module(
     private var lastLevel: Any? = null
     private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
 
-    private fun now(): Long = DungeonAssistModule.INSTANCE.serverTicks()
+    private fun now(): Long = ServerTickClock.count()
 
     override fun onEnable() {
         logic.reset()

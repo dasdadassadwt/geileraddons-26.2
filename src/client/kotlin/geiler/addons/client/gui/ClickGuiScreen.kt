@@ -98,6 +98,8 @@ object ClickGuiScreenCategoryBehavior {
             if (byLabel != 0) byLabel else first.name.compareTo(second.name)
         }
         favorites.addAll(remaining)
+        // The Favorites entry leads the rail, ahead of hearted categories.
+        if (favorites.remove(Category.FAVORITES)) favorites.add(0, Category.FAVORITES)
         return java.util.List.copyOf(favorites)
     }
 

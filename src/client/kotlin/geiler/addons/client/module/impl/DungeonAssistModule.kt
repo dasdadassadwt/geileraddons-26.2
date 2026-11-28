@@ -1,5 +1,9 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.hud.TitleAlertStack
+import geiler.addons.client.utility.DurationText
+import geiler.addons.client.dungeon.helpers.ServerTickClock
+import geiler.addons.client.render.WorldTracer
 import geiler.addons.client.access.PlayerTabOverlayAccess
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.dungeon.DungeonContextTracker
@@ -27,7 +31,6 @@ import geiler.addons.client.dungeon.helpers.DungeonQuizRules
 import geiler.addons.client.dungeon.score.DungeonScoreState
 import geiler.addons.client.dungeon.score.ScoreTitleTracker
 import geiler.addons.client.dungeon.f7.F7Support
-import geiler.addons.client.dungeon.helpers.DungeonServerTickCounter
 import geiler.addons.client.dungeon.helpers.DungeonSoundRules
 import geiler.addons.client.dungeon.helpers.DungeonSplitEntryBuffer
 import geiler.addons.client.dungeon.helpers.DungeonSplitTracker
@@ -115,7 +118,6 @@ class DungeonAssistModule private constructor() : Module(
         @JvmField
         val INSTANCE = DungeonAssistModule()
 
-        private const val PUZZLE_TRACER_START_DISTANCE = 0.5
         private const val PUZZLE_TRACER_DIAGNOSTIC_ORIGIN = "tracerOrigin=main-camera-forward-0.5-y0"
         private const val LEAP_CARD_TEXT_X = 60
         private const val LEAP_CARD_RIGHT_PADDING = 8
@@ -348,7 +350,6 @@ class DungeonAssistModule private constructor() : Module(
     private var wasInDungeon = false
     private var lastClientTick = 0L
     private var serverPingPacketCount = 0L
-    private val serverTickCounter = DungeonServerTickCounter()
     private var lastPuzzleMapRefreshTick = Long.MIN_VALUE
     private var puzzleTimingLevel: Any? = null
     private var puzzlePersonalBestsLoaded = false
@@ -512,7 +513,6 @@ class DungeonAssistModule private constructor() : Module(
             else -> null
         }
         DungeonScoreState.tick(Minecraft.getInstance())
-        serverTickCounter.onClientTick()
         val inDungeon = DungeonContextTracker.inDungeon()
         val floor = DungeonContextTracker.currentFloor()
         val client = Minecraft.getInstance()
@@ -652,7 +652,7 @@ class DungeonAssistModule private constructor() : Module(
             if (inDungeon && floor != null) {
                 val priorState = splitStartPriorState()
                 if (splitTracker.observeEvent(
-                        floor, splitPhase, nowNanos, clientTick, serverPingPacketCount, serverTickCounter.count(),
+                        floor, splitPhase, nowNanos, clientTick, serverPingPacketCount, ServerTickClock.count(),
                     )
                 ) {
                     DungeonRunSplitsModule.INSTANCE.recordEntryStart(clientTick, floor, "direct", priorState)
@@ -662,14 +662,14 @@ class DungeonAssistModule private constructor() : Module(
                 val client = Minecraft.getInstance()
                 splitEntryBuffer.capture(
                     DungeonQueueFloorTracker.currentFloor(), client.level, client.connection, nowNanos, clientTick,
-                    serverPingPacketCount, serverTickCounter.count(),
+                    serverPingPacketCount, ServerTickClock.count(),
                 )
             }
             return
         }
         if (!inDungeon || floor == null) return
         if (runSplitsEnabled()) {
-            splitTracker.observeChat(floor, plain, nowNanos, clientTick, serverPingPacketCount, serverTickCounter.count())
+            splitTracker.observeChat(floor, plain, nowNanos, clientTick, serverPingPacketCount, ServerTickClock.count())
             var totalUpdate: DungeonSplitPersonalBestBook.Update? = null
             for (closed in splitTracker.drainNewlyFinished()) {
                 val update = DungeonSplitPersonalBestStore.record(floor, closed, System.currentTimeMillis())
@@ -870,7 +870,7 @@ class DungeonAssistModule private constructor() : Module(
     fun observeWatcherName(observedName: String?): Boolean {
         val floor = DungeonContextTracker.currentFloor()
         return floor != null && splitTracker.observeWatcherName(
-            floor, observedName, System.nanoTime(), lastClientTick, serverPingPacketCount, serverTickCounter.count(),
+            floor, observedName, System.nanoTime(), lastClientTick, serverPingPacketCount, ServerTickClock.count(),
         )
     }
 
@@ -1175,7 +1175,6 @@ class DungeonAssistModule private constructor() : Module(
                 titleColor = if (leapClassColors.value()) {
                     0xFF000000.toInt() or (SpiritLeapMenuModule.classColorArgb(titleClassName) and 0x00FFFFFF)
                 } else 0xFFFFFFFF.toInt()
-                client.gui.hud.setTimes(0, title.durationTicks, 0)
                 val renderedName = PlayerPresentationModule.replaceRenderedName(
                     titlePlayerName, Component.literal(titlePlayerName),
                 ) ?: Component.literal(titlePlayerName)
@@ -1183,7 +1182,7 @@ class DungeonAssistModule private constructor() : Module(
                     Style.EMPTY.withColor(TextColor.fromRgb(titleColor and 0x00FFFFFF)),
                 ).append(Component.literal("Leap arrival: "))
                     .append(renderedName).append(Component.literal(" · $titleClassName"))
-                client.gui.hud.setTitle(titleText)
+                TitleAlertStack.show(titleText, stayTicks = title.durationTicks)
                 titleResult = "shown"
             } else {
                 titleResult = "party-member-unavailable"
@@ -1531,7 +1530,6 @@ class DungeonAssistModule private constructor() : Module(
                 else DungeonPuzzleObserver.IceFillStrategy.EASY,
             true,
             solvers.enabledSolverIds(),
-            DungeonPuzzleSolversModule.ticTacToePrediction.value(),
         )
         if (guidance == null) {
             setPuzzleScanState(client, "no-guidance", "No confirmed supported puzzle result was produced for the current room.")
@@ -1614,21 +1612,7 @@ class DungeonAssistModule private constructor() : Module(
         waterBoardHudVisual = DungeonPuzzleObserver.WaterBoardVisual.empty()
         val camera = gameRenderer.mainCamera()
         val cameraPosition = camera.position()
-        val cameraForward = camera.forwardVector()
-        val forwardLength = Math.sqrt(
-            cameraForward.x().toDouble() * cameraForward.x().toDouble() +
-                cameraForward.y().toDouble() * cameraForward.y().toDouble() +
-                cameraForward.z().toDouble() * cameraForward.z().toDouble(),
-        )
-        var tracerStart = cameraPosition
-        if (java.lang.Double.isFinite(forwardLength) && forwardLength > 1.0e-9) {
-            val offset = PUZZLE_TRACER_START_DISTANCE / forwardLength
-            tracerStart = cameraPosition.add(
-                cameraForward.x().toDouble() * offset,
-                cameraForward.y().toDouble() * offset,
-                cameraForward.z().toDouble() * offset,
-            )
-        }
+        val tracerStart = WorldTracer.startWorld()
         var blazeTargets = -1
         var tpMazeRender = "inactive"
         var boulderTargets = 0
@@ -1770,14 +1754,8 @@ class DungeonAssistModule private constructor() : Module(
         }
         val facing = cachedTicTacToeFacing ?: return 0
         val camera = client.gameRenderer.mainCamera().position()
-        var rendered = if (renderTicTacToePlate(context, camera, facing, target, 0x8055FF55.toInt(), 0xFF55FF55.toInt()))
+        val rendered = if (renderTicTacToePlate(context, camera, facing, target, 0x8055FF55.toInt(), 0xFF55FF55.toInt()))
             1 else 0
-        val predictedX = targets.predictedX()
-        if (predictedX != null && renderTicTacToePlate(context, camera, facing, predictedX, 0x80FFB347.toInt(), 0xFFFFB347.toInt()))
-            rendered++
-        val nextO = targets.nextO()
-        if (nextO != null && renderTicTacToePlate(context, camera, facing, nextO, 0x8000D9FF.toInt(), 0xFF00D9FF.toInt()))
-            rendered++
         GeilerAddonsRenderTypes.endBatches(WorldRenderBuffer.current())
         return rendered
     }
@@ -1951,7 +1929,7 @@ class DungeonAssistModule private constructor() : Module(
             publishLividTitle(lividModule, null)
             DungeonRunSplitsModule.INSTANCE.clearSnapshots()
             DungeonRunSplitsModule.INSTANCE.publishSplitRows(
-                null, emptyList(), lastClientTick, false, null, serverTickCounter.count(),
+                null, emptyList(), lastClientTick, false, null, ServerTickClock.count(),
             )
             DungeonLividSolverModule.INSTANCE.clearHudLines()
             DungeonInvincibilityTimerModule.INSTANCE.publishReadings(emptyList())
@@ -1971,10 +1949,10 @@ class DungeonAssistModule private constructor() : Module(
         val floor = DungeonContextTracker.currentFloor()
         var splitRows: List<DungeonSplitTracker.Split> = emptyList()
         if (runSplitsEnabled() && showSplits.value()) {
-            splitRows = splitTracker.snapshot(now, lastClientTick, serverPingPacketCount, serverTickCounter.count())
+            splitRows = splitTracker.snapshot(now, lastClientTick, serverPingPacketCount, ServerTickClock.count())
         }
         DungeonRunSplitsModule.INSTANCE.publishSplitRows(
-            floor, splitRows, lastClientTick, splitTracker.running(), splitTracker.currentId(), serverTickCounter.count(),
+            floor, splitRows, lastClientTick, splitTracker.running(), splitTracker.currentId(), ServerTickClock.count(),
         )
 
         val lividLines = ArrayList<String>()
@@ -1997,7 +1975,7 @@ class DungeonAssistModule private constructor() : Module(
             }
             if (DungeonLividSolverModule.showTimer.value() && lividTracker.timerVisible(lividFloorFiveBoss())) {
                 lividLines.add(
-                    "Livid invulnerability · ${String.format(Locale.ROOT, "%.1fs", lividTracker.invulnerabilityTicks() / 20.0)}",
+                    "Livid invulnerability · ${DurationText.ticks(lividTracker.invulnerabilityTicks().toLong())}",
                 )
             }
         }
@@ -2056,8 +2034,7 @@ class DungeonAssistModule private constructor() : Module(
         val title = Component.literal(titleText).withStyle { style ->
             style.withColor(TextColor.fromRgb(color and 0x00FFFFFF))
         }
-        client.gui.hud.setTimes(0, 20, 0)
-        client.gui.hud.setTitle(title)
+        TitleAlertStack.show(title, stayTicks = 20)
         titledLividTargetKey = targetKey
         val transition = if (acquiring) "acquired" else "changed"
         lastLividDiagnosticEvent = "title=$transition target=${diagnosticToken(titleText, 64)} " +
@@ -2159,7 +2136,7 @@ class DungeonAssistModule private constructor() : Module(
         SpiritLeapMenuModule.recordStatus(lastClientTick, state)
     }
 
-    /** Counts nonzero legacy ping events and negative-ID server-tick packets after vanilla client-thread dispatch. */
+    /** Counts nonzero legacy ping events for split diagnostics; the tick clock itself is [ServerTickClock]. */
     fun onServerPingPacket(pingId: Long) {
         val client = Minecraft.getInstance()
         if (!client.isSameThread) {
@@ -2167,20 +2144,6 @@ class DungeonAssistModule private constructor() : Module(
             return
         }
         if (pingId != 0L && serverPingPacketCount < Long.MAX_VALUE) serverPingPacketCount++
-        serverTickCounter.observePingId(pingId)
-    }
-
-    /** Server ticks since the run clock started (world-time anchored); 0 until the first world-time packet. */
-    fun serverTicks(): Long = serverTickCounter.count()
-
-    /** Anchors the split server-tick clock on the server's world time (once per second). */
-    fun onServerGameTime(gameTime: Long) {
-        val client = Minecraft.getInstance()
-        if (!client.isSameThread) {
-            client.execute { onServerGameTime(gameTime) }
-            return
-        }
-        serverTickCounter.observeGameTime(gameTime)
     }
 
     /** Client-thread callback after the vanilla packet-thread handoff for a block event. */
@@ -2326,7 +2289,7 @@ class DungeonAssistModule private constructor() : Module(
         wasInDungeon = false
         lastClientTick = 0L
         serverPingPacketCount = 0L
-        serverTickCounter.reset()
+        ServerTickClock.reset()
         lastPuzzleMapRefreshTick = Long.MIN_VALUE
         DungeonRunSplitsModule.INSTANCE.clearSnapshots()
         DungeonLividSolverModule.INSTANCE.clearHudLines()

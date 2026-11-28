@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.hud.TitleAlertStack
 import geiler.addons.client.location.Island
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.config.GeilerAddonsLog
@@ -178,7 +179,7 @@ class DungeonHelperModule private constructor(
         val message = "Dungeon Guide: $label"
         val client = Minecraft.getInstance()
 
-        if (title && client.gui != null) client.gui.hud.setTitle(Component.literal(label))
+        if (title) TitleAlertStack.show(Component.literal(label), stayTicks = GUIDE_TITLE_TICKS)
         if (hud && client.gui != null) client.gui.hud.setOverlayMessage(Component.literal(message), true)
         if (chat && client.gui != null) client.gui.hud.getChat().addClientSystemMessage(Component.literal(message))
         if (sound) client.getSoundManager().play(
@@ -769,6 +770,9 @@ class DungeonHelperModule private constructor(
     }
 
     companion object {
+        /** Dungeon Guide phase title stay; set explicitly so it never inherits another title's duration. */
+        private const val GUIDE_TITLE_TICKS = 40
+
         private val SHARED_PHASES = listOf("ENTRY", "CLEAR", "BLOOD_OPEN", "BLOOD_CLEAR", "COMPLETE")
 
         @JvmField

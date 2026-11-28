@@ -1,5 +1,6 @@
 package geiler.addons.client.mining
 
+import geiler.addons.client.utility.DurationText
 import java.util.Locale
 
 /**
@@ -47,13 +48,7 @@ object MineshaftRules {
 
     /** `m:ss` for a duration, `h:mm:ss` from an hour up. */
     @JvmStatic
-    fun clock(nanos: Long): String {
-        val total = (nanos / 1_000_000_000L).coerceAtLeast(0)
-        val h = total / 3600
-        val m = (total % 3600) / 60
-        val s = total % 60
-        return if (h > 0) String.format(Locale.ROOT, "%d:%02d:%02d", h, m, s) else String.format(Locale.ROOT, "%d:%02d", m, s)
-    }
+    fun clock(nanos: Long): String = DurationText.clock(nanos / 1_000_000_000L, hours = true)
 }
 
 /** One mineshaft visit: when it started, which variant it was, and the best finished visit so far. */

@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
@@ -137,7 +138,7 @@ class PetKeybindsModule private constructor() : Module(
         if (!isEnabled()) return false
         if (!ContainerKeybindRules.isPetsTitle(screen.title.string)) return false
         val equipped = ContainerKeybindRules.equippedPetSlot(screen.menu.slots.map { slot ->
-            slot.index to (slot.item.get(DataComponents.LORE)?.lines()?.map { it.string } ?: emptyList())
+            slot.index to SkyblockItems.loreLines(slot.item)
         })
         val outcome = ContainerKeybindRules.pets(
             screen.title.string, pressedKeyName, key(nextPage), key(previousPage), key(unequip), petKeys.map(::key),

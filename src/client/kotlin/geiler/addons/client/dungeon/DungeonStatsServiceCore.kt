@@ -1,10 +1,12 @@
 package geiler.addons.client.dungeon
 
+import geiler.addons.client.utility.DurationText
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import geiler.addons.GeilerAddons
 import geiler.addons.client.net.BoundedHttpBodyReader
+import geiler.addons.client.net.HttpTimeoutRules
 import net.minecraft.client.Minecraft
 import java.io.ByteArrayInputStream
 import java.io.DataInputStream
@@ -258,7 +260,7 @@ internal object DungeonStatsServiceCore {
                     if (id == null) {
                         finish(ProfilesLookup(name, null, null, "Mojang did not return a UUID"))
                     } else {
-                        finish(ProfilesLookup(identity?.let { string(it, "name") } ?: name, id, getJson(API_BASE + "get/" + id), null))
+                        finish(ProfilesLookup(identity?.let { string(it, "name") } ?: name, id, profileJson(API_BASE + "get/" + id), null))
                     }
                 } catch (exception: InterruptedException) {
                     Thread.currentThread().interrupt()
@@ -278,7 +280,7 @@ internal object DungeonStatsServiceCore {
     private fun loadCata(name: String): CataLookup {
         val identity = getJson(UUID_BASE + encodePath(name))
         val id = string(identity, "id") ?: return CataLookup(name, null, null, "", "Mojang did not return a UUID")
-        val member = profileMember(getJson(API_BASE + "get/" + id), id)
+        val member = profileMember(profileJson(API_BASE + "get/" + id), id)
             ?: return CataLookup(name, null, null, "", "Profile data is unavailable")
         val profile = parseCata(member, System.currentTimeMillis() / MILLIS_PER_DAY)
         val mayor = fetchMayor()
@@ -307,6 +309,21 @@ internal object DungeonStatsServiceCore {
     }
 
     fun parseCataForChecks(member: JsonObject, today: Long): CataCalculator.Profile = parseCata(member, today)
+
+    /** The `/ga cata` profile out of a profile member the Profile Viewer already loaded (no request). */
+    fun cataProfile(member: JsonObject): CataCalculator.Profile = parseCata(member, System.currentTimeMillis() / MILLIS_PER_DAY)
+
+    /** The mayor's Catacombs XP bonus and name, read on the stats executor; [callback] runs on the client thread. */
+    fun fetchMayorAsync(callback: Consumer<Pair<Double, String>?>) {
+        try {
+            EXECUTOR.execute {
+                val mayor = fetchMayor()
+                Minecraft.getInstance().execute { callback.accept(mayor) }
+            }
+        } catch (_: RejectedExecutionException) {
+            callback.accept(null)
+        }
+    }
 
     private fun parseCata(member: JsonObject, today: Long): CataCalculator.Profile {
         val dungeons = jsonObject(member, "dungeons")
@@ -388,10 +405,7 @@ internal object DungeonStatsServiceCore {
         }
     }
 
-    fun formatTime(seconds: Long): String {
-        if (seconds <= 0) return "-"
-        return "${seconds / 60}:${String.format(Locale.ROOT, "%02d", seconds % 60)}"
-    }
+    fun formatTime(seconds: Long): String = if (seconds <= 0) "-" else DurationText.clock(seconds)
 
     fun formatCatacombsLevel(totalExperience: Long, showOverflow: Boolean): String {
         val progress = catacombsProgress(totalExperience)
@@ -491,14 +505,28 @@ internal object DungeonStatsServiceCore {
     }
 
     @Throws(IOException::class, InterruptedException::class)
-    private fun getJson(url: String): JsonObject {
-        val parsed = getJsonElement(url)
+    private fun getJson(url: String, timeout: Duration = TIMEOUT): JsonObject {
+        val parsed = getJsonElement(url, timeout)
         if (!parsed.isJsonObject) throw IOException("Response was not an object")
         return parsed.asJsonObject
     }
 
+    /** A profile answer can be slow for a big profile; a request that times out is tried again up to the attempt limit. */
     @Throws(IOException::class, InterruptedException::class)
-    private fun getJsonElement(url: String): JsonElement {
+    private fun profileJson(url: String): JsonObject {
+        val timeout = Duration.ofSeconds(HttpTimeoutRules.PROFILE_TIMEOUT_SECONDS)
+        repeat(HttpTimeoutRules.PROFILE_ATTEMPTS - 1) {
+            try {
+                return getJson(url, timeout)
+            } catch (failure: IOException) {
+                if (!HttpTimeoutRules.isTimeout(failure)) throw failure
+            }
+        }
+        return getJson(url, timeout)
+    }
+
+    @Throws(IOException::class, InterruptedException::class)
+    private fun getJsonElement(url: String, timeout: Duration = TIMEOUT): JsonElement {
         var current = URI.create(url)
         if (!allowedUri(current)) throw IOException("Refusing an untrusted endpoint")
         var response: HttpResponse<ByteArray>
@@ -508,12 +536,12 @@ internal object DungeonStatsServiceCore {
             val requestDelay = HTTP_REQUEST_PACER.reserveStartDelayNanos(System.nanoTime())
             if (requestDelay > 0) TimeUnit.NANOSECONDS.sleep(requestDelay)
             val request = HttpRequest.newBuilder(current)
-                .timeout(TIMEOUT)
+                .timeout(timeout)
                 .header("User-Agent", "GeilerAddons")
                 .header("Accept", "application/json")
                 .GET()
                 .build()
-            response = BoundedHttpBodyReader.send(HTTP, request, MAX_RESPONSE_BYTES, TIMEOUT)
+            response = BoundedHttpBodyReader.send(HTTP, request, MAX_RESPONSE_BYTES, timeout)
             val status = response.statusCode()
             if (status == 429 && rateLimitRetries == 0) {
                 val retryDelayMillis = retryAfterMillis(response.headers().firstValue("Retry-After").orElse(null))
@@ -602,10 +630,7 @@ internal object DungeonStatsServiceCore {
     private fun encodePath(value: String): String =
         URLEncoder.encode(value.trim(), StandardCharsets.UTF_8).replace("+", "%20")
 
-    private fun errorText(exception: Throwable): String {
-        val message = exception.message
-        return if (message.isNullOrBlank()) "Request failed" else message
-    }
+    private fun errorText(exception: Throwable): String = HttpTimeoutRules.failureText(exception)
 
     private fun level(xp: Long, cap: Int): Int {
         var result = 0

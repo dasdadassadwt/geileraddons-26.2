@@ -26,6 +26,7 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 		checkWaterBoardValueAbiAndSemantics();
 		check(!module.defaultEnabled(), "Puzzle Solvers is off by default");
 		checkBooleanDefault(module, "Water Board Solver", true);
+		checkBooleanDefault(module, "Water Path Preview", true);
 		checkBooleanDefault(module, "Optimized Solutions", false);
 		checkBooleanDefault(module, "Water Tracer", true);
 		checkBooleanDefault(module, "TP Maze Solver", true);
@@ -45,7 +46,6 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 		checkBooleanDefault(module, "Boulder Solver", true);
 		checkBooleanDefault(module, "Show All Boulder Clicks", false);
 		checkBooleanDefault(module, "Tic Tac Toe Solver", true);
-		checkBooleanDefault(module, "Predict Machine Moves", false);
 		checkBooleanDefault(module, "Puzzle Timers", true);
 		checkBooleanDefault(module, "Draft Prompt", true);
 
@@ -116,11 +116,11 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 			"Three Weirdos", "Quiz", "Boulder", "Tic Tac Toe", "General").equals(
 			module.groups().stream().map(SettingGroup::name).toList()),
 			"the settings group order remains stable");
-		check(List.of("Water Board Solver", "Optimized Solutions", "Water Tracer", "TP Maze Solver",
+		check(List.of("Water Board Solver", "Optimized Solutions", "Water Tracer", "Water Path Preview", "TP Maze Solver",
 			"Maze Tracer", "Ice Path Solver", "Ice Fill Solver", "Use Optimized Patterns", "Blaze Solver",
 			"Blaze Solver Next Line", "Send Complete", "Creeper Beams Solver", "Beams Tracer", "Beam Hit Sound",
 			"Three Weirdos", "Quiz Solver", "Quiz Depth", "Boulder Solver", "Show All Boulder Clicks",
-			"Tic Tac Toe Solver", "Predict Machine Moves", "Puzzle Timers", "Draft Prompt").equals(
+			"Tic Tac Toe Solver", "Puzzle Timers", "Draft Prompt").equals(
 			module.booleanSettings().stream().map(Setting::name).toList()),
 			"Java callers retain boolean setting names and declaration order");
 		checkSettingNames(module.numberSettings(), List.of("Blaze Solver Lines", "Blaze Solver Lines Width",
@@ -138,7 +138,7 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 			"all declared settings, including actions, are represented in their typed Java lists");
 
 		checkGroupSettingNames(module, 0, DungeonPuzzleSolversModule.waterBoard, List.of("Optimized Solutions",
-			"Water Tracer", "Tracer Color First", "Tracer Color Second", "Reset Water Board"));
+			"Water Tracer", "Tracer Color First", "Tracer Color Second", "Water Path Preview", "Reset Water Board"));
 		checkGroupSettingNames(module, 1, DungeonPuzzleSolversModule.tpMaze, List.of("Color for one",
 			"Color for multiple", "Color for visited", "Maze Tracer", "Tracer Color", "Reset TP Maze"));
 		checkGroupSettingNames(module, 2, DungeonPuzzleSolversModule.icePath, List.of("Ice Path Color"));
@@ -156,7 +156,7 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 		checkGroupSettingNames(module, 8, DungeonPuzzleSolversModule.boulder,
 			List.of("Show All Boulder Clicks", "Boulder Style", "Boulder Color"));
 		checkGroupSettingNames(module, 9, DungeonPuzzleSolversModule.ticTacToe,
-			List.of("Predict Machine Moves"));
+			List.of());
 		checkGroupSettingNames(module, 10, null, List.of("Puzzle Timers", "Draft Prompt"));
 
 		Set<String> expectedIds = Set.of("WATER_BOARD", "TP_MAZE", "ICE_PATH", "ICE_FILL", "BLAZE",

@@ -1,5 +1,6 @@
 package geiler.addons.client.dungeon.helpers
 
+import geiler.addons.client.utility.DurationText
 import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.regex.Pattern
@@ -87,7 +88,7 @@ class DungeonBossTimers {
         fun formatTicks(ticks: Int, showTicks: Boolean, showSymbol: Boolean): String {
             val safe = maxOf(0, ticks)
             return if (showTicks) safe.toString() + (if (showSymbol) "t" else "")
-            else String.format(Locale.ROOT, "%.1f%s", safe / 20.0, if (showSymbol) "s" else "")
+            else DurationText.ticks(safe.toLong(), showSymbol)
         }
     }
 }

@@ -3,7 +3,7 @@
 // Custom Main Menu desert at golden hour: a raymarched dune heightfield where several dune types blend
 // by region, a low warm sun with long soft shadows, wind ripples near the camera, aerial haze and a
 // distant mountain range. Per-frame inputs come from PanoramaMath.writeParams.
-// terrain() must stay identical to PanoramaMath.terrainHeight, which places the camera above the sand.
+// desertTerrain() must stay identical to PanoramaMath.terrainHeight, which places the camera above the sand.
 
 uniform sampler2D NoiseSampler;
 
@@ -20,7 +20,13 @@ layout(std140) uniform PanoramaParams {
     vec4 SkyColor;    // zenith sky (sRGB)
     vec4 SunsetColor; // horizon glow toward the sun (sRGB)
     vec4 Style0;      // x ridge, y wave, z star, w swell amplitude
-    vec4 Style1;      // x ridge bias, y star bias, z dune height
+    vec4 Style1;      // x ridge bias, y star bias, z dune height, w scene (0 desert, 1 ocean, 2 beach, 3 forest, 4 clouds)
+    // Scene settings (sRGB colour, then one number; 1 is the original look):
+    // ocean/beach: A deep water + wave height, B shallow water + wave speed, C foam + island height (beach)
+    // forest: A dark leaves + hill height, B light leaves, C dry patches; clouds: A shadow + cover, B light + speed
+    vec4 SceneA;
+    vec4 SceneB;
+    vec4 SceneC;
 };
 
 in vec2 texCoord;
@@ -66,9 +72,11 @@ float smax(float a, float b, float k) {
     return mix(b, a, h) + k * h * (1.0 - h);
 }
 
+int sceneId() { return int(Style1.w + 0.5); }
+
 // Region noise blends long linear ridges, crescent-broken transverse dunes and star-dune ridge networks,
 // with flat sand sheets between fields, all riding broad swells.
-float terrain(vec2 p) {
+float desertTerrain(vec2 p) {
     vec4 n = noise4(p * 0.0016 + vec2(3.1, 7.4));
     vec4 m = noise4(p * 0.007 + vec2(9.2, 1.7));
     float ridges = duneProfile(p, CROSS, 0.0085, m.r * 1.3) * (14.0 + 18.0 * m.b) * Style0.x;
@@ -81,6 +89,50 @@ float terrain(vec2 p) {
     dunes *= 1.0 - 0.7 * smoothstep(0.6, 0.75, n.b);
     float swell = ((n.a - 0.5) * 40.0 + (m.a - 0.5) * 8.0) * Style0.w;
     return swell + dunes * Style1.z;
+}
+
+// Ocean swell: a few travelling wave trains plus noise chop, about a block and a half high.
+float oceanWaves(vec2 p, float amp) {
+    float time = Params.x * SceneB.w;
+    float h = sin(dot(p, vec2(0.82, 0.57)) * 0.11 - time * 1.1) * 0.55;
+    h += sin(dot(p, vec2(-0.35, 0.94)) * 0.19 - time * 1.6) * 0.30;
+    h += sin(dot(p, vec2(0.97, -0.24)) * 0.31 - time * 2.1) * 0.16;
+    h += (noise(p * 0.08 + vec2(time * 0.3, 0.0)) - 0.5) * 0.6;
+    return h * amp;
+}
+
+// Beach: sandy islands and bays rise out of calm shallow water; the sea fills everything below 0.
+float beachSand(vec2 p) {
+    vec4 n = noise4(p * 0.0021 + vec2(5.3, 1.9));
+    return ((n.r - 0.5) * 22.0 + (n.g - 0.5) * 6.0 + sin(dot(p, vec2(0.6, 0.8)) * 0.004) * 3.0) * SceneC.w;
+}
+
+float beachWater(vec2 p) { return oceanWaves(p, 0.25 * SceneA.w); }
+
+// Forest: rolling hills under a bumpy tree canopy about ten blocks thick.
+float forestTerrain(vec2 p) {
+    vec4 n = noise4(p * 0.0018 + vec2(2.7, 8.1));
+    float hills = ((n.a - 0.5) * 46.0 + (n.r - 0.5) * 14.0) * SceneA.w;
+    float crowns = noise(p * 0.16) * 0.65 + noise(p * 0.41 + 3.0) * 0.35;
+    return hills + 8.0 + 6.0 * crowns * crowns;
+}
+
+// Clouds: a puffy layer around 70 to 86 that drifts slowly with the wind.
+float cloudTerrain(vec2 p) {
+    vec2 q = p + vec2(Params.x * 2.5, Params.x * 0.8) * SceneB.w;
+    float puff = noise(q * 0.012) * 0.55 + noise(q * 0.031 + 7.0) * 0.30 + noise(q * 0.083 + 2.0) * 0.15;
+    // Cover 1 is the original; more cover lowers the threshold so more of the sky fills with puffs.
+    float lo = clamp(0.5 - 0.25 * SceneA.w, 0.0, 0.6);
+    return 66.0 + 22.0 * smoothstep(lo, lo + 0.6, puff);
+}
+
+float terrain(vec2 p) {
+    int scene = sceneId();
+    if (scene == 1) return oceanWaves(p, SceneA.w);
+    if (scene == 2) return max(beachSand(p), beachWater(p));
+    if (scene == 3) return forestTerrain(p);
+    if (scene == 4) return cloudTerrain(p);
+    return desertTerrain(p);
 }
 
 vec3 normalAt(vec2 p, float e) {
@@ -226,6 +278,68 @@ vec3 shadeGround(vec3 ro, vec3 rd, float t, vec3 L, vec3 accent, float px) {
     return mix(col, hazeColor(rd, L, accent), clamp(fogAmt, 0.0, 1.0));
 }
 
+// Water seen from above: sky reflection by Fresnel over a deep colour, a sun glint, foam on high crests.
+vec3 shadeWater(vec3 p, vec3 rd, vec3 n, vec3 L, vec3 accent, float px, float depth) {
+    float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(-rd, n), 0.0), 5.0);
+    vec3 refl = skyColor(reflect(rd, n), L, accent, px);
+    vec3 deep = mix(toLinear(SceneA.rgb), toLinear(SceneB.rgb), exp(-depth * 0.6));
+    vec3 col = mix(deep * (0.4 + 0.6 * max(L.y, 0.0)), refl, fresnel);
+    col += SUN * pow(max(dot(reflect(rd, n), L), 0.0), 180.0) * 1.6;
+    float foam = smoothstep(0.65, 1.0, p.y) + 1.0 - smoothstep(0.0, 0.35, depth);
+    return mix(col, toLinear(SceneC.rgb), clamp(foam, 0.0, 1.0) * 0.6);
+}
+
+vec3 sceneFog(vec3 col, vec3 ro, vec3 rd, float t, vec3 L, vec3 accent, float density) {
+    float fogAmt = 1.0 - exp(-t * density);
+    fogAmt = max(fogAmt, smoothstep(FAR * 0.55, FAR, t));
+    return mix(col, hazeColor(rd, L, accent), clamp(fogAmt, 0.0, 1.0));
+}
+
+vec3 shadeScene(int scene, vec3 ro, vec3 rd, float t, vec3 L, vec3 accent, float px) {
+    vec3 p = ro + rd * t;
+    float foot = t * px;
+    vec3 n = normalAt(p.xz, max(0.15, foot));
+    float dif = clamp(dot(n, L), 0.0, 1.0);
+    vec3 skyLight = vec3(0.32, 0.40, 0.62) * (0.55 + 0.45 * n.y);
+    vec3 col;
+    if (scene == 1) {
+        col = shadeWater(p, rd, n, L, accent, px, 6.0);
+        return sceneFog(col, ro, rd, t, L, accent, 0.0010);
+    }
+    if (scene == 2) {
+        float sand = beachSand(p.xz);
+        float depth = beachWater(p.xz) - sand;
+        if (depth > 0.0) {
+            col = shadeWater(p, rd, n, L, accent, px, depth);
+            // Shallow water shows the sand under it.
+            vec3 bed = toLinear(SandLight.rgb) * (SUN * dif * 0.6 + skyLight * 0.4);
+            col = mix(bed, col, smoothstep(0.0, 2.5, depth));
+        } else {
+            vec3 albedo = mix(toLinear(SandDark.rgb), toLinear(SandLight.rgb), noise(p.xz * 0.02) * 0.6 + 0.4);
+            // Wet, darker sand just above the waterline.
+            albedo *= mix(0.65, 1.0, smoothstep(0.0, 0.8, -depth));
+            col = albedo * (SUN * dif + skyLight * 0.45);
+        }
+        return sceneFog(col, ro, rd, t, L, accent, 0.0011);
+    }
+    if (scene == 3) {
+        vec4 tint = noise4(p.xz * 0.02 + vec2(1.3, 4.4));
+        vec3 albedo = mix(toLinear(SceneA.rgb), toLinear(SceneB.rgb), tint.r);
+        albedo = mix(albedo, toLinear(SceneC.rgb), smoothstep(0.75, 0.95, tint.g) * 0.5);
+        float sha = softShadow(p + vec3(0.0, 0.5, 0.0), L);
+        col = albedo * (SUN * dif * sha + skyLight * 0.55);
+        col += vec3(0.05, 0.09, 0.02) * pow(clamp(dot(n, -rd), 0.0, 1.0), 4.0) * 0.3;
+        return sceneFog(col, ro, rd, t, L, accent, 0.0016);
+    }
+    // Clouds: bright tops, soft wrapped light and a warm rim toward the sun.
+    float wrap = clamp(dot(n, L) * 0.5 + 0.5, 0.0, 1.0);
+    float height = clamp((p.y - 66.0) / 22.0, 0.0, 1.0);
+    vec3 albedo = mix(toLinear(SceneA.rgb), toLinear(SceneB.rgb), height);
+    col = albedo * (SUN * 0.55 * wrap + skyLight * 0.9);
+    col += toLinear(SunsetColor.rgb) * pow(max(dot(rd, L), 0.0), 4.0) * 0.35 * (1.0 - height * 0.5);
+    return sceneFog(col, ro, rd, t, L, accent, 0.0008);
+}
+
 vec3 aces(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
@@ -260,13 +374,15 @@ void main() {
     float tNear;
     float t = march(ro, rd, steps, px, hit, cover, tNear);
     vec3 col;
+    int scene = sceneId();
     if (hit) {
-        col = shadeGround(ro, rd, t, L, accent, px);
+        col = scene == 0 ? shadeGround(ro, rd, t, L, accent, px) : shadeScene(scene, ro, rd, t, L, accent, px);
     } else {
         col = rd.y < 0.0 ? hazeColor(rd, L, accent) : skyColor(rd, L, accent, px);
         // Just past a crest: part of this pixel is still sand.
         if (cover < 1.0 && tNear < FAR) {
-            col = mix(shadeGround(ro, rd, tNear, L, accent, px), col, smoothstep(0.0, 1.0, max(cover, 0.0)));
+            vec3 edge = scene == 0 ? shadeGround(ro, rd, tNear, L, accent, px) : shadeScene(scene, ro, rd, tNear, L, accent, px);
+            col = mix(edge, col, smoothstep(0.0, 1.0, max(cover, 0.0)));
         }
     }
 

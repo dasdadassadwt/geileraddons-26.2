@@ -1,5 +1,8 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.dungeon.helpers.ServerTickPump
+import geiler.addons.client.dungeon.helpers.ServerTickClock
+import geiler.addons.client.render.TracerGeometry
 import geiler.addons.client.dungeon.f7.F7Support
 import geiler.addons.client.dungeon.f7.PersonalBestFile
 import geiler.addons.client.module.BooleanSetting
@@ -41,7 +44,7 @@ class KingRelicModule private constructor(private val s: Settings) : Module(
     private var current: Relic? = null
     private var placeTick = -1
     private var lastLevel: Any? = null
-    private var lastServerTicks = -1L
+    private val tickPump = ServerTickPump()
     private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
 
     override fun onEnable() {
@@ -57,7 +60,7 @@ class KingRelicModule private constructor(private val s: Settings) : Module(
     private fun reset() {
         current = null
         placeTick = -1
-        lastServerTicks = -1L
+        tickPump.reset()
     }
 
     fun onSetSlot(menu: AbstractContainerMenu, slot: Int, stack: ItemStack) {
@@ -94,9 +97,8 @@ class KingRelicModule private constructor(private val s: Settings) : Module(
             reset()
             diagnostics.event("WORLD_CHANGED relicReset=true")
         }
-        val now = DungeonAssistModule.INSTANCE.serverTicks()
-        val delta = if (lastServerTicks < 0L || now < lastServerTicks) 0L else minOf(now - lastServerTicks, 40L)
-        lastServerTicks = now
+        val now = ServerTickClock.count()
+        val delta = tickPump.pump(now)
         if (F7Support.inPhase5() && placeTick >= 0) placeTick += delta.toInt()
         diagnostics.status { "phase5=${F7Support.inPhase5()} relic=${current?.name} placeTick=$placeTick suppressedEvents=$it" }
     }
@@ -124,7 +126,7 @@ class KingRelicModule private constructor(private val s: Settings) : Module(
         }
         if (s.relicTracer.value()) {
             val target = Vec3(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5)
-            val endpoints = BlockEspTracerGeometry.endpoints(camera, client.gameRenderer.mainCamera().forwardVector(), target, 0.5)
+            val endpoints = TracerGeometry.endpoints(camera, client.gameRenderer.mainCamera().forwardVector(), target, 0.5)
             EspRenderer.renderLine(
                 pose, buffers, endpoints.start.x, endpoints.start.y, endpoints.start.z,
                 endpoints.end.x, endpoints.end.y, endpoints.end.z, relic.argb, 2.5f, false,

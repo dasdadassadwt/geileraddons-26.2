@@ -23,12 +23,14 @@ class ThirdPersonCameraModule private constructor(settings: Settings) : Module(
     settings.noCameraClip,
     settings.cameraDistance,
     settings.showOwnPlayerName,
+    settings.crosshairInThirdPerson,
     settings.freeLookEnabled,
     settings.freeLookKeybind,
 ) {
     private val frontFacing = settings.frontFacing
     private val noCameraClip = settings.noCameraClip
     private val showOwnPlayerName = settings.showOwnPlayerName
+    private val crosshairInThirdPerson = settings.crosshairInThirdPerson
     private val freeLookEnabled = settings.freeLookEnabled
     private val cameraDistance = settings.cameraDistance
     private val freeLookKeybind = settings.freeLookKeybind
@@ -42,7 +44,7 @@ class ThirdPersonCameraModule private constructor(settings: Settings) : Module(
 
     init {
         group(
-            SettingGroup("Camera", frontFacing, noCameraClip, cameraDistance, showOwnPlayerName),
+            SettingGroup("Camera", frontFacing, noCameraClip, cameraDistance, showOwnPlayerName, crosshairInThirdPerson),
             SettingGroup("Free Look", freeLookEnabled, freeLookKeybind),
         )
     }
@@ -128,6 +130,9 @@ class ThirdPersonCameraModule private constructor(settings: Settings) : Module(
             client.options != null && client.options.getCameraType() != CameraType.FIRST_PERSON
     }
 
+    /** Lets vanilla draw its crosshair while the camera is behind or in front of the player. */
+    fun showCrosshairInThirdPerson(): Boolean = isEnabled() && crosshairInThirdPerson.value()
+
     fun frontFacingSetting(): BooleanSetting = frontFacing
 
     fun noCameraClipSetting(): BooleanSetting = noCameraClip
@@ -140,6 +145,7 @@ class ThirdPersonCameraModule private constructor(settings: Settings) : Module(
             " cameraDistance=${cameraDistance.value()}" +
             " noCameraClip=${noCameraClip.value()}" +
             " showOwnPlayerName=${showOwnPlayerName.value()}" +
+            " crosshairInThirdPerson=${crosshairInThirdPerson.value()}" +
             " freeLookEnabled=${freeLookEnabled.value()}" +
             " freeLookHeld=$wasFreeLooking"
 
@@ -173,6 +179,7 @@ class ThirdPersonCameraModule private constructor(settings: Settings) : Module(
         val noCameraClip = spec.toggle("noCameraClip")
         val cameraDistance = spec.slider("cameraDistance")
         val showOwnPlayerName = spec.toggle("showOwnPlayerName")
+        val crosshairInThirdPerson = spec.toggle("crosshairInThirdPerson")
         val freeLookEnabled = spec.toggle("freeLookEnabled")
         val freeLookKeybind = spec.text("freeLookKeybind")
     }

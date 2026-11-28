@@ -1,5 +1,6 @@
 package geiler.addons.client.enchanting
 
+import geiler.addons.client.utility.RomanNumerals
 import com.google.gson.JsonParser
 
 /**
@@ -20,7 +21,6 @@ object EnchantRules {
     }
 
     private val segment = Regex("^(.+?) ([IVXLCDM]+|\\d+)((?: [\\d,.]+[kKmMbB]?)?)$")
-    private val romanValues = mapOf('I' to 1, 'V' to 5, 'X' to 10, 'L' to 50, 'C' to 100, 'D' to 500, 'M' to 1000)
 
     private val shipped: Data by lazy {
         val resource = EnchantRules::class.java.getResourceAsStream("/data/skyblock-enchants.json")
@@ -50,16 +50,7 @@ object EnchantRules {
     }
 
     @JvmStatic
-    fun roman(text: String): Int? {
-        text.toIntOrNull()?.let { return it }
-        var total = 0
-        for ((i, c) in text.withIndex()) {
-            val value = romanValues[c] ?: return null
-            val next = text.getOrNull(i + 1)?.let { romanValues[it] } ?: 0
-            total += if (value < next) -value else value
-        }
-        return total
-    }
+    fun roman(text: String): Int? = text.toIntOrNull() ?: if (text.isEmpty()) 0 else RomanNumerals.parse(text)
 
     /** The known enchants named in one lore line (`Sharpness VII, Critical VII`), in order. */
     @JvmStatic

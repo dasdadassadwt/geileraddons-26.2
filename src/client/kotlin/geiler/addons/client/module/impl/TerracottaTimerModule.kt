@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.dungeon.helpers.ServerTickClock
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.module.Category
@@ -74,7 +75,7 @@ class TerracottaTimerModule private constructor() : Module(
 
     private fun floorSix(): Boolean = DungeonContextTracker.currentFloor()?.number() == TerracottaTimerRules.FLOOR
 
-    private fun serverTicks(): Long = DungeonAssistModule.INSTANCE.serverTicks()
+    private fun serverTicks(): Long = ServerTickClock.count()
 
     /** `handleBlockUpdate`: a block turning into a flower pot in the Floor 6 boss starts that pot's timer. */
     fun onBlockChange(pos: BlockPos, state: BlockState) {

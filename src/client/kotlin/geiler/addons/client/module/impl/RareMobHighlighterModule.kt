@@ -1,5 +1,8 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.ProjectedLabelRenderer
+import net.minecraft.world.phys.Vec3
+import geiler.addons.client.render.WorldTracer
 import geiler.addons.client.entity.RareMob
 import geiler.addons.client.fishing.SeaCreatureRules
 import geiler.addons.client.hud.TitleAlertStack
@@ -184,22 +187,18 @@ class RareMobHighlighterModule private constructor(private val s: Settings) : Mo
         if (!isEnabled() || sightings.isEmpty()) return
         val camera = Minecraft.getInstance().gameRenderer.mainCamera()
         val cam = camera.position()
-        val forward = camera.forwardVector()
         val pose = context.poseStack()
         val buffer = WorldRenderBuffer.current()
         for (sighting in sightings) {
             if (sighting.body.isRemoved) continue
-            val box = sighting.body.boundingBox
+            val box = ProjectedLabelRenderer.entityBox(sighting.body)
             val color = mobColor(sighting.tag).opaqueArgb()
             EspRenderer.renderBox(
                 pose, buffer, box.minX - cam.x, box.minY - cam.y, box.minZ - cam.z,
                 box.xsize, box.ysize, box.zsize, (color and 0x00FFFFFF) or FILL_ALPHA, color, LINE_WIDTH,
             )
             if (s.tracer.value()) {
-                EspRenderer.renderLine(
-                    pose, buffer, forward.x() * 0.5, forward.y() * 0.5, forward.z() * 0.5,
-                    box.center.x - cam.x, box.center.y - cam.y, box.center.z - cam.z, color, LINE_WIDTH,
-                )
+                WorldTracer.draw(pose, buffer, box.center, color, LINE_WIDTH)
             }
         }
         GeilerAddonsRenderTypes.endBatches(buffer)

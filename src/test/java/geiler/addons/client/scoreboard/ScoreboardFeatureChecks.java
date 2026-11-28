@@ -27,6 +27,7 @@ public final class ScoreboardFeatureChecks {
 		codecRejectsMalformedAndOversizedInput();
 		geometryHonorsFixedAndAutomaticDimensions();
 		fixedWidthTextStaysInsideThePanel();
+		sharedSidebarReaderUsesScreenOrder();
 	}
 
 	private static void scoreboardSidebarMixinTargets26_2Hud() {
@@ -350,6 +351,22 @@ public final class ScoreboardFeatureChecks {
 		ScoreboardGeometry.Box fixed = ScoreboardGeometry.measure(3, 80, 120, 70, 9, 5, 1);
 		if (fixed.width() != 120 || fixed.height() != 70) {
 			throw new AssertionError("Fixed scoreboard dimensions should override measurement.");
+		}
+	}
+
+	/** Every sidebar parser reads rows through one reader, in the order the player sees them. */
+	private static void sharedSidebarReaderUsesScreenOrder() {
+		List<net.minecraft.world.scores.PlayerScoreEntry> unordered = List.of(
+			new net.minecraft.world.scores.PlayerScoreEntry("b", 3, null, null),
+			new net.minecraft.world.scores.PlayerScoreEntry("a", 9, null, null),
+			new net.minecraft.world.scores.PlayerScoreEntry("c", 3, null, null));
+		List<String> owners = ScoreboardSnapshotCapture.orderedEntries(unordered).stream()
+			.map(net.minecraft.world.scores.PlayerScoreEntry::owner).toList();
+		if (!owners.equals(List.of("a", "b", "c"))) {
+			throw new AssertionError("Sidebar rows must be ordered by score (high first), then owner: " + owners);
+		}
+		if (!ScoreboardSnapshotCapture.sidebarText(null).isEmpty() || !ScoreboardSnapshotCapture.sidebarRows(null).isEmpty()) {
+			throw new AssertionError("No scoreboard means no sidebar text.");
 		}
 	}
 

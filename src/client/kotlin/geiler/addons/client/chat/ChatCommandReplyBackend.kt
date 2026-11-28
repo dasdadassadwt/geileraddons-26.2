@@ -206,7 +206,6 @@ object ChatCommandReplyBackend {
                 ChatReplyCommandRules.coordinateText(position.x, position.y, position.z)
             }
             ChatReplyCommandRules.Command.TPS -> ChatTpsTracker.metrics(System.nanoTime()).format()
-            ChatReplyCommandRules.Command.ODIN_LINK -> "Odin! https://discord.gg/2nCbC9hkxT"
             ChatReplyCommandRules.Command.COIN_FLIP ->
                 if (ThreadLocalRandom.current().nextBoolean()) "Heads" else "Tails"
             ChatReplyCommandRules.Command.EIGHT_BALL ->

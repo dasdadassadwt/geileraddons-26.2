@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.GeilerAddons
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
@@ -260,7 +261,7 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
         val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: return
         val id = SkyblockItemIds.id(tag)
         if (id.isEmpty()) return
-        val lore = stack.get(DataComponents.LORE)?.lines()?.map { it.string } ?: emptyList()
+        val lore = SkyblockItems.loreLines(stack)
         val count = maxOf(PriceLines.displayedCount(geiler.addons.client.utility.SkyblockItems.realName(stack), lore, lines.first().string) ?: stack.count, 1)
         val options = PriceOptions(
             s.npcPrice.value(), s.georgePrice.value(), s.motesPrice.value(), s.averageBin.value(),

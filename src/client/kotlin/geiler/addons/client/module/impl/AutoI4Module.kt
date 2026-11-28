@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.dungeon.f7.AutoI4Rules
 import geiler.addons.client.dungeon.f7.AutomationLock
 import geiler.addons.client.dungeon.f7.LeverAimRules
@@ -72,7 +73,7 @@ class AutoI4Module private constructor() : Module(
         val moving = options.keyUp.isDown || options.keyDown.isDown || options.keyLeft.isDown || options.keyRight.isDown ||
             options.keyJump.isDown
         val held = player?.mainHandItem
-        val lore = held?.get(DataComponents.LORE)?.lines()?.map { it.string } ?: emptyList()
+        val lore = held?.let(SkyblockItems::loreLines) ?: emptyList()
         val isBow = lore.any { it.contains("Shot Cooldown") } || held?.item == net.minecraft.world.item.Items.BOW
         var index = I4HelperModule.INSTANCE.activeTargetIndex()
         var point = I4HelperModule.INSTANCE.activeAimPoint()

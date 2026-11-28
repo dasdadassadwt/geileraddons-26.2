@@ -38,6 +38,7 @@ object CosmeticRigB {
 
     @JvmStatic
     fun hat(piece: CosmeticPiece, motion: CosmeticRig.Motion, out: MutableList<CosmeticRig.Placement>) {
+        if (piece.style == CosmeticStyle.PIZZA_ROD) return PizzaRodRig.place(piece, motion, out)
         val k = strength(piece)
         val sway = CosmeticHeadMotion.sway(motion.seed)
         val phase = motion.swayPhase * piece.speed

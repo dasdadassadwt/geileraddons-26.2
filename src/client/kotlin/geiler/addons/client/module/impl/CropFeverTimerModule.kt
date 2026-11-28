@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.hud.TextLinesPanel
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.farming.CropFeverTimerState
 import geiler.addons.client.gui.GuiTheme
@@ -241,19 +242,11 @@ class CropFeverTimerModule private constructor(settings: Settings) : Module(
         return true
     }
 
-    private fun drawLine(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, text: String) {
-        val width = scaledWidth(font, text)
-        val height = height(font)
-        if (showBackground.value()) {
-            GuiTheme.roundedRect(graphics, x, y, width, height, 3, backgroundColor.argb())
-        }
-        val scale = textScale.value()
-        graphics.pose().pushMatrix()
-        graphics.pose().translate((x + 4).toFloat(), (y + 4).toFloat())
-        graphics.pose().scale(scale, scale)
-        graphics.text(font, text, 0, 0, textColor.argb())
-        graphics.pose().popMatrix()
-    }
+    private fun drawLine(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, text: String) =
+        TextLinesPanel.drawScaledLines(
+            graphics, font, x, y, scaledWidth(font, text), height(font), listOf(Component.literal(text)), textScale.value(),
+            if (showBackground.value()) backgroundColor.argb() else null, textColor.argb(),
+        )
 
     private fun scaledWidth(font: Font, text: String): Int =
         Math.round(font.width(text) * textScale.value()) + 8

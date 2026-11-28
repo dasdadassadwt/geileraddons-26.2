@@ -1,5 +1,6 @@
 package geiler.addons.client.dungeon.f7
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.dungeon.DungeonContextTracker
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
@@ -43,6 +44,5 @@ object F7Support {
 
     /** The Skyblock `id` from an item's custom data, or null. */
     @JvmStatic
-    fun skyblockId(stack: ItemStack): String? =
-        stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getStringOr("id", "")?.ifEmpty { null }
+    fun skyblockId(stack: ItemStack): String? = SkyblockItems.skyBlockIdOrNull(stack)
 }

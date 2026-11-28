@@ -1,5 +1,6 @@
 package geiler.addons.client.pricing
 
+import geiler.addons.client.utility.SkyblockItems
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.mojang.serialization.Dynamic
@@ -55,7 +56,7 @@ object NetworthSupport {
     @JvmStatic
     fun estimate(tag: CompoundTag, count: Int, price: ToDoubleFunction<String>): Double {
         return try {
-            val id = tag.getStringOr("id", "")
+            val id = SkyblockItems.skyBlockId(tag)
             if (id.isEmpty() || itemData.isEmpty()) return 0.0
             val stack = SkyblockItemStack.of(id, count, Dynamic<Tag>(NbtOps.INSTANCE, tag), Retriever(tag, id))
             ItemCalculator.calculate(stack, price, itemData).price()

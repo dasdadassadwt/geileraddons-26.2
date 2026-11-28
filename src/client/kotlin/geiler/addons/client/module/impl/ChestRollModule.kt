@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.f7.ChestRollRules
 import geiler.addons.client.dungeon.f7.CroesusPrices
@@ -422,7 +423,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
             val stack = slot.item
             if (stack.isEmpty || isChrome(stack)) continue
             val name = stack.hoverName.string
-            val id = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getStringOr("id", "")?.ifEmpty { null }
+            val id = SkyblockItems.skyBlockIdOrNull(stack)
             val openedSlot = if (stack.item == Items.ENCHANTED_BOOK) {
                 val enchants = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getCompoundOrEmpty("enchantments")
                 val key = enchants?.keySet()?.firstOrNull()

@@ -617,7 +617,7 @@ class ClickGuiScreen @JvmOverloads constructor(
     private fun settingsGearRect(panelX: Int, panelY: Int): Rect = topBarRect(panelX, panelY, TopBarIcon.SETTINGS)
     private fun themeRect(panelX: Int, panelY: Int): Rect = topBarRect(panelX, panelY, TopBarIcon.THEME)
     private fun cosmeticsRect(panelX: Int, panelY: Int): Rect = topBarRect(panelX, panelY, TopBarIcon.COSMETICS)
-    private fun huntingRect(panelX: Int, panelY: Int): Rect = topBarRect(panelX, panelY, TopBarIcon.HUNTING)
+    private fun discordRect(panelX: Int, panelY: Int): Rect = topBarRect(panelX, panelY, TopBarIcon.DISCORD)
     private fun moveElementsRect(panelX: Int, panelY: Int): Rect = topBarRect(panelX, panelY, TopBarIcon.MOVE_ELEMENTS)
     private fun settingsBackRect(x: Int, panelY: Int): Rect = settingsHeaderSurfaceRect(x, panelY)
 
@@ -714,10 +714,10 @@ class ClickGuiScreen @JvmOverloads constructor(
         renderTopBarButton(graphics, workspaceRect(panelX, panelY), TopBarIcon.WORKSPACE,
             "Switch to " + ClickGuiState.workspace().switchLabel(), mouseX, mouseY)
         renderTopBarButton(graphics, githubRect(panelX, panelY), TopBarIcon.GITHUB, "Open the GitHub page", mouseX, mouseY)
+        renderTopBarButton(graphics, discordRect(panelX, panelY), TopBarIcon.DISCORD, "Discord Chat (/ga discord)", mouseX, mouseY)
         renderTopBarButton(graphics, settingsGearRect(panelX, panelY), TopBarIcon.SETTINGS, "General settings", mouseX, mouseY)
         renderTopBarButton(graphics, themeRect(panelX, panelY), TopBarIcon.THEME, "Theme and colors", mouseX, mouseY)
         renderTopBarButton(graphics, cosmeticsRect(panelX, panelY), TopBarIcon.COSMETICS, "Cosmetics", mouseX, mouseY)
-        renderTopBarButton(graphics, huntingRect(panelX, panelY), TopBarIcon.HUNTING, "Hunting Methods", mouseX, mouseY)
         renderTopBarButton(graphics, moveElementsRect(panelX, panelY), TopBarIcon.MOVE_ELEMENTS, "Move HUD elements", mouseX, mouseY)
         val newer = UpdateChecker.newerVersion()
         if (newer != null) {
@@ -762,14 +762,15 @@ class ClickGuiScreen @JvmOverloads constructor(
     ) {
         val hovered = bounds.contains(mouseX, mouseY)
         roundedRect(graphics, bounds.x, bounds.y, bounds.w, bounds.h, componentRadius(), if (hovered) BUTTON_HOVER else GROUP_HEADER)
-        val iconColor = if (hovered) TEXT_ON_ACCENT else TEXT_PRIMARY
+        // The Discord mark keeps its brand blurple; the other icons follow the theme text color.
+        val iconColor = if (hovered) TEXT_ON_ACCENT else if (icon == TopBarIcon.DISCORD) DISCORD_BLURPLE else TEXT_PRIMARY
         val texture = when (icon) {
             TopBarIcon.WORKSPACE -> ICON_CHEATS
             TopBarIcon.GITHUB -> ICON_GITHUB
+            TopBarIcon.DISCORD -> ICON_DISCORD
             TopBarIcon.SETTINGS -> ICON_SETTINGS
             TopBarIcon.THEME -> ICON_THEME
             TopBarIcon.COSMETICS -> ICON_COSMETICS
-            TopBarIcon.HUNTING -> ICON_HUNTING
             TopBarIcon.MOVE_ELEMENTS -> ICON_MOVE
         }
         val iconSize = minOf(32, maxOf(16, bounds.w - 16))
@@ -2142,6 +2143,19 @@ class ClickGuiScreen @JvmOverloads constructor(
             ConfirmLinkScreen.confirmLinkNow(this, repositoryUrl())
             return true
         }
+        if (left && discordRect(panelX, panelY).contains(mouseX, mouseY)) {
+            val discord = geiler.addons.client.module.impl.DiscordChatModule.INSTANCE
+            // Same as /ga discord; while Discord Chat is off, its settings page opens so it can be switched on.
+            if (!discord.isEnabled()) {
+                openModulePage(discord, "Discord Chat settings")
+                return true
+            }
+            persistView()
+            markInteraction("Discord Chat")
+            playClick()
+            beginClose(discord.screen(this))
+            return true
+        }
         if (left && settingsGearRect(panelX, panelY).contains(mouseX, mouseY)) {
             openModulePage(GeneralModule.INSTANCE, "General settings")
             return true
@@ -2155,14 +2169,6 @@ class ClickGuiScreen @JvmOverloads constructor(
             markInteraction("Cosmetics")
             playClick()
             beginClose(CosmeticsScreen(this))
-            return true
-        }
-        if (left && huntingRect(panelX, panelY).contains(mouseX, mouseY)) {
-            persistView()
-            markInteraction("Hunting Methods")
-            playClick()
-            geiler.addons.client.module.impl.HuntingMethodsModule.INSTANCE.note("UI OPEN source=top_bar")
-            beginClose(HuntingMethodsScreen(this))
             return true
         }
         if (left && moveElementsRect(panelX, panelY).contains(mouseX, mouseY)) {
@@ -3126,7 +3132,7 @@ class ClickGuiScreen @JvmOverloads constructor(
         }
     }
 
-    enum class TopBarIcon { WORKSPACE, GITHUB, SETTINGS, THEME, COSMETICS, HUNTING, MOVE_ELEMENTS }
+    enum class TopBarIcon { WORKSPACE, GITHUB, DISCORD, SETTINGS, THEME, COSMETICS, MOVE_ELEMENTS }
     private enum class PickerPart { SQUARE, HUE, ALPHA }
 
     companion object {
@@ -3134,10 +3140,11 @@ class ClickGuiScreen @JvmOverloads constructor(
         private val ICON_GITHUB = Identifier.fromNamespaceAndPath("geileraddons", "textures/gui/octicon-mark-github-16.png")
         private val ICON_SETTINGS = Identifier.fromNamespaceAndPath("geileraddons", "textures/gui/octicon-gear-16.png")
         private val ICON_THEME = Identifier.fromNamespaceAndPath("geileraddons", "textures/gui/octicon-paintbrush-16.png")
-        /** A wing with a sparkle, drawn for this mod (source: icons/cosmetics-wing-16.svg). */
-        private val ICON_COSMETICS = Identifier.fromNamespaceAndPath("geileraddons", "textures/gui/cosmetics-wing-16.png")
-        /** A large shard between two small ones, drawn for this mod (source: icons/hunting-shard-16.svg). */
-        private val ICON_HUNTING = Identifier.fromNamespaceAndPath("geileraddons", "textures/gui/hunting-shard-16.png")
+        /** A top hat with a sparkle, drawn for this mod (source: icons/cosmetics-hat-16.svg). */
+        private val ICON_COSMETICS = Identifier.fromNamespaceAndPath("geileraddons", "textures/gui/cosmetics-hat-16.png")
+        /** Discord's brand mark (source: icons/discord-mark-16.svg), only as a link to the project server. */
+        private val ICON_DISCORD = Identifier.fromNamespaceAndPath("geileraddons", "textures/gui/discord-mark-16.png")
+        private const val DISCORD_BLURPLE = 0xFF5865F2.toInt()
         private val ICON_MOVE = Identifier.fromNamespaceAndPath("geileraddons", "textures/gui/move-arrows-16.png")
         /** The Macros workspace button: a lightning bolt for "cheats", drawn for this mod. */
         private val ICON_CHEATS = Identifier.fromNamespaceAndPath("geileraddons", "textures/gui/cheats-bolt.png")

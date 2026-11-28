@@ -186,7 +186,7 @@ object ClickGuiState {
 
     @JvmStatic
     fun toggleFavorite(value: Category?) {
-        if (value == null) return
+        if (value == null || value == Category.FAVORITES) return
         val ids = bankFor(value).favoriteCategoryIds
         if (!ids.remove(value.name)) ids.add(value.name)
     }

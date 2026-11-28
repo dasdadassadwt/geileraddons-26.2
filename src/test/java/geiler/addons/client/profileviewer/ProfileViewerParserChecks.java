@@ -21,7 +21,24 @@ public final class ProfileViewerParserChecks {
 		sections();
 		newerData();
 		networth();
+		cata();
 		ProfileViewerConstantsChecks.run();
+	}
+
+	/** The Dungeons-page cata answer uses the loaded member, the same parse as `/ga cata`. */
+	private static void cata() {
+		JsonObject root = JsonParser.parseString("{\"profiles\":[{\"profile_id\":\"c\",\"cute_name\":\"Kiwi\",\"members\":{\"" + UUID + "\":"
+			+ "{\"dungeons\":{\"dungeon_types\":{\"catacombs\":{\"experience\":12345,\"tier_completions\":{\"7\":30}},"
+			+ "\"master_catacombs\":{\"tier_completions\":{\"7\":4}}}}}}}]}").getAsJsonObject();
+		PvProfile p = PvParser.profiles(root, UUID).get(0);
+		geiler.addons.client.dungeon.CataCalculator.Profile c = p.getCata().getValue();
+		if (c == null) throw new AssertionError("ProfileViewerParserChecks: the loaded member gives a cata profile");
+		equal(12345L, c.getExperience(), "cata experience from the loaded member");
+		equal(30, c.completions(geiler.addons.client.dungeon.CataCalculator.Floor.F7), "F7 completions");
+		equal(4, c.completions(geiler.addons.client.dungeon.CataCalculator.Floor.M7), "M7 completions");
+		equal(null, c.getExpertRing(), "no inventory API means the ring is unknown, not missing");
+		java.util.List<String> lines = geiler.addons.client.dungeon.CataCalculator.report("Kiwi", c, 20, null, "");
+		if (lines.size() < 4 || !lines.get(0).contains("to")) throw new AssertionError("ProfileViewerParserChecks: the cata report has its header and floor rows");
 	}
 
 	/** Class progress in numbers, and the networth categories past items: coins, pets, sacks, essence. */

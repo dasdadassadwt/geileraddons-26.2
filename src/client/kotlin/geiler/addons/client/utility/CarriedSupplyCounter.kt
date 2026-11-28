@@ -38,8 +38,7 @@ object CarriedSupplyCounter {
     }
 
     /** Odin-compatible item identity: read the root custom-data `id`, not its SNBT text. */
-    private fun skyBlockId(customData: CustomData?): String =
-        customData?.copyTag()?.getStringOr("id", "") ?: ""
+    private fun skyBlockId(customData: CustomData?): String = SkyblockItems.skyBlockId(customData)
 
     /** Bounded first-match inventory summary used by automatic command diagnostics. */
     @JvmRecord

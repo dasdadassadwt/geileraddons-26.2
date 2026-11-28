@@ -2,7 +2,9 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.dungeon.DungeonAutoSplit
 import geiler.addons.client.dungeon.DungeonClass
+import geiler.addons.client.dungeon.DungeonMapGeometry
 import geiler.addons.client.dungeon.DungeonRoomOverlayGeometry
+import geiler.addons.client.dungeon.DungeonRoomOverlayLayout
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
@@ -19,12 +21,13 @@ class DungeonAutoSplitModule private constructor(
     private val dim: NumberSetting,
     private val sharedBorders: BooleanSetting,
     private val hideOthers: BooleanSetting,
+    private val classBorders: BooleanSetting,
 ) : Module(
     "Map Auto Split",
-    "Dungeon Map shows only your class's rooms (blood rush: Mage, Archer, Healer; Berserk and Tank split near the entrance).",
+    "Dungeon Map shows only your class's rooms (even work by secrets and puzzle time; Mage camps blood).",
     Category.F7,
     false,
-    dim, sharedBorders, hideOthers,
+    dim, sharedBorders, hideOthers, classBorders,
 ) {
     private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 400)
     private var lastRooms: List<DungeonRoomOverlayGeometry.Room>? = null
@@ -32,14 +35,20 @@ class DungeonAutoSplitModule private constructor(
     private var cellKeys: Map<Pair<Int, Int>, String> = emptyMap()
     private var lastClass: DungeonClass? = null
     private var recomputes = 0
+    /** Owners per cell ("x,z") kept for the run once blood is on the map, so later rooms do not redraw the split. */
+    private var pins: Map<String, Set<DungeonClass>> = emptyMap()
+    private var pinRun: Pair<Any?, String?>? = null
 
     init {
-        group(SettingGroup("Display", hideOthers, dim, sharedBorders))
+        group(SettingGroup("Display", hideOthers, dim, sharedBorders, classBorders))
     }
 
     override fun onEnable() {
         lastRooms = null
-        diagnostics.enable("dim=${dim.value()} sharedBorders=${sharedBorders.value()} hideOthers=${hideOthers.value()}")
+        pins = emptyMap()
+        pinRun = null
+        diagnostics.enable("dim=${dim.value()} sharedBorders=${sharedBorders.value()} hideOthers=${hideOthers.value()} " +
+            "classBorders=${classBorders.value()}")
     }
 
     override fun onDisable() {
@@ -73,7 +82,8 @@ class DungeonAutoSplitModule private constructor(
             val owners = split[key] ?: continue
             val left = gridX + x * step
             val top = gridY + z * step
-            if (mine !in owners) {
+            // With Class Borders the outlines show the jobs, so rooms keep their colour (puzzle, trap, fairy stay readable).
+            if (mine !in owners && !classBorders.value()) {
                 if (hideOthers.value()) continue
                 // The cell plus the gaps it shares with the same room, so the room darkens as one piece.
                 val right = cellKeys[x + 1 to z] == key && visible(x + 1, z)
@@ -83,14 +93,76 @@ class DungeonAutoSplitModule private constructor(
                 if (right && below && cellKeys[x + 1 to z + 1] == key && visible(x + 1, z + 1)) {
                     graphics.fill(left + cellSize, top + cellSize, left + step, top + step, shade)
                 }
-            } else if (sharedBorders.value() && owners.size > 1) {
-                for ((i, owner) in owners.sortedBy { it.ordinal }.withIndex()) {
-                    val color = SpiritLeapMenuModule.classColorArgb(owner.displayName())
-                    val inset = i
-                    if (cellSize - 2 * inset <= 2) break
-                    outline(graphics, left + inset, top + inset, cellSize - 2 * inset, color)
-                }
             }
+        }
+        // A shared room gets one outline around the whole room per class (nested), not one box per cell.
+        for ((key, owners) in split) {
+            if (owners.size < 2 || !(classBorders.value() || sharedBorders.value() && mine in owners)) continue
+            val cells = cellKeys.filter { (cell, k) -> k == key && visible(cell.first, cell.second) }.keys
+            if (cells.isEmpty()) continue
+            for ((i, owner) in owners.sortedBy { it.ordinal }.withIndex()) {
+                if (cellSize - 2 * i <= 2) break
+                outlineShape(graphics, cells, SpiritLeapMenuModule.classColorArgb(owner.displayName()), i,
+                    gridX, gridY, cellSize, cellGap)
+            }
+        }
+        if (classBorders.value()) drawClassBorders(graphics, gridX, gridY, cellSize, cellGap, visible)
+    }
+
+    /**
+     * One outline per class around the rooms only that class does, in the class colour; rooms several classes share
+     * (the Mage room, Tank's stacked room) carry one nested outline per class instead. Same-class neighbours merge into one shape across the gaps.
+     */
+    private fun drawClassBorders(
+        graphics: GuiGraphicsExtractor, gridX: Int, gridY: Int, cellSize: Int, cellGap: Int, visible: (Int, Int) -> Boolean,
+    ) {
+        for (c in DungeonClass.entries) {
+            val cells = cellKeys.filter { (cell, key) -> split[key] == setOf(c) && visible(cell.first, cell.second) }.keys
+            if (cells.isNotEmpty()) {
+                outlineShape(graphics, cells, SpiritLeapMenuModule.classColorArgb(c.displayName()), 0,
+                    gridX, gridY, cellSize, cellGap)
+            }
+        }
+    }
+
+    /**
+     * Outline of the shape [cells] make, [inset] px inside its edge; neighbours merge into one shape across the gaps.
+     */
+    private fun outlineShape(
+        graphics: GuiGraphicsExtractor, cells: Set<Pair<Int, Int>>, color: Int, inset: Int,
+        gridX: Int, gridY: Int, cellSize: Int, cellGap: Int,
+    ) {
+        val step = cellSize + cellGap
+        // Sub-grid of cells (even index) and gaps (odd index) along each axis.
+        fun start(i: Int) = i / 2 * step + if (i % 2 == 0) 0 else cellSize
+        fun end(i: Int) = start(i) + if (i % 2 == 0) cellSize else cellGap
+        val tiles = DungeonRoomOverlayLayout.GRID_CELLS * 2 - 1
+        // A gap tile is inside the shape when every cell it touches is.
+        fun inside(i: Int, j: Int): Boolean {
+            if (i !in 0 until tiles || j !in 0 until tiles) return false
+            val xs = if (i % 2 == 0) i / 2..i / 2 else i / 2..i / 2 + 1
+            val zs = if (j % 2 == 0) j / 2..j / 2 else j / 2..j / 2 + 1
+            return xs.all { x -> zs.all { z -> (x to z) in cells } }
+        }
+        for (i in 0 until tiles) for (j in 0 until tiles) {
+            if (!inside(i, j)) continue
+            val x0 = gridX + start(i)
+            val x1 = gridX + end(i)
+            val y0 = gridY + start(j)
+            val y1 = gridY + end(j)
+            val openLeft = !inside(i - 1, j)
+            val openRight = !inside(i + 1, j)
+            // Horizontal edges reach into an inner corner so the corner pixel is not missing.
+            for ((dj, y) in listOf(-1 to y0 + inset, 1 to y1 - 1 - inset)) {
+                if (inside(i, j + dj)) continue
+                val xs = if (openLeft) x0 + inset else x0 - if (inside(i - 1, j + dj)) 1 + inset else 0
+                val xe = if (openRight) x1 - inset else x1 + if (inside(i + 1, j + dj)) 1 + inset else 0
+                graphics.fill(xs, y, xe, y + 1, color)
+            }
+            val ys = y0 + if (!inside(i, j - 1)) inset else 0
+            val ye = y1 - if (!inside(i, j + 1)) inset else 0
+            if (openLeft) graphics.fill(x0 + inset, ys, x0 + inset + 1, ye, color)
+            if (openRight) graphics.fill(x1 - 1 - inset, ys, x1 - inset, ye, color)
         }
     }
 
@@ -121,23 +193,62 @@ class DungeonAutoSplitModule private constructor(
         }
         if (rooms == lastRooms) return
         lastRooms = rooms
-        split = DungeonAutoSplit.split(rooms)
+        // A new world or entrance is a new run: drop the pins.
+        val entrance = rooms.firstOrNull { it.type() == DungeonMapGeometry.RoomType.ENTRANCE }
+            ?.footprint()?.firstOrNull()?.let { "${it.x()},${it.z()}" }
+        // Identity hash, not the level itself, so an old world is not kept alive.
+        val run = System.identityHashCode(net.minecraft.client.Minecraft.getInstance().level) to entrance
+        if (run != pinRun) {
+            if (pins.isNotEmpty()) diagnostics.event("PINS_RESET entrance=$entrance")
+            pins = emptyMap()
+            pinRun = run
+        }
+        val grid = gridSize(rooms)
+        split = DungeonAutoSplit.split(rooms, pins, grid.first, grid.second)
         val keys = HashMap<Pair<Int, Int>, String>()
         for (room in rooms) {
             val key = DungeonAutoSplit.key(room)
             for (c in room.footprint()) keys[c.x() to c.z()] = key
         }
         cellKeys = keys
+        val loads = DungeonAutoSplit.loads(split, rooms)
+        val unseen = split.keys.count { it.startsWith("unseen:") }
+        val bloodKey = split.entries.firstOrNull { it.value == setOf(DungeonClass.MAGE) }?.key
+        val stacked = split.entries.filter { it.value.size == 2 && DungeonClass.TANK in it.value }.joinToString("|") { it.key }
+        // Pin only a finished split: real blood known, no unseen cells left, and every clearer has rooms. Until then
+        // the split may still change (a partly loaded map once gave Archer and Healer nothing and was kept).
+        val everyoneHasRooms = listOf(DungeonClass.BERSERK, DungeonClass.TANK, DungeonClass.ARCHER, DungeonClass.HEALER)
+            .all { c -> split.values.any { c in it } }
+        if (pins.isEmpty() && rooms.any { it.type() == DungeonMapGeometry.RoomType.BLOOD } && unseen == 0 &&
+            everyoneHasRooms
+        ) {
+            pins = keys.mapNotNull { (cell, key) -> split[key]?.let { "${cell.first},${cell.second}" to it } }.toMap()
+        }
         recomputes++
-        diagnostics.event("SPLIT rooms=${rooms.size} assigned=${split.size} " +
-            DungeonClass.entries.joinToString(" ") { c -> "${c.name}=${split.count { c in it.value }}" })
+        diagnostics.event("SPLIT rooms=${rooms.size} assigned=${split.size} pinnedCells=${pins.size} " +
+            "grid=${grid.first}x${grid.second} unseenCells=$unseen blood=$bloodKey stackedBT=$stacked " +
+            DungeonClass.entries.joinToString(" ") { c ->
+                "${c.name}=${split.count { c in it.value }}/s${loads[c]?.toInt() ?: 0}"
+            })
     }
 
-    private fun outline(graphics: GuiGraphicsExtractor, x: Int, y: Int, size: Int, color: Int) {
-        graphics.fill(x, y, x + size, y + 1, color)
-        graphics.fill(x, y + size - 1, x + size, y + size, color)
-        graphics.fill(x, y + 1, x + 1, y + size - 1, color)
-        graphics.fill(x + size - 1, y + 1, x + size, y + size - 1, color)
+    /**
+     * Grid size for the unseen-room estimate: the usual size for the floor, widened to the rooms already seen.
+     * shortcut: the floor table is from memory and unverified in game for F1 and F4; read the real size from the map
+     * when a reliable source exists.
+     */
+    private fun gridSize(rooms: List<DungeonRoomOverlayGeometry.Room>): Pair<Int, Int> {
+        val floor = geiler.addons.client.dungeon.DungeonContextTracker.currentFloor()?.number() ?: return 0 to 0
+        val base = when (floor) {
+            0 -> 4 to 4
+            1 -> 4 to 5
+            2, 3 -> 5 to 5
+            4 -> 6 to 5
+            else -> 6 to 6
+        }
+        val cells = rooms.flatMap { it.footprint() }
+        return maxOf(base.first, (cells.maxOfOrNull { it.x() } ?: -1) + 1) to
+            maxOf(base.second, (cells.maxOfOrNull { it.z() } ?: -1) + 1)
     }
 
     companion object {
@@ -146,6 +257,7 @@ class DungeonAutoSplitModule private constructor(
             NumberSetting("Dim Other Rooms", 0f, 100f, 60f, true),
             BooleanSetting("Shared Room Borders", true),
             BooleanSetting("Hide Other Rooms", false),
+            BooleanSetting("Class Borders", false),
         )
     }
 }

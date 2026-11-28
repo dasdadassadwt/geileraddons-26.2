@@ -1,5 +1,6 @@
 package geiler.addons.client.dungeon
 
+import geiler.addons.client.utility.RomanNumerals
 import java.util.Locale
 import java.util.regex.Pattern
 import kotlin.math.floor
@@ -27,23 +28,7 @@ object DungeonClassTab {
 
     /** Roman numerals up to the class-level range (0-50, written I..L); 0 for anything unreadable. */
     @JvmStatic
-    fun romanToInt(roman: String): Int {
-        var total = 0
-        var previous = 0
-        for (ch in roman.uppercase(Locale.ROOT).reversed()) {
-            val value = when (ch) {
-                'I' -> 1
-                'V' -> 5
-                'X' -> 10
-                'L' -> 50
-                'C' -> 100
-                else -> return 0
-            }
-            if (value < previous) total -= value else total += value
-            previous = value
-        }
-        return total
-    }
+    fun romanToInt(roman: String): Int = RomanNumerals.parse(roman.uppercase(Locale.ROOT)) ?: 0
 
     /**
      * The factor the Mage class applies to ability cooldowns: `1 - 0.25 - floor(level / 2) / 100`, with the level

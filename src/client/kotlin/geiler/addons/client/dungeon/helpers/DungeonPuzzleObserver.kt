@@ -69,28 +69,6 @@ class DungeonPuzzleObserver {
         enabledSolvers,
     )
 
-    fun observe(
-        client: Minecraft?,
-        clientTick: Long,
-        selection: String?,
-        blazeRoomPosition: String?,
-        waterBoardStrategy: String?,
-        iceFillStrategy: IceFillStrategy?,
-        creeperBeamGuidanceEnabled: Boolean,
-        enabledSolvers: Set<String>?,
-        ticTacToePredictionEnabled: Boolean,
-    ): Guidance? = core.observe(
-        client,
-        clientTick,
-        selection,
-        blazeRoomPosition,
-        waterBoardStrategy,
-        iceFillStrategy,
-        creeperBeamGuidanceEnabled,
-        enabledSolvers,
-        ticTacToePredictionEnabled,
-    )
-
     fun onChat(client: Minecraft?, rawMessage: String?) = core.onChat(client, rawMessage)
 
     fun onChat(client: Minecraft?, rawMessage: String?, weirdosEnabled: Boolean, quizEnabled: Boolean): Boolean =
@@ -240,29 +218,20 @@ class DungeonPuzzleObserver {
         override fun toString(): String = recordText("WorldBlock", "x" to xValue, "y" to yValue, "z" to zValue)
     }
 
-    class TicTacToeVisualTargets(currentO: WorldBlock?, predictedX: WorldBlock?, nextO: WorldBlock?) {
+    class TicTacToeVisualTargets(currentO: WorldBlock?) {
         private val currentOValue = currentO
-        private val predictedXValue = predictedX
-        private val nextOValue = nextO
 
         fun currentO(): WorldBlock? = currentOValue
-        fun predictedX(): WorldBlock? = predictedXValue
-        fun nextO(): WorldBlock? = nextOValue
 
         override fun equals(other: Any?): Boolean = other === this || other is TicTacToeVisualTargets &&
-            currentOValue == other.currentOValue && predictedXValue == other.predictedXValue && nextOValue == other.nextOValue
+            currentOValue == other.currentOValue
 
-        override fun hashCode(): Int = recordHash(currentOValue, predictedXValue, nextOValue)
-        override fun toString(): String = recordText(
-            "TicTacToeVisualTargets",
-            "currentO" to currentOValue,
-            "predictedX" to predictedXValue,
-            "nextO" to nextOValue,
-        )
+        override fun hashCode(): Int = recordHash(currentOValue)
+        override fun toString(): String = recordText("TicTacToeVisualTargets", "currentO" to currentOValue)
 
         companion object {
             @JvmStatic
-            fun empty(): TicTacToeVisualTargets = TicTacToeVisualTargets(null, null, null)
+            fun empty(): TicTacToeVisualTargets = TicTacToeVisualTargets(null)
         }
     }
 
@@ -287,32 +256,59 @@ class DungeonPuzzleObserver {
         )
     }
 
+    /** One straight run of water between two board cells; [preview] lines assume the looked-at lever is flipped. */
+    class WaterFlowLine(from: WorldBlock, to: WorldBlock, preview: Boolean) {
+        private val fromValue = from
+        private val toValue = to
+        private val previewValue = preview
+
+        fun from(): WorldBlock = fromValue
+        fun to(): WorldBlock = toValue
+        fun preview(): Boolean = previewValue
+
+        override fun equals(other: Any?): Boolean = other === this || other is WaterFlowLine &&
+            fromValue == other.fromValue && toValue == other.toValue && previewValue == other.previewValue
+
+        override fun hashCode(): Int = recordHash(fromValue, toValue, previewValue)
+        override fun toString(): String =
+            recordText("WaterFlowLine", "from" to fromValue, "to" to toValue, "preview" to previewValue)
+    }
+
     class WaterBoardVisual(
         orderedUpcomingLevers: List<WorldBlock>?,
         scheduleLabels: List<WaterBoardLabel>?,
         routeConfirmed: Boolean,
+        flowLines: List<WaterFlowLine>?,
     ) {
         private val orderedUpcomingLeversValue = immutableList(orderedUpcomingLevers)
         private val scheduleLabelsValue = immutableList(scheduleLabels)
         private val routeConfirmedValue = routeConfirmed
+        private val flowLinesValue = immutableList(flowLines)
+
+        constructor(orderedUpcomingLevers: List<WorldBlock>?, scheduleLabels: List<WaterBoardLabel>?, routeConfirmed: Boolean) :
+            this(orderedUpcomingLevers, scheduleLabels, routeConfirmed, null)
 
         constructor(orderedUpcomingLevers: List<WorldBlock>?, routeConfirmed: Boolean) :
-            this(orderedUpcomingLevers, null, routeConfirmed)
+            this(orderedUpcomingLevers, null, routeConfirmed, null)
 
         fun orderedUpcomingLevers(): List<WorldBlock> = orderedUpcomingLeversValue
         fun scheduleLabels(): List<WaterBoardLabel> = scheduleLabelsValue
         fun routeConfirmed(): Boolean = routeConfirmedValue
+        fun flowLines(): List<WaterFlowLine> = flowLinesValue
 
         override fun equals(other: Any?): Boolean = other === this || other is WaterBoardVisual &&
             orderedUpcomingLeversValue == other.orderedUpcomingLeversValue &&
-            scheduleLabelsValue == other.scheduleLabelsValue && routeConfirmedValue == other.routeConfirmedValue
+            scheduleLabelsValue == other.scheduleLabelsValue && routeConfirmedValue == other.routeConfirmedValue &&
+            flowLinesValue == other.flowLinesValue
 
-        override fun hashCode(): Int = recordHash(orderedUpcomingLeversValue, scheduleLabelsValue, routeConfirmedValue)
+        override fun hashCode(): Int =
+            recordHash(orderedUpcomingLeversValue, scheduleLabelsValue, routeConfirmedValue, flowLinesValue)
         override fun toString(): String = recordText(
             "WaterBoardVisual",
             "orderedUpcomingLevers" to orderedUpcomingLeversValue,
             "scheduleLabels" to scheduleLabelsValue,
             "routeConfirmed" to routeConfirmedValue,
+            "flowLines" to flowLinesValue.size,
         )
 
         companion object {

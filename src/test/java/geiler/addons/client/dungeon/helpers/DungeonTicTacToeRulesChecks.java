@@ -18,8 +18,7 @@ public final class DungeonTicTacToeRulesChecks {
 		checkDeterministicTie();
 		checkTurnAndTerminalBoards();
 		checkRejectedBoards();
-		checkPredictionSequence();
-		checkAmbiguousPrediction();
+		checkPredictionRemoved();
 		checkRoomTransforms();
 	}
 
@@ -34,8 +33,6 @@ public final class DungeonTicTacToeRulesChecks {
 			DungeonTicTacToeRules.Cell.class, DungeonTicTacToeRules.Position.class,
 			DungeonRoomRotation.Rotation.class);
 		checkStatic("analyze", DungeonTicTacToeRules.Analysis.class, List.class);
-		checkStatic("predict", DungeonTicTacToeRules.Prediction.class, List.class,
-			DungeonTicTacToeRules.Analysis.class);
 		checkRecord(DungeonTicTacToeRules.Cell.class, new String[] { "row", "column" }, int.class, int.class);
 		checkRecord(DungeonTicTacToeRules.Position.class, new String[] { "x", "y", "z" },
 			int.class, int.class, int.class);
@@ -45,9 +42,6 @@ public final class DungeonTicTacToeRulesChecks {
 			new String[] { "status", "rejection", "observedPieces", "xCount", "oCount", "turn", "suggestedCell" },
 			DungeonTicTacToeRules.Status.class, DungeonTicTacToeRules.Rejection.class,
 			int.class, int.class, int.class, DungeonTicTacToeRules.Turn.class, DungeonTicTacToeRules.Cell.class);
-		checkValueClass(DungeonTicTacToeRules.Prediction.class, new String[] { "status", "xReply", "nextOMove" },
-			DungeonTicTacToeRules.PredictionStatus.class, DungeonTicTacToeRules.Cell.class,
-			DungeonTicTacToeRules.Cell.class);
 		checkNormalizedValues();
 		require(java.util.Arrays.equals(DungeonTicTacToeRules.Status.values(),
 			new DungeonTicTacToeRules.Status[] { DungeonTicTacToeRules.Status.READY,
@@ -124,30 +118,11 @@ public final class DungeonTicTacToeRulesChecks {
 				+ "oCount=1, turn=O, suggestedCell=Cell[row=0, column=1]]"),
 			"Analysis retains record-style value equality, hash codes, and diagnostic text");
 
-		var normalizedPrediction = new DungeonTicTacToeRules.Prediction(null,
-			new DungeonTicTacToeRules.Cell(3, 0), new DungeonTicTacToeRules.Cell(0, 3));
-		require(normalizedPrediction.status() == DungeonTicTacToeRules.PredictionStatus.UNAVAILABLE
-			&& normalizedPrediction.xReply() == null && normalizedPrediction.nextOMove() == null,
-			"Prediction retains null status normalization and invalid-cell removal");
-		var prediction = new DungeonTicTacToeRules.Prediction(DungeonTicTacToeRules.PredictionStatus.READY,
-			new DungeonTicTacToeRules.Cell(1, 2), new DungeonTicTacToeRules.Cell(2, 0));
-		var equalPrediction = new DungeonTicTacToeRules.Prediction(DungeonTicTacToeRules.PredictionStatus.READY,
-			new DungeonTicTacToeRules.Cell(1, 2), new DungeonTicTacToeRules.Cell(2, 0));
-		var expectedPrediction = new ExpectedPrediction(DungeonTicTacToeRules.PredictionStatus.READY,
-			new DungeonTicTacToeRules.Cell(1, 2), new DungeonTicTacToeRules.Cell(2, 0));
-		require(prediction.equals(equalPrediction) && equalPrediction.equals(prediction)
-			&& prediction.hashCode() == expectedPrediction.hashCode()
-			&& prediction.toString().equals("Prediction[status=READY, xReply=Cell[row=1, column=2], "
-				+ "nextOMove=Cell[row=2, column=0]]"),
-			"Prediction retains record-style value equality, hash codes, and diagnostic text");
 	}
 
 	private record ExpectedAnalysis(DungeonTicTacToeRules.Status status, DungeonTicTacToeRules.Rejection rejection,
 		int observedPieces, int xCount, int oCount, DungeonTicTacToeRules.Turn turn,
 		DungeonTicTacToeRules.Cell suggestedCell) { }
-
-	private record ExpectedPrediction(DungeonTicTacToeRules.PredictionStatus status,
-		DungeonTicTacToeRules.Cell xReply, DungeonTicTacToeRules.Cell nextOMove) { }
 
 	private static void checkImmediateWin() {
 		var analysis = DungeonTicTacToeRules.analyze(List.of(
@@ -197,10 +172,8 @@ public final class DungeonTicTacToeRulesChecks {
 	private static void checkRejectedBoards() {
 		var unknown = DungeonTicTacToeRules.analyze(List.of(new DungeonTicTacToeRules.Piece(8, 72, 17, 7)));
 		require(unknown.rejection() == DungeonTicTacToeRules.Rejection.UNKNOWN_MARK
-			&& unknown.suggestedCell() == null
-			&& DungeonTicTacToeRules.predict(List.of(new DungeonTicTacToeRules.Piece(8, 72, 17, 7)), unknown).status()
-				== DungeonTicTacToeRules.PredictionStatus.UNAVAILABLE,
-			"unknown map colors are rejected and cannot produce predictions");
+			&& unknown.suggestedCell() == null,
+			"unknown map colors are rejected");
 		var duplicate = DungeonTicTacToeRules.analyze(List.of(
 			piece(0, 0, 'X'), piece(0, 0, 'O')));
 		require(duplicate.rejection() == DungeonTicTacToeRules.Rejection.DUPLICATE_SQUARE,
@@ -216,58 +189,13 @@ public final class DungeonTicTacToeRulesChecks {
 			"illegal alternating X/O counts are rejected");
 	}
 
-	private static void checkPredictionSequence() {
-		var xTurn = List.<DungeonTicTacToeRules.Piece>of();
-		require(DungeonTicTacToeRules.predict(xTurn, DungeonTicTacToeRules.analyze(xTurn)).status()
-			== DungeonTicTacToeRules.PredictionStatus.UNAVAILABLE,
-			"prediction is gated until a legal O turn");
-		var board = findBoard(DungeonTicTacToeRules.PredictionStatus.READY);
-		require(board != null, "at least one legal board has a unique perfect X reply");
-		var analysis = DungeonTicTacToeRules.analyze(board);
-		var first = DungeonTicTacToeRules.predict(board, analysis);
-		var second = DungeonTicTacToeRules.predict(board, analysis);
-		require(first.status() == DungeonTicTacToeRules.PredictionStatus.READY
-			&& first.xReply() != null && first.nextOMove() != null
-			&& first.xReply().equals(second.xReply()) && first.nextOMove().equals(second.nextOMove()),
-			"unique perfect X reply and deterministic next O move are predicted");
-
-		var immediateWin = List.of(piece(0, 0, 'X'), piece(0, 1, 'X'), piece(2, 2, 'X'),
-			piece(1, 0, 'O'), piece(1, 1, 'O'));
-		var winAnalysis = DungeonTicTacToeRules.analyze(immediateWin);
-		var terminal = DungeonTicTacToeRules.predict(immediateWin, winAnalysis);
-		require(terminal.status() == DungeonTicTacToeRules.PredictionStatus.TERMINAL_AFTER_O
-			&& terminal.xReply() == null && terminal.nextOMove() == null,
-			"an immediate O win has no hypothetical machine reply");
-		var machineWinBoard = findBoard(DungeonTicTacToeRules.PredictionStatus.TERMINAL_AFTER_X);
-		require(machineWinBoard != null, "a unique winning X reply is representable");
-		var machineWin = DungeonTicTacToeRules.predict(machineWinBoard,
-			DungeonTicTacToeRules.analyze(machineWinBoard));
-		require(machineWin.xReply() != null && machineWin.nextOMove() == null,
-			"when X ends the game, prediction shows no follow-up O move");
-	}
-
-	private static void checkAmbiguousPrediction() {
-		require(findBoard(DungeonTicTacToeRules.PredictionStatus.AMBIGUOUS_X_REPLY) != null,
-			"a board with tied perfect machine replies suppresses prediction");
-	}
-
-	private static List<DungeonTicTacToeRules.Piece> findBoard(DungeonTicTacToeRules.PredictionStatus wanted) {
-		int boards = 1;
-		for (int cell = 0; cell < 9; cell++) boards *= 3;
-		for (int encoded = 0; encoded < boards; encoded++) {
-			int state = encoded;
-			java.util.ArrayList<DungeonTicTacToeRules.Piece> pieces = new java.util.ArrayList<>(9);
-			for (int cell = 0; cell < 9; cell++) {
-				int mark = state % 3;
-				state /= 3;
-				if (mark == 1) pieces.add(piece(cell / 3, cell % 3, 'X'));
-				else if (mark == 2) pieces.add(piece(cell / 3, cell % 3, 'O'));
-			}
-			var analysis = DungeonTicTacToeRules.analyze(pieces);
-			if (analysis.status() != DungeonTicTacToeRules.Status.READY) continue;
-			if (DungeonTicTacToeRules.predict(pieces, analysis).status() == wanted) return List.copyOf(pieces);
-		}
-		return null;
+	private static void checkPredictionRemoved() {
+		for (var method : DungeonTicTacToeRules.class.getMethods())
+			require(!method.getName().equals("predict"), "the machine-move prediction API is removed");
+		for (var nested : DungeonTicTacToeRules.class.getClasses())
+			require(!nested.getSimpleName().startsWith("Prediction"), "no Prediction types remain");
+		for (var field : geiler.addons.client.module.impl.DungeonPuzzleSolversModule.class.getFields())
+			require(!field.getName().equals("ticTacToePrediction"), "the Predict Machine Moves setting is removed");
 	}
 
 	private static void checkRoomTransforms() {

@@ -1,5 +1,7 @@
 package geiler.addons.client.collection
 
+import geiler.addons.client.utility.ActiveTimeClock
+
 /**
  * Counts and active time of one tracker, for the session and across sessions. Rates divide by active time, which
  * only runs while the tracker is active (allowed island and a tracked gain within the idle window), so AFK time and
@@ -8,11 +10,9 @@ package geiler.addons.client.collection
 class CollectionStats {
     private val session = LinkedHashMap<String, Long>()
     private val total = LinkedHashMap<String, Long>()
-    var sessionActiveMs = 0L
-        private set
-    var totalActiveMs = 0L
-        private set
-    private var lastTickMs = 0L
+    private val clock = ActiveTimeClock(MAX_STEP_MS)
+    val sessionActiveMs: Long get() = clock.sessionTime
+    val totalActiveMs: Long get() = clock.totalTime
 
     fun record(itemId: String, amount: Long) {
         if (amount <= 0) return
@@ -20,16 +20,9 @@ class CollectionStats {
         total.merge(itemId, amount, Long::plus)
     }
 
-    /** Advances active time by the wall-clock time since the last call when [active]; gaps over 5 s are not counted. */
+    /** Advances active time by the wall-clock time since the last active call; gaps over 5 s are not counted. */
     fun tick(active: Boolean, nowMs: Long) {
-        val last = lastTickMs
-        lastTickMs = nowMs
-        if (!active || last == 0L) return
-        val step = nowMs - last
-        if (step in 1..MAX_STEP_MS) {
-            sessionActiveMs += step
-            totalActiveMs += step
-        }
+        clock.tick(active, nowMs)
     }
 
     fun count(itemId: String, totals: Boolean): Long = (if (totals) total[itemId] else session[itemId]) ?: 0L
@@ -41,13 +34,13 @@ class CollectionStats {
 
     fun resetSession() {
         session.clear()
-        sessionActiveMs = 0L
+        clock.clearSession()
     }
 
     fun resetTotal() {
         resetSession()
         total.clear()
-        totalActiveMs = 0L
+        clock.resetTotal()
     }
 
     fun totals(): Map<String, Long> = LinkedHashMap(total)
@@ -55,7 +48,7 @@ class CollectionStats {
     fun restoreTotal(counts: Map<String, Long>?, activeMs: Long) {
         total.clear()
         counts?.forEach { (id, n) -> if (n > 0) total[id] = n }
-        totalActiveMs = activeMs.coerceAtLeast(0L)
+        clock.setTotal(activeMs)
     }
 
     companion object {
@@ -64,6 +57,6 @@ class CollectionStats {
 
         @JvmStatic
         fun perHour(amount: Double, activeMs: Long): Double? =
-            if (activeMs < MIN_RATE_MS) null else amount * 3_600_000.0 / activeMs
+            if (activeMs < MIN_RATE_MS) null else ActiveTimeClock.perHour(amount, activeMs, ActiveTimeClock.MILLIS_PER_HOUR)
     }
 }

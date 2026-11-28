@@ -46,6 +46,8 @@ class PvProfile(
     val sacks: Map<String, Long> = emptyMap(),
     /** The member's own bank account (`profile.bank_account`), apart from the shared profile [bank]. */
     val personalBank: Double? = null,
+    /** The `/ga cata` view of this member, built on first use (it decodes the inventories for ring and Hecatomb). */
+    val cata: Lazy<geiler.addons.client.dungeon.CataCalculator.Profile?> = lazyOf(null),
 ) {
     class Pet(
         val type: String, val tier: String, val exp: Long, val active: Boolean, val heldItem: String?, val skin: String?,

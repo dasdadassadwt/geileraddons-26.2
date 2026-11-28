@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.hud.TextLinesPanel
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.farming.PersistentHourlyStatsStore
@@ -332,17 +333,8 @@ class SlayerTrackerModule private constructor(settings: Settings) : Module(
         renderLines(graphics, font, x, y, previewLines())
     }
 
-    private fun renderLines(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, lines: Array<String>) {
-        if (showBackground.value()) {
-            GuiTheme.roundedRect(graphics, x, y, width(font, lines), height(lines, font), 3, GuiTheme.PANEL_TOP)
-        }
-        var textY = y + 4
-        for (index in lines.indices) {
-            graphics.text(font, lines[index], x + 5, textY,
-                if (index == 0) GuiTheme.TEXT_SECONDARY else GuiTheme.TEXT_PRIMARY)
-            textY += font.lineHeight + 1
-        }
-    }
+    private fun renderLines(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, lines: Array<String>) =
+        TextLinesPanel.drawHeaderLines(graphics, font, x, y, lines, showBackground.value(), width(font, lines), height(lines, font))
 
     private fun recordLiveHudRender(lines: Array<String>, font: Font, x: Int, y: Int) {
         liveHudRenderCalls = saturatedIncrement(liveHudRenderCalls)

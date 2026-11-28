@@ -1,5 +1,6 @@
 package geiler.addons.client.slayer
 
+import geiler.addons.client.utility.DurationText
 import java.util.Locale
 
 /** Reading a Slayer boss label (`☠ Voidgloom Seraph 12M❤`) and printing health and durations for the Slayer HUD. */
@@ -40,7 +41,7 @@ object SlayerHudText {
     /** `12.3s` under a minute, `1m 05s` after. */
     @JvmStatic
     fun duration(seconds: Float): String =
-        if (seconds < 60f) String.format(Locale.ROOT, "%.1fs", seconds)
+        if (seconds < 60f) DurationText.seconds(seconds.toDouble())
         else String.format(Locale.ROOT, "%dm %02ds", (seconds / 60).toInt(), (seconds % 60).toInt())
 }
 

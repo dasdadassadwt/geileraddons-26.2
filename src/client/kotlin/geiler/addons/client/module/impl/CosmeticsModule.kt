@@ -82,7 +82,8 @@ class CosmeticsModule private constructor(private val settings: Settings) :
             write(local)
         }
         if (diagnosticTick % HEARTBEAT_TICKS == 0L && (renderedPlayers > 0 || renderFailures > 0)) {
-            write("RENDER players=$renderedPlayers failures=$renderFailures hostedPlayers=${hosted.size}")
+            write("RENDER players=$renderedPlayers failures=$renderFailures hostedPlayers=${hosted.size}" +
+                geiler.addons.client.cosmetics.PizzaRodModelPose.drainSummary())
             renderedPlayers = 0
             renderFailures = 0
         }
@@ -160,6 +161,8 @@ class CosmeticsModule private constructor(private val settings: Settings) :
             // Player names stay out of the log, like Player Size; the problem text names the slot and field.
             for (problem in parsed.problems) if (problems.size < MAX_REPORTED_PROBLEMS) problems.add(problem)
         }
+        // Built-in pieces count as hosted; a real hosted profile for that player wins.
+        for ((name, loadout) in geiler.addons.client.cosmetics.BuiltInCosmetics.LOADOUTS) rebuilt.putIfAbsent(name, loadout)
         hostedSource = profiles
         hosted = rebuilt
         write("HOSTED players=${rebuilt.size} problems=${problems.size} ${problems.joinToString("; ")}")

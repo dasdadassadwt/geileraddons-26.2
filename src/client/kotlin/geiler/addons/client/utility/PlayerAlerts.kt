@@ -1,5 +1,6 @@
 package geiler.addons.client.utility
 
+import geiler.addons.client.hud.TitleAlertStack
 import net.minecraft.client.Minecraft
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
@@ -16,8 +17,7 @@ object PlayerAlerts {
     fun alert(title: String, playSound: Boolean = true) {
         val client = Minecraft.getInstance()
         if (!client.isSameThread || client.gui == null) return
-        client.gui.hud.setTimes(FADE_IN_TICKS, STAY_TICKS, FADE_OUT_TICKS)
-        client.gui.hud.setTitle(Component.literal(title))
+        TitleAlertStack.show(Component.literal(title), null, STAY_TICKS, FADE_IN_TICKS, FADE_OUT_TICKS)
         if (playSound) client.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 1.0f, 1.0f))
     }
 

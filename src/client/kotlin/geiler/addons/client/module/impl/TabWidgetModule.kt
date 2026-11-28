@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.hud.TextLinesPanel
 import geiler.addons.client.farming.PestWidgetReader
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.hud.HudElement
@@ -141,18 +142,11 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
         private fun draw(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, content: List<String>) {
             if (content.isEmpty()) return
             val look = s.appearance
-            if (look.background.value()) {
-                GuiTheme.roundedRect(graphics, x, y, widthOf(font, content), heightOf(font, content), 3, look.backgroundColor.argb())
-            }
-            val scale = look.textScale.value()
-            graphics.pose().pushMatrix()
-            graphics.pose().translate((x + PAD).toFloat(), (y + PAD).toFloat())
-            graphics.pose().scale(scale, scale)
-            for ((index, line) in content.withIndex()) {
-                val text = if (index == 0) "§6$line" else line
-                graphics.text(font, Component.literal(text), 0, index * (font.lineHeight + 2), look.textColor.argb())
-            }
-            graphics.pose().popMatrix()
+            TextLinesPanel.drawScaledLines(
+                graphics, font, x, y, widthOf(font, content), heightOf(font, content),
+                content.mapIndexed { index, line -> Component.literal(if (index == 0) "§6$line" else line) },
+                look.textScale.value(), if (look.background.value()) look.backgroundColor.argb() else null, look.textColor.argb(), PAD,
+            )
         }
     }
 

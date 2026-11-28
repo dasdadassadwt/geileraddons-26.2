@@ -63,8 +63,10 @@ public final class ClickGuiFlatChecks {
 		check(last.x() + last.w() == gridContentRight, "the toolbar ends at the card grid's right edge");
 		check(ClickGuiScreen.TopBarIcon.values().length == 7 && first.w() == 30 && first.y() == py + 5,
 			"seven 30 px toolbar buttons sit centred in the top bar");
-		check(ClickGuiScreen.TopBarIcon.HUNTING.ordinal() == ClickGuiScreen.TopBarIcon.COSMETICS.ordinal() + 1,
-			"the Hunting Methods button sits right of the Cosmetics button");
+		check(ClickGuiScreen.TopBarIcon.DISCORD.ordinal() == ClickGuiScreen.TopBarIcon.GITHUB.ordinal() + 1,
+			"the Discord button sits right of the GitHub button");
+		check(ClickGuiScreen.TopBarIcon.MOVE_ELEMENTS.ordinal() == ClickGuiScreen.TopBarIcon.COSMETICS.ordinal() + 1,
+			"no Hunting Methods button: Move HUD elements follows Cosmetics");
 		check(ClickGuiScreen.TopBarIcon.COSMETICS.ordinal() == ClickGuiScreen.TopBarIcon.THEME.ordinal() + 1,
 			"the Cosmetics button sits right of the Theme button");
 		check(search.h() == 21 && search.y() == py + 9, "the search bar is 21 px tall and centred");

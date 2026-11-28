@@ -1,5 +1,7 @@
 package geiler.addons.client.termsim
 
+import geiler.addons.client.dungeon.terminal.RubixHandler
+import geiler.addons.client.dungeon.terminal.TerminalHandler
 import kotlin.random.Random
 
 /**
@@ -114,7 +116,7 @@ class PanesSim(rng: Random) : TermSim("Correct all the panes!", 45, rng) {
 }
 
 class RubixSim(rng: Random) : TermSim("Change all to same color!", 45, rng) {
-    private val order = listOf("orange", "yellow", "green", "blue", "red")
+    private val order = RubixHandler.ORDER.map { it.lowercase() }
     private val indices = listOf(12, 13, 14, 21, 22, 23, 30, 31, 32)
 
     override fun create() = fill {
@@ -218,10 +220,7 @@ class SelectAllSim(rng: Random, val color: String = COLORS[rng.nextInt(COLORS.si
     }
 
     companion object {
-        val COLORS = listOf(
-            "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan",
-            "purple", "blue", "brown", "green", "red", "black",
-        )
+        val COLORS = TerminalHandler.DYES.map { it.lowercase() }
 
         @JvmStatic
         fun possible(color: String): List<String> = listOf(

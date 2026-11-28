@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.scoreboard.ScoreboardSnapshotCapture
 import geiler.addons.client.config.ModConfig
 import geiler.addons.client.farming.GardenPlotGrid
 import geiler.addons.client.farming.GardenPlotScoreboardParser
@@ -335,24 +336,7 @@ class GardenPlotBordersModule private constructor(private val settings: Settings
         }
     }
 
-    private fun scoreboardRows(scoreboard: Scoreboard): List<String> {
-        val sidebar: Objective = scoreboard.getDisplayObjective(DisplaySlot.SIDEBAR) ?: return emptyList()
-        val rows = ArrayList<String>()
-        sidebar.getDisplayName()?.let { rows.add(it.getString()) }
-        val entries = ArrayList<PlayerScoreEntry>()
-        for (entry in scoreboard.listPlayerScores(sidebar)) {
-            if (entry != null && !entry.isHidden()) entries.add(entry)
-        }
-        for (entry in entries) {
-            var label = entry.display()
-            if (label == null) {
-                val team: PlayerTeam? = scoreboard.getPlayersTeam(entry.owner())
-                label = if (team == null) entry.ownerName() else team.getFormattedName(entry.ownerName())
-            }
-            rows.add(label.getString())
-        }
-        return rows
-    }
+    private fun scoreboardRows(scoreboard: Scoreboard): List<String> = ScoreboardSnapshotCapture.sidebarRows(scoreboard)
 
     private fun uniqueCurrentPlotCount(rows: List<String>): Optional<GardenPlotScoreboardParser.PlotCount> {
         var found: GardenPlotScoreboardParser.PlotCount? = null

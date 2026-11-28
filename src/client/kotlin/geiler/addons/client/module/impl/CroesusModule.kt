@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.location.Island
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.f7.ChestRollRules
@@ -244,7 +245,7 @@ class CroesusModule private constructor() : Module(
         return all.subList(0, (all.size - PLAYER_SLOTS).coerceAtLeast(0))
     }
 
-    private fun lore(stack: ItemStack): List<String> = stack.get(DataComponents.LORE)?.lines()?.map { it.string } ?: emptyList()
+    private fun lore(stack: ItemStack): List<String> = SkyblockItems.loreLines(stack)
 
     private fun struck(stack: ItemStack, name: String): Boolean = croesusStruckModifier(stack, name)
 
@@ -300,8 +301,7 @@ class CroesusModule private constructor() : Module(
         publishFitted(listOf(CroesusRules.openedChest(slots, effectivePrices(), includeEssence.value())))
     }
 
-    private fun skyblockId(stack: ItemStack): String? =
-        stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getStringOr("id", "")?.ifEmpty { null }
+    private fun skyblockId(stack: ItemStack): String? = SkyblockItems.skyBlockIdOrNull(stack)
 
     private fun bookSlot(stack: ItemStack): CroesusRules.OpenedSlot {
         val enchantments = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getCompoundOrEmpty("enchantments")

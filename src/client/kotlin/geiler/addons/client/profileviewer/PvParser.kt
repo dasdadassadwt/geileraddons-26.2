@@ -146,6 +146,7 @@ object PvParser {
             memberIds = members.keySet().map { it.replace("-", "") }.take(MAX_PROFILES),
             sacks = sacks,
             personalBank = m.obj("profile")?.double("bank_account"),
+            cata = lazy { runCatching { geiler.addons.client.dungeon.DungeonStatsServiceCore.cataProfile(m) }.getOrNull() },
         )
     }
 

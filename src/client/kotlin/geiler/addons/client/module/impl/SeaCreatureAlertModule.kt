@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.ProjectedLabelRenderer
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.entity.Nameplates
 import geiler.addons.client.fishing.SeaCreatureRules
@@ -217,7 +218,7 @@ class SeaCreatureAlertModule private constructor(settings: Settings) : Module(
         var drawn = 0
         for (sighting in sightings) {
             if (sighting.body.isRemoved || player.distanceTo(sighting.body) > HIGHLIGHT_RANGE) continue
-            val box = sighting.body.boundingBox
+            val box = ProjectedLabelRenderer.entityBox(sighting.body)
             EspRenderer.renderBox(
                 poseStack, buffer,
                 box.minX - camPos.x, box.minY - camPos.y, box.minZ - camPos.z,

@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.TracerGeometry
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.chat.ChatStringSemantics
 import geiler.addons.client.config.GeilerAddonsLog
@@ -882,7 +883,7 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
                     client.player!!.distanceToSqr(target.centerX(), target.centerY(), target.centerZ()),
                     settings.range.value().roundToInt(), exactMapRoute)
             ) return false
-            val endpoints = BlockEspTracerGeometry.endpoints(camera,
+            val endpoints = TracerGeometry.endpoints(camera,
                 client.gameRenderer.mainCamera().forwardVector(),
                 Vec3(target.centerX(), target.centerY(), target.centerZ()), 0.5)
             EspRenderer.renderLine(pose, buffers,

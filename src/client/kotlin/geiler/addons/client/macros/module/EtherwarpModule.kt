@@ -1,5 +1,6 @@
 package geiler.addons.client.macros.module
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.macros.sim.EtherwarpCooldown
 import geiler.addons.client.macros.sim.EtherwarpMath
 import geiler.addons.client.macros.sim.EtherwarpRules
@@ -102,7 +103,7 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
         val sim = EtherwarpSimModule.INSTANCE
         if (sim.isActive() && stack.`is`(Items.DIAMOND_SHOVEL)) return Held(EtherwarpMath.range(sim.tuners()), false, true)
         val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: return null
-        val id = tag.getStringOr("id", "")
+        val id = SkyblockItems.skyBlockId(tag)
         if (!EtherwarpRules.isEtherwarpItem(id, tag.getIntOr("ethermerge", 0))) return null
         return Held(EtherwarpRules.distance(tag.getIntOr("tuned_transmission", 0)), EtherwarpRules.isConduit(id), false)
     }

@@ -226,7 +226,7 @@ public final class PanoramaChecks {
 		check(shader.contains("uniform sampler2D NoiseSampler;"), "the shader samples the noise texture by its bound name");
 		check(shader.contains("uniform PanoramaParams"), "the shader declares the parameter block by its bound name");
 		String[] fields = {"Params", "Camera", "CameraExtra", "LightDir", "Accent", "Background", "TextColor",
-			"SandDark", "SandLight", "SkyColor", "SunsetColor", "Style0", "Style1"};
+			"SandDark", "SandLight", "SkyColor", "SunsetColor", "Style0", "Style1", "SceneA", "SceneB", "SceneC"};
 		int last = -1;
 		for (String field : fields) {
 			int at = shader.indexOf("vec4 " + field + ";");

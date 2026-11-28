@@ -1,5 +1,8 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.render.ProjectedLabelRenderer
+import net.minecraft.world.phys.Vec3
+import geiler.addons.client.render.WorldTracer
 import geiler.addons.client.entity.Nameplates
 import geiler.addons.client.mining.MiningConditions
 import geiler.addons.client.mining.MiningContext
@@ -151,22 +154,18 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
         val level = client.level ?: return
         val camera = client.gameRenderer.mainCamera()
         val cam = camera.position()
-        val forward = camera.forwardVector()
         val buffer = WorldRenderBuffer.current()
         val pose = context.poseStack()
         for (mark in marked) {
             val entity = level.getEntity(mark.bodyId) ?: continue
-            val box = entity.boundingBox
+            val box = ProjectedLabelRenderer.entityBox(entity)
             val color = if (mark.raid) superprotectronColor.opaqueArgb() else goblinColor.opaqueArgb()
             EspRenderer.renderBox(
                 pose, buffer, box.minX - cam.x, box.minY - cam.y, box.minZ - cam.z,
                 box.xsize, box.ysize, box.zsize, (color and 0x00FFFFFF) or FILL_ALPHA, color, LINE_WIDTH,
             )
             if (!mark.raid && lineToGoblin.value()) {
-                EspRenderer.renderLine(
-                    pose, buffer, forward.x() * 0.5, forward.y() * 0.5, forward.z() * 0.5,
-                    box.center.x - cam.x, box.center.y - cam.y, box.center.z - cam.z, color, LINE_WIDTH,
-                )
+                WorldTracer.draw(pose, buffer, box.center, color, LINE_WIDTH)
             }
         }
         GeilerAddonsRenderTypes.endBatches(buffer)

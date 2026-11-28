@@ -1,5 +1,7 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.dungeon.helpers.ServerTickPump
+import geiler.addons.client.dungeon.helpers.ServerTickClock
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.f7.SimonSaysState
 import geiler.addons.client.module.Category
@@ -45,7 +47,7 @@ class SimonSaysModule private constructor() : Module(
     /** Frames that drew a step at its button spot because no stone button was there yet (diagnostics only). */
     private var missing = 0
     private var lastLevel: Any? = null
-    private var lastServerTicks = -1L
+    private val tickPump = ServerTickPump()
     private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
 
     override fun onEnable() {
@@ -63,6 +65,9 @@ class SimonSaysModule private constructor() : Module(
         diagnostics.event("DISABLE blocked=$blocked")
         diagnostics.disable()
     }
+
+    /** The solution is tracked while this helper or Auto Simon Says is on; drawing and click blocking need this helper. */
+    private fun solverActive(): Boolean = isEnabled() || AutoSimonSaysModule.INSTANCE.isEnabled()
 
     private fun onFloor7(): Boolean = DungeonContextTracker.inDungeon() && DungeonContextTracker.currentFloor()?.number() == 7
 
@@ -83,7 +88,7 @@ class SimonSaysModule private constructor() : Module(
     // ---- read-only view for Auto Simon Says ----
 
     /** The device is in play (Floor 7 or the sim) and the player is near it. */
-    fun deviceInReach(): Boolean = isEnabled() && active() && nearDevice()
+    fun deviceInReach(): Boolean = solverActive() && active() && nearDevice()
 
     /** The next button to press in Floor 7 coordinates, or null when no solution is known. */
     fun nextButton(): BlockPos? = state.next()?.let { BlockPos.of(it) }
@@ -110,17 +115,17 @@ class SimonSaysModule private constructor() : Module(
     fun onSimStart() {
         state.reset()
         startSeen = false
-        lastServerTicks = -1L
+        tickPump.reset()
         if (isEnabled()) diagnostics.event("SIM_ATTACH")
     }
 
     fun tick() {
-        if (!isEnabled()) return
+        if (!solverActive()) return
         val level = Minecraft.getInstance().level
         if (level == null || !active()) {
             state.reset()
             startSeen = false
-            lastServerTicks = -1L
+            tickPump.reset()
             return
         }
         diagnostics.advance()
@@ -128,14 +133,13 @@ class SimonSaysModule private constructor() : Module(
             lastLevel = level
             state.reset()
             startSeen = false
-            lastServerTicks = -1L
+            tickPump.reset()
         }
         // Odin runs the grid-reset check on server ticks; replay the ones that passed since the last client tick.
-        val now = DungeonAssistModule.INSTANCE.serverTicks()
+        val now = ServerTickClock.count()
         // The sim runs on client ticks; there is no server clock to follow.
-        val delta = if (sim() != null) 1L
-        else if (lastServerTicks < 0L || now < lastServerTicks) 0L else minOf(now - lastServerTicks, MAX_CATCH_UP)
-        lastServerTicks = now
+        val pumped = tickPump.pump(now)
+        val delta = if (sim() != null) 1L else pumped
         if (state.firstPhase && delta > 0) {
             val buttons = stoneButtonCount(level)
             for (i in 0 until delta) state.serverTick(buttons)
@@ -161,7 +165,7 @@ class SimonSaysModule private constructor() : Module(
      */
     fun onBlockChange(pos: BlockPos, old: BlockState, new: BlockState) {
         // Every client block change comes through here, so check the module before mapping anything.
-        if (!isEnabled()) return
+        if (!solverActive()) return
         val real = toReal(pos)
         val x = real.x
         val y = real.y
@@ -215,11 +219,11 @@ class SimonSaysModule private constructor() : Module(
      * on the button's powered change, which the client predicts for its own press.
      */
     fun onBlockUse(worldPos: BlockPos): Boolean {
-        if (!isEnabled() || !active()) return false
+        if (!solverActive() || !active()) return false
         val pos = toReal(worldPos)
         val sneaking = Minecraft.getInstance().player?.isShiftKeyDown == true
         if (pos.x == START_X && pos.y == START_Y && pos.z == START_Z) {
-            if (blockWrongStart.value() && state.startClicked(maxStartClicks.intValue(), sneaking)) {
+            if (isEnabled() && blockWrongStart.value() && state.startClicked(maxStartClicks.intValue(), sneaking)) {
                 blocked++
                 diagnostics.event("START_BLOCKED blocked=$blocked max=${maxStartClicks.intValue()}")
                 return true
@@ -227,7 +231,8 @@ class SimonSaysModule private constructor() : Module(
             AutoSimonSaysModule.INSTANCE.onStartPressed()
             return false
         }
-        if (!SimonSaysState.inButtons(pos.x, pos.y, pos.z)) return false
+        // Progress messages and click blocking belong to this helper; Auto Simon Says only needs the solution.
+        if (!isEnabled() || !SimonSaysState.inButtons(pos.x, pos.y, pos.z)) return false
         // Odin's progress message: clicking the round's last button reports the round length (sent before the block check).
         if (announceProgress.value() && sim() == null && state.size() > 0 && state.isLast(pos.x, pos.y, pos.z)) {
             Minecraft.getInstance().player?.connection?.sendCommand("pc SS ${state.size()}/4")
@@ -244,7 +249,7 @@ class SimonSaysModule private constructor() : Module(
 
     /** Goldor's entry line starts P3: the start-click limit counts from zero again (Odin). */
     fun onChatMessage(message: String) {
-        if (!isEnabled() || message != GOLDOR) return
+        if (!solverActive() || message != GOLDOR) return
         state.resetStartClicks()
         startSeen = false
         diagnostics.event("GOLDOR startClicks=0")
@@ -307,7 +312,6 @@ class SimonSaysModule private constructor() : Module(
 
     companion object {
         private const val NEAR_SQUARED = 225.0
-        private const val MAX_CATCH_UP = 40L
         private const val START_X = 110
         private const val START_Y = 121
         private const val START_Z = 91

@@ -1,5 +1,7 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.dungeon.helpers.ServerTickPump
+import geiler.addons.client.dungeon.helpers.ServerTickClock
 import geiler.addons.client.dungeon.DungeonContextTracker
 import org.lwjgl.glfw.GLFW
 import geiler.addons.client.dungeon.terminal.AutoBox
@@ -83,7 +85,7 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
     private var current: TerminalHandler? = null
     private var currentScreen: AbstractContainerScreen<*>? = null
     private var lastOpened: TerminalHandler? = null
-    private var lastServerTicks = -1L
+    private val tickPump = ServerTickPump()
     private var lastClickSoundMillis = 0L
     private var clicks = 0
     private var blockedClicks = 0
@@ -158,7 +160,7 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
         currentScreen = null
         grid = null
         hovered = null
-        lastServerTicks = -1L
+        tickPump.reset()
     }
 
     // ----- terminal lifecycle ---------------------------------------------------------------------------------
@@ -231,9 +233,8 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
             if (current != null) clickSlot(slot, button, "auto", slot, at)
         }
         val handler = current
-        val now = DungeonAssistModule.INSTANCE.serverTicks()
-        val delta = if (lastServerTicks < 0L || now < lastServerTicks) 0L else minOf(now - lastServerTicks, 40L)
-        lastServerTicks = now
+        val now = ServerTickClock.count()
+        val delta = tickPump.pump(now)
         if (handler != null) {
             handler.ticksOpened += delta.toInt()
             if (handler.clickedSlots.isNotEmpty() &&
