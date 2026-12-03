@@ -14,7 +14,8 @@ object AutoUpdateRules {
 
     private val HOSTS = listOf("github.com", "githubusercontent.com")
     private val STAGED = Regex("^geileraddons-([0-9A-Za-z.+-]+)\\.jar\\.update$")
-    private val UNSAFE_PATH = Regex("[%\"^&|<>!]")
+    /** Batch metacharacters, plus anything outside printable ASCII: the script is written as US-ASCII. */
+    private val UNSAFE_PATH = Regex("[%\"^&|<>!]|[^ -~]")
 
     /** The release's own mod jar (not the sources jar), or null unless it can be verified: https from GitHub, a sha256 digest, a sane size. */
     @JvmStatic

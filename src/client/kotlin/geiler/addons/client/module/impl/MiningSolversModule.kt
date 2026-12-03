@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.location.Island
 import geiler.addons.client.mining.FossilSolver
 import geiler.addons.client.mining.MiningConditions
 import geiler.addons.client.mining.MiningContext
@@ -9,6 +10,7 @@ import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.utility.ClientThread
 import geiler.addons.client.utility.SkyblockItems
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
@@ -50,6 +52,9 @@ class MiningSolversModule private constructor(settings: Settings) : MiningHudMod
     private var tickCount = 0L
     private var solves = 0L
 
+    /** Fetchur and Puzzler both stand in the Dwarven Mines; their lines are meaningless anywhere else. */
+    override fun hudIslands(): Set<Island> = DWARVEN_ONLY
+
     override fun diagnosticSettings(): String = "fetchur=${fetchur.value()};puzzler=${puzzler.value()};fossil=${fossil.value()}"
 
     override fun onEnable() {
@@ -58,6 +63,13 @@ class MiningSolversModule private constructor(settings: Settings) : MiningHudMod
         resetFossil()
         solves = 0
         super.onEnable()
+    }
+
+    override fun onDisable() {
+        fetchurItem = null
+        puzzlerSpot = null
+        resetFossil()
+        super.onDisable()
     }
 
     private fun resetFossil() {
@@ -73,10 +85,7 @@ class MiningSolversModule private constructor(settings: Settings) : MiningHudMod
     fun onChatMessage(plain: String) {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { onChatMessage(plain) }
-            return
-        }
+        if (!ClientThread.here { onChatMessage(plain) }) return
         if (fetchur.value()) {
             MiningConditions.fetchurItem(plain)?.let {
                 fetchurItem = it
@@ -96,10 +105,6 @@ class MiningSolversModule private constructor(settings: Settings) : MiningHudMod
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         beginTick()
         tickCount++
         val now = System.nanoTime()
@@ -107,7 +112,7 @@ class MiningSolversModule private constructor(settings: Settings) : MiningHudMod
         val spot = puzzlerSpot
         val player = mc.player
         if (spot != null && (now - puzzlerNanos > NOTE_LIFETIME_NANOS ||
-                (player != null && player.distanceToSqr(spot.first + 0.5, 195.0, spot.second + 0.5) < REACHED_SQ))
+                (player != null && MiningContext.on(Island.DWARVEN_MINES) && player.distanceToSqr(spot.first + 0.5, 195.0, spot.second + 0.5) < REACHED_SQ))
         ) {
             puzzlerSpot = null
             diagnostics.event("PUZZLER_CLEARED")
@@ -133,7 +138,15 @@ class MiningSolversModule private constructor(settings: Settings) : MiningHudMod
         val slots = screen.menu.slots
         val names = slots.take(BOARD_SLOTS).map { it.item.hoverName.string.trim() }
         fossilMenu = names.contains("Start Excavator")
-        if (fossilMenu || names == fossilSignature) return
+        if (fossilMenu) {
+            fossilSignature = emptyList()
+            fossilMaxCharges = 0
+            fossilCharges = 0
+            fossilPercentage = null
+            fossilResult = null
+            return
+        }
+        if (names == fossilSignature) return
         fossilSignature = names
         val fossilSlots = HashSet<Int>()
         val dirtSlots = HashSet<Int>()
@@ -187,7 +200,7 @@ class MiningSolversModule private constructor(settings: Settings) : MiningHudMod
 
     /** A box on Puzzler's dig block at y 195, through walls. */
     fun render(context: LevelRenderContext) {
-        if (!isEnabled() || !puzzler.value()) return
+        if (!isEnabled() || !puzzler.value() || !MiningContext.on(Island.DWARVEN_MINES)) return
         val spot = puzzlerSpot ?: return
         val client = Minecraft.getInstance()
         val cam = client.gameRenderer.mainCamera().position()
@@ -200,7 +213,7 @@ class MiningSolversModule private constructor(settings: Settings) : MiningHudMod
     }
 
     fun renderHud(graphics: GuiGraphicsExtractor) {
-        if (!isEnabled() || !puzzler.value()) return
+        if (!isEnabled() || !puzzler.value() || !MiningContext.on(Island.DWARVEN_MINES)) return
         val spot = puzzlerSpot ?: return
         val client = Minecraft.getInstance()
         ProjectedLabelRenderer.draw(
@@ -218,6 +231,7 @@ class MiningSolversModule private constructor(settings: Settings) : MiningHudMod
     }
 
     companion object {
+        private val DWARVEN_ONLY = setOf(Island.DWARVEN_MINES)
         private const val BOARD_SLOTS = 54
         private const val PUZZLER_Y = 195
         private const val NOTE_LIFETIME_NANOS = 600_000_000_000L

@@ -1,10 +1,7 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.hud.HudElement
-import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
-import geiler.addons.client.module.ChoiceSetting
-import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.utility.SystemClockFormat
@@ -33,8 +30,7 @@ class SystemClockHudModule private constructor(settings: Settings) : Module(
     private val showBackground = settings.showBackground
     private val backgroundColor = settings.backgroundColor
 
-    private val diagnostics = ModuleDiagnostics(
-        Category.MISCELLANEOUS, { name() }, MAX_DIAGNOSTIC_EVENTS_PER_TICK, STATUS_INTERVAL_TICKS, MAX_DIAGNOSTIC_LINE_CHARS,
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, MAX_DIAGNOSTIC_EVENTS_PER_TICK, STATUS_INTERVAL_TICKS, MAX_DIAGNOSTIC_LINE_CHARS,
     )
     private var renderedCallsSinceStatus = 0
     private var lastRenderedText = "none"

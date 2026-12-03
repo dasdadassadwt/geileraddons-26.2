@@ -4,9 +4,9 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
-import geiler.addons.client.dungeon.ClientJsonFile
+import geiler.addons.client.utility.ClientJsonFile
 import geiler.addons.client.location.Island
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -41,7 +41,7 @@ object WaypointStore {
     var loadSummary: String = "not loaded"
         private set
 
-    private fun path(): Path = FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("waypoints.json")
+    private fun path(): Path = ModPaths.dir().resolve("waypoints.json")
 
     @JvmStatic
     @JvmOverloads
@@ -81,9 +81,18 @@ object WaypointStore {
 
     private fun clean(parsed: List<WaypointGroup?>?): List<WaypointGroup> =
         parsed.orEmpty().filterNotNull().onEach { group ->
+            // Gson writes an explicit JSON null into non-null fields; default them so ticks never NPE
             @Suppress("SENSELESS_COMPARISON")
             if (group.waypoints == null) group.waypoints = ArrayList()
+            @Suppress("SENSELESS_COMPARISON", "USELESS_ELVIS")
+            run {
+                if (group.name == null) group.name = "New Group"
+                if (group.island == null) group.island = ""
+                if (group.type == null) group.type = WaypointType.WAYPOINT.id
+            }
             group.waypoints = ArrayList(group.waypoints.filterNotNull())
+            @Suppress("SENSELESS_COMPARISON")
+            for (entry in group.waypoints) if (entry.name == null) entry.name = ""
         }
 
     /** Groups of [list] that draw on [island], skipping switched-off groups and islands. */
@@ -120,8 +129,22 @@ object WaypointStore {
     @JvmStatic
     fun add(group: WaypointGroup) {
         ensureLoaded()
+        if (groups.size >= WaypointLibrary.MAX_GROUPS) return
         groups.add(group)
         save()
+    }
+
+    @JvmStatic
+    fun addAll(toAdd: List<WaypointGroup>): Int {
+        ensureLoaded()
+        var added = 0
+        for (group in toAdd) {
+            if (groups.size >= WaypointLibrary.MAX_GROUPS) break
+            groups.add(group)
+            added++
+        }
+        if (added > 0) save()
+        return added
     }
 
     @JvmStatic
@@ -147,34 +170,50 @@ object WaypointStore {
         save()
     }
 
+    private var loadFailed = false
+
     @JvmStatic
     fun save() {
+        if (loadFailed) return
         ClientJsonFile.writeAsync(path(), toJson(groups, disabledIslands))
     }
 
     private fun ensureLoaded() {
         if (loaded) return
         loaded = true
+        loadFailed = false
         groups.clear()
         disabledIslands.clear()
         val file = path()
         if (!Files.isRegularFile(file)) {
+            ClientJsonFile.clearLoadFailed(file)
             loadSummary = "no file"
             return
         }
         try {
             if (Files.size(file) > ClientJsonFile.MAX_FILE_BYTES) {
-                loadSummary = "file too large, ignored"
+                loadFailed = true
+                ClientJsonFile.markLoadFailed(file)
+                loadSummary = "file too large, ignored (saves paused)"
                 return
             }
             val text = String(Files.readAllBytes(file), Charsets.UTF_8)
+            val parsedRoot = JsonParser.parseString(text)
+            if (!parsedRoot.isJsonArray && !parsedRoot.isJsonObject) {
+                loadFailed = true
+                ClientJsonFile.markLoadFailed(file)
+                loadSummary = "corrupt, backup saved (saves paused)"
+                return
+            }
             val data = parse(text)
             groups.addAll(data.groups)
             disabledIslands.addAll(data.disabledIslands)
+            ClientJsonFile.clearLoadFailed(file)
             loadSummary = "${if (text.trimStart().startsWith("[")) "legacy" else "v2"} groups=${groups.size} disabledIslands=${disabledIslands.size}"
-        } catch (_: java.io.IOException) {
-            // An unreadable file starts empty; the next save rewrites it.
-            loadSummary = "unreadable, started empty"
+        } catch (_: Exception) {
+            loadFailed = true
+            ClientJsonFile.markLoadFailed(file)
+            loadSummary = "unreadable, backup saved (saves paused)"
         }
     }
 }

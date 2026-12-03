@@ -26,9 +26,10 @@ object ChatWaypointParser {
         val y = ys.toIntOrNull() ?: return null
         val z = zs.toIntOrNull() ?: return null
         if (Math.abs(x) > MAX_ABS_COORD || Math.abs(z) > MAX_ABS_COORD || y < MIN_Y || y > MAX_Y) return null
-        val channel = when (prefix.trim()) {
-            "Party >" -> Channel.PARTY
-            "Guild >" -> Channel.GUILD
+        val trimmedPrefix = prefix.trim()
+        val channel = when {
+            trimmedPrefix.equals("Party >", ignoreCase = true) -> Channel.PARTY
+            trimmedPrefix.equals("Guild >", ignoreCase = true) -> Channel.GUILD
             else -> Channel.ALL
         }
         return Parsed(channel, sender, x, y, z)

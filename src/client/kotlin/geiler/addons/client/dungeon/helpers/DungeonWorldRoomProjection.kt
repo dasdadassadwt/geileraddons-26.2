@@ -32,7 +32,7 @@ object DungeonWorldRoomProjection {
             catalogued[tile!!] = data
         }
 
-        val doorEvidence = doorEdges(observedDoors!!)
+        val doorEvidence = doorEdges(observedDoors.orEmpty())
         val confirmedDoors = doorEvidence.edges
         val possibleCandidates = candidates(catalogued, confirmedDoors)
         val candidateCounts = HashMap<Int, Int>()
@@ -57,7 +57,7 @@ object DungeonWorldRoomProjection {
             }
             val footprint = ArrayList<DungeonRoomOverlayGeometry.Cell>(candidate.tiles.size)
             for (tile in candidate.tiles) {
-                val cell = DungeonRoomOverlayGeometry.Cell(tile % 6, tile / 6, type, id, visibility)
+                val cell = DungeonRoomOverlayGeometry.Cell.of(tile % 6, tile / 6, type, id, visibility)
                 cells.add(cell)
                 footprint.add(cell)
                 representedTiles.add(tile)
@@ -68,7 +68,7 @@ object DungeonWorldRoomProjection {
             } else {
                 ""
             }
-            rooms[id] = DungeonRoomOverlayGeometry.Room(
+            rooms[id] = DungeonRoomOverlayGeometry.Room.of(
                 id, candidate.data.name(), type, footprint, exits, false, true, visibility,
                 candidate.data.maxSecrets(), checkmark,
             )
@@ -84,7 +84,7 @@ object DungeonWorldRoomProjection {
             }
             val id = "$PARTIAL_CORE_ROOM_PREFIX$tile"
             val type = roomType(data.type())!!
-            val cell = DungeonRoomOverlayGeometry.Cell(tile % 6, tile / 6, type, id, visibility)
+            val cell = DungeonRoomOverlayGeometry.Cell.of(tile % 6, tile / 6, type, id, visibility)
             val exits = exitsFor(listOf(tile), confirmedDoors)
             val checkmark = if (visibility == DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED) {
                 "UNDISCOVERED"
@@ -92,7 +92,7 @@ object DungeonWorldRoomProjection {
                 ""
             }
             cells.add(cell)
-            rooms[id] = DungeonRoomOverlayGeometry.Room(
+            rooms[id] = DungeonRoomOverlayGeometry.Room.of(
                 id, data.name(), type, listOf(cell), exits, false, false, visibility,
                 data.maxSecrets(), -1, checkmark,
             )
@@ -147,7 +147,7 @@ object DungeonWorldRoomProjection {
                 append(";trackerDoorRejected=").append(doorEvidence.invalidExamples.joinToString("|"))
             }
         }
-        return DungeonRoomOverlayGeometry.Snapshot(
+        return DungeonRoomOverlayGeometry.Snapshot.of(
             true,
             cells,
             ArrayList(rooms.values),
@@ -273,8 +273,8 @@ object DungeonWorldRoomProjection {
                 else -> DungeonRoomOverlayGeometry.Direction.NORTH
             }
             exits.add(
-                DungeonRoomOverlayGeometry.ObservedExit(
-                    DungeonRoomOverlayGeometry.Cell(from % 6, from / 6, null, null), direction, kind,
+                DungeonRoomOverlayGeometry.ObservedExit.of(
+                    DungeonRoomOverlayGeometry.Cell.of(from % 6, from / 6, null, null), direction, kind,
                 ),
             )
         }

@@ -4,7 +4,7 @@ import java.util.ArrayDeque
 import java.util.Deque
 
 /** Small state history for screen-local undoable edits. */
-class BoundedUndoHistory<T : Any>(capacity: Int, initial: T?) {
+class BoundedUndoHistory<T : Any>(capacity: Int, initial: T) {
     private val capacity: Int
     private val undo = ArrayDeque<T>()
     private val redo = ArrayDeque<T>()
@@ -13,21 +13,18 @@ class BoundedUndoHistory<T : Any>(capacity: Int, initial: T?) {
     init {
         if (capacity < 1) throw IllegalArgumentException("History capacity must be positive")
         this.capacity = capacity
-        current = initial ?: throw NullPointerException("initial")
+        current = initial
     }
 
     fun canUndo(): Boolean = !undo.isEmpty()
 
     fun canRedo(): Boolean = !redo.isEmpty()
 
-    fun undoSize(): Int = undo.size
-
     /** Records a committed state, ignoring no-op snapshots and invalidating the redo branch. */
-    fun record(next: T?): Boolean {
-        val nonNullNext = next ?: throw NullPointerException("next")
-        if (current == nonNullNext) return false
+    fun record(next: T): Boolean {
+        if (current == next) return false
         push(undo, current)
-        current = nonNullNext
+        current = next
         redo.clear()
         return true
     }
@@ -47,8 +44,8 @@ class BoundedUndoHistory<T : Any>(capacity: Int, initial: T?) {
     }
 
     /** Reconciles the tracked state after restoring a snapshot without creating a history entry. */
-    fun resetCurrent(restored: T?) {
-        current = restored ?: throw NullPointerException("restored")
+    fun resetCurrent(restored: T) {
+        current = restored
     }
 
     private fun push(stack: Deque<T>, value: T) {

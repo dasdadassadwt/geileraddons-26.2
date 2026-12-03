@@ -14,13 +14,11 @@ object NoRenderRules {
 
     /** A mob-death "poof": one particle, no speed, and a small non-zero offset on every axis. */
     @JvmStatic
-    fun isPoofParticle(count: Int, maxSpeed: Float, xDist: Float, yDist: Float, zDist: Float): Boolean {
-        if (count != 1 || maxSpeed != 0.0f) return false
-        for (offset in floatArrayOf(xDist, yDist, zDist)) {
-            if (offset >= 0.1f || offset <= -0.1f || offset == 0.0f) return false
-        }
-        return true
-    }
+    fun isPoofParticle(count: Int, maxSpeed: Float, xDist: Float, yDist: Float, zDist: Float): Boolean =
+        count == 1 && maxSpeed == 0.0f &&
+            isPoofAxis(xDist) && isPoofAxis(yDist) && isPoofAxis(zDist)
+
+    private fun isPoofAxis(offset: Float): Boolean = offset > -0.1f && offset < 0.1f && offset != 0.0f
 
     /** The dust colors Powder Coating uses: white, and orange (1, 0.6, 0). */
     @JvmStatic
@@ -50,15 +48,8 @@ object NoRenderRules {
 
     /** Whether a head's base64 `textures` property is the Soul Weaver skull skin. */
     @JvmStatic
-    fun isSoulWeaverTexture(texture: String?): Boolean {
-        if (texture.isNullOrEmpty()) return false
-        val decoded = try {
-            String(java.util.Base64.getDecoder().decode(texture), Charsets.UTF_8)
-        } catch (error: IllegalArgumentException) {
-            return false
-        }
-        return decoded.contains(SOUL_WEAVER_SKIN)
-    }
+    fun isSoulWeaverTexture(texture: String?): Boolean =
+        geiler.addons.client.utility.SkullTextures.textureContains(texture, SOUL_WEAVER_SKIN)
 
     /** The bone-meal item stack of Bone Plating, by item id and exact display name. */
     @JvmStatic

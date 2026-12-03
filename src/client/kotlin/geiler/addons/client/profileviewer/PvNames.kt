@@ -9,6 +9,7 @@ import java.net.http.HttpResponse
 import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.Locale
 
 /** Co-op member names for collection hovers, from Mojang's public session server; cached for the game session. */
 object PvNames {
@@ -21,7 +22,7 @@ object PvNames {
 
     /** The name for a compact [uuid], or a short id while it loads (the first call starts the lookup). */
     fun get(uuid: String): String {
-        val id = uuid.replace("-", "").lowercase()
+        val id = uuid.replace("-", "").lowercase(Locale.ROOT)
         names[id]?.let { return it }
         if (ID.matches(id) && requested.size < MAX_CACHED && requested.add(id)) worker.execute {
             try {
@@ -37,6 +38,6 @@ object PvNames {
     }
 
     fun put(uuid: String, name: String) {
-        names[uuid.replace("-", "").lowercase()] = name
+        names[uuid.replace("-", "").lowercase(Locale.ROOT)] = name
     }
 }

@@ -35,7 +35,7 @@ class FishingBaitModule private constructor(settings: Settings) : Module(
     private val baitChangeWarning = settings.baitChangeWarning
     private val noBaitWarning = settings.noBaitWarning
 
-    private val diagnostics = ModuleDiagnostics(Category.FISHING, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.FISHING, 8, 100L, 240)
     private val warnings = FishingBaitRules.Warnings()
 
     private class Bait(val stack: ItemStack, val name: Component, val key: String, val amount: Int)
@@ -100,24 +100,39 @@ class FishingBaitModule private constructor(settings: Settings) : Module(
         }
 
         val holding = player.mainHandItem.`is`(Items.FISHING_ROD)
-        val reading = if (holding) readBait(player.inventory.getItem(FishingBaitRules.BAIT_HOTBAR_SLOT)) else null
-        val signature = "$holding|${reading?.key}|${reading?.amount}"
+        val slotStack = if (holding) player.inventory.getItem(FishingBaitRules.BAIT_HOTBAR_SLOT) else ItemStack.EMPTY
+        val reading = if (holding) readBait(slotStack) else null
+        val slotId = if (holding && reading == null && !slotStack.isEmpty) {
+            SkyblockItems.skyBlockId(slotStack).ifEmpty { SkyblockItems.realName(slotStack) }
+        } else {
+            null
+        }
+        val signature = "$holding|${reading?.key}|${reading?.amount}|$slotId"
         holdingRod = holding
         bait = reading
         if (signature != lastSignature) {
             lastSignature = signature
-            diagnostics.event("UPDATE holding=$holding bait=${reading?.key ?: "none"} amount=${reading?.amount ?: 0}")
-            warnings.onUpdate(holding, reading?.key)?.let { if (baitChangeWarning.value()) emit(it, "CHANGED") }
+            diagnostics.event(
+                "UPDATE holding=$holding bait=${reading?.key ?: "unknown"} " +
+                    "amount=${reading?.amount?.toString() ?: "unknown"}" +
+                    if (slotId != null) " slot=$slotId" else "",
+            )
+            warnings.onUpdate(holding, reading?.key, reading?.amount)
+                ?.let { if (baitChangeWarning.value()) emit(it, "CHANGED") }
         }
 
         val present = player.fishing?.isRemoved == false
         if (present && !bobberPresent) {
-            diagnostics.event("CAST holdingRod=$holding bait=${reading?.key ?: "none"}")
+            diagnostics.event(
+                "CAST holdingRod=$holding bait=${reading?.key ?: "unknown"} " +
+                    "amount=${reading?.amount?.toString() ?: "unknown"}",
+            )
             warnings.onCast()?.let { if (noBaitWarning.value()) emit(it, "NO_BAIT") }
         }
         bobberPresent = present
         diagnostics.status {
-            "enabled=true holdingRod=$holdingRod bait=${bait?.key ?: "none"} amount=${bait?.amount ?: 0} " +
+            "enabled=true holdingRod=$holdingRod bait=${bait?.key ?: "unknown"} " +
+                "amount=${bait?.amount?.toString() ?: "unknown"} " +
                 "bobber=$bobberPresent changeWarnings=$changeWarnings noBaitWarnings=$noBaitWarnings suppressedEvents=$it"
         }
     }

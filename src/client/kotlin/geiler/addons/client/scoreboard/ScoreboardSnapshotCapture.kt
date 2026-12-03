@@ -38,7 +38,7 @@ object ScoreboardSnapshotCapture {
             val value = score.formatValue(objective.numberFormatOrDefault(StyledFormat.SIDEBAR_DEFAULT))
             rows.add(ScoreboardSnapshot.Entry(score.owner(), label, value))
         }
-        return ScoreboardSnapshot(true, objective.formattedDisplayName, rows)
+        return ScoreboardSnapshot.of(true, objective.formattedDisplayName, rows)
     }
 
     /** Visible sidebar entries in on-screen order: highest score first, then owner name. */

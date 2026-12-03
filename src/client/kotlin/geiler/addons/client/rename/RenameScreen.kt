@@ -3,6 +3,7 @@ package geiler.addons.client.rename
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.module.impl.AnyRenameModule
 import geiler.addons.client.module.impl.VisualModule
+import geiler.addons.client.utility.ChatNotice
 import geiler.addons.client.utility.SkyblockItems
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -12,6 +13,7 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
+import java.util.Locale
 
 /** Editor for one item override with a live preview; every field maps to one [RenameOverride] property. */
 class RenameScreen(private val parent: Screen?, private val target: ItemStack) : Screen(Component.literal("Any Rename")) {
@@ -47,11 +49,11 @@ class RenameScreen(private val parent: Screen?, private val target: ItemStack) :
         val w = PANEL_W - 24
         nameBox = box(x, panelY + 28, w, "Name: &6Gold &lBold &#12ABEFHex", working.name)
         gradientBox = box(x, panelY + 50, w, "Gradient: FF0000,0000FF or rainbow", working.gradient)
-        iconBox = box(x, panelY + 72, w, "Icon: minecraft:diamond_sword | head:Name | texture:<base64>", working.icon)
-        loreBox = box(x, panelY + 94, w, "Lore lines separated by |", working.lore)
+        iconBox = box(x, panelY + 72, w, "Icon: minecraft:diamond_sword | head:Name | texture:<base64>", working.icon, MAX_LONG_FIELD)
+        loreBox = box(x, panelY + 94, w, "Lore lines separated by |", working.lore, MAX_LONG_FIELD)
         rarityBox = box(x, panelY + 116, w, "Rarity line, e.g. &d&lMYTHIC", working.rarityLine)
         hideBox = box(x, panelY + 138, w, "Hide lore lines containing (comma separated)", working.hide)
-        dyeBox = box(x, panelY + 160, w, "Dye colour RRGGBB (leather, potions)", if (working.dye >= 0) "%06X".format(working.dye) else "")
+        dyeBox = box(x, panelY + 160, w, "Dye colour RRGGBB (leather, potions)", if (working.dye >= 0) "%06X".format(Locale.ROOT, working.dye) else "")
         val labels = listOf("B", "I", "U", "S", "O")
         for (i in labels.indices) {
             val button = Button.builder(Component.empty()) { flip(i) }.bounds(x + i * 26, panelY + 184, 24, 18).build()
@@ -82,9 +84,9 @@ class RenameScreen(private val parent: Screen?, private val target: ItemStack) :
         setInitialFocus(nameBox)
     }
 
-    private fun box(x: Int, y: Int, w: Int, hint: String, value: String): EditBox {
+    private fun box(x: Int, y: Int, w: Int, hint: String, value: String, max: Int = MAX_FIELD): EditBox {
         val field = EditBox(font, x, y, w, 18, Component.literal(hint))
-        field.setMaxLength(MAX_FIELD)
+        field.setMaxLength(max)
         field.setHint(Component.literal(hint))
         field.setValue(value)
         field.setResponder { dirty = true }
@@ -140,7 +142,7 @@ class RenameScreen(private val parent: Screen?, private val target: ItemStack) :
         loreBox.setValue(o.lore)
         rarityBox.setValue(o.rarityLine)
         hideBox.setValue(o.hide)
-        dyeBox.setValue(if (o.dye >= 0) "%06X".format(o.dye) else "")
+        dyeBox.setValue(if (o.dye >= 0) "%06X".format(Locale.ROOT, o.dye) else "")
         working.bold = o.bold
         working.italic = o.italic
         working.underline = o.underline
@@ -166,12 +168,12 @@ class RenameScreen(private val parent: Screen?, private val target: ItemStack) :
     private fun copy() {
         sync()
         Minecraft.getInstance().keyboardHandler.clipboard = RenameStore.export(working)
-        AnyRenameModule.INSTANCE.say("Override copied to the clipboard.")
+        ChatNotice.send("Override copied to the clipboard.")
     }
 
     private fun paste() {
         val imported = RenameStore.importOverride(Minecraft.getInstance().keyboardHandler.clipboard)
-        if (imported == null) AnyRenameModule.INSTANCE.say("The clipboard does not hold a valid Any Rename string.") else fill(imported)
+        if (imported == null) ChatNotice.send("The clipboard does not hold a valid Any Rename string.") else fill(imported)
     }
 
     override fun onClose() {
@@ -207,5 +209,8 @@ class RenameScreen(private val parent: Screen?, private val target: ItemStack) :
         const val PANEL_W = 340
         const val PANEL_H = 256
         const val MAX_FIELD = 256
+
+        /** Icon (`texture:<base64>`) and lore are stored up to 4096 characters by RenameOverride (M-57). */
+        const val MAX_LONG_FIELD = 4096
     }
 }

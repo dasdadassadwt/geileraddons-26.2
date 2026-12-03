@@ -65,7 +65,9 @@ public final class InvincibilityTimerModuleChecks {
 			module = Files.readString(Path.of("src", "client", "kotlin", "geiler", "addons", "client",
 				"module", "impl", "DungeonInvincibilityTimerModule.kt")).replace("\r\n", "\n");
 			dungeonRuntime = Files.readString(Path.of("src", "client", "kotlin", "geiler", "addons", "client",
-				"module", "impl", "DungeonAssistModule.kt")).replace("\r\n", "\n");
+				"module", "impl", "DungeonAssistModule.kt")).replace("\r\n", "\n")
+				+ Files.readString(Path.of("src", "client", "kotlin", "geiler", "addons", "client",
+				"module", "impl", "DungeonAssistRender.kt")).replace("\r\n", "\n");
 		} catch (IOException error) {
 			throw new IllegalStateException("Could not read Invincibility Timers diagnostic source checks", error);
 		}

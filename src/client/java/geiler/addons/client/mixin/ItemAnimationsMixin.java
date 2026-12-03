@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -57,16 +58,11 @@ public abstract class ItemAnimationsMixin {
 		return ItemAnimationsModule.INSTANCE.swingProgress(partialTick, vanilla);
 	}
 
-	@Redirect(method = "submitHandsWithItems", at = @At(value = "INVOKE",
-		target = "Lcom/mojang/blaze3d/vertex/PoseStack;mulPose(Lorg/joml/Quaternionfc;)V", ordinal = 0))
-	private void geileraddons$removeFirstHandSway(PoseStack pose, Quaternionfc rotation) {
-		if (!ItemAnimationsModule.INSTANCE.noHandSway()) pose.mulPose(rotation);
-	}
-
-	@Redirect(method = "submitHandsWithItems", at = @At(value = "INVOKE",
-		target = "Lcom/mojang/blaze3d/vertex/PoseStack;mulPose(Lorg/joml/Quaternionfc;)V", ordinal = 1))
-	private void geileraddons$removeSecondHandSway(PoseStack pose, Quaternionfc rotation) {
-		if (!ItemAnimationsModule.INSTANCE.noHandSway()) pose.mulPose(rotation);
+	/** Vanilla applies exactly two hand-sway rotations in this method; both are dropped together. */
+	@WrapOperation(method = "submitHandsWithItems", at = @At(value = "INVOKE",
+		target = "Lcom/mojang/blaze3d/vertex/PoseStack;mulPose(Lorg/joml/Quaternionfc;)V"))
+	private void geileraddons$removeHandSway(PoseStack pose, Quaternionfc rotation, Operation<Void> original) {
+		if (!ItemAnimationsModule.INSTANCE.noHandSway()) original.call(pose, rotation);
 	}
 
 	@Inject(method = "shouldInstantlyReplaceVisibleItem", at = @At("HEAD"), cancellable = true)

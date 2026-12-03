@@ -1,7 +1,7 @@
 package geiler.addons.client.discord
 
 import com.google.gson.JsonParser
-import geiler.addons.client.dungeon.ClientJsonFile
+import geiler.addons.client.utility.ClientJsonFile
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
@@ -77,7 +77,8 @@ object DiscordEmoji {
             custom[name] ?: custom.entries.firstOrNull { it.key.equals(name, true) }?.value ?: index.byName[name] ?: m.value
         }
 
-    private fun customUrl(token: String): String = "https://cdn.discordapp.com/emojis/${token.substringAfterLast(':').trimEnd('>')}.png?size=32"
+    /** CDN image of a custom emoji token (`<:name:id>`). */
+    fun customUrl(token: String): String = DiscordCore.customEmojiUrl(token.substringAfterLast(':').trimEnd('>'))
 
     /**
      * Rows for [query]: names starting with it first, then names containing it; one row per emoji. Skin-tone variants

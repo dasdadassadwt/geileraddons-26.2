@@ -54,7 +54,7 @@ object MobNames {
         for (c in plain) letters.append(if (Character.isLetterOrDigit(c) || c == '\'' || c == '-') c else ' ')
 
         val words = StringBuilder()
-        for (token in letters.toString().lowercase(Locale.ROOT).trim().split(Regex("\\s+"))) {
+        for (token in letters.toString().lowercase(Locale.ROOT).trim().split(WHITESPACE_RUN)) {
             if (token.isEmpty() || NUMBER.matcher(token).matches() || LEVEL.matcher(token).matches() ||
                 token.none { Character.isLetterOrDigit(it) }
             ) {
@@ -75,7 +75,7 @@ object MobNames {
         val id = entity.uuid
         val connection = Minecraft.getInstance().connection
         val listed = connection != null && connection.getPlayerInfo(id) != null
-        return id.version() == 4 && listed
+        return geiler.addons.client.utility.SkyblockEligibility.isRealPlayer(id) && listed
     }
 
     /** Whether this entity could be a creature worth attacking at all: alive things that are neither a person nor a name tag. */
@@ -124,11 +124,22 @@ object MobNames {
 
     /** Whether the creature goes by the name, as whole words: "wolf" is a wolf and not a werewolf. */
     @JvmStatic
-    fun matches(level: ClientLevel, entity: Entity, name: String): Boolean {
+    fun matches(level: ClientLevel, entity: Entity, name: String): Boolean =
+        matchesPadded(paddedNames(level, entity), name)
+
+    /**
+     * The entity's [rawNames], each normalized once and padded with spaces, so several kill-list entries can be tested
+     * against one entity without a tag lookup and a re-normalize per entry (S19-11).
+     */
+    @JvmStatic
+    fun paddedNames(level: ClientLevel, entity: Entity): List<String> =
+        rawNames(level, entity).map { " ${normalize(it)} " }
+
+    /** [matches] against names from [paddedNames]. */
+    @JvmStatic
+    fun matchesPadded(padded: List<String>, name: String): Boolean {
         val wanted = " $name "
-        for (raw in rawNames(level, entity)) {
-            if (" ${normalize(raw)} ".contains(wanted)) return true
-        }
+        for (names in padded) if (names.contains(wanted)) return true
         return false
     }
 
@@ -170,3 +181,5 @@ object MobNames {
         }
     }
 }
+
+private val WHITESPACE_RUN = Regex("\\s+")

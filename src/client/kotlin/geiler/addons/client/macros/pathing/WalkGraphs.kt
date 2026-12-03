@@ -89,7 +89,7 @@ object WalkGraphs {
         val marks = marking
         if (marks != null) {
             val waiting = pending!!
-            if (waiting.level() !== level || waiting.signature() != signature) {
+            if (waiting.level() !== level || waiting.signature() != signature || waiting.dirty()) {
                 pending = null
                 marking = null
                 return

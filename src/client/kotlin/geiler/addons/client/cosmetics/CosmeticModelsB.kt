@@ -759,11 +759,8 @@ object CosmeticModelsB {
         val p1 = points[segment]
         val p2 = points[segment + 1]
         val p3 = points[min(points.size - 1, segment + 2)]
-        val t2 = t * t
-        val t3 = t2 * t
         return FloatArray(3) { i ->
-            0.5f * (2f * p1[i] + (-p0[i] + p2[i]) * t + (2f * p0[i] - 5f * p1[i] + 4f * p2[i] - p3[i]) * t2 +
-                (-p0[i] + 3f * p1[i] - 3f * p2[i] + p3[i]) * t3)
+            geiler.addons.client.utility.ClientMath.catmullRom(p0[i], p1[i], p2[i], p3[i], t)
         }
     }
 

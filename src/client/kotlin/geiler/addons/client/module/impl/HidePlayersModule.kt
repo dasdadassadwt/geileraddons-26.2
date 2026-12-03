@@ -21,7 +21,7 @@ class HidePlayersModule private constructor(private val s: Settings) : Module(
     s.hideAll,
     s.distance,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 200)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 200)
     private var hiddenChecks = 0L
 
     override fun onEnable() {
@@ -44,7 +44,7 @@ class HidePlayersModule private constructor(private val s: Settings) : Module(
     fun shouldHide(entity: Entity): Boolean {
         if (!isEnabled() || entity !is Player) return false
         val self = Minecraft.getInstance().player ?: return false
-        val realPlayer = entity !== self && entity.uuid.version() == 4
+        val realPlayer = entity !== self && geiler.addons.client.utility.SkyblockEligibility.isRealPlayer(entity.uuid)
         val hide = shouldHide(
             s.onlyInDungeons.value(),
             DungeonContextTracker.inDungeon(),

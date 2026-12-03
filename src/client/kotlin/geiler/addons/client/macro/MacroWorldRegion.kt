@@ -1,5 +1,7 @@
 package geiler.addons.client.macro
 
+import geiler.addons.client.utility.JavaStringSemantics
+
 /** Persisted world placement and trigger/render settings for one macro event stack. */
 class MacroWorldRegion {
     enum class Shape { SQUARE, CIRCLE, RING }
@@ -35,7 +37,7 @@ class MacroWorldRegion {
     fun lineWidth(): Float = lineWidthValue
 
     fun place(ownerWorldKey: String?, centerX: Double, centerY: Double, centerZ: Double) {
-        if (ownerWorldKey == null || MacroJavaStrings.isBlank(ownerWorldKey) || !centerX.isFinite() ||
+        if (ownerWorldKey == null || JavaStringSemantics.isBlank(ownerWorldKey) || !centerX.isFinite() ||
             !centerY.isFinite() || !centerZ.isFinite()) {
             clearPlacement()
             return

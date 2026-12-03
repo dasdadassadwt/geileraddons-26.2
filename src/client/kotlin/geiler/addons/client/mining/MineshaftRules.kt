@@ -1,7 +1,6 @@
 package geiler.addons.client.mining
 
 import geiler.addons.client.utility.DurationText
-import java.util.Locale
 
 /**
  * Glacite Mineshaft facts, after SkyHanni's MineshaftDetection and CorpseFinder (LGPL-2.1): which shaft variant the
@@ -31,11 +30,11 @@ object MineshaftRules {
         return null
     }
 
-    enum class Corpse(val label: String, val helmetId: String, val argb: Int, val legacyColor: String) {
-        LAPIS("Lapis", "LAPIS_ARMOR_HELMET", 0xFF5555FF.toInt(), "§9"),
-        TUNGSTEN("Tungsten", "MINERAL_HELMET", 0xFFAAAAAA.toInt(), "§7"),
-        UMBER("Umber", "ARMOR_OF_YOG_HELMET", 0xFFFFAA00.toInt(), "§6"),
-        VANGUARD("Vanguard", "VANGUARD_HELMET", 0xFFFFFFFF.toInt(), "§f"),
+    enum class Corpse(val label: String, val helmetId: String, val argb: Int) {
+        LAPIS("Lapis", "LAPIS_ARMOR_HELMET", 0xFF5555FF.toInt()),
+        TUNGSTEN("Tungsten", "MINERAL_HELMET", 0xFFAAAAAA.toInt()),
+        UMBER("Umber", "ARMOR_OF_YOG_HELMET", 0xFFFFAA00.toInt()),
+        VANGUARD("Vanguard", "VANGUARD_HELMET", 0xFFFFFFFF.toInt()),
     }
 
     /** The corpse a helmet's SkyBlock id marks, or null for any other head item. */
@@ -82,6 +81,12 @@ class MineshaftTimerState {
         lastNanos = length
         if (length < bestNanos) bestNanos = length
         return length
+    }
+
+    /** Drops a running visit without recording it (a disconnect is not a finished run). */
+    fun abort() {
+        startNanos = Long.MIN_VALUE
+        name = null
     }
 
     fun last(): Long? = if (lastNanos == Long.MIN_VALUE) null else lastNanos

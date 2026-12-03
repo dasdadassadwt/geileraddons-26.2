@@ -27,9 +27,6 @@ object PathSmoothing {
         return out
     }
 
-    private fun spline(a: Double, b: Double, c: Double, d: Double, t: Double): Double {
-        val t2 = t * t
-        val t3 = t2 * t
-        return 0.5 * ((2 * b) + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3)
-    }
+    private fun spline(a: Double, b: Double, c: Double, d: Double, t: Double): Double =
+        geiler.addons.client.utility.ClientMath.catmullRom(a, b, c, d, t)
 }

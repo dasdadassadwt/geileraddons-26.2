@@ -18,7 +18,7 @@ class BorderlessFullscreenModule private constructor() : Module(
     Category.MISCELLANEOUS,
     false,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 240)
     private var applied = false
     private var ticks = 0L
     private var applies = 0L
@@ -27,6 +27,7 @@ class BorderlessFullscreenModule private constructor() : Module(
     private var savedW = 0
     private var savedH = 0
     private var savedDecorated = true
+    private var savedMaximized = false
 
     override fun onEnable() {
         applied = false
@@ -37,20 +38,24 @@ class BorderlessFullscreenModule private constructor() : Module(
     }
 
     override fun onDisable() {
-        Minecraft.getInstance().execute { restore() }
-        diagnostics.event("DISABLE applies=$applies")
-        diagnostics.disable()
+        // restore() logs RESTORE, so the diagnostics close only after it ran on the client thread.
+        Minecraft.getInstance().execute {
+            restore()
+            diagnostics.event("DISABLE applies=$applies")
+            if (!isEnabled()) diagnostics.disable()
+        }
     }
 
     fun tick() {
         if (!isEnabled()) return
         diagnostics.advance()
         val handle = Minecraft.getInstance().window.handle()
-        // F11 and back leaves the window with a border again; put the borderless state back once a second.
-        if (++ticks % RECHECK_TICKS == 0L && applied && GLFW.glfwGetWindowMonitor(handle) == 0L &&
-            GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_DECORATED) == GLFW.GLFW_TRUE
+        // F11 and back leaves the window with a border again; put the borderless state back once a second. Enabling during
+        // F11 skipped the apply, so it also happens here once F11 is off.
+        if (++ticks % RECHECK_TICKS == 0L && GLFW.glfwGetWindowMonitor(handle) == 0L &&
+            (!applied || GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_DECORATED) == GLFW.GLFW_TRUE)
         ) {
-            diagnostics.event("REAPPLY window regained its border")
+            diagnostics.event(if (applied) "REAPPLY window regained its border" else "APPLY_PENDING vanilla fullscreen ended")
             apply()
         }
         diagnostics.statusOnChange { "enabled=true applied=$applied applies=$applies" }
@@ -61,10 +66,12 @@ class BorderlessFullscreenModule private constructor() : Module(
         val handle = Minecraft.getInstance().window.handle()
         if (GLFW.glfwGetWindowMonitor(handle) != 0L) {
             diagnostics.event("SKIP vanilla fullscreen is active")
-            PlayerAlerts.chat("§eBorderless Fullscreen: turn off Minecraft fullscreen (F11), then toggle the module again.")
+            PlayerAlerts.chat("§eBorderless Fullscreen: applies once Minecraft fullscreen (F11) is off.")
             return
         }
-        if (GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_MAXIMIZED) == GLFW.GLFW_TRUE) GLFW.glfwRestoreWindow(handle)
+        val maximized = GLFW.glfwGetWindowAttrib(handle, GLFW.GLFW_MAXIMIZED) == GLFW.GLFW_TRUE
+        if (!applied) savedMaximized = maximized
+        if (maximized) GLFW.glfwRestoreWindow(handle)
         val x = IntArray(1)
         val y = IntArray(1)
         val w = IntArray(1)
@@ -99,7 +106,8 @@ class BorderlessFullscreenModule private constructor() : Module(
         GLFW.glfwSetWindowAttrib(handle, GLFW.GLFW_DECORATED, if (savedDecorated) GLFW.GLFW_TRUE else GLFW.GLFW_FALSE)
         GLFW.glfwSetWindowSize(handle, savedW.coerceAtLeast(MIN_SIZE), savedH.coerceAtLeast(MIN_SIZE))
         GLFW.glfwSetWindowPos(handle, savedX, savedY)
-        diagnostics.event("RESTORE ${savedW}x$savedH@$savedX,$savedY decorated=$savedDecorated")
+        if (savedMaximized) GLFW.glfwMaximizeWindow(handle)
+        diagnostics.event("RESTORE ${savedW}x$savedH@$savedX,$savedY decorated=$savedDecorated maximized=$savedMaximized")
     }
 
     /** x, y, width, height of the monitor holding ([px], [py]), or the primary monitor; null when GLFW reports none. */

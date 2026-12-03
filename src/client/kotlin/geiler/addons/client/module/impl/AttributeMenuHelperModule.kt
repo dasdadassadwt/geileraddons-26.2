@@ -1,15 +1,13 @@
 package geiler.addons.client.module.impl
 
-import com.google.gson.JsonObject
 import geiler.addons.client.access.AbstractContainerScreenAccess
 import geiler.addons.client.hunting.AttributeMenuRules
 import geiler.addons.client.hunting.ShardPriceFeed
-import geiler.addons.client.hunting.ShardValue
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.NumberSetting
-import geiler.addons.client.profileviewer.PvConstants
+import geiler.addons.client.utility.CoinFormat
 import geiler.addons.client.utility.SkyblockItems
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
@@ -19,7 +17,6 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
 import java.util.IdentityHashMap
-import java.util.Locale
 
 /**
  * Attribute Menu helper: the shards and coins to the next level, to max and to unlock on every attribute's tooltip,
@@ -33,7 +30,7 @@ class AttributeMenuHelperModule private constructor() : Module(
     false,
     panelSetting, tooltipSetting, rowsSetting,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.HUNTING, { name() }, 8, 200L, 300)
+    private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 200L, 300)
     private val readings = IdentityHashMap<ItemStack, AttributeMenuRules.Reading?>()
     private var catalog: Map<String, Pair<String, String>> = emptyMap() // shard id (C1) -> bazaar id, rarity
     private var costs: Map<String, List<Int>> = emptyMap()
@@ -78,23 +75,11 @@ class AttributeMenuHelperModule private constructor() : Module(
     }
 
     private fun loadCatalog() {
-        val json = PvConstants.get("attribute_shards") ?: return
-        val levelling = json.getAsJsonObject("attribute_levelling") ?: return
-        costs = levelling.entrySet().associate { (rarity, list) ->
-            rarity.uppercase(Locale.ROOT) to (if (list.isJsonArray) list.asJsonArray.map { it.asInt } else emptyList())
-        }
-        val out = HashMap<String, Pair<String, String>>()
-        json.getAsJsonArray("attributes")?.forEach { e ->
-            val a = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
-            val id = a.text("shardId") ?: return@forEach
-            val bazaar = a.text("bazaarName") ?: return@forEach
-            out[id] = bazaar to (a.text("rarity") ?: "COMMON")
-        }
-        catalog = out
-        diagnostics.event("CATALOG attributes=${out.size} rarities=${costs.size}")
+        val cat = geiler.addons.client.hunting.AttributeShards.catalog() ?: return
+        costs = cat.levellingCosts
+        catalog = cat.byShardId.mapValues { (_, entry) -> entry.bazaarName to entry.rarity }
+        diagnostics.event("CATALOG attributes=${catalog.size} rarities=${costs.size}")
     }
-
-    private fun JsonObject.text(key: String): String? = get(key)?.takeIf { it.isJsonPrimitive }?.asString
 
     private fun reading(stack: ItemStack): AttributeMenuRules.Reading? =
         readings.getOrPut(stack) { AttributeMenuRules.read(stack.hoverName.string, SkyblockItems.loreLines(stack)) }
@@ -136,8 +121,8 @@ class AttributeMenuHelperModule private constructor() : Module(
         }
         val price = if (r.priced) "" else " §8(no bazaar price)"
         val nextLabel = if (read.level == 0) "To unlock" else "To level ${read.level + 1}"
-        lines.add(Component.literal("§7$nextLabel: §f${r.next} §7shards" + if (r.priced) " §6${ShardValue.coins(r.nextCoins)}" else price))
-        lines.add(Component.literal("§7To max: §f${r.max} §7shards" + if (r.priced) " §6${ShardValue.coins(r.maxCoins)}" else ""))
+        lines.add(Component.literal("§7$nextLabel: §f${r.next} §7shards" + if (r.priced) " §6${CoinFormat.coins(r.nextCoins)}" else price))
+        lines.add(Component.literal("§7To max: §f${r.max} §7shards" + if (r.priced) " §6${CoinFormat.coins(r.maxCoins)}" else ""))
         if (read.syphonLeft == null) lines.add(Component.literal("§8No Syphon line: assumes no shards into this level."))
     }
 
@@ -150,7 +135,7 @@ class AttributeMenuHelperModule private constructor() : Module(
         fun section(title: String, list: List<AttributeMenuRules.Row>, coins: (AttributeMenuRules.Row) -> Double) {
             if (list.isEmpty()) return
             text += "§e$title"
-            list.forEach { text += "§f${it.reading.name} §6${ShardValue.coins(coins(it))}" }
+            list.forEach { text += "§f${it.reading.name} §6${CoinFormat.coins(coins(it))}" }
         }
         section("Cheapest next level", AttributeMenuRules.cheapestNext(rows, limit)) { it.nextCoins }
         section("Cheapest to max", AttributeMenuRules.cheapestMax(rows, limit)) { it.maxCoins }

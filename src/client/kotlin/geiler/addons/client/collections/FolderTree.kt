@@ -1,6 +1,6 @@
 package geiler.addons.client.collections
 
-import geiler.addons.client.chat.ChatStringSemantics
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.HashSet
 import java.util.LinkedHashMap
 
@@ -37,7 +37,7 @@ class FolderTree {
     fun move(id: String?, newParentId: String?): Boolean {
         val index = indexOf(id)
         if (index < 0) return false
-        val parent = if (newParentId == null || ChatStringSemantics.isBlank(newParentId)) null else newParentId
+        val parent = if (newParentId == null || JavaStringSemantics.isBlank(newParentId)) null else newParentId
         if (parent != null && (!contains(parent) || parent == id || isDescendant(parent, id))) return false
         val old = folderEntries[index]
         if (old.parentId == parent) return true
@@ -93,7 +93,7 @@ class FolderTree {
         for (folder in saved) {
             if (folder == null) continue
             val id = folder.id ?: continue
-            if (ChatStringSemantics.isBlank(id)) continue
+            if (JavaStringSemantics.isBlank(id)) continue
             val name = cleanName(folder.name)
             if (name.isEmpty() || unique.containsKey(id)) continue
             unique[id] = Folder(id, name, folder.parentId)
@@ -131,7 +131,7 @@ class FolderTree {
     }
 
     private fun cleanName(name: String?): String =
-        name?.let { ChatStringSemantics.trim(it) }?.take(48).orEmpty()
+        name?.let { JavaStringSemantics.trim(it) }?.take(48).orEmpty()
 
     /** Keeps the Java record shape used by the config schema and Java callers. */
     @JvmRecord

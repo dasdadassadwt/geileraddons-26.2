@@ -20,6 +20,7 @@ public final class SpotifyChecks {
 		checkPkce();
 		checkBlocklist();
 		checkCoverAndClicks();
+		checkSeekFavoriteAndLayer();
 		require("3:35".equals(SpotifyModule.clock(215_000L)) && "0:00".equals(SpotifyModule.clock(-5L)), "clock text");
 		require("1:23 / 3:35".equals(SpotifyModule.timeText(83_000L, 215_000L, true))
 			&& "1:23 / 3:35  paused".equals(SpotifyModule.timeText(83_000L, 215_000L, false))
@@ -93,12 +94,37 @@ public final class SpotifyChecks {
 	private static void checkCoverAndClicks() {
 		String script = WindowsMediaBridge.SCRIPT;
 		require(!script.contains(".Size"), "bridge cover read does not use the WinRT Size property");
+		require(script.contains(WindowsMediaBridge.BROWSER_SESSION_PATTERN) && script.indexOf("*Spotify*") < script.indexOf("308046B0AF4A39CB"),
+			"bridge prefers the Spotify app and falls back to a browser web player");
+		require(WindowsMediaBridge.isBrowserSession("308046B0AF4A39CB") && WindowsMediaBridge.isBrowserSession("Chrome")
+			&& WindowsMediaBridge.isBrowserSession("MSEdge") && !WindowsMediaBridge.isBrowserSession("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic")
+			&& !WindowsMediaBridge.isBrowserSession(null), "browser session ids are recognised, music apps are not");
 		require(script.contains("GetMethod('AsStreamForRead'") && script.contains("\"artskip\""),
 			"bridge copies the cover through a .NET stream and reports empty reads");
 		require(geiler.addons.client.hud.HudManager.insidePanel(100, 50, 176, 166, 100.0, 50.0)
 			&& !geiler.addons.client.hud.HudManager.insidePanel(100, 50, 176, 166, 276.0, 50.0)
 			&& !geiler.addons.client.hud.HudManager.insidePanel(100, 50, 176, 166, 99.5, 120.0),
 			"inventory clicks reach the HUD only outside the menu panel");
+	}
+
+	/** Progress bar clicks seek, the favorite button only adds, and the panel draws over container overlays such as the Item List. */
+	private static void checkSeekFavoriteAndLayer() {
+		require(SpotifyModule.seekTarget(50.0, 0, 100, 200_000L) == 100_000L
+			&& SpotifyModule.seekTarget(-5.0, 0, 100, 200_000L) == 0L
+			&& SpotifyModule.seekTarget(500.0, 0, 100, 200_000L) == 200_000L
+			&& SpotifyModule.seekTarget(10.0, 4, 100, 0L) == -1L, "bar clicks map to a song position; an unknown length cannot seek");
+		require(WindowsMediaBridge.validCommand("seek 83000") && WindowsMediaBridge.validCommand("next")
+			&& !WindowsMediaBridge.validCommand("seek -1") && !WindowsMediaBridge.validCommand("seek 1; rm")
+			&& !WindowsMediaBridge.validCommand("seek"), "bridge accepts only known commands and a plain seek position");
+		require(WindowsMediaBridge.canStart(0L, 1_000L), "bridge allows initial start");
+		require(!WindowsMediaBridge.canStart(1_000L, 1_000L + 5_000_000_000L),
+			"bridge blocks rapid PowerShell respawn within cooldown");
+		require(WindowsMediaBridge.canStart(1_000L, 1_000L + WindowsMediaBridge.RESTART_COOLDOWN_NANOS),
+			"bridge allows restart after cooldown elapses");
+		require(WindowsMediaBridge.SCRIPT.contains("TryChangePlaybackPositionAsync"), "bridge seeks through the Windows media session");
+		SpotifyModule.Action favorite = SpotifyModule.Action.of("Add to Favorite Songs");
+		require(favorite == SpotifyModule.Action.FAVORITE && favorite.getWebOnly(), "the favorite button exists and needs the Web API");
+		require(SpotifyModule.INSTANCE.drawsOverScreens(), "the Spotify panel draws over container overlays");
 	}
 
 	private static void require(boolean condition, String message) {

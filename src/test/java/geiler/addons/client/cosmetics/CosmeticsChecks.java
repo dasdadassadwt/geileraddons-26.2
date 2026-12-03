@@ -51,7 +51,7 @@ public final class CosmeticsChecks {
 			  "halo": {},
 			  "tail": {"style": "fluffy"},
 			  "aura": {"style": "stink"},
-			  "body": {"chest": 0.5, "waist": 0.25}
+			  "body": {"chest": 0.5, "waist": 0.25, "belly": 0.75}
 			}}""");
 		CosmeticPiece wings = full.loadout().piece(CosmeticSlot.WINGS);
 		check(full.problems().isEmpty() && wings != null && wings.style() == CosmeticStyle.DEVIL_WINGS
@@ -63,7 +63,7 @@ public final class CosmeticsChecks {
 			"a slot with one style needs no style field and falls back to the style's colors");
 		check(full.loadout().piece(CosmeticSlot.AURA).style() == CosmeticStyle.STINK_AURA
 			&& full.loadout().piece(CosmeticSlot.HEAD) == null, "only the listed slots are worn");
-		check(new BodyShape(0.5f, 0.25f).equals(full.loadout().body()), "a hosted body shape is read");
+		check(new BodyShape(0.5f, 0.25f, 0.75f).equals(full.loadout().body()), "a hosted body shape with a belly is read");
 
 		CosmeticProfileCodec.Result partial = CosmeticProfileCodec.parse("""
 			{"cosmetics": {"head": {"style": "cat_ears", "color": "red"}, "tail": {"style": "straight", "size": 9},
@@ -163,7 +163,7 @@ public final class CosmeticsChecks {
 		check(wings.size() == 2 && wings.get(0).anchor() == CosmeticRig.Anchor.BODY
 			&& wings.get(0).transform().determinant() > 0 && wings.get(1).transform().determinant() < 0,
 			"wings place a left wing and a mirrored right wing on the body");
-		org.joml.Vector3f root = wings.get(0).transform().transformPosition(0f, CosmeticModels.ANGEL_ROOT_Y, 0f,
+		org.joml.Vector3f root = wings.get(0).transform().transformPosition(0f, 0f, 0f,
 			new org.joml.Vector3f());
 		check(root.z > 2f && root.y < 3f, "the wing root sits high on the back, behind the body");
 		List<CosmeticRig.Placement> all = CosmeticRig.place(CosmeticLoadout.of(List.of(
@@ -221,6 +221,41 @@ public final class CosmeticsChecks {
 			standing = ground.update(2, frame / 20f, 0f, false);
 		}
 		check(flying.wingPhase() > standing.wingPhase() * 1.5f, "wings beat faster in the air");
+
+		// Two wearers with widely differing entity ages must never evict each other (monotonic wall-time pruning).
+		CosmeticMotionTracker multi = new CosmeticMotionTracker();
+		for (int frame = 0; frame < 60; frame++) {
+			float dt = frame / 20f;
+			multi.update(101, 5f + dt, 1f, false);
+			multi.update(202, 500f + dt, 1f, false);
+		}
+		check(multi.size() == 2, "two wearers with >30s entity-age gap both keep their motion state");
+
+		CosmeticHeadMotion.update(301, 5f, 0f, 0f, 1f, 0f);
+		CosmeticHeadMotion.update(302, 500f, 0f, 0f, 1f, 0f);
+		CosmeticHeadMotion.update(301, 5.05f, 45f, 0f, 1f, 0f);
+		CosmeticHeadMotion.update(302, 500.05f, -45f, 0f, 1f, 0f);
+		check(CosmeticHeadMotion.sway(301).twist != 0f && CosmeticHeadMotion.sway(302).twist != 0f,
+			"head motion springs survive when two wearers have different entity ages");
+
+		TrailHistory trails = new TrailHistory();
+		for (int frame = 0; frame < 20; frame++) {
+			double t = frame * 0.1;
+			trails.update(401, CosmeticStyle.SPARKLE_TRAIL, 2.0 + t, frame * 0.5, 0.0, 0.0, true, 1, 0f);
+			trails.update(402, CosmeticStyle.SPARKLE_TRAIL, 200.0 + t, frame * 0.5, 0.0, 0.0, true, 2, 0f);
+		}
+		check(trails.players() == 2 && trails.events() > 2,
+			"trails build for both wearers despite >4s entity-age gap");
+
+		long[] fakeClock = { 1_000_000_000L };
+		EntityStateStore<String> store = new EntityStateStore<>(10_000_000_000L, 4, () -> fakeClock[0]);
+		store.getOrPut(1, () -> "a");
+		fakeClock[0] += 5_000_000_000L;
+		store.getOrPut(2, () -> "b");
+		fakeClock[0] += 6_000_000_000L; // id 1 is 11s old (>10s), id 2 is 6s old
+		store.pruneNow();
+		check(store.get(1) == null && "b".equals(store.get(2)),
+			"EntityStateStore prunes stale entries by monotonic wall clock");
 	}
 
 	private static void checkBodyShape() {
@@ -248,6 +283,21 @@ public final class CosmeticsChecks {
 		check(jacketArea, "the jacket layer samples the skin's outer-layer area");
 		check(BodyShapeGeometry.cached(new BodyShape(1f, 1f), false) == BodyShapeGeometry.cached(new BodyShape(1f, 1f), false),
 			"torso quads are built once per shape");
+
+		float[] fat = BodyShapeGeometry.torso(new BodyShape(0f, 0f, 1f), false);
+		check(fat.length == flat.length, "a belly reshapes the torso rows without adding quads");
+		check(minHalfWidthAround(fat, 8f) > 4.9f, "a belly widens the torso at the belly");
+		float fatFront = 0f;
+		for (int i = 0; i < fat.length; i += BodyShapeGeometry.FLOATS_PER_QUAD)
+			for (int c = 0; c < 4; c++) fatFront = Math.min(fatFront, fat[i + c * 5 + 2]);
+		check(fatFront < -4f, "the belly stands out in front");
+		check(!new BodyShape(0f, 0f, 0.5f).isFlat() && new BodyShape(0f, 0f).isFlat(), "a belly alone is a body shape");
+		check(BodyLimbs.scale(0f) == 1f && BodyLimbs.scale(1f) > 1.2f && BodyLimbs.scale(5f) == BodyLimbs.scale(1f),
+			"limbs thicken with the belly, capped at belly 1");
+		check(BodyLimbs.legShift(1f) > 0f && BodyLimbs.armShift(0f) == 0f, "thicker limbs move out so they do not overlap");
+		float[] warped = new float[3];
+		BodyShapeGeometry.warp(new BodyShape(0f, 0f, 1f), 1f, 0f, 8f, -3f, warped);
+		check(warped[2] < -4.5f, "a chestplate front bends over the belly");
 	}
 
 	/** A chestplate-sized body cube (8 x 12 x 4, inflated by 1) as the armor warp receives it. */

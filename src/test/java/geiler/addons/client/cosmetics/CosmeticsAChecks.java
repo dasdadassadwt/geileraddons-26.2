@@ -1,6 +1,5 @@
 package geiler.addons.client.cosmetics;
 
-import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
@@ -25,34 +24,6 @@ public final class CosmeticsAChecks {
 		checkSpeedZero();
 		checkSeed();
 		checkIcons();
-		checkPhoenixTiers();
-	}
-
-	/** Average vertex height (body frame, y down) of the placements drawing [mesh]. */
-	private static float meanY(List<CosmeticRig.Placement> placements, VoxelMesh mesh) {
-		Vector3f v = new Vector3f();
-		double sum = 0;
-		int n = 0;
-		for (CosmeticRig.Placement p : placements) {
-			if (p.mesh() != mesh) continue;
-			for (int i = 0; i < mesh.positions.length; i += 3) {
-				p.transform().transformPosition(mesh.positions[i], mesh.positions[i + 1], mesh.positions[i + 2], v);
-				sum += v.y;
-				n++;
-			}
-		}
-		return (float) (sum / n);
-	}
-
-	/** Owner feedback 2026-11-22: the phoenix's two feather sets hid behind each other; the primaries now fan out above. */
-	private static void checkPhoenixTiers() {
-		CosmeticPiece d = CosmeticPiece.of(CosmeticStyle.PHOENIX_WINGS);
-		CosmeticPiece piece = new CosmeticPiece(d.style(), d.color(), d.color2(), d.size(), d.up(), d.back(), 0f);
-		List<CosmeticRig.Placement> placements = place(piece, CosmeticRig.Motion.standing(1f, 2));
-		VoxelMesh[] parts = CosmeticModelsA.INSTANCE.getPHOENIX_WING();
-		float lower = meanY(placements, parts[0]);
-		float upper = meanY(placements, parts[1]);
-		check(upper < lower - 3f, "the phoenix primaries form an upper tier above the lower set (" + upper + " vs " + lower + ")");
 	}
 
 	private static List<CosmeticRig.Placement> place(CosmeticPiece piece, CosmeticRig.Motion motion) {
@@ -100,33 +71,15 @@ public final class CosmeticsAChecks {
 
 	private static void checkMeshes() {
 		CosmeticModelsA wings = CosmeticModelsA.INSTANCE;
-		CosmeticModelsA2 wings2 = CosmeticModelsA2.INSTANCE;
 		CosmeticModelsATails tails = CosmeticModelsATails.INSTANCE;
 		List<VoxelMesh> all = new ArrayList<>();
-		for (VoxelMesh m : wings.getDRAGON_WING()) all.add(m);
-		for (VoxelMesh m : wings.getFAIRY_WING()) all.add(m);
-		for (VoxelMesh m : wings.getPHOENIX_WING()) all.add(m);
-		for (VoxelMesh m : wings2.getMECH_BLADES()) all.add(m);
-		for (VoxelMesh m : wings2.getCRYSTAL_SHARDS()) all.add(m);
-		all.addAll(List.of(wings.getSPARK(), wings2.getMECH_GEAR(), wings2.getMECH_ARM(), wings2.getMECH_SMALL(),
-			wings2.getCRYSTAL_ROD(), wings2.getCRYSTAL_CORE(), wings2.getCRYSTAL_CORE_HALO(), tails.getUNICORN_HORN(),
+		all.addAll(List.of(wings.getSPARK(), tails.getUNICORN_HORN(),
 			tails.getUNICORN_TIP(), tails.getUNICORN_TIP_SHELL()));
 		all.addAll(tails.getDRAGON_TAIL());
 		all.addAll(tails.getDEVIL_TAIL());
 		all.addAll(tails.getFOX_TAIL());
 		for (VoxelMesh mesh : all) check(mesh.faceCount() > 0 && mesh.faceCount() < 8000, "every new mesh is non-empty and cheap to draw");
 
-		float[] dragon = union(List.of(wings.getDRAGON_WING()));
-		check(dragon[0] > -3f && dragon[3] > 18f && dragon[3] < 28f && dragon[4] > 22f && dragon[4] < 32f,
-			"the dragon wing is a bit bigger than the devil wing and grows outward from its root (" + java.util.Arrays.toString(dragon) + ")");
-		float[] fairy = union(List.of(wings.getFAIRY_WING()));
-		check(fairy[3] > 15f && fairy[3] < 22f && fairy[4] > 22f && fairy[4] < 28f, "the fairy wing has a tall upper and a lower lobe " + java.util.Arrays.toString(fairy));
-		float[] phoenix = union(List.of(wings.getPHOENIX_WING()));
-		check(phoenix[3] > 17f && phoenix[3] < 38f && phoenix[4] > 22f, "the phoenix wing fans out wide and long " + java.util.Arrays.toString(phoenix));
-		float[] longest = bounds(wings2.getMECH_BLADES()[3]);
-		check(longest[4] > 21f && longest[4] < 26f, "the longest mechanical blade is about as long as a wing " + java.util.Arrays.toString(longest));
-		float[] shard = bounds(wings2.getCRYSTAL_SHARDS()[0]);
-		check(shard[1] < -13f && shard[1] > -15f, "the big shard is about 14 px long and points up " + java.util.Arrays.toString(shard));
 		float[] tail = union(tails.getDRAGON_TAIL());
 		check(tail[1] <= -8f, "the dragon tail spearhead reaches beyond its segment " + java.util.Arrays.toString(tail));
 		float[] horn = bounds(tails.getUNICORN_HORN());
@@ -159,6 +112,12 @@ public final class CosmeticsAChecks {
 
 	private static void checkChannels() {
 		for (CosmeticStyle style : STYLES) {
+			if (style.getSlot() == CosmeticSlot.WINGS) {
+				// Wings now render as smooth textured flat planes (verified in TexturedCosmeticsChecks).
+				List<CosmeticRig.Placement> placed = place(CosmeticPiece.of(style), CosmeticRig.Motion.standing(1f, 3));
+				check(placed.stream().anyMatch(p -> p.textured() != null), style + " renders as a flat textured wing");
+				continue;
+			}
 			float[] area = areas(place(CosmeticPiece.of(style), CosmeticRig.Motion.standing(1f, 3)));
 			float total = area[0] + area[1] + area[2];
 			check(total > 0f && (area[0] + area[1]) / total >= 0.75f,
@@ -177,9 +136,21 @@ public final class CosmeticsAChecks {
 
 	private static final float STEP = 1f / 120f;
 
-	private static float[][] corners(VoxelMesh mesh, Map<VoxelMesh, float[][]> cache) {
-		return cache.computeIfAbsent(mesh, m -> {
-			float[] b = bounds(m);
+	private static float[] boundsOf(float[] positions) {
+		float[] b = {Float.MAX_VALUE, Float.MAX_VALUE, Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE, -Float.MAX_VALUE};
+		for (int i = 0; i < positions.length; i += 3) {
+			for (int a = 0; a < 3; a++) {
+				b[a] = Math.min(b[a], positions[i + a]);
+				b[a + 3] = Math.max(b[a + 3], positions[i + a]);
+			}
+		}
+		return b;
+	}
+
+	private static float[][] corners(CosmeticRig.Placement p, Map<Object, float[][]> cache) {
+		Object key = p.textured() != null ? p.textured() : p.mesh();
+		return cache.computeIfAbsent(key, ignored -> {
+			float[] b = boundsOf(p.vertexPositions());
 			float[][] c = new float[8][];
 			for (int i = 0; i < 8; i++) c[i] = new float[] {(i & 1) == 0 ? b[0] : b[3], (i & 2) == 0 ? b[1] : b[4], (i & 4) == 0 ? b[2] : b[5]};
 			return c;
@@ -190,17 +161,17 @@ public final class CosmeticsAChecks {
 		return p.kind() != CosmeticRig.Kind.GLOW && p.mesh() != CosmeticModelsA.INSTANCE.getSPARK();
 	}
 
-	private static List<Vector3f> probes(List<CosmeticRig.Placement> placements, Map<VoxelMesh, float[][]> cache) {
+	private static List<Vector3f> probes(List<CosmeticRig.Placement> placements, Map<Object, float[][]> cache) {
 		List<Vector3f> out = new ArrayList<>();
 		for (CosmeticRig.Placement p : placements) {
 			if (!steady(p)) continue;
-			for (float[] c : corners(p.mesh(), cache)) out.add(p.transform().transformPosition(c[0], c[1], c[2], new Vector3f()));
+			for (float[] c : corners(p, cache)) out.add(p.transform().transformPosition(c[0], c[1], c[2], new Vector3f()));
 		}
 		return out;
 	}
 
 	private static void checkContinuity() {
-		Map<VoxelMesh, float[][]> cache = new IdentityHashMap<>();
+		Map<Object, float[][]> cache = new IdentityHashMap<>();
 		for (CosmeticStyle style : STYLES) {
 			for (float speed : new float[] {CosmeticPiece.of(style).speed(), 1f}) {
 				CosmeticPiece piece = new CosmeticPiece(style, style.getColor(), style.getColor2(), 1f, 0f, 0f, speed);
@@ -252,7 +223,7 @@ public final class CosmeticsAChecks {
 
 	private static void checkSeed() {
 		for (CosmeticStyle style : new CosmeticStyle[] {CosmeticStyle.FAIRY_WINGS, CosmeticStyle.CRYSTAL_WINGS, CosmeticStyle.UNICORN_HORN,
-			CosmeticStyle.MECHANICAL_WINGS}) {
+			CosmeticStyle.CONSTELLATION_WINGS}) {
 			CosmeticPiece piece = new CosmeticPiece(style, style.getColor(), style.getColor2(), 1f, 0f, 0f, 1f);
 			List<CosmeticRig.Placement> a = place(piece, CosmeticRig.Motion.standing(2f, 3));
 			List<CosmeticRig.Placement> b = place(piece, CosmeticRig.Motion.standing(2f, 9));

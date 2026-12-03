@@ -163,6 +163,17 @@ public final class SlayerRulesChecks {
 		tracker.update(Map.of(), 201);
 		require(tracker.beacons(201).size() == 1, "found in the first scan after the stand vanishes");
 		beacons.clear();
+
+		tracker.reset();
+		tracker.update(Map.of(4, new double[] {40.5, 70.0, 40.5}), 300);
+		require(tracker.flying().size() == 1, "a beacon in the air is listed as flying");
+		beacons.add("42,72,40");
+		require(tracker.update(Map.of(4, new double[] {40.5, 70.0, 40.5}), 301) == 0, "the landed stand is not new");
+		require(tracker.beacons(301).size() == 1, "a beacon placed while its stand still exists lands at once");
+		require(tracker.flying().isEmpty(), "a landed stand stops being drawn as flying");
+		tracker.update(Map.of(4, new double[] {40.5, 70.0, 40.5}), 302);
+		require(tracker.beacons(302).size() == 1 && tracker.flying().isEmpty(), "the same stand does not land twice");
+		beacons.clear();
 		tracker.update(Map.of(), 202);
 		require(tracker.beacons(202).isEmpty(), "a beacon whose block is gone is dropped");
 	}

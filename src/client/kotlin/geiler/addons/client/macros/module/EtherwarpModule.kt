@@ -1,5 +1,6 @@
 package geiler.addons.client.macros.module
 
+import geiler.addons.client.utility.CoinFormat
 import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.macros.sim.EtherwarpCooldown
 import geiler.addons.client.macros.sim.EtherwarpMath
@@ -14,10 +15,8 @@ import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
-import geiler.addons.client.module.impl.ModuleDiagnostics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
-import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.gizmos.GizmoStyle
 import net.minecraft.gizmos.Gizmos
@@ -30,6 +29,7 @@ import net.minecraft.world.entity.Pose
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.phys.AABB
+import java.util.Locale
 
 /**
  * Hypixel SkyBlock's Etherwarp, as Odin shows it: a box where the warp lands (green when it works, red when it does not),
@@ -50,7 +50,7 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
     false,
     *c.all(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() })
+    private val diagnostics = moduleDiagnostics(Category.VISUAL)
     private val cooldown = EtherwarpCooldown()
 
     private var tick = 0L
@@ -60,6 +60,8 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
 
     /** The item last held, so its data is read once per stack and not every tick. */
     private var cachedStack: ItemStack? = null
+    private var cachedSimActive = false
+    private var cachedSimTuners = -1
     private var cachedHeld: Held? = null
     private var lastPreview: String? = null
 
@@ -75,6 +77,9 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
 
     override fun onEnable() {
         cooldown.reset()
+        simLogging = false
+        cachedStack = null
+        cachedHeld = null
         diagnostics.enable(
             "showGuess=${c.showGuess.rawValue()} style=${c.boxStyle.value()} fullBlock=${c.fullBlock.rawValue()} " +
                 "depth=${c.depth.rawValue()} serverPosition=${c.useServerPosition.rawValue()} customSounds=${c.customSounds.rawValue()} " +
@@ -84,6 +89,9 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
 
     override fun onDisable() {
         lastPreview = null
+        cachedStack = null
+        cachedHeld = null
+        simLogging = false
         diagnostics.disable()
     }
 
@@ -93,8 +101,13 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
 
     private fun held(player: LocalPlayer): Held? {
         val stack = player.mainHandItem
-        if (stack === cachedStack) return cachedHeld
+        val sim = EtherwarpSimModule.INSTANCE
+        val simOn = sim.isActive()
+        val tuners = if (simOn) sim.tuners() else -1
+        if (stack === cachedStack && simOn == cachedSimActive && tuners == cachedSimTuners) return cachedHeld
         cachedStack = stack
+        cachedSimActive = simOn
+        cachedSimTuners = tuners
         cachedHeld = readHeld(stack)
         return cachedHeld
     }
@@ -102,7 +115,7 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
     private fun readHeld(stack: ItemStack): Held? {
         val sim = EtherwarpSimModule.INSTANCE
         if (sim.isActive() && stack.`is`(Items.DIAMOND_SHOVEL)) return Held(EtherwarpMath.range(sim.tuners()), false, true)
-        val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: return null
+        val tag = SkyblockItems.readTag(stack) ?: return null
         val id = SkyblockItems.skyBlockId(tag)
         if (!EtherwarpRules.isEtherwarpItem(id, tag.getIntOr("ethermerge", 0))) return null
         return Held(EtherwarpRules.distance(tag.getIntOr("tuned_transmission", 0)), EtherwarpRules.isConduit(id), false)
@@ -149,7 +162,7 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
         }
         diagnostics.advance()
         diagnostics.status { suppressed ->
-            "enabled=true tick=$tick warps=$warps refused=$refused dropped=$dropped suppressedEvents=$suppressed"
+            "enabled=${isEnabled()} tick=$tick warps=$warps refused=$refused dropped=$dropped suppressedEvents=$suppressed"
         }
         val client = Minecraft.getInstance()
         val player = client.player
@@ -168,7 +181,7 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
         val summary = if (result.hitBlock()) "${result.blockX},${result.blockY},${result.blockZ} ok=${result.valid}" else "none"
         if (summary != lastPreview) {
             lastPreview = summary
-            diagnostics.event("preview target=$summary distance=${"%.1f".format(held.distance)} simulated=${held.simulated} reason='${result.reason}'")
+            diagnostics.event("preview target=$summary distance=${"%.1f".format(Locale.ROOT, held.distance)} simulated=${held.simulated} reason='${result.reason}'")
         }
         if (!result.hitBlock()) {
             // Nothing in range along the view - open air, or too far: a failed-colour box where the ray ends, so the aim is not
@@ -177,7 +190,8 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
                 val look = player.lookAngle
                 val end = player.position().add(0.0, aim.eye, 0.0).add(look.scale(held.distance))
                 val marker = AABB(end.x - 0.25, end.y - 0.25, end.z - 0.25, end.x + 0.25, end.y + 0.25, end.z + 0.25)
-                Gizmos.cuboid(marker, GizmoStyle.stroke(c.failColor.opaqueArgb(), STROKE_WIDTH)).setAlwaysOnTop()
+                val gizmo = Gizmos.cuboid(marker, GizmoStyle.stroke(c.failColor.opaqueArgb(), STROKE_WIDTH))
+                if (c.depth.rawValue()) gizmo.setAlwaysOnTop()
             }
             return
         }
@@ -225,7 +239,7 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
             }
             val outcome = EtherwarpSim.instantTransmission(client, player, level, EtherwarpSimModule.INSTANCE.tuners())
             if (outcome.teleported) warps++
-            diagnostics.event("${outcome.line} yaw=${fmt(player.yRot.toDouble())} pitch=${fmt(player.xRot.toDouble())} simulated=true")
+            diagnostics.event("${outcome.line} yaw=${CoinFormat.fixed(player.yRot.toDouble())} pitch=${CoinFormat.fixed(player.xRot.toDouble())} simulated=true")
             return true
         }
         if (!player.isCrouching && !held.conduit) {
@@ -237,8 +251,8 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
         if (!result.valid) {
             refused++
             diagnostics.event(
-                "refused reason='${result.reason}' from=${fmt(aim.originX)},${fmt(aim.originY)},${fmt(aim.originZ)} " +
-                    "yaw=${fmt(player.yRot.toDouble())} pitch=${fmt(player.xRot.toDouble())} block=${result.blockX},${result.blockY},${result.blockZ}",
+                "refused reason='${result.reason}' from=${CoinFormat.fixed(aim.originX)},${CoinFormat.fixed(aim.originY)},${CoinFormat.fixed(aim.originZ)} " +
+                    "yaw=${CoinFormat.fixed(player.yRot.toDouble())} pitch=${CoinFormat.fixed(player.xRot.toDouble())} block=${result.blockX},${result.blockY},${result.blockZ}",
             )
             // The sim's shovel would otherwise be used on the block; on a server the click is the server's to answer.
             return held.simulated
@@ -255,7 +269,7 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
                 warps++
                 if (customSound) playCustomSound(player)
             }
-            diagnostics.event("${outcome.line} yaw=${fmt(player.yRot.toDouble())} pitch=${fmt(player.xRot.toDouble())} simulated=true")
+            diagnostics.event("${outcome.line} yaw=${CoinFormat.fixed(player.yRot.toDouble())} pitch=${CoinFormat.fixed(player.xRot.toDouble())} simulated=true")
             return true
         }
         warps++
@@ -289,8 +303,6 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
             player.x, player.y, player.z, event, SoundSource.PLAYERS, c.volume.value(), c.pitch.value(), false,
         )
     }
-
-    private fun fmt(value: Double): String = String.format(java.util.Locale.ROOT, "%.2f", value)
 
     /** All the settings, with Odin's names, created before the module so they can be handed to its constructor. */
     private class Carrier {

@@ -7,7 +7,6 @@ import geiler.addons.client.module.Category
 import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.Module
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
@@ -21,7 +20,7 @@ class ContestTimerHudModule private constructor(settings: Settings) : Module(
     private val color = settings.color
     private val display = settings.display
     private var agatha: String? = null
-    private val diagnostics = ModuleDiagnostics(Category.FORAGING, { name() }, 8, 200L, 256)
+    private val diagnostics = moduleDiagnostics(Category.FORAGING, 8, 200L, 256)
     private var lastSeconds = -1
     private var ticks = 0
     private var days = 0L
@@ -55,14 +54,16 @@ class ContestTimerHudModule private constructor(settings: Settings) : Module(
     override fun onEnable() {
         lastSeconds = -1
         days = 0
+        agatha = null
         diagnostics.enable("display=${display.value()},colorArgb=${color.argb()}")
     }
 
     override fun onDisable() {
+        agatha = null
         diagnostics.disable()
     }
 
-    private fun tick() {
+    fun tick() {
         if (!isEnabled()) return
         diagnostics.advance()
         val now = seconds()
@@ -72,10 +73,14 @@ class ContestTimerHudModule private constructor(settings: Settings) : Module(
             diagnostics.event("DAY_START seconds=$now daysSinceEnable=$days")
         }
         lastSeconds = now
-        if (display.value() == CONTEST && ticks++ % WIDGET_TICKS == 0) {
-            val read = ForagingRules.agathaContest(PestWidgetReader.currentTabList())
-            if (read != agatha) diagnostics.event("CONTEST_WIDGET ${read ?: "absent"}")
-            agatha = read
+        if (display.value() == CONTEST) {
+            if (ticks++ % WIDGET_TICKS == 0) {
+                val read = ForagingRules.agathaContest(PestWidgetReader.currentTabList())
+                if (read != agatha) diagnostics.event("CONTEST_WIDGET ${read ?: "absent"}")
+                agatha = read
+            }
+        } else if (agatha != null) {
+            agatha = null
         }
         diagnostics.status { suppressed ->
             "display=${display.value()} secondsToNextDay=$now dayLengthSeconds=${ForagingRules.DAY_SECONDS} daysSinceEnable=$days " +
@@ -95,9 +100,5 @@ class ContestTimerHudModule private constructor(settings: Settings) : Module(
 
         @JvmField
         val INSTANCE = ContestTimerHudModule(Settings())
-
-        init {
-            ClientTickEvents.END_CLIENT_TICK.register { INSTANCE.tick() }
-        }
     }
 }

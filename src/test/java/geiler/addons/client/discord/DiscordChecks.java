@@ -21,6 +21,17 @@ public final class DiscordChecks {
 		checkSegments();
 		checkEmoji();
 		checkLayout();
+		checkClipboardOutput();
+	}
+
+	// PowerShell may print a "#< CLIXML" progress record around the real answer; it must not hide it.
+	private static void checkClipboardOutput() {
+		String clixml = "#< CLIXML\r\nIMG\r\n<Objs Version=\"1.1.0.1\"><Obj S=\"progress\"></Obj></Objs>";
+		require("IMG".equals(DiscordAttachments.clipboardAnswer(clixml)), "image answer survives CLIXML noise");
+		require("FILE:C:\\a b.png".equals(DiscordAttachments.clipboardAnswer("#< CLIXML\nFILE:C:\\a b.png\n<Objs/>")), "file answer survives CLIXML noise");
+		require("IMG".equals(DiscordAttachments.clipboardAnswer("IMG")), "plain image answer");
+		require(DiscordAttachments.clipboardAnswer("") == null, "empty output");
+		require(DiscordAttachments.clipboardAnswer("#< CLIXML\n<Objs/>") == null, "noise only");
 	}
 
 	private static final String GUILD = "100";
@@ -93,6 +104,21 @@ public final class DiscordChecks {
 		require("amy".equals(bob.getMentions().get("8")), "mentioned users are named from the message");
 		require(bob.getTimeMs() > amy.getTimeMs(), "timestamps are parsed");
 		require(DiscordCore.parseMessages("{}").isEmpty() && DiscordCore.parseMessages("").isEmpty(), "junk bodies show nothing");
+		require(DiscordCore.canLoadOlder(10, true) && !DiscordCore.canLoadOlder(0, true)
+			&& !DiscordCore.canLoadOlder(DiscordCore.MAX_HISTORY, true) && !DiscordCore.canLoadOlder(10, false),
+			"older-history loading stops at MAX_HISTORY or when no older messages remain");
+		List<DiscordMessage> existing = new java.util.ArrayList<>();
+		for (int i = 100; i < 100 + DiscordCore.MAX_HISTORY; i++) {
+			existing.add(new DiscordMessage(String.valueOf(i), "a", "", false, "", 0L, List.of(), null, Map.of()));
+		}
+		List<DiscordMessage> older = List.of(new DiscordMessage("1", "a", "", false, "", 0L, List.of(), null, Map.of()));
+		List<DiscordMessage> mergedOlder = DiscordCore.mergeOlder(existing, older);
+		require(mergedOlder.size() == DiscordCore.MAX_HISTORY && mergedOlder.get(0).getId().equals("100"),
+			"merging older at cap stays bounded at MAX_HISTORY");
+		List<DiscordMessage> newer = List.of(new DiscordMessage("9999", "a", "", false, "", 0L, List.of(), null, Map.of()));
+		List<DiscordMessage> mergedNewer = DiscordCore.mergeNewer(existing, newer);
+		require(mergedNewer.size() == DiscordCore.MAX_HISTORY && mergedNewer.get(mergedNewer.size() - 1).getId().equals("9999"),
+			"merging newer keeps unified MAX_HISTORY instead of truncating back to half");
 	}
 
 	private static void checkPayload() {

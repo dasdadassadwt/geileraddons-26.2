@@ -62,7 +62,7 @@ class DungeonTpMazeCatalog private constructor() {
                     if (!unique.add(point)) return unavailable("TP Maze catalog contains a duplicate pad")
                     pads.add(point)
                 }
-                return CatalogResult(true, pads, "")
+                return CatalogResult.of(true, pads, "")
             } catch (error: RuntimeException) {
                 return unavailable(error.message ?: error.javaClass.simpleName)
             }
@@ -78,7 +78,7 @@ class DungeonTpMazeCatalog private constructor() {
         }
 
         private fun unavailable(reason: String): CatalogResult =
-            CatalogResult(false, java.util.List.of(), reason)
+            CatalogResult.of(false, java.util.List.of(), reason)
     }
 
     @JvmRecord
@@ -87,25 +87,27 @@ class DungeonTpMazeCatalog private constructor() {
     }
 
     /** A value class because its former compact record constructor copies and normalizes components. */
-    class CatalogResult(available: Boolean, pads: List<Point?>?, reason: String?) {
-        private val availableValue = available
-        private val padsValue: List<Point> = java.util.List.copyOf((pads ?: java.util.List.of()).map { it!! })
-        private val reasonValue = reason ?: ""
-
+    @ConsistentCopyVisibility
+    data class CatalogResult private constructor(
+        private val availableValue: Boolean,
+        private val padsValue: List<Point>,
+        private val reasonValue: String,
+    ) {
         fun available(): Boolean = availableValue
         fun pads(): List<Point> = padsValue
         fun reason(): String = reasonValue
 
-        override fun equals(other: Any?): Boolean = other is CatalogResult && availableValue == other.availableValue &&
-            padsValue == other.padsValue && reasonValue == other.reasonValue
-
-        override fun hashCode(): Int {
-            var result = availableValue.hashCode()
-            result = 31 * result + padsValue.hashCode()
-            result = 31 * result + reasonValue.hashCode()
-            return result
+        companion object {
+            @JvmStatic
+            fun of(
+                available: Boolean,
+                pads: List<Point?>?,
+                reason: String?,
+            ): CatalogResult = CatalogResult(
+                available,
+                java.util.List.copyOf((pads ?: java.util.List.of()).map { it!! }),
+                reason ?: "",
+            )
         }
-
-        override fun toString(): String = "CatalogResult[available=$availableValue, pads=$padsValue, reason=$reasonValue]"
     }
 }

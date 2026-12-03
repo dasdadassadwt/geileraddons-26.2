@@ -1,7 +1,10 @@
 package geiler.addons.client.profileviewer
 
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import geiler.addons.client.utility.double
+import geiler.addons.client.utility.long
+import geiler.addons.client.utility.obj
+import geiler.addons.client.utility.str
 import java.util.Locale
 
 /**
@@ -58,7 +61,7 @@ class PvSections private constructor(m: JsonObject) {
     /** Owned hunting shards by type (the bazaar id without `SHARD_`). */
     val shardsByType: Map<String, Int>
 
-    val faction: String? = crimson?.string("selected_faction")?.takeIf { it.isNotBlank() }
+    val faction: String? = crimson?.str("selected_faction")?.takeIf { it.isNotBlank() }
     val magesReputation: Double = crimson?.double("mages_reputation") ?: 0.0
     val barbariansReputation: Double = crimson?.double("barbarians_reputation") ?: 0.0
     val kuudra: Map<String, Int> = ints(crimson?.obj("kuudra_completed_tiers")).filterKeys { it in KUUDRA_TIERS }
@@ -111,23 +114,22 @@ class PvSections private constructor(m: JsonObject) {
     val doubleDrops: Int = jacob?.obj("perks")?.long("double_drops")?.toInt() ?: 0
     val farmingCapPerk: Int = jacob?.obj("perks")?.long("farming_level_cap")?.toInt() ?: 0
     val contests: Int = jacob?.obj("contests")?.size() ?: 0
-    val uniqueBrackets: Map<String, Int> = jacob?.obj("unique_brackets")?.entrySet()
-        ?.associate { it.key to (it.value.takeIf { v -> v.isJsonArray }?.asJsonArray?.size() ?: 0) } ?: emptyMap()
-    val personalBests: Map<String, Long> = longs(jacob?.obj("personal_bests"))
     private val bracketCrops: Map<String, Set<String>> = jacob?.obj("unique_brackets")?.entrySet()
         ?.associate { (medal, list) -> medal to (list.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { e -> if (e.isJsonPrimitive) e.asString else null }?.toSet() ?: emptySet()) }
         ?: emptyMap()
+    val uniqueBrackets: Map<String, Int> = bracketCrops.mapValues { it.value.size }
+    val personalBests: Map<String, Long> = longs(jacob?.obj("personal_bests"))
 
     /** Best Jacob's Contest medal ever won for [crop] (`WHEAT`, `CARROT_ITEM`), or null. */
     fun bestMedal(crop: String): String? = MEDALS.firstOrNull { crop in (bracketCrops[it] ?: emptySet()) }
 
     /** Raw id of the selected ability of `mining` or `foraging` (`pickobulus`), or null. */
-    fun abilityId(tree: String): String? = this.tree?.obj("selected_ability")?.string(tree)?.takeIf { it.isNotBlank() }
+    fun abilityId(tree: String): String? = this.tree?.obj("selected_ability")?.str(tree)?.takeIf { it.isNotBlank() }
     val petsSacrificed: Int = m.obj("pets_data")?.obj("pet_care")?.array("pet_types_sacrificed")?.size() ?: 0
     val bestiaryKills: Map<String, Long> = longs(m.obj("bestiary")?.obj("kills"))
 
     val magicalPower: Int = m.obj("accessory_bag_storage")?.long("highest_magical_power")?.toInt() ?: 0
-    val selectedPower: String? = m.obj("accessory_bag_storage")?.string("selected_power")?.takeIf { it.isNotBlank() }?.let(::title)
+    val selectedPower: String? = m.obj("accessory_bag_storage")?.str("selected_power")?.takeIf { it.isNotBlank() }?.let(::title)
 
     init {
         var runs = 0
@@ -135,7 +137,7 @@ class PvSections private constructor(m: JsonObject) {
         mining?.obj("crystals")?.entrySet()?.forEach { (key, value) ->
             val crystal = value.obj() ?: return@forEach
             runs = maxOf(runs, crystal.long("total_placed")?.toInt() ?: 0)
-            if (key.endsWith("_crystal") && states.size < 32) states[key.removeSuffix("_crystal")] = crystal.string("state") ?: "NOT_FOUND"
+            if (key.endsWith("_crystal") && states.size < 32) states[key.removeSuffix("_crystal")] = crystal.str("state") ?: "NOT_FOUND"
         }
         nucleusRuns = runs
         crystals = states
@@ -145,7 +147,7 @@ class PvSections private constructor(m: JsonObject) {
             val shard = e.obj() ?: return@forEach
             val amount = shard.long("amount_owned")?.toInt() ?: 0
             shards += amount
-            shard.string("type")?.let { if (byType.size < MAX_ENTRIES) byType.merge(it, amount, Int::plus) }
+            shard.str("type")?.let { if (byType.size < MAX_ENTRIES) byType.merge(it, amount, Int::plus) }
         }
         shardsOwned = shards
         shardsByType = byType
@@ -166,7 +168,7 @@ class PvSections private constructor(m: JsonObject) {
     private fun spent(kind: JsonObject): Long = kind.entrySet().sumOf { (key, value) -> if (key == "total") 0L else value.obj()?.long("spent") ?: 0L }
 
     private fun ability(tree: String): String =
-        this.tree?.obj("selected_ability")?.string(tree)?.takeIf { it.isNotBlank() }?.let(::title) ?: "None"
+        this.tree?.obj("selected_ability")?.str(tree)?.takeIf { it.isNotBlank() }?.let(::title) ?: "None"
 
     companion object {
         private const val MAX_ENTRIES = 512
@@ -226,13 +228,6 @@ class PvSections private constructor(m: JsonObject) {
             return out
         }
 
-        private fun JsonElement.obj(): JsonObject? = if (isJsonObject) asJsonObject else null
-        private fun JsonObject.obj(key: String): JsonObject? = get(key)?.obj()
         private fun JsonObject.array(key: String) = get(key)?.takeIf { it.isJsonArray }?.asJsonArray
-        private fun JsonElement.long(): Long? = try { if (isJsonPrimitive && asJsonPrimitive.isNumber) asDouble.toLong() else null } catch (_: RuntimeException) { null }
-        private fun JsonObject.long(key: String): Long? = get(key)?.long()
-        private fun JsonObject.double(key: String): Double? =
-            get(key)?.let { try { if (it.isJsonPrimitive && it.asJsonPrimitive.isNumber) it.asDouble else null } catch (_: RuntimeException) { null } }
-        private fun JsonObject.string(key: String): String? = get(key)?.let { if (it.isJsonPrimitive) it.asString else null }
     }
 }

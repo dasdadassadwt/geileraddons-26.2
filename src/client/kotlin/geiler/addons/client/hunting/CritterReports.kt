@@ -1,6 +1,8 @@
 package geiler.addons.client.hunting
 
 import geiler.addons.client.location.SafariBiome
+import geiler.addons.client.utility.CoinFormat
+import geiler.addons.client.utility.DurationText
 
 /** Plain-text views of a run, shared by the HUD panels, the commands and party posts. Pure, so they are checked offline. */
 object CritterReports {
@@ -30,9 +32,9 @@ object CritterReports {
     /** `Party 23/37 (You 15) | 41 catches | 12m 05s`. */
     @JvmStatic
     fun summaryLine(run: SafariRun, elapsedMillis: Long): String =
-        "Party ${run.partyUnique()}/${CritterSpecies.count()} (You ${run.ownUnique()}) | ${run.partyTotal()} catches | ${ShardValue.duration(elapsedMillis)}"
+        "Party ${run.partyUnique()}/${CritterSpecies.count()} (You ${run.ownUnique()}) | ${run.partyTotal()} catches | ${DurationText.padded(elapsedMillis, true)}"
 
     /** Value text for one mode, e.g. `1.23M` or `-` while no price is known. */
     @JvmStatic
-    fun valueText(coins: Double, haveData: Boolean): String = if (haveData) ShardValue.coins(coins) else "-"
+    fun valueText(coins: Double, haveData: Boolean): String = if (haveData) CoinFormat.coins(coins) else "-"
 }

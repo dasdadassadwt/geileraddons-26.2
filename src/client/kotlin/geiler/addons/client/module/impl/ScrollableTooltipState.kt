@@ -17,6 +17,7 @@ class ScrollableTooltipState {
         x = 0.0f
         y = 0.0f
         scale = 1.0f
+        lastSlot = null // never keep a closed screen's slot (menu, stacks) alive
     }
 
     /** Moves the offset back to zero when the hovered slot changed and [resetOnChange] is on; scale is kept. */
@@ -50,7 +51,7 @@ class ScrollableTooltipState {
             ctrl -> {
                 if (!allowScale) return false
                 val base = if (scale <= 0.0f) 1.0f else scale
-                scale = base * (1.0f + SCALE_STEP * direction)
+                scale = (base * (1.0f + SCALE_STEP * direction)).coerceIn(MIN_SCALE, MAX_SCALE)
             }
             shift -> {
                 if (!allowHorizontal) return false
@@ -71,5 +72,7 @@ class ScrollableTooltipState {
         const val STEP = 9.0f
         const val SMALL_STEP = 4.0f
         const val SCALE_STEP = 0.1f
+        const val MIN_SCALE = 0.25f
+        const val MAX_SCALE = 4.0f
     }
 }

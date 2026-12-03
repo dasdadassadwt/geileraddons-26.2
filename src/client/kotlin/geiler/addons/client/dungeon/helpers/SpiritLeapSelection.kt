@@ -2,6 +2,7 @@ package geiler.addons.client.dungeon.helpers
 
 import geiler.addons.client.tree.ChatText
 import geiler.addons.client.chat.ChatStringSemantics
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Locale
 import java.util.Optional
 import java.util.Set
@@ -47,7 +48,7 @@ class SpiritLeapSelection private constructor() {
             cards: List<SpiritLeapRoster.Card?>?,
             menuHeads: List<MenuHead?>?,
         ): Optional<Target> {
-            if (!menuOpen || !isLeapMenu(menuTitle) || key == null || ChatStringSemantics.isBlank(key) ||
+            if (!menuOpen || !isLeapMenu(menuTitle) || key == null || JavaStringSemantics.isBlank(key) ||
                 mode == null || cards == null || menuHeads == null
             ) {
                 return Optional.empty()
@@ -169,7 +170,7 @@ class SpiritLeapSelection private constructor() {
 
         @JvmStatic
         fun isLeapMenu(title: String?): Boolean =
-            title != null && MENU_TITLES.contains(trimLikeJava(stripFormatting(title)).lowercase(Locale.ROOT))
+            title != null && MENU_TITLES.contains(JavaStringSemantics.trim(stripFormatting(title)).lowercase(Locale.ROOT))
 
         /** Extracts only the stable user-facing completion line; caller controls whether to announce. */
         @JvmStatic
@@ -184,13 +185,12 @@ class SpiritLeapSelection private constructor() {
 
         private fun parsePlayerName(displayName: String?): String? {
             if (displayName == null) return null
-            val matcher = PLAYER_NAME.matcher(trimLikeJava(stripFormatting(displayName)))
+            val matcher = PLAYER_NAME.matcher(JavaStringSemantics.trim(stripFormatting(displayName)))
             return if (matcher.matches()) matcher.group(1) else null
         }
 
         private fun stripFormatting(text: String) = ChatText.stripFormattingCodes(text)
-        private fun trimLikeJava(text: String): String = text.trim { it <= ' ' }
-        private fun normalize(text: String?): String = text?.let(::trimLikeJava)?.lowercase(Locale.ROOT).orEmpty()
+        private fun normalize(text: String?): String = JavaStringSemantics.trimOrNull(text)?.lowercase(Locale.ROOT).orEmpty()
         private fun normalizeKey(text: String?): String {
             val normalized = normalize(text)
             return if (normalized.startsWith("key.keyboard.")) normalized.removePrefix("key.keyboard.") else normalized

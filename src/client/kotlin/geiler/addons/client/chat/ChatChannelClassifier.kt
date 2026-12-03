@@ -27,20 +27,6 @@ object ChatChannelClassifier {
         return ChatChannel.VANILLA_SYSTEM
     }
 
-    /** Chooses the most specific matching custom route before using a built-in channel. */
-    @JvmStatic
-    fun classify(rawText: String?, rules: List<ChatChannelRule?>?): ChatChannel {
-        if (!rules.isNullOrEmpty()) {
-            val messageSender = sender(rawText)
-            val best = rules.asSequence()
-                .filterNotNull()
-                .filter { it.matches(rawText, messageSender) }
-                .maxByOrNull { it.incomingContains().length }
-            return best?.tab() ?: classify(rawText)
-        }
-        return classify(rawText)
-    }
-
     @JvmStatic
     fun sender(rawText: String?): String? {
         val text = normalize(rawText)

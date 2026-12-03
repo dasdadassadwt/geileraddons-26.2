@@ -37,7 +37,7 @@ class GeyserFishingModule private constructor(settings: Settings) : Module(
     private val onlyWithRod = settings.onlyWithRod
     private val hideParticles = settings.hideParticles
 
-    private val diagnostics = ModuleDiagnostics(Category.FISHING, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.FISHING, 8, 100L, 300)
     private var geyser: Vec3? = null
     private var lastLevel: ClientLevel? = null
     private var hiddenParticles = 0

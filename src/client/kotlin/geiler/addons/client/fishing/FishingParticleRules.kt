@@ -87,6 +87,7 @@ class ParticlePathFitter {
             return false
         }
         if (distance(xs.last(), ys.last(), zs.last(), x, y, z) > maxDistanceToLast) return false
+        if (xs.size >= 64) return false
         for (i in xs.indices) {
             val dx = xs[i] - x
             val dy = ys[i] - y

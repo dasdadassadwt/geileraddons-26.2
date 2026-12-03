@@ -96,7 +96,7 @@ public final class DungeonWorldRoomProjectionChecks {
 			"overlapping same-signature shape matches stay omitted until door evidence disambiguates them");
 		var separated = project(Map.of(0, core(120, data), 1, core(121, data),
 			2, core(122, data), 3, core(123, data)), cell(0), List.of(),
-			List.of(new DungeonRoomOverlayGeometry.ObservedDoor(1, 2)));
+			List.of(DungeonRoomOverlayGeometry.ObservedDoor.of(1, 2)));
 		require(separated.cells().size() == 4 && separated.rooms().size() == 2
 			&& separated.rooms().stream().allMatch(room -> room.exits().size() == 1),
 			"a confirmed boundary door resolves adjacent identical catalog shapes into separate rooms");
@@ -109,7 +109,7 @@ public final class DungeonWorldRoomProjectionChecks {
 			"neighboring cells alone never create a door exit");
 
 		var observed = project(Map.of(7, core(113, data)), cell(7), List.of(),
-			List.of(new DungeonRoomOverlayGeometry.ObservedDoor(7, 8,
+			List.of(DungeonRoomOverlayGeometry.ObservedDoor.of(7, 8,
 				DungeonRoomOverlayGeometry.DoorKind.WITHER)));
 		var exit = observed.rooms().getFirst().exits().getFirst();
 		require(exit.cell().x() == 1 && exit.cell().z() == 1
@@ -119,18 +119,18 @@ public final class DungeonWorldRoomProjectionChecks {
 
 		var multi = room("Two-tile room", "NORMAL", "1x2", 4);
 		var interruptedShape = project(Map.of(7, core(118, multi), 8, core(119, multi)), cell(7), List.of(),
-			List.of(new DungeonRoomOverlayGeometry.ObservedDoor(7, 8)));
+			List.of(DungeonRoomOverlayGeometry.ObservedDoor.of(7, 8)));
 		require(interruptedShape.cells().isEmpty() && interruptedShape.rooms().isEmpty(),
 			"an observed door inside a catalogued multi-tile footprint prevents false room combination");
 
 		var doorOnly = project(Map.of(), cell(7), List.of(),
-			List.of(new DungeonRoomOverlayGeometry.ObservedDoor(7, 8)));
+			List.of(DungeonRoomOverlayGeometry.ObservedDoor.of(7, 8)));
 		require(doorOnly.rooms().isEmpty() && doorOnly.cells().isEmpty(),
 			"door evidence without a catalogued room does not invent room cells or topology");
 	}
 
 	private static void retainsPlayerMarkerWithoutRoomMatches() {
-		var marker = new DungeonRoomOverlayGeometry.PlayerMarker(13, 26, "Local", true, 0.4, 0.6, "Mage", 90.0f);
+		var marker = DungeonRoomOverlayGeometry.PlayerMarker.of(13, 26, "Local", true, 0.4, 0.6, "Mage", 90.0f);
 		var snapshot = project(Map.of(3, core(114, null)), cell(3), List.of(marker), List.of());
 		require(snapshot.available() && snapshot.cells().isEmpty() && snapshot.rooms().isEmpty(),
 			"unknown core signatures do not create false rooms");

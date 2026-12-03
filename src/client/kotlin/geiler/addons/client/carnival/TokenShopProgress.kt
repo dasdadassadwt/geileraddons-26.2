@@ -1,11 +1,7 @@
 package geiler.addons.client.carnival
 
 import com.google.gson.JsonParser
-import net.fabricmc.loader.api.FabricLoader
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
+import geiler.addons.client.utility.ModPaths
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -22,13 +18,18 @@ object TokenShopProgress {
         val remainingSum: Int get() = upgrades.sumOf { it.remainingCosts.sum() }
     }
 
+    class CacheRead(val shops: List<Shop>, val stale: Boolean, val unreadable: Boolean)
+
     private const val URL = "https://raw.githubusercontent.com/NotEnoughUpdates/NotEnoughUpdates-REPO/master/constants/carnivalshops.json"
     private const val MAX_BYTES = 262_144
     private const val RETRY_MS = 10 * 60_000L
+    private const val MAX_CACHE_AGE_MS = 24L * 3_600_000L
 
     @Volatile private var shops: List<Shop> = emptyList()
     @Volatile private var fetching = false
     @Volatile private var lastAttempt = 0L
+    @Volatile private var lastCacheRead = 0L
+    @Volatile private var cacheStale = false
 
     @JvmStatic
     fun shops(): List<Shop> = shops
@@ -52,33 +53,51 @@ object TokenShopProgress {
         UpgradeStatus(it.name, bought, it.costs.size, it.costs.drop(bought))
     })
 
+    /** Reads the on-disk cache without throwing; reports whether it is unreadable or older than [maxAgeMs]. */
+    @JvmStatic
+    fun loadCacheChecked(path: Path, nowMs: Long, maxAgeMs: Long): CacheRead = try {
+        if (!Files.isRegularFile(path) || Files.size(path) > MAX_BYTES) {
+            CacheRead(emptyList(), stale = false, unreadable = Files.exists(path))
+        } else {
+            val parsed = parse(Files.readString(path))
+            if (parsed.isEmpty()) {
+                CacheRead(emptyList(), stale = false, unreadable = true)
+            } else {
+                val ageMs = nowMs - Files.getLastModifiedTime(path).toMillis()
+                CacheRead(parsed, stale = ageMs >= maxAgeMs, unreadable = false)
+            }
+        }
+    } catch (_: Exception) {
+        CacheRead(emptyList(), stale = false, unreadable = true)
+    }
+
     /** Loads the cached copy, or fetches it off-thread; retried at most every ten minutes. */
     @JvmStatic
     fun requestShops() {
-        if (shops.isNotEmpty() || fetching) return
+        if (fetching) return
+        val now = System.currentTimeMillis()
+        if (shops.isNotEmpty() && !cacheStale) return
         val cache = cachePath()
-        if (cache != null && Files.isRegularFile(cache)) {
-            val cached = parse(Files.readString(cache))
-            if (cached.isNotEmpty()) {
-                shops = cached
-                return
+        if (shops.isEmpty() && cache != null && now - lastCacheRead >= RETRY_MS) {
+            lastCacheRead = now
+            val read = loadCacheChecked(cache, now, MAX_CACHE_AGE_MS)
+            if (read.shops.isNotEmpty()) {
+                shops = read.shops
+                cacheStale = read.stale
+                if (!read.stale) return
             }
         }
-        val now = System.currentTimeMillis()
         if (now - lastAttempt < RETRY_MS) return
         lastAttempt = now
         fetching = true
         Thread({
             try {
-                val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
-                val request = HttpRequest.newBuilder(URI.create(URL)).timeout(Duration.ofSeconds(20)).GET().build()
-                val response = client.send(request, HttpResponse.BodyHandlers.ofByteArray())
-                val body = response.body()
-                if (response.statusCode() == 200 && body.size <= MAX_BYTES) {
-                    val text = String(body, Charsets.UTF_8)
+                val text = geiler.addons.client.utility.HttpFetch.getString(URL, Duration.ofSeconds(20), MAX_BYTES)
+                if (text != null) {
                     val parsed = parse(text)
                     if (parsed.isNotEmpty()) {
                         shops = parsed
+                        cacheStale = false
                         cache?.let { Files.createDirectories(it.parent); Files.writeString(it, text) }
                     }
                 }
@@ -90,9 +109,5 @@ object TokenShopProgress {
         }, "geileraddons-carnival-shops").also { it.isDaemon = true }.start()
     }
 
-    private fun cachePath(): Path? = try {
-        FabricLoader.getInstance().configDir?.resolve("geileraddons")?.resolve("carnival-shops.json")
-    } catch (_: NullPointerException) {
-        null
-    }
+    private fun cachePath(): Path? = ModPaths.fileOrNull("carnival-shops.json")
 }

@@ -5,18 +5,10 @@ import geiler.addons.client.party.PartyMember;
 import geiler.addons.client.party.PartySnapshot;
 import geiler.addons.client.module.BooleanSetting;
 import geiler.addons.client.module.impl.PartyCommandsModule;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
 
-import java.io.IOException;
 import java.lang.reflect.Modifier;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -38,19 +30,11 @@ public final class ChatReplyCommandChecks {
 		parsesLowRiskOdinRepliesAndCustomEntries();
 		parsesOdinPartyActionAliases();
 		incomingChannelDefaultsAndOverrides();
-		productionIncomingParserUsesSavedChannelRules();
-		parsesCustomChannelReplyRoutes();
 		coordinatesUseOdinBlockFormat();
 		legacyFlatReplyGetsStableRootDefaults();
 		legacyReplyJsonRoundTripPreservesInferredModesAndPayloads();
 		legacyLocalFileMigratesAndRoundTripsThroughStoreIo();
-		redactorPreservesUnicodeAcrossBufferBoundaries();
-		redactorDepthAndTokenLimitsRemainBounded();
-		failedNonAtomicReplacementRestoresOriginal();
-		retiredTranslationFieldsAreRemovedFromSavedFiles();
-		oversizedStoreRedactsFieldsWithoutOverwritingReplies();
-		malformedStoreRedactsOnlyWhenTheValueBoundaryIsKnown();
-		cleanupLimitPreservesOriginalAndBlocksWrites();
+		oversizedAndMalformedStoresStayReadOnly();
 		senderFilterTogglesMigrateAndPersist();
 		folderEnableSwitchesCascadeToNestedReplies();
 		boundsCustomReplyConfigurationAndSenderFilters();
@@ -101,8 +85,6 @@ public final class ChatReplyCommandChecks {
 			{"resolveLegacyFilterEnabled", new Class<?>[] {Boolean.class, List.class}, boolean.class},
 			{"senderAllowed", new Class<?>[] {String.class, boolean.class, List.class, boolean.class, List.class},
 				boolean.class},
-			{"remoteActionAllowed", new Class<?>[] {String.class, boolean.class, List.class, boolean.class, List.class},
-				boolean.class},
 			{"incomingChannelAllowed", new Class<?>[] {ChatChannel.class, boolean.class, boolean.class,
 				boolean.class, boolean.class, boolean.class}, boolean.class},
 		};
@@ -130,7 +112,6 @@ public final class ChatReplyCommandChecks {
 		Object[][] entryPoints = {
 			{"parse", new Class<?>[] {String.class, String.class}, Optional.class},
 			{"parse", new Class<?>[] {String.class, String.class, List.class}, Optional.class},
-			{"parse", new Class<?>[] {String.class, String.class, List.class, List.class}, Optional.class},
 			{"parseLocalAction", new Class<?>[] {String.class, String.class, List.class}, Optional.class},
 			{"parseLocalPartyTransfer", new Class<?>[] {String.class, String.class}, Optional.class},
 			{"isLocalHelpCommand", new Class<?>[] {String.class, String.class}, boolean.class},
@@ -138,8 +119,6 @@ public final class ChatReplyCommandChecks {
 			{"incomingPrivateSender", new Class<?>[] {String.class}, Optional.class},
 			{"outgoingWhisperTarget", new Class<?>[] {String.class}, Optional.class},
 			{"privateReplyRecipientMatches", new Class<?>[] {ChatReplyCommandRules.Request.class, String.class}, boolean.class},
-			{"remotePartyTransferAllowed", new Class<?>[] {ChatReplyCommandRules.Request.class,
-				boolean.class, List.class, boolean.class, List.class}, boolean.class},
 			{"remotePartyActionAllowed", new Class<?>[] {ChatReplyCommandRules.Request.class,
 				boolean.class, List.class, boolean.class, List.class}, boolean.class},
 			{"isPartyAction", new Class<?>[] {ChatReplyCommandRules.Command.class}, boolean.class},
@@ -184,7 +163,7 @@ public final class ChatReplyCommandChecks {
 			check(ChatReplyCommandRules.LocalActionRequest.class.getMethod("entry").getReturnType() == ChatReplyEntry.class
 				&& ChatReplyCommandRules.LocalActionRequest.class.getMethod("arguments").getReturnType() == String.class,
 				"local action value keeps both component accessor types");
-			ChatReplyCommandRules.Request.class.getConstructor(ChatChannel.class, String.class,
+			ChatReplyCommandRules.Request.class.getMethod("of", ChatChannel.class, String.class,
 				ChatReplyCommandRules.Command.class, String.class, String.class, ChatChannel.class);
 			Class<?>[] accessorTypes = {ChatChannel.class, String.class, ChatReplyCommandRules.Command.class,
 				String.class, String.class, ChatChannel.class};
@@ -207,8 +186,8 @@ public final class ChatReplyCommandChecks {
 				"local transfer value keeps component-based equality and hashing");
 			equals("LocalPartyTransfer[target=Bob]", localTransfer.toString(),
 				"local transfer value keeps its prior Java record-style string form");
-			ChatReplyEntry actionEntry = new ChatReplyEntry("hello", "Hi");
-			ChatReplyEntry equalActionEntry = new ChatReplyEntry(actionEntry.id(), actionEntry.command(),
+			ChatReplyEntry actionEntry = ChatReplyEntry.of("hello", "Hi");
+			ChatReplyEntry equalActionEntry = ChatReplyEntry.of(actionEntry.id(), actionEntry.command(),
 				actionEntry.mode(), actionEntry.response(), actionEntry.actionTemplate(),
 				actionEntry.folderId(), actionEntry.enabled());
 			var localAction = new ChatReplyCommandRules.LocalActionRequest(actionEntry, "there");
@@ -221,25 +200,19 @@ public final class ChatReplyCommandChecks {
 			equals("LocalActionRequest[entry=null, arguments=null]",
 				new ChatReplyCommandRules.LocalActionRequest(null, null).toString(),
 				"local action value keeps its prior Java record-style string with null components");
-			var valueRequest = new ChatReplyCommandRules.Request(ChatChannel.PARTY, "Alice",
+			var valueRequest = ChatReplyCommandRules.Request.of(ChatChannel.PARTY, "Alice",
 				ChatReplyCommandRules.Command.HELP, "Bob", "Hi", ChatChannel.GUILD);
-			var equalRequest = new ChatReplyCommandRules.Request(ChatChannel.PARTY, "Alice",
+			var equalRequest = ChatReplyCommandRules.Request.of(ChatChannel.PARTY, "Alice",
 				ChatReplyCommandRules.Command.HELP, "Bob", "Hi", ChatChannel.GUILD);
 			check(valueRequest.equals(equalRequest) && valueRequest.hashCode() == equalRequest.hashCode()
-				&& !valueRequest.equals(new ChatReplyCommandRules.Request(ChatChannel.PARTY, "Alice",
+				&& !valueRequest.equals(ChatReplyCommandRules.Request.of(ChatChannel.PARTY, "Alice",
 					ChatReplyCommandRules.Command.HELP, "Bob", "Hi", ChatChannel.PARTY)),
 				"incoming request value keeps component-based equality and hashing across every field");
-			equals("Request[channel=ChatChannel[id=party, name=Party, commandPrefix=/pc, custom=false], " +
-				"sender=Alice, command=HELP, argument=Bob, response=Hi, " +
-				"replyChannel=ChatChannel[id=guild, name=Guild, commandPrefix=/gc, custom=false]]",
-				valueRequest.toString(), "incoming request value keeps its prior Java record-style string form");
-			var legacyConstructor = ChatReplyCommandRules.Request.class.getConstructor(ChatChannel.class,
-				String.class, ChatReplyCommandRules.Command.class, String.class, String.class);
-			var request = (ChatReplyCommandRules.Request) legacyConstructor.newInstance(ChatChannel.PARTY,
+			var request = ChatReplyCommandRules.Request.of(ChatChannel.PARTY,
 				"Alice", ChatReplyCommandRules.Command.HELP, null, null);
 			check(request.replyChannel() == ChatChannel.PARTY,
 				"the five-argument request constructor still defaults its reply channel");
-			check(new ChatReplyCommandRules.Request(ChatChannel.PARTY, "Alice",
+			check(ChatReplyCommandRules.Request.of(ChatChannel.PARTY, "Alice",
 				ChatReplyCommandRules.Command.HELP, null, null, null).replyChannel() == ChatChannel.PARTY,
 				"the canonical request constructor still defaults a null reply channel to its source channel");
 		} catch (ReflectiveOperationException exception) {
@@ -250,7 +223,7 @@ public final class ChatReplyCommandChecks {
 	private static void replyCommandRulesPreserveNullAndWhitespaceSemantics() {
 		check(ChatReplyCommandRules.parse(null, "!").isEmpty()
 			&& ChatReplyCommandRules.parse("Party > Alice: !help", null).isEmpty()
-			&& ChatReplyCommandRules.parse("Party > Alice: !help", "!", null, null).isPresent(),
+			&& ChatReplyCommandRules.parse("Party > Alice: !help", "!", null).isPresent(),
 			"reply parsing preserves null input and optional-list behavior");
 		check(ChatReplyCommandRules.parseLocalAction(null, "!", null).isEmpty()
 			&& ChatReplyCommandRules.parseLocalPartyTransfer(null, "!").isEmpty()
@@ -263,15 +236,14 @@ public final class ChatReplyCommandChecks {
 		check(ChatReplyCommandRules.helpText(null, ChatChannel.PARTY) == null
 			&& ChatReplyCommandRules.helpLines("!", null, null) == null
 			&& ChatReplyCommandRules.partyTransferCommand(null, null, false, null).isEmpty()
-			&& !ChatReplyCommandRules.remotePartyTransferAllowed(null, false, null, false, null)
 			&& !ChatReplyCommandRules.privateReplyRecipientMatches(null, "Alice")
 			&& ChatReplyCommandRules.replyCommand(null, "hello") == null
 			&& ChatReplyCommandRules.replyCommand(ChatChannel.PARTY, null) == null,
 			"routing helpers preserve their Java null fallbacks");
-		var nonPrivateNullRequest = new ChatReplyCommandRules.Request(null, null, null, null, null);
+		var nonPrivateNullRequest = ChatReplyCommandRules.Request.of(null, null, null, null, null);
 		check(ChatReplyCommandRules.privateReplyRecipientMatches(nonPrivateNullRequest, null),
 			"non-private null request fields retain the source Java short-circuit result");
-		var privateNullSender = new ChatReplyCommandRules.Request(ChatChannel.PRIVATE, null,
+		var privateNullSender = ChatReplyCommandRules.Request.of(ChatChannel.PRIVATE, null,
 			ChatReplyCommandRules.Command.HELP, null, null);
 		check(!ChatReplyCommandRules.privateReplyRecipientMatches(privateNullSender, null),
 			"a null observed private counterpart short-circuits before sender comparison");
@@ -296,12 +268,12 @@ public final class ChatReplyCommandChecks {
 		try {
 			check(!ChatReplyEntry.class.isRecord() && Modifier.isFinal(ChatReplyEntry.class.getModifiers()),
 				"saved reply entry remains an immutable final Kotlin value type");
-			ChatReplyEntry.class.getConstructor(String.class, String.class);
-			ChatReplyEntry.class.getConstructor(String.class, String.class, String.class);
-			ChatReplyEntry.class.getConstructor(String.class, String.class, String.class, String.class, boolean.class);
-			ChatReplyEntry.class.getConstructor(String.class, String.class, String.class, String.class, boolean.class,
+			ChatReplyEntry.class.getMethod("of", String.class, String.class);
+			ChatReplyEntry.class.getMethod("of", String.class, String.class, String.class);
+			ChatReplyEntry.class.getMethod("of", String.class, String.class, String.class, String.class, boolean.class);
+			ChatReplyEntry.class.getMethod("of", String.class, String.class, String.class, String.class, boolean.class,
 				String.class);
-			ChatReplyEntry.class.getConstructor(String.class, String.class, ChatReplyEntry.Mode.class, String.class,
+			ChatReplyEntry.class.getMethod("of", String.class, String.class, ChatReplyEntry.Mode.class, String.class,
 				String.class, String.class, boolean.class);
 			check(ChatReplyEntry.Mode.values().length == 2
 				&& ChatReplyEntry.Mode.values()[0] == ChatReplyEntry.Mode.TEXT_REPLY
@@ -321,23 +293,20 @@ public final class ChatReplyCommandChecks {
 	}
 
 	private static void replyEntryNormalizationAndValidationStayKotlin() {
-		ChatReplyEntry text = new ChatReplyEntry("  row-id  ", "  HELLO  ", "  Hi there!  ", "  folder-a  ", true);
+		ChatReplyEntry text = ChatReplyEntry.of("  row-id  ", "  HELLO  ", "  Hi there!  ", "  folder-a  ", true);
 		equals("row-id", text.id(), "reply entry trims its stable id with Java trim semantics");
 		equals("hello", text.command(), "reply entry trims and root-lowercases its command");
 		equals(ChatReplyEntry.Mode.TEXT_REPLY, text.mode(), "legacy saved text rows remain text replies");
 		equals("Hi there!", text.response(), "text reply payload is trimmed");
 		equals("folder-a", text.folderId(), "reply entry trims its folder id");
 		check(text.isValid(), "normalized plain-text reply remains valid");
-		ChatReplyEntry sameText = new ChatReplyEntry("row-id", "hello", ChatReplyEntry.Mode.TEXT_REPLY,
+		ChatReplyEntry sameText = ChatReplyEntry.of("row-id", "hello", ChatReplyEntry.Mode.TEXT_REPLY,
 			"Hi there!", "", "folder-a", true);
 		check(text.equals(sameText) && text.hashCode() == sameText.hashCode()
-			&& !text.equals(new ChatReplyEntry("other-row", "hello", ChatReplyEntry.Mode.TEXT_REPLY,
+			&& !text.equals(ChatReplyEntry.of("other-row", "hello", ChatReplyEntry.Mode.TEXT_REPLY,
 				"Hi there!", "", "folder-a", true)),
 			"saved reply entries retain component-based equality and matching hashes");
-		equals("ChatReplyEntry[id=row-id, command=hello, mode=TEXT_REPLY, response=Hi there!, actionTemplate=, "
-			+ "folderId=folder-a, enabled=true]", text.toString(),
-			"saved reply entries retain the prior record-shaped diagnostic string");
-		ChatReplyEntry nullFields = new ChatReplyEntry(null, null, null, null, null, null, false);
+		ChatReplyEntry nullFields = ChatReplyEntry.of(null, null, null, null, null, null, false);
 		try {
 			java.util.UUID.fromString(nullFields.id());
 		} catch (IllegalArgumentException invalidId) {
@@ -350,7 +319,7 @@ public final class ChatReplyCommandChecks {
 		equals(null, nullFields.folderId(), "null folder IDs remain null");
 		check(!nullFields.enabled(), "saved reply enabled state remains independent of normalization");
 
-		ChatReplyEntry draft = new ChatReplyEntry("draft", "note", ChatReplyEntry.Mode.TEXT_REPLY,
+		ChatReplyEntry draft = ChatReplyEntry.of("draft", "note", ChatReplyEntry.Mode.TEXT_REPLY,
 			"  saved text  ", "  dormant template  ", " folder-b ", true);
 		equals("saved text", draft.response(), "active text payload remains trimmed");
 		equals("  dormant template  ", draft.actionTemplate(),
@@ -358,26 +327,26 @@ public final class ChatReplyCommandChecks {
 		equals("folder-b", draft.folderId(), "canonical constructor still normalizes folder ids");
 		check(draft.isValid(), "dormant action text does not block a valid text reply");
 
-		ChatReplyEntry localAction = new ChatReplyEntry("pt", "", "  /party transfer {args}  ");
+		ChatReplyEntry localAction = ChatReplyEntry.of("pt", "", "  /party transfer {args}  ");
 		equals(ChatReplyEntry.Mode.LOCAL_ACTION, localAction.mode(),
 			"legacy action constructor still infers local-action mode");
 		equals("/party transfer {args}", localAction.actionTemplate(), "active action template is normalized");
 		check(localAction.isValid(), "normalized local action remains valid");
 
-		ChatReplyEntry unicodeWhitespace = new ChatReplyEntry("unicode", "\u2003hello\u2003",
+		ChatReplyEntry unicodeWhitespace = ChatReplyEntry.of("unicode", "\u2003hello\u2003",
 			ChatReplyEntry.Mode.TEXT_REPLY, "reply", "", null, true);
 		equals("\u2003hello\u2003", unicodeWhitespace.command(),
 			"command normalization preserves Java trim behavior for non-ASCII whitespace");
 		check(!unicodeWhitespace.isValid(), "non-ASCII whitespace does not become a valid command through normalization");
 
 		String nonBreakingSpace = "\u00a0";
-		ChatReplyEntry nonBreakingSpaceFields = new ChatReplyEntry(nonBreakingSpace, "hello",
+		ChatReplyEntry nonBreakingSpaceFields = ChatReplyEntry.of(nonBreakingSpace, "hello",
 			ChatReplyEntry.Mode.TEXT_REPLY, "reply", "", nonBreakingSpace, true);
 		equals(nonBreakingSpace, nonBreakingSpaceFields.id(), "NBSP IDs retain Java String.isBlank behavior");
 		equals(nonBreakingSpace, nonBreakingSpaceFields.folderId(),
 			"NBSP folder IDs retain Java String.isBlank behavior");
 		check(nonBreakingSpaceFields.isValid(), "NBSP IDs remain valid under Java String.isBlank semantics");
-		ChatReplyEntry nonBreakingSpaceAction = new ChatReplyEntry("nbsp-action", "hello", nonBreakingSpace);
+		ChatReplyEntry nonBreakingSpaceAction = ChatReplyEntry.of("nbsp-action", "hello", nonBreakingSpace);
 		equals(ChatReplyEntry.Mode.LOCAL_ACTION, nonBreakingSpaceAction.mode(),
 			"a non-blank Java action template still selects Local Action mode");
 	}
@@ -385,7 +354,7 @@ public final class ChatReplyCommandChecks {
 	private static void backendKeepsJavaEntrypoints() {
 		Object[][] entryPoints = {
 			{"onIncoming", new Class<?>[] {String.class, boolean.class, long.class}, void.class},
-			{"parseIncomingRequest", new Class<?>[] {String.class, String.class, List.class, List.class}, Optional.class},
+			{"parseIncomingRequest", new Class<?>[] {String.class, String.class, List.class}, Optional.class},
 			{"tick", new Class<?>[] {net.minecraft.client.Minecraft.class, long.class}, void.class},
 			{"clear", new Class<?>[] {}, void.class},
 			{"onOutgoingCommand", new Class<?>[] {String.class}, void.class},
@@ -529,16 +498,16 @@ public final class ChatReplyCommandChecks {
 			"m1", "m2", "m3", "m4", "m5", "m6", "m7", "t1", "t2", "t3", "t4", "t5")) {
 			check(ChatReplyCommandRules.isBuiltInName(command), "custom replies cannot shadow Odin party command: " + command);
 		}
-		ChatReplyEntry custom = new ChatReplyEntry("hello", "Hi there!");
+		ChatReplyEntry custom = ChatReplyEntry.of("hello", "Hi there!");
 		var request = ChatReplyCommandRules.parse("Co-op > Carol: !HELLO", "!", List.of(custom)).orElseThrow();
 		equals(ChatReplyCommandRules.Command.CUSTOM_REPLY, request.command(), "custom command matches case-insensitively");
 		equals("Hi there!", request.response(), "custom command carries only its saved plain-text reply");
 		check(ChatReplyCommandRules.parse("Party > Alice: !hello extra", "!", List.of(custom)).isEmpty(),
 			"custom plain-text commands reject extra tokens");
 		check(ChatReplyCommandRules.parse("Party > Alice: !hello", "!",
-			List.of(new ChatReplyEntry("hello", "!hello"))).isEmpty(),
+			List.of(ChatReplyEntry.of("hello", "!hello"))).isEmpty(),
 			"custom reply starting with the active prefix cannot loop");
-		ChatReplyEntry localAction = new ChatReplyEntry("pt", "", "/party transfer {args}");
+		ChatReplyEntry localAction = ChatReplyEntry.of("pt", "", "/party transfer {args}");
 		equals(ChatReplyEntry.Mode.LOCAL_ACTION, localAction.mode(), "compatibility constructor selects local-action mode");
 		check(localAction.isValid(), "a reserved party alias is usable only as an explicit local action");
 		var parsedLocalAction = ChatReplyCommandRules.parseLocalAction("!pt Bob", "!", List.of(localAction)).orElseThrow();
@@ -549,7 +518,7 @@ public final class ChatReplyCommandChecks {
 			== ChatReplyCommandRules.Command.PARTY_TRANSFER,
 			"received chat keeps built-in behavior and never dispatches a custom local action template");
 		check(ChatReplyCommandRules.parse("Party > Alice: !hello", "!",
-			List.of(new ChatReplyEntry("hello", "", "/op {args}"))).isEmpty(),
+			List.of(ChatReplyEntry.of("hello", "", "/op {args}"))).isEmpty(),
 			"received chat cannot invoke a locally configured action template");
 		check(ChatActionTemplateRules.expand("/party transfer {args}", "Bob; /op Self").isEmpty()
 			&& ChatActionTemplateRules.expand("/party transfer {args}", "Bob\n/op Self").isEmpty()
@@ -559,7 +528,7 @@ public final class ChatReplyCommandChecks {
 		var malformedLocalAction = ChatReplyCommandRules.parseLocalAction("!pt\nBob", "!", List.of(localAction)).orElseThrow();
 		check(ChatActionTemplateRules.expand(localAction.actionTemplate(), malformedLocalAction.arguments()).isEmpty(),
 			"a newline in the locally typed action input is rejected before expansion");
-		check(!new ChatReplyEntry("local", "", "/party transfer {args}\n/op Self").isValid(),
+		check(!ChatReplyEntry.of("local", "", "/party transfer {args}\n/op Self").isValid(),
 			"action templates reject injected line breaks");
 		legacyReplyMigrationPreservesDormantPayloads();
 		check(!ChatActionTemplateRules.isValid("party transfer {args}")
@@ -567,10 +536,10 @@ public final class ChatReplyCommandChecks {
 			&& !ChatActionTemplateRules.isValid("/party transfer {args} {args}"),
 			"action templates require one slash-prefixed command and exactly one {args} placeholder");
 		check(!ChatReplyConfigRules.validReplacement(List.of(custom,
-			new ChatReplyEntry(custom.id(), "other", "duplicate id", null, true))),
+			ChatReplyEntry.of(custom.id(), "other", "duplicate id", null, true))),
 			"flat reply replacements retain unique stable ids");
 		check(ChatReplyConfigRules.validReplacement(List.of(custom,
-			new ChatReplyEntry("other-id", "other", "reply", null, true))),
+			ChatReplyEntry.of("other-id", "other", "reply", null, true))),
 			"editable reply replacements allow distinct commands and ids");
 		String help = ChatReplyCommandRules.helpText("!", ChatChannel.PARTY, List.of(custom));
 		check(help.contains("!hello") && help.contains("!tps"), "dynamic help includes active custom entries and TPS");
@@ -579,13 +548,13 @@ public final class ChatReplyCommandChecks {
 			&& ChatReplyCommandRules.helpText("!", ChatChannel.ALL, List.of(custom)).contains("!hello"),
 			"local All help includes enabled custom commands and the Party-only built-in action");
 		check(!ChatReplyCommandRules.helpText("!", ChatChannel.PARTY,
-			List.of(new ChatReplyEntry("disabled", "hidden", "reply", null, false))).contains("!hidden"),
+			List.of(ChatReplyEntry.of("disabled", "hidden", "reply", null, false))).contains("!hidden"),
 			"disabled custom entries are omitted from help");
 		check(ChatReplyCommandRules.parse("Party > Alice: !disabled", "!",
-			List.of(new ChatReplyEntry("disabled", "disabled", "reply", null, false))).isEmpty(),
+			List.of(ChatReplyEntry.of("disabled", "disabled", "reply", null, false))).isEmpty(),
 			"disabled custom entries do not answer incoming commands");
 		var fullHelp = ChatReplyCommandRules.helpLines("!!!!", ChatChannel.PARTY, java.util.stream.IntStream.range(0, 16)
-			.mapToObj(index -> new ChatReplyEntry("custom" + index, "reply")).toList());
+			.mapToObj(index -> ChatReplyEntry.of("custom" + index, "reply")).toList());
 		check(fullHelp.stream().allMatch(line -> line.length() <= 170)
 			&& fullHelp.stream().anyMatch(line -> line.contains("!!!!custom15")),
 			"help splits safely and retains every enabled custom command at the maximum entry count");
@@ -673,80 +642,6 @@ public final class ChatReplyCommandChecks {
 			"a migrated action template is never entered into incoming auto-replies");
 	}
 
-	private static void productionIncomingParserUsesSavedChannelRules() {
-		ChatChannelRule customRule = new ChatChannelRule("custom-reply-test", "Custom", "Community >", "/say",
-			List.of(), List.of());
-		var request = ChatCommandReplyBackend.parseIncomingRequest("Community > Alice: !hello", "!",
-			List.of(new ChatReplyEntry("hello", "Hi there!")), List.of(customRule)).orElseThrow();
-		check(request.channel().custom(), "the production incoming parser applies saved custom channel rules");
-		equals(customRule.tab(), request.replyChannel(), "incoming custom rules keep their configured reply route");
-		equals("say Hi there!", ChatReplyCommandRules.replyCommand(request.replyChannel(), request.response()),
-			"the production incoming parser preserves the custom outgoing command prefix");
-		check(!PartyCommandsModule.INSTANCE.allowsIncomingReply(request.channel()),
-			"custom incoming requests remain disabled by default after production parsing");
-	}
-
-	private static void parsesCustomChannelReplyRoutes() {
-		ChatReplyEntry customReply = new ChatReplyEntry("hello", "Hi there!");
-		ChatChannelRule textRule = new ChatChannelRule("custom-text", "Custom Text", "Crownfall >", "/say",
-			List.of(), List.of());
-		var textRequest = ChatReplyCommandRules.parse("Crownfall > [MVP+] Dave: !hello", "!",
-			List.of(customReply), List.of(textRule)).orElseThrow();
-		equals("Dave", textRequest.sender(), "custom text routes extract the player name after rank prefixes");
-		equals(textRule.tab(), textRequest.channel(), "custom text route selects its configured tab");
-		equals("say Hi there!", ChatReplyCommandRules.replyCommand(textRequest.replyChannel(), textRequest.response()),
-			"custom text route replies use that rule's outgoing command prefix");
-
-		ChatChannelRule regexRule = new ChatChannelRule("custom-regex", "Custom Regex", "^Dungeon >.*$", "/guildmsg",
-			List.of("Bob"), List.of(), ChatChannelRule.MatchMode.REGEX);
-		var regexRequest = ChatReplyCommandRules.parse("Dungeon > Bob: !hello", "!",
-			List.of(customReply), List.of(regexRule)).orElseThrow();
-		equals(regexRule.tab(), regexRequest.replyChannel(), "custom regex routes select the configured reply tab");
-		equals("guildmsg Hi there!", ChatReplyCommandRules.replyCommand(regexRequest.replyChannel(), regexRequest.response()),
-			"custom regex route replies use its configured prefix");
-		check(ChatReplyCommandRules.parse("Dungeon > Eve: !hello", "!", List.of(customReply), List.of(regexRule)).isEmpty(),
-			"custom route whitelist is respected by command replies");
-
-		ChatChannelRule partyOverride = new ChatChannelRule("party-custom", "Party Custom", "Party >", "/customparty",
-			List.of(), List.of());
-		var partyRequest = ChatReplyCommandRules.parse("Party > Alice: !help", "!", List.of(),
-			List.of(partyOverride)).orElseThrow();
-		equals(ChatChannel.PARTY, partyRequest.channel(), "party remains the source channel for roster and action checks");
-		equals(partyOverride.tab(), partyRequest.replyChannel(), "a matching custom rule can choose the reply route");
-		equals("customparty help", ChatReplyCommandRules.replyCommand(partyRequest.replyChannel(), "help"),
-			"custom rule prefixes override the route only when the rule matches");
-		var ordinaryParty = ChatReplyCommandRules.parse("Party > Alice: !help", "!").orElseThrow();
-		equals("pc help", ChatReplyCommandRules.replyCommand(ordinaryParty.replyChannel(), "help"),
-			"built-in party replies retain the pc prefix when no custom route matches");
-
-		ChatChannelRule nbspPrefixRule = new ChatChannelRule("nbsp-prefix", "NBSP Prefix", "Dungeon >", "\u00a0",
-			List.of(), List.of());
-		var nbspPrefixRequest = ChatReplyCommandRules.parse("Dungeon > Alice: !help", "!", List.of(),
-			List.of(nbspPrefixRule)).orElseThrow();
-		equals(nbspPrefixRule.tab(), nbspPrefixRequest.replyChannel(),
-			"custom route matching retains Java String.isBlank semantics for its command prefix");
-		equals("\u00a0 help", ChatReplyCommandRules.replyCommand(nbspPrefixRequest.replyChannel(), "help"),
-			"reply command routing retains Java String.isBlank semantics for a channel prefix");
-		equals("\u00a0 \u00a0", ChatReplyCommandRules.replyCommand(
-			new ChatChannel("nbsp", "NBSP", "\u00a0", true), "\u00a0"),
-			"reply command routing retains Java String.isBlank semantics for message and prefix");
-
-		ChatChannelRule privateOverride = new ChatChannelRule("private-custom", "Private Custom", "From Dave", "/other",
-			List.of(), List.of());
-		var privateRequest = ChatReplyCommandRules.parse("From Dave: !help", "!", List.of(),
-			List.of(privateOverride)).orElseThrow();
-		equals(ChatChannel.PRIVATE, privateRequest.channel(), "private source remains available for recipient checks");
-		equals(privateOverride.tab(), ChatChannelClassifier.classify("From Dave: !help", List.of(privateOverride)),
-			"custom rules still classify matching private lines into their configured tab");
-		equals(ChatChannel.PRIVATE, privateRequest.replyChannel(),
-			"a matching custom rule cannot override the private reply route");
-		equals("r help", ChatReplyCommandRules.replyCommand(privateRequest.replyChannel(), "help"),
-			"private replies always use /r when a custom rule matches");
-		var ordinaryPrivate = ChatReplyCommandRules.parse("From Dave: !help", "!").orElseThrow();
-		equals("r help", ChatReplyCommandRules.replyCommand(ordinaryPrivate.replyChannel(), "help"),
-			"private replies retain /r when no custom rule matches");
-	}
-
 	private static void incomingChannelDefaultsAndOverrides() {
 		PartyCommandsModule module = PartyCommandsModule.INSTANCE;
 		check(module.chatRepliesEnabled().rawValue(), "Chat Reply Commands master switch remains enabled by default");
@@ -765,30 +660,11 @@ public final class ChatReplyCommandChecks {
 				"other recognized channels are rejected by default: " + request.channel().id());
 		}
 
-		ChatChannelRule customRule = new ChatChannelRule("custom-reply-test", "Custom", "Community >", "/say",
-			List.of(), List.of());
-		var custom = ChatReplyCommandRules.parse("Community > Alice: !help", "!", List.of(), List.of(customRule))
-			.orElseThrow();
-		check(custom.channel().custom(), "user-created channel rules classify requests as custom channels");
-		check(!module.allowsIncomingReply(custom.channel()), "custom-channel replies are disabled by default");
-
-		module.replyCustomEnabled().setValue(true);
-		check(module.allowsIncomingReply(custom.channel()), "custom-channel replies can be enabled explicitly");
-		check(module.allowsIncomingReply(party.channel()), "enabling custom channels does not disable Party requests");
-		module.replyCustomEnabled().setValue(false);
-
 		module.replyGuildEnabled().setValue(true);
 		var guild = ChatReplyCommandRules.parse("Guild > Alice: !help", "!").orElseThrow();
 		check(module.allowsIncomingReply(guild.channel()), "Guild requests can be enabled explicitly");
 		check(module.allowsIncomingReply(party.channel()), "enabling another channel does not disable Party requests");
 		module.replyGuildEnabled().setValue(false);
-
-		ChatChannelRule partyOverride = new ChatChannelRule("custom-party-route", "Party Custom", "Party >", "/customparty",
-			List.of(), List.of());
-		var classifiedParty = ChatReplyCommandRules.parse("Party > Alice: !help", "!", List.of(), List.of(partyOverride))
-			.orElseThrow();
-		check(classifiedParty.replyChannel().custom() && module.allowsIncomingReply(classifiedParty.channel()),
-			"custom outgoing classification preserves Party as the incoming source channel");
 
 		// Mirror ModConfig's current key format: module.configName() + "." + setting.name().
 		var savedToggles = new java.util.LinkedHashMap<String, Boolean>();
@@ -837,7 +713,7 @@ public final class ChatReplyCommandChecks {
 				  "actionTemplate": "/party transfer {args}" }
 			] }
 			""";
-		var gson = geiler.addons.client.dungeon.ClientJsonFile.GSON;
+		var gson = geiler.addons.client.utility.ClientJsonFile.GSON;
 		ChatChannelsLocalStore.Data legacy = gson.fromJson(legacyJson, ChatChannelsLocalStore.Data.class);
 		equals(4, legacy.chatReplyConfigVersion, "production JSON codec reads the saved schema-v4 version");
 		check(legacy.chatReplies.get(0).mode == null && legacy.chatReplies.get(1).mode == null,
@@ -926,15 +802,6 @@ public final class ChatReplyCommandChecks {
 
 	private static void assertLegacyLocalStoreFields(ChatChannelsLocalStore.Data data, String stage) {
 		equals(8, data.chatReplyConfigVersion, stage + " is sanitized to the current reply schema");
-		check(data.rules.size() == 1, stage + " retains its custom channel rule");
-		ChatChannelsLocalStore.RuleData rule = data.rules.get(0);
-		equals("custom-guild", rule.id, stage + " retains the custom channel ID");
-		equals("Guild", rule.name, stage + " retains the custom channel name");
-		equals("Guild >", rule.incomingContains, stage + " trims trailing whitespace from the incoming match text");
-		equals("$", rule.commandPrefix, stage + " retains the custom outgoing prefix");
-		equals("TEXT", rule.matchMode, stage + " retains the channel match mode");
-		equals(List.of("alice"), rule.whitelist, stage + " retains the custom channel allowlist");
-		equals(List.of("mallory"), rule.blacklist, stage + " retains the custom channel blocklist");
 
 		check(data.chatReplies.size() == 2, stage + " retains both configured reply modes");
 		ChatReplyEntry action = data.chatReplies.get(0).toEntry();
@@ -982,302 +849,39 @@ public final class ChatReplyCommandChecks {
 		equals(320, data.chatWindowHeight, stage + " retains the legacy HUD height");
 	}
 
-	private static void retiredTranslationFieldsAreRemovedFromSavedFiles() {
-		Path legacyFile = null;
-		Path currentFile = null;
-		Path trailingRetiredRunFile = null;
+	private static void oversizedAndMalformedStoresStayReadOnly() {
+		Path oversized = null;
+		Path malformed = null;
 		try {
-			legacyFile = Files.createTempFile("geiler-chat-legacy-", ".json");
-			Files.writeString(legacyFile, """
-				{ "chatReplyConfigVersion": 8, "azureKey": "must-not-remain",
-				  "translationEnabled": true, "replyAllowlist": ["Alice"],
-				  "replyAllowlistEnabled": false,
-				  "chatReplies": [{ "command": "hello", "response": "kept reply" }] }
-				""");
-			ChatChannelsLocalStore.SanitizedLoad legacy = ChatChannelsLocalStore.readSanitized(legacyFile);
-			boolean legacyFileExists = Files.exists(legacyFile);
-			String persisted = legacyFileExists ? Files.readString(legacyFile) : "<missing>";
-			check(legacyFileExists, "sanitizer leaves the legacy config at its original path"
-				+ " (warning=" + legacy.warning() + ", persistenceAllowed=" + legacy.persistenceAllowed() + ")");
-			check(legacy.persistenceAllowed(), "valid schema-v8 store stays writable after raw field cleanup"
-				+ " (warning=" + legacy.warning()
-				+ ", needsRewrite=" + legacy.needsRewrite()
-				+ ", loadedReplyCount=" + legacy.data().chatReplies.size()
-				+ ", fileExists=" + legacyFileExists
-				+ ", azureKeyPresent=" + persisted.contains("\"azureKey\"")
-				+ ", translationFieldPresent=" + persisted.contains("\"translationEnabled\"") + ")");
-			check(!legacy.needsRewrite(), "raw cleanup does not trigger whole-file serialization for a current schema");
-			check(!persisted.contains("azureKey") && !persisted.contains("translationEnabled"),
-				"retired credentials and translation options are removed from the local file");
-			check(persisted.contains("\"replyAllowlist\": [\"Alice\"]")
-				&& persisted.contains("\"response\": \"kept reply\""),
-				"raw cleanup preserves unrelated JSON bytes for replies and sender settings");
-			ChatChannelsLocalStore.Data reloaded = geiler.addons.client.dungeon.ClientJsonFile.GSON
-				.fromJson(persisted, ChatChannelsLocalStore.Data.class);
-			equals("kept reply", reloaded.chatReplies.get(0).response,
-				"rewriting a schema-v8 file preserves its saved replies");
-			equals(List.of("Alice"), reloaded.replyAllowlist,
-				"rewriting preserves non-translation sender settings");
-			equals(Boolean.FALSE, reloaded.replyAllowlistEnabled,
-				"rewriting preserves explicit sender filter state");
-
-			currentFile = Files.createTempFile("geiler-chat-current-", ".json");
-			Files.writeString(currentFile, """
-				{ "chatReplyConfigVersion": 8, "replyAllowlist": ["Bob"],
-				  "chatReplies": [{ "command": "status", "response": "still here" }] }
-				""");
-			ChatChannelsLocalStore.SanitizedLoad current = ChatChannelsLocalStore.readSanitized(currentFile);
-			check(!current.needsRewrite(), "schema-v8 files without retired fields need no migration rewrite");
-
-			trailingRetiredRunFile = Files.createTempFile("geiler-chat-retired-run-", ".json");
-			Files.writeString(trailingRetiredRunFile,
-				"{ \"keep\": 1, \"azureKey\": \"old\", \"translationEnabled\": true }");
-			ChatChannelsLocalStore.SanitizedLoad trailingRun =
-				ChatChannelsLocalStore.readSanitized(trailingRetiredRunFile);
-			String trailingRunRemainder = Files.readString(trailingRetiredRunFile);
-			check(trailingRun.persistenceAllowed() && !trailingRunRemainder.contains("azureKey")
-				&& !trailingRunRemainder.contains("translationEnabled"),
-				"a trailing run of retired properties is removed");
-			check(geiler.addons.client.dungeon.ClientJsonFile.GSON
-				.fromJson(trailingRunRemainder, com.google.gson.JsonObject.class).has("keep"),
-				"removing a trailing retired-property run preserves valid JSON and the preceding property");
-		} catch (Exception failure) {
-			throw new AssertionError("retired translation fields are sanitized on disk", failure);
-		} finally {
-			try { if (legacyFile != null) Files.deleteIfExists(legacyFile); }
-			catch (Exception ignored) { }
-			try { if (currentFile != null) Files.deleteIfExists(currentFile); }
-			catch (Exception ignored) { }
-			try { if (trailingRetiredRunFile != null) Files.deleteIfExists(trailingRetiredRunFile); }
-			catch (Exception ignored) { }
-		}
-	}
-
-	private static void failedNonAtomicReplacementRestoresOriginal() {
-		Path file = null;
-		try {
-			file = Files.createTempFile("geiler-chat-replace-failure-", ".json");
-			String original = "{ \"chatReplyConfigVersion\": 8, \"azureKey\": \"retired\", "
-				+ "\"chatReplies\": [{ \"command\": \"hello\", \"response\": \"kept\" }] }";
-			Files.writeString(file, original);
-			Path target = file;
-			boolean[] recoveryCopyContainedOriginal = { false };
-			RetiredChatConfigRedactor.Result result = RetiredChatConfigRedactor.redact(file,
-				(source, destination, atomic) -> {
-					if (atomic) throw new IOException("simulated atomic replacement failure");
-					try (var siblings = Files.list(destination.toAbsolutePath().getParent())) {
-						recoveryCopyContainedOriginal[0] = siblings
-							.filter(candidate -> candidate.getFileName().toString().startsWith(
-								target.getFileName().toString() + ".recovery-"))
-							.anyMatch(candidate -> {
-								try { return Files.readString(candidate).equals(original); }
-								catch (IOException ignored) { return false; }
-							});
-					}
-					// Model the Windows provider deleting the existing destination before its move fails.
-					Files.deleteIfExists(destination);
-					throw new IOException("simulated fallback failure after destination deletion");
-				});
-			check(recoveryCopyContainedOriginal[0],
-				"fallback creates a complete same-directory recovery copy before replacing the original");
-			check(result.status() == RetiredChatConfigRedactor.Status.IO_ERROR && !result.cleaned(),
-				"failed replacement remains protected instead of being reported as a successful cleanup");
-			check(result.reason().contains("the original was restored"),
-				"failure diagnostic confirms the original was restored");
-			check(Files.isRegularFile(file), "failed replacement restores the original config path");
-			equals(original, Files.readString(file), "failed replacement restores every original config byte");
-			try (var siblings = Files.list(file.toAbsolutePath().getParent())) {
-				check(siblings.noneMatch(candidate -> candidate.getFileName().toString().startsWith(
-					target.getFileName().toString() + ".recovery-")),
-					"recovery copy is removed after the original has been restored");
-			}
-		} catch (Exception failure) {
-			throw new AssertionError("failed chat-config replacement restores its original", failure);
-		} finally {
-			try { if (file != null) Files.deleteIfExists(file); } catch (Exception ignored) { }
-		}
-	}
-
-	private static void redactorPreservesUnicodeAcrossBufferBoundaries() {
-		Path file = null;
-		try {
-			file = Files.createTempFile("geiler-chat-redactor-window-", ".json");
-			String retainedUnicode = "🍄".repeat(2_050);
-			String original = "{\"keep\":\"" + retainedUnicode
-				+ "\",\"azure\\u004bey\":\"retired\",\"nested\":{\"TranslationCache\":true,\"keep\":7},\"after\":\"ok\"}";
-			Files.writeString(file, original);
-			RetiredChatConfigRedactor.Result result = RetiredChatConfigRedactor.redact(file);
-			String persisted = Files.readString(file);
-			check(result.status() == RetiredChatConfigRedactor.Status.REDACTED
-				&& result.sourceJsonValid() && result.removedMembers() == 2,
-				"the Kotlin scanner finds escaped and nested retired keys across its byte window boundary");
-			check(!persisted.contains("azure") && !persisted.contains("TranslationCache")
-				&& persisted.contains(retainedUnicode) && persisted.contains("\"keep\":7")
-				&& persisted.contains("\"after\":\"ok\""),
-				"byte-preserving cleanup keeps UTF-8 data and unrelated nested members intact");
-			var parsed = geiler.addons.client.dungeon.ClientJsonFile.GSON
-				.fromJson(persisted, com.google.gson.JsonObject.class);
-			check(parsed.getAsJsonObject("nested").get("keep").getAsInt() == 7,
-				"the byte-window cleanup leaves valid JSON after removing adjacent retired properties");
-		} catch (Exception failure) {
-			throw new AssertionError("retired chat configuration keys are located across byte windows", failure);
-		} finally {
-			try { if (file != null) Files.deleteIfExists(file); } catch (Exception ignored) { }
-		}
-	}
-
-	private static void redactorDepthAndTokenLimitsRemainBounded() {
-		Path file = null;
-		try {
-			file = Files.createTempFile("geiler-chat-redactor-depth-", ".json");
-			Files.writeString(file, "[".repeat(RetiredChatConfigRedactor.MAX_DEPTH) + "0"
-				+ "]".repeat(RetiredChatConfigRedactor.MAX_DEPTH));
-			RetiredChatConfigRedactor.ScanResult maximumDepth = scan(file);
-			check(maximumDepth.unsafeReason() == null && maximumDepth.sourceJsonValid(),
-				"the maximum supported JSON nesting remains valid");
-
-			Files.writeString(file, "[".repeat(RetiredChatConfigRedactor.MAX_DEPTH + 1) + "0"
-				+ "]".repeat(RetiredChatConfigRedactor.MAX_DEPTH + 1));
-			RetiredChatConfigRedactor.ScanResult excessiveDepth = scan(file);
-			check(excessiveDepth.unsafeReason() != null && excessiveDepth.unsafeReason().contains("64-level")
-				&& excessiveDepth.removed().isEmpty(),
-				"input beyond the nesting limit is rejected before any redaction range is returned");
-
-			StringBuilder tokenHeavy = new StringBuilder("[");
-			for (int index = 0; index < 100_000; index++) {
-				if (index > 0) tokenHeavy.append(',');
-				tokenHeavy.append('0');
-			}
-			tokenHeavy.append(']');
-			Files.writeString(file, tokenHeavy);
-			RetiredChatConfigRedactor.ScanResult excessiveTokens = scan(file);
-			check(excessiveTokens.unsafeReason() != null
-				&& excessiveTokens.unsafeReason().contains("200,000-token")
-				&& excessiveTokens.removed().isEmpty(),
-				"input beyond the token limit is rejected without producing partial redaction ranges");
-		} catch (Exception failure) {
-			throw new AssertionError("retired chat configuration scanner limits remain enforced", failure);
-		} finally {
-			try { if (file != null) Files.deleteIfExists(file); } catch (Exception ignored) { }
-		}
-	}
-
-	private static RetiredChatConfigRedactor.ScanResult scan(Path file) throws IOException {
-		try (FileChannel input = FileChannel.open(file, StandardOpenOption.READ)) {
-			return RetiredChatConfigRedactor.scan(input, Files.size(file));
-		}
-	}
-
-	private static void oversizedStoreRedactsFieldsWithoutOverwritingReplies() {
-		Path file = null;
-		try {
-			file = Files.createTempFile("geiler-chat-oversized-", ".json");
+			oversized = Files.createTempFile("geiler-chat-oversized-", ".json");
 			String response = "reply-data-".repeat(100_000);
-			String original = "{\"chatReplyConfigVersion\":8,\"azureKey\":\"retired-secret\","
-				+ "\"chatReplies\":[{\"command\":\"large\",\"response\":\"" + response + "\"}]}";
-			Files.writeString(file, original);
-			check(Files.size(file) > geiler.addons.client.dungeon.ClientJsonFile.MAX_FILE_BYTES,
+			String original = "{\"chatReplyConfigVersion\":8,\"chatReplies\":[{\"command\":\"large\",\"response\":\""
+				+ response + "\"}]}";
+			Files.writeString(oversized, original);
+			check(Files.size(oversized) > geiler.addons.client.utility.ClientJsonFile.MAX_FILE_BYTES,
 				"fixture exceeds the strict 1 MiB runtime read cap");
-			ChatChannelsLocalStore.SanitizedLoad loaded = ChatChannelsLocalStore.readSanitized(file);
+			ChatChannelsLocalStore.SanitizedLoad loaded = ChatChannelsLocalStore.readSanitized(oversized);
 			check(!loaded.persistenceAllowed(), "oversized runtime store is read-only to prevent default-data overwrite");
 			check(loaded.warning() != null && loaded.warning().contains("1 MiB"),
 				"oversized store surfaces an actionable local warning");
-			check(!loaded.warning().contains("retired-secret"), "warnings never include the retired secret value");
-			check(!ChatChannelsLocalStore.writeSanitized(file, loaded).get(),
+			check(!ChatChannelsLocalStore.writeSanitized(oversized, loaded).get(),
 				"explicit sanitized writes are blocked for an unreadable oversized store");
-			String persisted = Files.readString(file);
-			check(!persisted.contains("azureKey") && !persisted.contains("retired-secret"),
-				"bounded cleanup removes the retired property from an oversized store");
-			check(persisted.contains("\"chatReplies\":[{\"command\":\"large\",\"response\":\"")
-				&& persisted.contains(response), "oversized cleanup preserves unrelated reply bytes");
-		} catch (Exception failure) {
-			throw new AssertionError("oversized local chat store is cleaned without data loss", failure);
-		} finally {
-			try { if (file != null) Files.deleteIfExists(file); } catch (Exception ignored) { }
-		}
-	}
+			check(Files.readString(oversized).equals(original), "oversized store remains byte-for-byte unchanged");
 
-	private static void malformedStoreRedactsOnlyWhenTheValueBoundaryIsKnown() {
-		Path safe = null;
-		Path unsafe = null;
-		Path ambiguousScalar = null;
-		Path missingComma = null;
-		try {
-			safe = Files.createTempFile("geiler-chat-malformed-safe-", ".json");
-			String safeMalformed = "{\"azureKey\":\"retired-secret\",\"chatReplies\":[{\"command\":\"keep\","
-				+ "\"response\":\"still here\"}]"; // Missing the root closing brace.
-			Files.writeString(safe, safeMalformed);
-			ChatChannelsLocalStore.SanitizedLoad cleaned = ChatChannelsLocalStore.readSanitized(safe);
-			check(!cleaned.persistenceAllowed(), "malformed store cannot be rewritten from empty defaults");
-			String safeRemainder = Files.readString(safe);
-			check(!safeRemainder.contains("azureKey") && !safeRemainder.contains("retired-secret"),
-				"a malformed suffix does not prevent removing a fully bounded retired property");
-			check(safeRemainder.contains("\"chatReplies\":[{\"command\":\"keep\",\"response\":\"still here\"}]"),
-				"malformed cleanup preserves unrelated reply bytes");
-			check(!ChatChannelsLocalStore.writeSanitized(safe, cleaned).get(),
+			malformed = Files.createTempFile("geiler-chat-malformed-", ".json");
+			String broken = "{\"chatReplies\":[{\"command\":\"keep\",\"response\":\"still here\"}]";
+			Files.writeString(malformed, broken);
+			ChatChannelsLocalStore.SanitizedLoad brokenLoad = ChatChannelsLocalStore.readSanitized(malformed);
+			check(!brokenLoad.persistenceAllowed(), "malformed store cannot be rewritten from empty defaults");
+			check(brokenLoad.warning() != null, "malformed store surfaces an actionable local warning");
+			check(!ChatChannelsLocalStore.writeSanitized(malformed, brokenLoad).get(),
 				"malformed data cannot be replaced with a default store");
-
-			unsafe = Files.createTempFile("geiler-chat-malformed-unsafe-", ".json");
-			String unsafeMalformed = "{\"azureKey\":\"unterminated-retired-secret";
-			Files.writeString(unsafe, unsafeMalformed);
-			ChatChannelsLocalStore.SanitizedLoad preserved = ChatChannelsLocalStore.readSanitized(unsafe);
-			check(!preserved.persistenceAllowed(), "unsafe value boundary makes store read-only");
-			check(Files.readString(unsafe).equals(unsafeMalformed), "ambiguous malformed input stays byte-for-byte unchanged");
-			check(preserved.warning() != null && !preserved.warning().contains("unterminated-retired-secret"),
-				"unsafe cleanup failure is visible without logging the secret");
-
-			ambiguousScalar = Files.createTempFile("geiler-chat-malformed-scalar-", ".json");
-			String invalidScalar = "{\"azureKey\":retired-secret,\"chatReplies\":[]}";
-			Files.writeString(ambiguousScalar, invalidScalar);
-			ChatChannelsLocalStore.SanitizedLoad ambiguous = ChatChannelsLocalStore.readSanitized(ambiguousScalar);
-			check(!ambiguous.persistenceAllowed(), "invalid retired scalar boundary makes store read-only");
-			check(Files.readString(ambiguousScalar).equals(invalidScalar),
-				"invalid scalar input remains byte-for-byte unchanged when its value boundary is ambiguous");
-
-			missingComma = Files.createTempFile("geiler-chat-malformed-comma-", ".json");
-			String invalidSeparator = "{\"chatReplies\":[] \"azureKey\":\"retired-secret\"}";
-			Files.writeString(missingComma, invalidSeparator);
-			ChatChannelsLocalStore.SanitizedLoad scrubbedMalformed = ChatChannelsLocalStore.readSanitized(missingComma);
-			String scrubbedMalformedBytes = Files.readString(missingComma);
-			check(!scrubbedMalformed.persistenceAllowed(), "scrubbing does not make malformed original JSON writable");
-			check(!scrubbedMalformedBytes.contains("azureKey") && !scrubbedMalformedBytes.contains("retired-secret"),
-				"a bounded retired field can be removed from malformed input");
-			check(scrubbedMalformedBytes.contains("\"chatReplies\":[]")
-				&& !ChatChannelsLocalStore.writeSanitized(missingComma, scrubbedMalformed).get(),
-				"malformed cleanup preserves the unrelated reply property and blocks replacement writes");
-			check(scrubbedMalformed.warning() != null && !scrubbedMalformed.warning().contains("retired-secret"),
-				"malformed-source warnings do not include retired secret values");
+			check(Files.readString(malformed).equals(broken), "malformed store remains byte-for-byte unchanged");
 		} catch (Exception failure) {
-			throw new AssertionError("malformed local chat store cleanup is fail-closed", failure);
+			throw new AssertionError("oversized and malformed local chat stores stay protected", failure);
 		} finally {
-			try { if (safe != null) Files.deleteIfExists(safe); } catch (Exception ignored) { }
-			try { if (unsafe != null) Files.deleteIfExists(unsafe); } catch (Exception ignored) { }
-			try { if (ambiguousScalar != null) Files.deleteIfExists(ambiguousScalar); } catch (Exception ignored) { }
-			try { if (missingComma != null) Files.deleteIfExists(missingComma); } catch (Exception ignored) { }
-		}
-	}
-
-	private static void cleanupLimitPreservesOriginalAndBlocksWrites() {
-		Path file = null;
-		try {
-			file = Files.createTempFile("geiler-chat-cleanup-limit-", ".json");
-			String prefix = "{\"azureKey\":\"retired-secret\"}";
-			Files.writeString(file, prefix);
-			try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE)) {
-				channel.position(RetiredChatConfigRedactor.MAX_INPUT_BYTES);
-				channel.write(ByteBuffer.wrap(new byte[] { '\n' }));
-			}
-			ChatChannelsLocalStore.SanitizedLoad loaded = ChatChannelsLocalStore.readSanitized(file);
-			check(!loaded.persistenceAllowed(), "over-cap file enters protected read-only mode");
-			check(loaded.warning() != null && loaded.warning().contains("16 MiB"),
-				"cleanup cap failure explains the required manual action");
-			check(Files.size(file) == RetiredChatConfigRedactor.MAX_INPUT_BYTES + 1,
-				"over-cap file is not truncated or replaced");
-			check(Files.readString(file).startsWith(prefix), "over-cap source remains intact for manual recovery");
-		} catch (Exception failure) {
-			throw new AssertionError("over-cap chat store cleanup preserves the original", failure);
-		} finally {
-			try { if (file != null) Files.deleteIfExists(file); } catch (Exception ignored) { }
+			try { if (oversized != null) Files.deleteIfExists(oversized); } catch (Exception ignored) { }
+			try { if (malformed != null) Files.deleteIfExists(malformed); } catch (Exception ignored) { }
 		}
 	}
 
@@ -1294,7 +898,7 @@ public final class ChatReplyCommandChecks {
 	}
 
 	private static void senderFilterTogglesMigrateAndPersist() {
-		var gson = geiler.addons.client.dungeon.ClientJsonFile.GSON;
+		var gson = geiler.addons.client.utility.ClientJsonFile.GSON;
 		ChatChannelsLocalStore.Data legacy = gson.fromJson("""
 			{ "chatReplyConfigVersion": 5, "replyAllowlist": ["Alice"], "replyBlocklist": ["Eve"] }
 			""", ChatChannelsLocalStore.Data.class);
@@ -1334,7 +938,6 @@ public final class ChatReplyCommandChecks {
 			&& ChatReplyConfigRules.validUsernameList(null)
 			&& !ChatReplyConfigRules.resolveLegacyFilterEnabled(null, null)
 			&& !ChatReplyConfigRules.senderAllowed(null, false, null, false, null)
-			&& !ChatReplyConfigRules.remoteActionAllowed(null, false, null, false, null)
 			&& !ChatReplyConfigRules.incomingChannelAllowed(null, false, false, false, false, false),
 			"reply configuration preserves null input and fallback behavior for Java callers");
 		equals("hello_2", ChatReplyConfigRules.normalizeCommand(" Hello_2 "), "command names are normalized");
@@ -1347,10 +950,10 @@ public final class ChatReplyCommandChecks {
 		check(!ChatReplyConfigRules.validResponse("x".repeat(ChatReplyConfigRules.MAX_RESPONSE_LENGTH + 1)),
 			"overlong replies are rejected");
 		List<ChatReplyEntry> entries = java.util.stream.IntStream.range(0, ChatReplyConfigRules.MAX_ENTRIES)
-			.mapToObj(index -> new ChatReplyEntry("custom" + index, "reply")).toList();
-		check(!ChatReplyConfigRules.canAddEntry(entries, new ChatReplyEntry("extra", "reply")),
+			.mapToObj(index -> ChatReplyEntry.of("custom" + index, "reply")).toList();
+		check(!ChatReplyConfigRules.canAddEntry(entries, ChatReplyEntry.of("extra", "reply")),
 			"reply count is capped at 16 entries");
-		check(!ChatReplyConfigRules.canAddEntry(entries, new ChatReplyEntry("custom0", "new reply")),
+		check(!ChatReplyConfigRules.canAddEntry(entries, ChatReplyEntry.of("custom0", "new reply")),
 			"reply names cannot be duplicated");
 		equals(32, ChatReplyConfigRules.normalizeUsernames(java.util.stream.IntStream.range(0, 40)
 			.mapToObj(i -> "Player" + i).toList()).size(), "sender filters are bounded to 32 names");
@@ -1392,7 +995,7 @@ public final class ChatReplyCommandChecks {
 	}
 
 	private static void validatesTransferAgainstFreshLeaderRoster() {
-		PartySnapshot party = new PartySnapshot(List.of(
+		PartySnapshot party = PartySnapshot.of(List.of(
 			new PartyMember("Self", null, DungeonClass.ARCHER),
 			new PartyMember("Alice", null, DungeonClass.MAGE),
 			new PartyMember("Bob", null, DungeonClass.TANK)), "Self", true, 12L);
@@ -1419,19 +1022,10 @@ public final class ChatReplyCommandChecks {
 		check(ChatReplyCommandRules.partyTransferCommand(selfTransfer, party, true, "Self").isEmpty(),
 			"local player cannot be the requested transfer target");
 		// !pt is an open preset (still off by default via its module toggle): any party member may use it.
-		check(ChatReplyCommandRules.remotePartyTransferAllowed(request, false, List.of(), false, List.of())
-			&& ChatReplyCommandRules.remotePartyTransferAllowed(request, true, List.of(), false, List.of()),
-			"an enabled !pt preset does not need an allowlist entry");
-		check(!ChatReplyCommandRules.remotePartyTransferAllowed(request, false, List.of(), true, List.of("Alice")),
-			"a blocklist still vetoes a remote transfer");
-		check(ChatReplyCommandRules.remotePartyTransferAllowed(requesterTarget, true, List.of("Alice"), false, List.of()),
-			"targetless requester transfer is accepted for an allowed sender");
-		check(!ChatReplyCommandRules.remotePartyTransferAllowed(request, true, List.of("Alice"), true, List.of("alice")),
-			"blocklist overrides an explicit allowlist entry for remote transfer");
 	}
 
 	private static void validatesPartyActionsAgainstFreshLeaderRoster() {
-		PartySnapshot party = new PartySnapshot(List.of(
+		PartySnapshot party = PartySnapshot.of(List.of(
 			new PartyMember("Self", null, DungeonClass.ARCHER),
 			new PartyMember("Alice", null, DungeonClass.MAGE),
 			new PartyMember("Alina", null, DungeonClass.TANK),
@@ -1488,15 +1082,15 @@ public final class ChatReplyCommandChecks {
 		check(ChatReplyCommandRules.partyActionCommand(queue, party, true, "Self").equals(Optional.of("joininstance MASTER_CATACOMBS_FLOOR_SEVEN")),
 			"dungeon queue actions send the same joininstance command as the built-in aliases after leader validation");
 		check(ChatReplyCommandRules.partyActionCommand(
-			new ChatReplyCommandRules.Request(ChatChannel.PARTY, "Alice",
+			ChatReplyCommandRules.Request.of(ChatChannel.PARTY, "Alice",
 				ChatReplyCommandRules.Command.PARTY_QUEUE_INSTANCE, "bogus", null), party, true, "Self").isEmpty(),
 			"queue action execution validates its command code independently of chat parsing");
 	}
 
 	/** The incoming party path trusts the `Party >` prefix: no fresh roster or membership is required, but leader-only actions need the local player to be the known leader. */
 	private static void incomingPartyActionsTrustThePartyPrefix() {
-		PartySnapshot none = new PartySnapshot(List.of(), null, false, 0L);
-		PartySnapshot selfLeads = new PartySnapshot(List.of(new PartyMember("Self", null, DungeonClass.ARCHER)), "Self", true, 5L);
+		PartySnapshot none = PartySnapshot.of(List.of(), null, false, 0L);
+		PartySnapshot selfLeads = PartySnapshot.of(List.of(new PartyMember("Self", null, DungeonClass.ARCHER)), "Self", true, 5L);
 		var warp = ChatReplyCommandRules.parse("Party > Alice: !warp", "!").orElseThrow();
 		check(ChatReplyCommandRules.incomingPartyActionCommand(warp, selfLeads, "Self").equals(Optional.of("party warp")),
 			"warp runs without a fresh roster when the local player is the known leader");
@@ -1527,7 +1121,7 @@ public final class ChatReplyCommandChecks {
 		var transfer = ChatReplyCommandRules.parse("Party > Alice: !pt", "!").orElseThrow();
 		check(ChatReplyCommandRules.incomingPartyActionCommand(transfer, selfLeads, "Self").equals(Optional.of("party transfer Alice")),
 			"a targetless transfer hands the party to the sender");
-		PartySnapshot otherLeader = new PartySnapshot(List.of(
+		PartySnapshot otherLeader = PartySnapshot.of(List.of(
 			new PartyMember("Self", null, DungeonClass.ARCHER),
 			new PartyMember("Alice", null, DungeonClass.MAGE)), "Alice", true, 5L);
 		check(ChatReplyCommandRules.incomingPartyActionCommand(warp, otherLeader, "Self").isEmpty(),
@@ -1535,7 +1129,7 @@ public final class ChatReplyCommandChecks {
 		var boop = ChatReplyCommandRules.parse("Party > Alice: !boop Bob", "!").orElseThrow();
 		check(ChatReplyCommandRules.incomingPartyActionCommand(boop, otherLeader, "Self").equals(Optional.of("boop Bob")),
 			"boop needs no leader");
-		PartySnapshot selfLeader = new PartySnapshot(List.of(
+		PartySnapshot selfLeader = PartySnapshot.of(List.of(
 			new PartyMember("Self", null, DungeonClass.ARCHER),
 			new PartyMember("Alice", null, DungeonClass.MAGE),
 			new PartyMember("Bob", null, DungeonClass.BERSERK),

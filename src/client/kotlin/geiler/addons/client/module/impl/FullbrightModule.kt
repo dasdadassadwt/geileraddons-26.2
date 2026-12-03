@@ -10,7 +10,7 @@ class FullbrightModule private constructor() : Module(
     Category.VISUAL,
     false,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 160)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 160)
     private var appliedFrames = 0L
     private var refreshPending = false
 

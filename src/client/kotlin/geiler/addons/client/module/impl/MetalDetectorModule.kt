@@ -12,6 +12,7 @@ import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.utility.ClientThread
 import geiler.addons.client.utility.SkyblockItems
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
@@ -39,7 +40,7 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
     private val showTimeTaken = settings.showTimeTaken
     private val pling = settings.pling
 
-    private val diagnostics = ModuleDiagnostics(Category.MINING, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.MINING, 8, 100L, 400)
     private val offsets: List<MetalDetectorRules.Pos> by lazy { loadOffsets() }
     private var base: MetalDetectorRules.Pos? = null
     private var predicted: List<MetalDetectorRules.Pos> = emptyList()
@@ -47,7 +48,9 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
     private var lastSearchNanos = Long.MIN_VALUE / 2
     private var lastPlayerKey = ""
     private var playedPling = false
-    private var lastFoundNanos = Long.MIN_VALUE / 2
+    /** Halved so `now - lastFoundNanos` cannot overflow; compared by identity, never by sign (nanoTime can be negative). */
+    private val NEVER_FOUND = Long.MIN_VALUE / 2
+    private var lastFoundNanos = NEVER_FOUND
     private var lastNotice = ""
     private var inDivan = false
     private var divanTick = Long.MIN_VALUE
@@ -80,7 +83,7 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
         lastSearchNanos = Long.MIN_VALUE / 2
         lastPlayerKey = ""
         playedPling = false
-        lastFoundNanos = Long.MIN_VALUE / 2
+        lastFoundNanos = NEVER_FOUND
         lastNotice = ""
         divanTick = Long.MIN_VALUE
     }
@@ -89,10 +92,7 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
     fun onMessage(plain: String, overlay: Boolean) {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { onMessage(plain, overlay) }
-            return
-        }
+        if (!ClientThread.here { onMessage(plain, overlay) }) return
         if (!inMinesOfDivan(mc)) return
         if (overlay) onActionBar(mc, plain) else onChat(mc, plain)
     }
@@ -136,8 +136,8 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
         predicted = emptyList()
         val now = System.nanoTime()
         val taken = now - lastFoundNanos
-        diagnostics.event("TREASURE_FOUND tookSeconds=${if (lastFoundNanos < 0) -1 else taken / 1_000_000_000L}")
-        if (showTimeTaken.value() && lastFoundNanos > 0) {
+        diagnostics.event("TREASURE_FOUND tookSeconds=${if (lastFoundNanos == NEVER_FOUND) -1 else taken / 1_000_000_000L}")
+        if (showTimeTaken.value() && lastFoundNanos != NEVER_FOUND) {
             notice(mc, "You found the treasure in ${taken / 1_000_000_000L} seconds.", force = true)
         }
         lastFoundNanos = now
@@ -152,16 +152,20 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         diagnostics.advance()
         tick++
         val levelId = System.identityHashCode(mc.level)
         if (levelId != lastLevelId) {
             lastLevelId = levelId
             resetState()
+        }
+        val wasDivan = inDivan
+        if (!inMinesOfDivan(mc)) {
+            if (wasDivan || predicted.isNotEmpty() || base != null) resetState()
+            diagnostics.statusOnChange {
+                "divan=$inDivan base=${base ?: "none"} predicted=${predicted.size} readings=$readings ignore=${ignore ?: "none"}"
+            }
+            return
         }
         val player = mc.player
         if (player != null && predicted.size == 1) {

@@ -20,17 +20,13 @@ object MinibossProfileMatchPolicy {
     }
 
     /** A short-lived snapshot made from the current client and verified party roster. */
-    class IdentitySnapshot(
-        localPlayerId: UUID?,
-        localPlayerName: String?,
-        partyPlayerIds: Set<UUID>?,
-        partyPlayerNames: Set<String>?,
+    @ConsistentCopyVisibility
+    data class IdentitySnapshot private constructor(
+        private val localId: UUID?,
+        private val normalizedLocalPlayerName: String,
+        private val normalizedPartyPlayerIds: Set<UUID>,
+        private val normalizedPartyPlayerNames: Set<String>,
     ) {
-        private val localId = localPlayerId
-        private val normalizedLocalPlayerName = normalize(localPlayerName)
-        private val normalizedPartyPlayerIds = copyIds(partyPlayerIds)
-        private val normalizedPartyPlayerNames = copyNames(partyPlayerNames)
-
         fun localPlayerId(): UUID? = localId
         fun localPlayerName(): String = normalizedLocalPlayerName
         fun partyPlayerIds(): Set<UUID> = normalizedPartyPlayerIds
@@ -43,20 +39,20 @@ object MinibossProfileMatchPolicy {
                     && (normalizedName == normalizedLocalPlayerName || normalizedPartyPlayerNames.contains(normalizedName)))
         }
 
-        override fun equals(other: Any?): Boolean = other is IdentitySnapshot
-            && localId == other.localId && normalizedLocalPlayerName == other.normalizedLocalPlayerName
-            && normalizedPartyPlayerIds == other.normalizedPartyPlayerIds
-            && normalizedPartyPlayerNames == other.normalizedPartyPlayerNames
-
-        override fun hashCode(): Int = java.util.Objects.hash(
-            localId, normalizedLocalPlayerName, normalizedPartyPlayerIds, normalizedPartyPlayerNames,
-        )
-
-        override fun toString(): String = "IdentitySnapshot[localPlayerId=$localId, " +
-            "localPlayerName=$normalizedLocalPlayerName, partyPlayerIds=$normalizedPartyPlayerIds, " +
-            "partyPlayerNames=$normalizedPartyPlayerNames]"
-
         companion object {
+            @JvmStatic
+            fun of(
+                localPlayerId: UUID?,
+                localPlayerName: String?,
+                partyPlayerIds: Set<UUID>?,
+                partyPlayerNames: Set<String>?,
+            ): IdentitySnapshot = IdentitySnapshot(
+                localPlayerId,
+                normalize(localPlayerName),
+                copyIds(partyPlayerIds),
+                copyNames(partyPlayerNames),
+            )
+
             @JvmStatic
             fun empty(): IdentitySnapshot = IdentitySnapshot(null, "", emptySet(), emptySet())
         }

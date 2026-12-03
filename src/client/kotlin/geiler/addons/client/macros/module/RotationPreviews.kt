@@ -9,6 +9,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
 import net.minecraft.util.Mth
 import net.minecraft.util.Util
+import org.lwjgl.glfw.GLFW
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -138,11 +139,17 @@ class DistanceGraphPreview(
         val points = points()
         var index = pointAt(localX.toDouble(), localY.toDouble(), 0, 0, width, height)
         if (button == 1) {
-            if (index >= 0 && points.size > 2) points.removeAt(index)
-            return true
+            if (index >= 0 && points.size > 2) {
+                points.removeAt(index)
+                return true
+            }
+            return false
         }
         if (index < 0 && doubleClick) {
-            val point = doubleArrayOf(distanceAt(localX.toDouble(), 0, width), factorAt(localY.toDouble(), 0, height))
+            val d = Math.round(distanceAt(localX.toDouble(), 0, width) * 10.0) / 10.0
+            val f = Math.round(factorAt(localY.toDouble(), 0, height) * 100.0) / 100.0
+            if (points.any { Math.abs(it[0] - d) < MIN_GAP }) return false
+            val point = doubleArrayOf(d, f)
             points.add(point)
             points.sortWith { a, b -> a[0].compareTo(b[0]) }
             index = points.indexOf(point)
@@ -208,6 +215,10 @@ class HoldSwitchPreview(
     override fun drawPreview(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, width: Int, height: Int): Boolean {
         val enabled = on()
         var progress = 0.0f
+        // The release can be lost (screen closed or another module opened while held): no held button, no hold.
+        if (pressedAt != 0L && GLFW.glfwGetMouseButton(Minecraft.getInstance().window.handle(), GLFW.GLFW_MOUSE_BUTTON_LEFT) != GLFW.GLFW_PRESS) {
+            pressedAt = 0L
+        }
         if (pressedAt != 0L && !enabled) {
             progress = min(1.0f, (Util.getMillis() - pressedAt) / HOLD_MILLIS.toFloat())
             if (progress >= 1.0f) {

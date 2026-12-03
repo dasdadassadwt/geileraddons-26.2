@@ -6,9 +6,9 @@ import geiler.addons.client.hud.HudElement
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.utility.CountdownTimerState
+import geiler.addons.client.utility.DurationText
 import geiler.addons.client.utility.SharedTimerStore
 import geiler.addons.client.utility.TimerCompletionPresentation
-import geiler.addons.client.utility.TimerDurationParser
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -211,7 +211,7 @@ class UtilityTimerModule private constructor() : HudElement {
             timer.isComplete() -> "complete"
             else -> "paused"
         }
-        return "Timer ${TimerDurationParser.formatSeconds(timer.remainingSeconds(now))} ($state)"
+        return "Timer ${DurationText.words(timer.remainingSeconds(now))} ($state)"
     }
 
     private fun syncDiagnosticOwnership() {

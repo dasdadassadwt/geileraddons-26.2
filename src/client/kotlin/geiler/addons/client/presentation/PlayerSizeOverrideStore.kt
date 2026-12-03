@@ -6,8 +6,8 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import geiler.addons.GeilerAddons
 import geiler.addons.client.chat.ChatStringSemantics
-import geiler.addons.client.dungeon.ClientJsonFile
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ClientJsonFile
+import geiler.addons.client.utility.ModPaths
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -135,14 +135,23 @@ class PlayerSizeOverrideStore private constructor(private val storagePath: Path?
                 }
             }
             entries = java.util.Map.copyOf(loadedEntries)
+            loadFailed = false
+            ClientJsonFile.clearLoadFailed(file)
         } catch (error: IOException) {
+            loadFailed = true
+            ClientJsonFile.markLoadFailed(file)
             warnInvalid(error)
         } catch (error: RuntimeException) {
+            loadFailed = true
+            ClientJsonFile.markLoadFailed(file)
             warnInvalid(error)
         }
     }
 
+    private var loadFailed = false
+
     private fun commit(updated: Map<String, Entry>) {
+        if (loadFailed) return
         entries = java.util.Map.copyOf(updated)
         val root = JsonObject()
         root.addProperty("schemaVersion", 2)
@@ -188,7 +197,7 @@ class PlayerSizeOverrideStore private constructor(private val storagePath: Path?
         private val USERNAME = ChatStringSemantics.MINECRAFT_USERNAME
 
         private fun path(): Path =
-            FabricLoader.getInstance().configDir.resolve("geileraddons/player-sizes.json")
+            ModPaths.dir().resolve("player-sizes.json")
 
         private fun normalize(name: String): String = name.lowercase(Locale.ROOT)
 

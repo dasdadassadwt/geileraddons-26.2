@@ -43,10 +43,6 @@ class ForagingPowderModule private constructor(settings: Settings) : MiningHudMo
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         beginTick()
         tickCount++
         if (mc.level == null || mc.player == null) {

@@ -1,15 +1,20 @@
 package geiler.addons.client.dungeon;
 
+import java.nio.file.Path;
 import java.util.List;
 
-/** Focused checks that Mimic lookups use the shared bounded Devonian waypoint catalog. */
+/** Focused checks that Mimic lookups use the shared config-backed Devonian waypoint catalog. */
 public final class DungeonMimicCatalogChecks {
 	private DungeonMimicCatalogChecks() { }
 	public static void main(String[] args) { run(); }
 
 	public static void run() {
-		DungeonWaypointCatalog.CatalogResult catalog = DungeonWaypointCatalog.bundled();
-		check(catalog.available(), "bundled Mimic coordinates load");
+		check(DungeonWaypointCatalog.class.getResource("/data/geileraddons/dungeon-waypoints.json") == null,
+			"dungeon-waypoints.json is hosted on GitHub and not bundled inside the JAR");
+		Path hostedWaypoints = Path.of("routes/dungeon-waypoints.json");
+		DungeonWaypointCatalog.CatalogResult catalog = DungeonWaypointCatalog.reloadFromDisk(hostedWaypoints);
+		check(catalog.available(), "hosted Mimic coordinates load from disk");
+		equals(catalog, DungeonWaypointCatalog.current(), "reloadFromDisk updates current() snapshot");
 		equals(108L, catalog.markers().stream().filter(marker -> marker.category().equals("chest"))
 			.map(DungeonWaypointCatalog.Marker::roomName).distinct().count(),
 			"the shared catalog has chest rows for verified direct joins and aliases");

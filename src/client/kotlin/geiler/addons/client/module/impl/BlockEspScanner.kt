@@ -516,7 +516,7 @@ internal class BlockEspScanner {
         private const val FNV_OFFSET = -3750763034362895579L
         private const val FNV_PRIME = 0x100000001B3L
 
-        private fun mix(hash: Long, value: Long): Long = (hash xor value) * FNV_PRIME
+        private fun mix(hash: Long, value: Long): Long = geiler.addons.client.utility.ClientMath.fnv1aMix(hash, value)
 
         const val SECTION_BLOCK_COUNT = SectionPos.SECTION_BLOCK_COUNT
 
@@ -534,9 +534,6 @@ internal class BlockEspScanner {
             val renderRadius = renderDistanceBlocks.coerceAtLeast(0)
             return if (useCustomRange) renderRadius.coerceAtMost(customRange.coerceAtLeast(0)) else renderRadius
         }
-
-        @JvmStatic
-        fun mayInspectChunk(chunkAlreadyLoaded: Boolean): Boolean = chunkAlreadyLoaded
 
         @JvmStatic
         fun chunkIntersectsRadius(centerX: Int, centerZ: Int, chunkX: Int, chunkZ: Int, radius: Int): Boolean {

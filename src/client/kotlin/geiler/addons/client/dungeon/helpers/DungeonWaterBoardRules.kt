@@ -1,24 +1,13 @@
 package geiler.addons.client.dungeon.helpers
 
+import java.util.ArrayList
+import java.util.HashSet
 import kotlin.jvm.JvmStatic
 import kotlin.jvm.JvmSuppressWildcards
 
 /** Pure signature validation for the locally observed Water Board probes. */
 @JvmSuppressWildcards
-class DungeonWaterBoardRules private constructor() {
-    companion object {
-        /** Resolves one or more already selected room orientations from their loaded pattern and slot probes. */
-        @JvmStatic
-        fun detect(candidates: List<Candidate?>?): Detection = DungeonWaterBoardRulesCore.detect(candidates)
-
-        @JvmStatic
-        fun validSlots(extendedSlots: String?): Boolean = DungeonWaterBoardRulesCore.validSlots(extendedSlots)
-
-        /** Odin's route resource uses this stable order for equal-time valve prompts. */
-        @JvmStatic
-        fun valveOrder(leverId: String?): Int = DungeonWaterBoardRulesCore.valveOrder(leverId)
-    }
-
+object DungeonWaterBoardRules {
     enum class UnknownReason {
         INCOMPLETE_ROTATIONS,
         ACTIVE_ORIENTATION_UNAVAILABLE,
@@ -27,70 +16,111 @@ class DungeonWaterBoardRules private constructor() {
         AMBIGUOUS_ROTATION,
     }
 
-    class Candidate(
-        rotation: Int,
-        patternIds: List<Int>?,
-        extendedSlots: String?,
-        loaded: Boolean,
+    @ConsistentCopyVisibility
+    data class Candidate private constructor(
+        private val rotationValue: Int,
+        private val patternIdsValue: List<Int>,
+        private val extendedSlotsValue: String,
+        private val loadedValue: Boolean,
     ) {
-        private val rotationValue = rotation
-        private val patternIdsValue: List<Int> = java.util.List.copyOf(patternIds ?: emptyList())
-        private val extendedSlotsValue = extendedSlots ?: ""
-        private val loadedValue = loaded
-
         fun rotation(): Int = rotationValue
         fun patternIds(): List<Int> = patternIdsValue
         fun extendedSlots(): String = extendedSlotsValue
         fun loaded(): Boolean = loadedValue
 
-        override fun equals(other: Any?): Boolean =
-            this === other || (other is Candidate && rotationValue == other.rotationValue &&
-                patternIdsValue == other.patternIdsValue && extendedSlotsValue == other.extendedSlotsValue &&
-                loadedValue == other.loadedValue)
-
-        override fun hashCode(): Int {
-            var result = rotationValue
-            result = 31 * result + patternIdsValue.hashCode()
-            result = 31 * result + extendedSlotsValue.hashCode()
-            result = 31 * result + java.lang.Boolean.hashCode(loadedValue)
-            return result
+        companion object {
+            @JvmStatic
+            fun of(
+                rotation: Int,
+                patternIds: List<Int>?,
+                extendedSlots: String?,
+                loaded: Boolean,
+            ): Candidate = Candidate(
+                rotation,
+                java.util.List.copyOf(patternIds ?: emptyList()),
+                extendedSlots ?: "",
+                loaded,
+            )
         }
-
-        override fun toString(): String =
-            "Candidate[rotation=$rotationValue, patternIds=$patternIdsValue, extendedSlots=$extendedSlotsValue, loaded=$loadedValue]"
     }
 
-    class Detection(
-        rotation: Int,
-        patternId: Int,
-        extendedSlots: String?,
-        unknownReason: UnknownReason?,
+    @ConsistentCopyVisibility
+    data class Detection private constructor(
+        private val rotationValue: Int,
+        private val patternIdValue: Int,
+        private val extendedSlotsValue: String,
+        private val unknownReasonValue: UnknownReason?,
     ) {
-        private val rotationValue = rotation
-        private val patternIdValue = patternId
-        private val extendedSlotsValue = extendedSlots ?: ""
-        private val unknownReasonValue = unknownReason
-
         fun rotation(): Int = rotationValue
         fun patternId(): Int = patternIdValue
         fun extendedSlots(): String = extendedSlotsValue
         fun unknownReason(): UnknownReason? = unknownReasonValue
-        fun known(): Boolean = DungeonWaterBoardRulesCore.known(this)
+        fun known(): Boolean = DungeonWaterBoardRules.known(this)
 
-        override fun equals(other: Any?): Boolean =
-            this === other || (other is Detection && rotationValue == other.rotationValue &&
-                patternIdValue == other.patternIdValue && extendedSlotsValue == other.extendedSlotsValue &&
-                unknownReasonValue == other.unknownReasonValue)
-
-        override fun hashCode(): Int {
-            var result = rotationValue
-            result = 31 * result + patternIdValue
-            result = 31 * result + extendedSlotsValue.hashCode()
-            result = 31 * result + (unknownReasonValue?.hashCode() ?: 0)
-            return result
+        companion object {
+            @JvmStatic
+            fun of(
+                rotation: Int,
+                patternId: Int,
+                extendedSlots: String?,
+                unknownReason: UnknownReason?,
+            ): Detection = Detection(
+                rotation,
+                patternId,
+                extendedSlots ?: "",
+                unknownReason,
+            )
         }
-
-        override fun toString(): String =
-            "Detection[rotation=$rotationValue, patternId=$patternIdValue, extendedSlots=$extendedSlotsValue, unknownReason=$unknownReasonValue]"
     }
+
+    @JvmStatic
+    fun detect(candidates: List<DungeonWaterBoardRules.Candidate?>?): DungeonWaterBoardRules.Detection {
+        if (candidates == null || candidates.isEmpty() || candidates.size > 4)
+            return unknown(DungeonWaterBoardRules.UnknownReason.INCOMPLETE_ROTATIONS)
+        val rotations = BooleanArray(4)
+        for (candidate in candidates) {
+            if (candidate == null || candidate.rotation() !in 0..3 || rotations[candidate.rotation()])
+                return unknown(DungeonWaterBoardRules.UnknownReason.INCOMPLETE_ROTATIONS)
+            rotations[candidate.rotation()] = true
+            if (!candidate.loaded()) return unknown(DungeonWaterBoardRules.UnknownReason.UNLOADED_PROBES)
+        }
+        val matches = ArrayList<DungeonWaterBoardRules.Candidate>()
+        for (candidate in candidates) {
+            val patternIds = candidate!!.patternIds()
+            if (patternIds.size != 1 || patternIds[0] !in 0..3 || !validSlots(candidate.extendedSlots())) continue
+            matches.add(candidate)
+        }
+        if (matches.isEmpty()) return unknown(DungeonWaterBoardRules.UnknownReason.NO_CONFIRMED_SIGNATURE)
+        if (matches.size != 1) return unknown(DungeonWaterBoardRules.UnknownReason.AMBIGUOUS_ROTATION)
+        val match = matches[0]
+        return DungeonWaterBoardRules.Detection.of(
+            match.rotation(), match.patternIds()[0], match.extendedSlots(), null,
+        )
+    }
+
+    @JvmStatic
+    fun validSlots(extendedSlots: String?): Boolean {
+        if (extendedSlots == null || extendedSlots.length != 3) return false
+        val seen = HashSet<Char>()
+        for (slot in extendedSlots) if (slot !in '0'..'4' || !seen.add(slot)) return false
+        return true
+    }
+
+    @JvmStatic
+    fun valveOrder(leverId: String?): Int = when (leverId) {
+        "coal_block" -> 0
+        "gold_block" -> 1
+        "quartz_block" -> 2
+        "diamond_block" -> 3
+        "emerald_block" -> 4
+        "hardened_clay" -> 5
+        "water" -> 6
+        else -> Int.MAX_VALUE
+    }
+
+    fun known(detection: DungeonWaterBoardRules.Detection): Boolean =
+        detection.unknownReason() == null && detection.rotation() >= 0 && detection.patternId() >= 0
+
+    fun unknown(reason: DungeonWaterBoardRules.UnknownReason): DungeonWaterBoardRules.Detection =
+        DungeonWaterBoardRules.Detection.of(-1, -1, "", reason)
 }

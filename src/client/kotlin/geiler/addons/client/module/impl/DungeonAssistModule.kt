@@ -1,6 +1,8 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.hud.TitleAlertStack
+import geiler.addons.client.utility.ChatNotice
+import geiler.addons.client.utility.ClientThread
 import geiler.addons.client.utility.DurationText
 import geiler.addons.client.dungeon.helpers.ServerTickClock
 import geiler.addons.client.render.WorldTracer
@@ -15,7 +17,6 @@ import geiler.addons.client.dungeon.DungeonSplitPersonalBestBook
 import geiler.addons.client.dungeon.DungeonSplitPersonalBestStore
 import geiler.addons.client.dungeon.DungeonSplitTimeMode
 import geiler.addons.client.dungeon.helpers.DungeonBoulderRules
-import geiler.addons.client.dungeon.helpers.DungeonIcePathSolver
 import geiler.addons.client.dungeon.helpers.DungeonLividTracker
 import geiler.addons.client.dungeon.helpers.DungeonLividOverlayLabel
 import geiler.addons.client.dungeon.helpers.DungeonLividReleaseRules
@@ -23,7 +24,6 @@ import geiler.addons.client.dungeon.helpers.DungeonMaskProcTimers
 import geiler.addons.client.dungeon.helpers.DungeonBlazeOverlay
 import geiler.addons.client.dungeon.helpers.DungeonPuzzleObserver
 import geiler.addons.client.dungeon.helpers.DungeonPuzzleAutoSelectionRules
-import geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic
 import geiler.addons.client.dungeon.helpers.DungeonPuzzlePersonalBestStore
 import geiler.addons.client.dungeon.helpers.DungeonPuzzleTimingTracker
 import geiler.addons.client.dungeon.helpers.DungeonPuzzleVisualRenderer
@@ -36,9 +36,6 @@ import geiler.addons.client.dungeon.helpers.DungeonSplitEntryBuffer
 import geiler.addons.client.dungeon.helpers.DungeonSplitTracker
 import geiler.addons.client.dungeon.helpers.DungeonTerminalBreakdown
 import geiler.addons.client.dungeon.helpers.DungeonTpMazeRenderGeometry
-import geiler.addons.client.dungeon.helpers.DungeonWaterBoardSolver
-import geiler.addons.client.dungeon.helpers.IceFillRenderGeometry
-import geiler.addons.client.dungeon.helpers.DungeonPlayerMap
 import geiler.addons.client.dungeon.helpers.DungeonPlayerRoster
 import geiler.addons.client.dungeon.helpers.SpiritLeapArrivalRules
 import geiler.addons.client.dungeon.helpers.SpiritLeapIncomingPresentation
@@ -47,7 +44,6 @@ import geiler.addons.client.dungeon.helpers.SpiritLeapLayout
 import geiler.addons.client.dungeon.helpers.SpiritLeapRoster
 import geiler.addons.client.dungeon.helpers.SpiritLeapSelection
 import geiler.addons.client.dungeon.helpers.SpiritLeapMapLogic
-import geiler.addons.client.dungeon.helpers.ThreeWeirdosLogic
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
@@ -58,7 +54,6 @@ import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.TextSetting
 import geiler.addons.client.party.PartyListBackend
 import geiler.addons.client.party.PartyMember
-import geiler.addons.client.party.PartySnapshot
 import geiler.addons.client.presentation.ComponentWidthLimiter
 import geiler.addons.client.presentation.PlayerTabNameSource
 import geiler.addons.client.render.EspRenderer
@@ -74,7 +69,6 @@ import net.minecraft.client.gui.components.PlayerTabOverlay
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.multiplayer.ClientPacketListener
 import net.minecraft.client.multiplayer.PlayerInfo
-import net.minecraft.client.player.AbstractClientPlayer
 import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.client.resources.sounds.SoundInstance
@@ -88,7 +82,6 @@ import net.minecraft.network.chat.Style
 import net.minecraft.network.chat.TextColor
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket
 import net.minecraft.resources.Identifier
-import net.minecraft.sounds.SoundEvent
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.entity.decoration.ItemFrame
@@ -103,9 +96,7 @@ import java.util.ArrayList
 import java.util.HashMap
 import java.util.Locale
 import java.util.Optional
-import java.util.OptionalInt
 import java.util.UUID
-import java.util.function.IntPredicate
 
 /** Event-facing, display-only adapter for the Odin-style dungeon helper logic. */
 class DungeonAssistModule private constructor() : Module(
@@ -118,9 +109,9 @@ class DungeonAssistModule private constructor() : Module(
         @JvmField
         val INSTANCE = DungeonAssistModule()
 
-        private const val PUZZLE_TRACER_DIAGNOSTIC_ORIGIN = "tracerOrigin=main-camera-forward-0.5-y0"
-        private const val LEAP_CARD_TEXT_X = 60
-        private const val LEAP_CARD_RIGHT_PADDING = 8
+        internal const val PUZZLE_TRACER_DIAGNOSTIC_ORIGIN = "tracerOrigin=main-camera-forward-0.5-y0"
+        internal const val LEAP_CARD_TEXT_X = 60
+        internal const val LEAP_CARD_RIGHT_PADDING = 8
 
         @JvmStatic
         fun isLoadedLeapMemberDead(alive: Boolean, health: Float): Boolean =
@@ -133,30 +124,27 @@ class DungeonAssistModule private constructor() : Module(
             dispatcher: ExperimentSolverModule.SlotClickDispatcher?,
         ): Boolean = SpiritLeapDispatchLogic.dispatchTarget(menu, target, dispatcher)
 
-        private val DIAGNOSTIC_UNSAFE = Regex("[^A-Za-z0-9_ .,:/+-]")
+        internal val DIAGNOSTIC_UNSAFE = Regex("[^A-Za-z0-9_ .,:/+-]")
 
-        private fun diagnosticToken(value: String?, limit: Int): String {
+        internal fun diagnosticToken(value: String?, limit: Int): String {
             if (value.isNullOrBlank()) return "none"
             val clean = value.replace(DIAGNOSTIC_UNSAFE, "?").trim()
             return if (clean.length <= limit) clean else clean.substring(0, limit)
         }
 
-        private fun diagnosticScanCompleteness(status: String?): String = when (status ?: "") {
+        internal fun diagnosticScanCompleteness(status: String?): String = when (status ?: "") {
             "complete" -> "true"
             "incomplete", "partial" -> "false"
             else -> "unknown"
         }
 
-        private fun playLocalSound(soundId: String?, pitch: Float): String {
-            val id = Identifier.tryParse(soundId?.trim().orEmpty()) ?: return "invalid-id"
-            val event = BuiltInRegistries.SOUND_EVENT.getValue(id) ?: return "unregistered"
-            val client = Minecraft.getInstance()
-            if (!client.isSameThread) return "wrong-thread"
-            client.soundManager.play(SimpleSoundInstance.forUI(event, pitch, 1.0f))
-            return "submitted"
+        internal fun playLocalSound(soundId: String?, pitch: Float): String {
+            if (!Minecraft.getInstance().isSameThread) return "wrong-thread"
+            val outcome = ModuleSounds.outcome(soundId, 1.0f, pitch)
+            return if (outcome == ModuleSounds.PLAYED) "submitted" else outcome
         }
 
-        private fun playWeirdosCorrectClueSound() {
+        internal fun playWeirdosCorrectClueSound() {
             val id = Identifier.tryParse(DungeonSoundRules.WEIRDOS_CORRECT_CLUE_SOUND) ?: return
             val event = BuiltInRegistries.SOUND_EVENT.getValue(id) ?: return
             val client = Minecraft.getInstance()
@@ -171,13 +159,13 @@ class DungeonAssistModule private constructor() : Module(
             )
         }
 
-        private fun lividFloorFiveBoss(): Boolean {
+        internal fun lividFloorFiveBoss(): Boolean {
             val floor = DungeonContextTracker.currentFloor()
             return DungeonContextTracker.inDungeon() && floor != null && floor.number() == 5
                 && !DungeonContextTracker.isMobEspPhase()
         }
 
-        private fun spiritLeapMenuHeads(screen: AbstractContainerScreen<*>): List<SpiritLeapSelection.MenuHead> =
+        internal fun spiritLeapMenuHeads(screen: AbstractContainerScreen<*>): List<SpiritLeapSelection.MenuHead> =
             screen.menu.slots.stream().map { slot ->
                 SpiritLeapSelection.MenuHead(
                     slot.index,
@@ -186,35 +174,35 @@ class DungeonAssistModule private constructor() : Module(
                 )
             }.toList()
 
-        private fun solverEnabled(id: String): Boolean =
+        internal fun solverEnabled(id: String): Boolean =
             DungeonPuzzleSolversModule.INSTANCE.solverEnabled(id) && DungeonContextTracker.inDungeon()
 
-        private fun puzzleFeatureActive(): Boolean {
+        internal fun puzzleFeatureActive(): Boolean {
             val module = DungeonPuzzleSolversModule.INSTANCE
             return module.hasEnabledSolvers() && DungeonContextTracker.isMobEspPhase()
         }
 
-        private fun puzzleRuntimeActive(): Boolean {
+        internal fun puzzleRuntimeActive(): Boolean {
             val module = DungeonPuzzleSolversModule.INSTANCE
             return module.isEnabled() && DungeonContextTracker.isMobEspPhase()
                 && (module.anySolverEnabled() || DungeonPuzzleSolversModule.puzzleTimers.value() ||
                 DungeonPuzzleSolversModule.draftPrompt.value())
         }
 
-        private fun puzzleTimingActive(): Boolean {
+        internal fun puzzleTimingActive(): Boolean {
             val module = DungeonPuzzleSolversModule.INSTANCE
             return module.isEnabled() && DungeonPuzzleSolversModule.puzzleTimers.value() &&
                 DungeonContextTracker.isMobEspPhase()
         }
 
-        private fun scorerEnabled(): Boolean = DungeonScorerModule.INSTANCE.isEnabled()
-        private fun runSplitsEnabled(): Boolean = DungeonRunSplitsModule.INSTANCE.isEnabled()
-        private fun lividEnabled(): Boolean = DungeonLividSolverModule.INSTANCE.isEnabled()
-        private fun invincibilityEnabled(): Boolean = DungeonInvincibilityTimerModule.INSTANCE.isEnabled()
-        private fun spiritLeapEnabled(): Boolean =
+        internal fun scorerEnabled(): Boolean = DungeonScorerModule.INSTANCE.isEnabled()
+        internal fun runSplitsEnabled(): Boolean = DungeonRunSplitsModule.INSTANCE.isEnabled()
+        internal fun lividEnabled(): Boolean = DungeonLividSolverModule.INSTANCE.isEnabled()
+        internal fun invincibilityEnabled(): Boolean = DungeonInvincibilityTimerModule.INSTANCE.isEnabled()
+        internal fun spiritLeapEnabled(): Boolean =
             SpiritLeapMenuModule.INSTANCE.isEnabled() && SpiritLeapMenuModule.showCardsAndKeys.value()
-        private fun terminalStatsEnabled(): Boolean = DungeonTerminalStatsModule.INSTANCE.isEnabled()
-        private fun terminalTitlesEnabled(): Boolean = DungeonTerminalTitlesModule.INSTANCE.isEnabled()
+        internal fun terminalStatsEnabled(): Boolean = DungeonTerminalStatsModule.INSTANCE.isEnabled()
+        internal fun terminalTitlesEnabled(): Boolean = DungeonTerminalTitlesModule.INSTANCE.isEnabled()
 
         internal fun scoreTabLines(client: Minecraft?): List<String> {
             if (client == null || client.gui == null) return emptyList()
@@ -236,13 +224,13 @@ class DungeonAssistModule private constructor() : Module(
             return java.util.List.copyOf(lines)
         }
 
-        private fun fitLeapCardText(font: Font, text: Component, maximumWidth: Int): Component =
+        internal fun fitLeapCardText(font: Font, text: Component, maximumWidth: Int): Component =
             ComponentWidthLimiter.fit(
                 text, maximumWidth,
                 java.util.function.ToIntFunction { component -> font.width(component) },
             ) ?: text
 
-        private fun leapCardName(playerName: String, fallbackColor: Int): Component {
+        internal fun leapCardName(playerName: String, fallbackColor: Int): Component {
             val base = Component.literal(playerName).withStyle(
                 Style.EMPTY.withColor(TextColor.fromRgb(fallbackColor and 0x00FFFFFF)),
             )
@@ -250,110 +238,111 @@ class DungeonAssistModule private constructor() : Module(
         }
     }
 
-    private val optimizedSolutions: BooleanSetting
-    private val tpMazeSingleCandidateColor: ColorSetting
-    private val tpMazeMultipleCandidateColor: ColorSetting
-    private val tpMazeVisitedColor: ColorSetting
-    private val tpMazeTracer: BooleanSetting
-    private val tpMazeTracerColor: ColorSetting
-    private val scoreAlertsEnabled: BooleanSetting
-    private val scoreChat270: BooleanSetting
-    private val scoreChat300: BooleanSetting
-    private val scoreAlertText: TextSetting
-    private val scoreAlertDurationTicks: NumberSetting
-    private val scoreAlertSound: BooleanSetting
-    private val scoreAlertSoundId: TextSetting
-    private val scorePaulBonus: ChoiceSetting
-    private val showSplits: BooleanSetting
-    private val showCurrentSplit: BooleanSetting
-    private val showTickTime: BooleanSetting
-    private val showRealTime: BooleanSetting
-    private val showPbPace: BooleanSetting
-    private val showCountValue: BooleanSetting
-    private val countSource: ChoiceSetting
-    private val localRunSummary: BooleanSetting
-    private val livid: BooleanSetting
-    private val showBonzo: BooleanSetting
-    private val showSpirit: BooleanSetting
-    private val showPhoenix: BooleanSetting
-    private val creeperBeamHitDing: BooleanSetting
-    private val terminalBreakdownEnabled: BooleanSetting
-    private val terminalTitles: BooleanSetting
-    private val terminalSelfOnly: BooleanSetting
-    private val leapOnMouseRelease: BooleanSetting
-    private val leapAnnouncement: BooleanSetting
-    private val leapSound: BooleanSetting
-    private val incomingLeapTitle: BooleanSetting
-    private val incomingLeapTitleDurationTicks: NumberSetting
-    private val leapSoundId: TextSetting
-    private val leapClassColors: BooleanSetting
-    private val leapSort: ChoiceSetting
-    private val leapKeyMode: ChoiceSetting
-    private val terminalTitleTemplate: TextSetting
-    private val customLeapOrder: TextSetting
-    private val topLeftKey: TextSetting
-    private val topRightKey: TextSetting
-    private val bottomLeftKey: TextSetting
-    private val bottomRightKey: TextSetting
-    private val archerKey: TextSetting
-    private val berserkKey: TextSetting
-    private val healerKey: TextSetting
-    private val mageKey: TextSetting
-    private val tankKey: TextSetting
-    private val scoreTitles = ScoreTitleTracker()
-    private val splitTracker = DungeonSplitTracker()
-    private val splitEntryBuffer = DungeonSplitEntryBuffer()
-    private val lividTracker = DungeonLividTracker()
-    @Volatile private var publishedLividTarget: DungeonLividTracker.TargetSnapshot? = null
-    private var titledLividTargetKey: String? = null
-    private var lividMissingTicks = 0
-    private var lastLividDiagnosticTick = Long.MIN_VALUE
-    private var lastLividDiagnosticStatus: String? = null
-    private var lastLividMarkerEvidence = "unobserved"
-    private var lastLividMarkerSource = "none"
-    private var lastLividCandidateDiagnostic = "not-scanned"
-    private var lastLividRenderDiagnostic = "not-rendered"
-    private var lividHudAnchor: Vec3? = null
-    private var lividHudLabel: DungeonLividOverlayLabel.Snapshot? = null
-    private var lastLividDiagnosticEvent = "startup"
-    private var coalescedLividDiagnosticChanges = 0
-    private val maskTimers = DungeonMaskProcTimers()
-    private val terminals = DungeonTerminalBreakdown()
-    private val leapRoster = SpiritLeapRoster()
-    private val leapCardsCache = SpiritLeapRoster.CardsCache()
-    private val leapCardHover = SpiritLeapLayout.HoverAnimation()
-    private var cachedLeapSkinTextures: Map<String, Identifier> = emptyMap()
-    private var cachedLeapSkinLevel: net.minecraft.client.multiplayer.ClientLevel? = null
-    private var cachedLeapSkinRefreshTick = Long.MIN_VALUE
-    private val leapArrivalCoalescer = SpiritLeapArrivalRules.Coalescer()
-    private val incomingLeapCoalescer = SpiritLeapIncomingRules.Coalescer()
-    private val puzzleObserver = DungeonPuzzleObserver()
-    private var waterBoardHudVisual: DungeonPuzzleObserver.WaterBoardVisual? =
+    internal val optimizedSolutions: BooleanSetting
+    internal val tpMazeSingleCandidateColor: ColorSetting
+    internal val tpMazeMultipleCandidateColor: ColorSetting
+    internal val tpMazeVisitedColor: ColorSetting
+    internal val tpMazeTracer: BooleanSetting
+    internal val tpMazeTracerColor: ColorSetting
+    internal val scoreAlertsEnabled: BooleanSetting
+    internal val scoreChat270: BooleanSetting
+    internal val scoreChat300: BooleanSetting
+    internal val scoreAlertText: TextSetting
+    internal val scoreAlertDurationTicks: NumberSetting
+    internal val scoreAlertSound: BooleanSetting
+    internal val scoreAlertSoundId: TextSetting
+    internal val scorePaulBonus: ChoiceSetting
+    internal val showSplits: BooleanSetting
+    internal val showCurrentSplit: BooleanSetting
+    internal val showTickTime: BooleanSetting
+    internal val showRealTime: BooleanSetting
+    internal val showPbPace: BooleanSetting
+    internal val showCountValue: BooleanSetting
+    internal val countSource: ChoiceSetting
+    internal val localRunSummary: BooleanSetting
+    internal val livid: BooleanSetting
+    internal val showBonzo: BooleanSetting
+    internal val showSpirit: BooleanSetting
+    internal val showPhoenix: BooleanSetting
+    internal val creeperBeamHitDing: BooleanSetting
+    internal val terminalBreakdownEnabled: BooleanSetting
+    internal val terminalTitles: BooleanSetting
+    internal val terminalSelfOnly: BooleanSetting
+    internal val leapOnMouseRelease: BooleanSetting
+    internal val leapAnnouncement: BooleanSetting
+    internal val leapSound: BooleanSetting
+    internal val incomingLeapTitle: BooleanSetting
+    internal val incomingLeapTitleDurationTicks: NumberSetting
+    internal val leapSoundId: TextSetting
+    internal val leapClassColors: BooleanSetting
+    internal val leapSort: ChoiceSetting
+    internal val leapKeyMode: ChoiceSetting
+    internal val terminalTitleTemplate: TextSetting
+    internal val customLeapOrder: TextSetting
+    internal val topLeftKey: TextSetting
+    internal val topRightKey: TextSetting
+    internal val bottomLeftKey: TextSetting
+    internal val bottomRightKey: TextSetting
+    internal val archerKey: TextSetting
+    internal val berserkKey: TextSetting
+    internal val healerKey: TextSetting
+    internal val mageKey: TextSetting
+    internal val tankKey: TextSetting
+    internal val scoreTitles = ScoreTitleTracker()
+    internal val splitTracker = DungeonSplitTracker()
+    internal val splitEntryBuffer = DungeonSplitEntryBuffer()
+    internal val lividTracker = DungeonLividTracker()
+    @Volatile internal var publishedLividTarget: DungeonLividTracker.TargetSnapshot? = null
+    internal var titledLividTargetKey: String? = null
+    internal var lividMissingTicks = 0
+    internal var lastLividDiagnosticTick = Long.MIN_VALUE
+    internal var lastLividDiagnosticStatus: String? = null
+    internal var lastLividMarkerEvidence = "unobserved"
+    internal var lastLividMarkerSource = "none"
+    internal var lastLividCandidateDiagnostic = "not-scanned"
+    internal var lastLividRenderDiagnostic = "not-rendered"
+    internal var lividHudAnchor: Vec3? = null
+    internal var lividHudLabel: DungeonLividOverlayLabel.Snapshot? = null
+    internal var lastLividDiagnosticEvent = "startup"
+    internal var coalescedLividDiagnosticChanges = 0
+    internal val maskTimers = DungeonMaskProcTimers()
+    internal val terminals = DungeonTerminalBreakdown()
+    internal val leapRoster = SpiritLeapRoster()
+    internal val leapCardsCache = SpiritLeapRoster.CardsCache()
+    internal val leapCardHover = SpiritLeapLayout.HoverAnimation()
+    internal var cachedLeapSkinTextures: Map<String, Identifier> = emptyMap()
+    internal var cachedLeapSkinLevel: net.minecraft.client.multiplayer.ClientLevel? = null
+    internal var cachedLeapSkinRefreshTick = Long.MIN_VALUE
+    internal val leapArrivalCoalescer = SpiritLeapArrivalRules.Coalescer()
+    internal val incomingLeapCoalescer = SpiritLeapIncomingRules.Coalescer()
+    internal val puzzleObserver = DungeonPuzzleObserver()
+    internal var waterBoardHudVisual: DungeonPuzzleObserver.WaterBoardVisual? =
         DungeonPuzzleObserver.WaterBoardVisual.empty()
-    private var cachedTicTacToeFacingLevel: Any? = null
-    private var cachedTicTacToeFacingRoom: String? = null
-    private var cachedTicTacToeFacing: Direction? = null
-    private val puzzleTimingTracker = DungeonPuzzleTimingTracker()
-    private val blazeOverlay = DungeonBlazeOverlay()
-    private var puzzleLines: List<String> = emptyList()
-    private var lastPuzzleDiagnosticTick = Long.MIN_VALUE
-    private var lastPuzzleDiagnosticStatus: String? = null
-    private var lastPuzzleScanStatus = "unknown"
-    private var lastPuzzleScanReason = "No puzzle observation has been recorded."
-    private var lastPuzzleDiagnosticEvent = "startup"
-    private var lastPuzzleDiagnosticRender = "not-rendered"
-    private var lastWaterBoardHudRender = "not-rendered"
-    private var coalescedPuzzleDiagnosticChanges = 0L
-    private var pendingPartyAnnouncement: String? = null
-    private var pendingProcAlert: DungeonMaskProcTimers.Proc? = null
-    private var pendingLeapSound = false
-    private var wasInDungeon = false
-    private var lastClientTick = 0L
-    private var serverPingPacketCount = 0L
-    private var lastPuzzleMapRefreshTick = Long.MIN_VALUE
-    private var puzzleTimingLevel: Any? = null
-    private var puzzlePersonalBestsLoaded = false
-    private var lastPuzzleTimingRoomIdentity: String? = null
+    internal var cachedTicTacToeFacingLevel: Any? = null
+    internal var cachedTicTacToeFacingRoom: String? = null
+    internal var cachedTicTacToeFacing: Direction? = null
+
+    internal val puzzleTimingTracker = DungeonPuzzleTimingTracker()
+    internal val blazeOverlay = DungeonBlazeOverlay()
+    internal var puzzleLines: List<String> = emptyList()
+    internal var lastPuzzleDiagnosticTick = Long.MIN_VALUE
+    internal var lastPuzzleDiagnosticStatus: String? = null
+    internal var lastPuzzleScanStatus = "unknown"
+    internal var lastPuzzleScanReason = "No puzzle observation has been recorded."
+    internal var lastPuzzleDiagnosticEvent = "startup"
+    internal var lastPuzzleDiagnosticRender = "not-rendered"
+    internal var lastWaterBoardHudRender = "not-rendered"
+    internal var coalescedPuzzleDiagnosticChanges = 0L
+    internal var pendingPartyAnnouncement: String? = null
+    internal var pendingProcAlert: DungeonMaskProcTimers.Proc? = null
+    internal var pendingLeapSound = false
+    internal var wasInDungeon = false
+    internal var lastClientTick = 0L
+    internal var serverPingPacketCount = 0L
+    internal var lastPuzzleMapRefreshTick = Long.MIN_VALUE
+    internal var puzzleTimingLevel: Any? = null
+    internal var puzzlePersonalBestsLoaded = false
+    internal var lastPuzzleTimingRoomIdentity: String? = null
 
     init {
         // This object is only an event/HUD adapter. Visible module state and settings belong to the
@@ -424,182 +413,6 @@ class DungeonAssistModule private constructor() : Module(
             DungeonScorerModule.INSTANCE.tick(clientTick)
             recordPuzzleDiagnostics(clientTick)
             publishHudSnapshots()
-        }
-    }
-
-    private fun recordPuzzleDiagnostics(clientTick: Long) {
-        val module = DungeonPuzzleSolversModule.INSTANCE
-        val enabled = module.isEnabled()
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.F7, module.name(), enabled)
-        if (!enabled) {
-            lastPuzzleDiagnosticTick = Long.MIN_VALUE
-            lastPuzzleDiagnosticStatus = null
-            setPuzzleScanState(Minecraft.getInstance(), "inactive", "Puzzle Solvers module is disabled.")
-            return
-        }
-        val client = Minecraft.getInstance()
-        if (!client.isSameThread) return
-        val floor = DungeonContextTracker.currentFloor()
-        val room = puzzleObserver.currentPuzzleRoomDisplayName(client)
-        val selected = if (puzzleLines.isEmpty()) "none" else puzzleLines.first()
-        val guidanceLineCount = maxOf(0, puzzleLines.size - 1)
-        val guidance = diagnosticGuidance()
-        val timer = puzzleObserver.quizTimerSnapshot()
-        val timerBucket = if (timer.remainingTicks() <= 0) 0 else (timer.remainingTicks() + 99) / 100
-        val status = "enabled=true dungeon=${DungeonContextTracker.inDungeon()} " +
-            "clear=${DungeonContextTracker.isClearPhase()} preBoss=${DungeonContextTracker.isMobEspPhase()} " +
-            "floor=${floor?.displayName() ?: "unknown"} " +
-            "room=${diagnosticToken(room, 64)} " +
-            "enabledSolvers=${module.enabledSolverIds().stream().sorted().toList().joinToString(",")} " +
-            "selected=${diagnosticToken(selected, 32)} " +
-            "scanStatus=${diagnosticToken(lastPuzzleScanStatus, 16)} " +
-            "scanComplete=${diagnosticScanCompleteness(lastPuzzleScanStatus)} " +
-            "scanReason=${diagnosticToken(lastPuzzleScanReason, 120)} " +
-            "guidanceLines=$guidanceLineCount guidance=$guidance " +
-            "guidanceOmitted=${maxOf(0, guidanceLineCount - 3)} " +
-            "quizTimer=${if (timer.stage() > 0 && timer.remainingTicks() > 0) "running" else "idle"} " +
-            "quizStage=${timer.stage()} quizSecondsBucket=$timerBucket " +
-            "quizState=${puzzleObserver.quizDiagnosticSummary()} " +
-            "waterBoardState=${puzzleObserver.waterBoardDiagnosticSummary()} " +
-            "ticTacToeState=${puzzleObserver.ticTacToeDiagnosticSummary()} " +
-            "boulderState=${puzzleObserver.boulderDiagnosticSummary()} " +
-            "icePathState=${puzzleObserver.icePathDiagnosticSummary()} " +
-            "tpMazeState=${puzzleObserver.tpMazeDiagnosticSummary(client)} " +
-            "render=${diagnosticToken(lastPuzzleDiagnosticRender, 160)} " +
-            "waterHud=${diagnosticToken(lastWaterBoardHudRender, 64)} " +
-            "event=${diagnosticToken(lastPuzzleDiagnosticEvent, 120)}"
-        val changed = status != lastPuzzleDiagnosticStatus
-        val elapsed = if (lastPuzzleDiagnosticTick == Long.MIN_VALUE) Long.MAX_VALUE
-            else maxOf(0L, clientTick - lastPuzzleDiagnosticTick)
-        if (changed && elapsed < 20) {
-            coalescedPuzzleDiagnosticChanges++
-            return
-        }
-        if (changed || elapsed >= 100) {
-            GeilerAddonsLog.write(
-                Category.F7,
-                module.name(),
-                clientTick,
-                "STATUS $status coalescedChanges=$coalescedPuzzleDiagnosticChanges",
-            )
-            lastPuzzleDiagnosticStatus = status
-            lastPuzzleDiagnosticTick = clientTick
-            coalescedPuzzleDiagnosticChanges = 0
-        }
-    }
-
-    private fun diagnosticGuidance(): String {
-        if (puzzleLines.size <= 1) return "none"
-        return puzzleLines.stream().skip(1).limit(3)
-            .map { line -> diagnosticToken(line, 96) }
-            .collect(java.util.stream.Collectors.joining(" / "))
-    }
-
-    private fun setPuzzleScanState(client: Minecraft?, status: String, reason: String) {
-        if (client == null || !client.isSameThread) return
-        lastPuzzleScanStatus = status
-        lastPuzzleScanReason = reason
-    }
-
-    private fun notePuzzleDiagnosticEvent(event: String) {
-        lastPuzzleDiagnosticEvent = diagnosticToken(event, 120)
-    }
-
-    private fun tickInternal(clientTick: Long, nowNanos: Long) {
-        lastClientTick = maxOf(0L, clientTick)
-        DungeonScoreState.core.paulOverride = when (scorePaulBonus.value()) {
-            "YES" -> true
-            "NO" -> false
-            else -> null
-        }
-        DungeonScoreState.tick(Minecraft.getInstance())
-        val inDungeon = DungeonContextTracker.inDungeon()
-        val floor = DungeonContextTracker.currentFloor()
-        val client = Minecraft.getInstance()
-        splitEntryBuffer.discardIfStale(inDungeon, floor, client.level, client.connection, nowNanos)
-        if (runSplitsEnabled()) {
-            if (floor != null) splitTracker.tickContext(floor)
-            else if (!inDungeon) splitTracker.tickContext(null)
-        } else {
-            splitEntryBuffer.clear()
-            splitTracker.reset()
-        }
-        if (invincibilityEnabled()) maskTimers.tick(inDungeon)
-        else {
-            maskTimers.tick(false)
-            pendingProcAlert = null
-        }
-        if (lividEnabled()) lividTracker.tick(inDungeon && floor != null && floor.number() == 5)
-        else lividTracker.tick(false)
-        if (!terminalStatsEnabled() && !terminalTitlesEnabled()) terminals.reset()
-        if (!inDungeon) {
-            if (wasInDungeon) reset()
-            wasInDungeon = false
-            setPuzzleScanState(client, "inactive", "Dungeon context is inactive.")
-            clearPuzzleGuidance()
-            return
-        }
-        wasInDungeon = true
-        if (runSplitsEnabled()) {
-            val pendingEntry = splitEntryBuffer.consumeIfReady(
-                true,
-                floor,
-                client.level,
-                client.connection,
-                nowNanos,
-            )
-            if (pendingEntry != null) {
-                val priorState = splitStartPriorState()
-                if (splitTracker.observe(
-                        pendingEntry.floor, "ENTRY", pendingEntry.capturedAtNanos, pendingEntry.clientTick,
-                        pendingEntry.serverPingPackets, pendingEntry.serverTickCount,
-                    )
-                ) {
-                    DungeonRunSplitsModule.INSTANCE.recordEntryStart(
-                        clientTick, pendingEntry.floor, "buffered", priorState,
-                    )
-                }
-                DungeonHelperModule.INSTANCE.observePhaseOutput(
-                    pendingEntry.floor, DungeonGuideSegments.Event("ENTRY", "Run countdown chat"),
-                )
-            }
-        }
-        if (puzzleRuntimeActive()) updatePuzzleGuidance(clientTick, nowNanos)
-        else {
-            setPuzzleScanState(client, "inactive", "Puzzle runtime gate is inactive.")
-            clearPuzzleGuidance()
-        }
-        if (!scorerEnabled() || !scoreAlertsEnabled.value()) DungeonScorerModule.INSTANCE.clearAlert()
-        if (scorerEnabled()) {
-            val core = DungeonScoreState.core
-            DungeonScorerModule.INSTANCE.traceInputs(
-                { core.summary() },
-                { "SCORE_INPUTS tick=$clientTick ${core.summary()} paulLookup=${DungeonScoreState.paulStatus()}" },
-            )
-        }
-    }
-
-    /** A new live score arrived (client thread): fires the 270 and 300 titles and chat lines, once per run each. */
-    private fun onScoreChanged(score: Int) {
-        if (!scorerEnabled() || !DungeonContextTracker.inDungeon()) return
-        for (threshold in scoreTitles.update(score)) {
-            if (scoreAlertsEnabled.value()) {
-                val template = scoreAlertText.value().trim()
-                val notice = (if (template.isEmpty()) "Score {score}" else template)
-                    .replace("{score}", threshold.toString())
-                DungeonScorerModule.INSTANCE.showAlert(notice, lastClientTick + scoreAlertDurationTicks.intValue())
-                val configuredSoundId = scoreAlertSoundId.value()
-                val soundResult = if (scoreAlertSound.value()) playLocalSound(configuredSoundId, 1.0f) else "disabled"
-                DungeonScorerModule.INSTANCE.recordSoundOutcome(lastClientTick, soundResult, configuredSoundId)
-            }
-            val chatEnabled = if (threshold == ScoreTitleTracker.FIRST) scoreChat270.value() else scoreChat300.value()
-            if (chatEnabled) {
-                val core = DungeonScoreState.core
-                F7Support.message(
-                    "§b$score §ascore reached in §6${core.elapsedTime} §8|| §e${core.floor?.displayName() ?: "?"}§8.",
-                )
-                DungeonScorerModule.INSTANCE.recordChat(threshold, score)
-            }
         }
     }
 
@@ -845,17 +658,6 @@ class DungeonAssistModule private constructor() : Module(
         }
     }
 
-    private fun releaseLivid(reason: String) {
-        if (lividTracker.released() && lividTracker.matchedEntityId() < 0) return
-        lividTracker.releaseTarget()
-        lividMissingTicks = 0
-        publishedLividTarget = null
-        lastLividDiagnosticEvent = "release=$reason"
-        GeilerAddonsLog.write(
-            Category.F7, DungeonLividSolverModule.INSTANCE.name(), lastClientTick, "RELEASE reason=$reason",
-        )
-    }
-
     fun observeLividPlayerEntity(uuid: UUID?, entityId: Int, formattedName: String?): Boolean =
         lividEnabled() && livid.value() &&
             lividTracker.observePlayerEntity(uuid, entityId, formattedName, lividFloorFiveBoss())
@@ -917,47 +719,6 @@ class DungeonAssistModule private constructor() : Module(
         return leapCardsCache.cards(menuRoster, sort, customLeapOrder.value())
     }
 
-    private fun leapCardMetadata(): List<SpiritLeapRoster.Member> {
-        val byName = HashMap<String, SpiritLeapRoster.Member>()
-        for (tabPlayer in DungeonPlayerRoster.snapshot()) {
-            if (tabPlayer == null || tabPlayer.name() == null || tabPlayer.name().isBlank()) continue
-            byName.putIfAbsent(
-                tabPlayer.name().lowercase(Locale.ROOT),
-                SpiritLeapRoster.Member(tabPlayer.name(), tabPlayer.dungeonClass(), 0, false, tabPlayer.dead()),
-            )
-        }
-        for (partyMember in leapRoster.observed()) {
-            if (partyMember == null || partyMember.empty()) continue
-            val key = partyMember.name().lowercase(Locale.ROOT)
-            val tabMember = byName[key]
-            val className = if (tabMember != null && !tabMember.dungeonClass().isBlank()) {
-                tabMember.dungeonClass()
-            } else partyMember.dungeonClass()
-            byName[key] = SpiritLeapRoster.Member(
-                partyMember.name(), className, partyMember.healthPercent(), partyMember.online(),
-                partyMember.dead() || tabMember != null && tabMember.dead(),
-            )
-        }
-        val client = Minecraft.getInstance()
-        val level = client.level
-        if (level != null) {
-            for (player in level.players()) {
-                val name = player.name.string
-                val key = name.lowercase(Locale.ROOT)
-                val known = byName[key]
-                val health = if (player.maxHealth <= 0.0f) 0 else Math.round(player.health / player.maxHealth * 100.0f)
-                byName[key] = SpiritLeapRoster.Member(
-                    name,
-                    known?.dungeonClass() ?: "",
-                    health,
-                    true,
-                    isLoadedLeapMemberDead(player.isAlive, player.health),
-                )
-            }
-        }
-        return java.util.List.copyOf(byName.values)
-    }
-
     /**
      * Replaces the native container surface for the validated Spirit Leap menu, removing its player
      * inventory and chest slots before drawing the four card quadrants.
@@ -993,37 +754,10 @@ class DungeonAssistModule private constructor() : Module(
         return true
     }
 
-    /** Leap copy is on and the normal HUD dungeon map is not already visible (avoids two maps). */
-    private fun leapMapShown(): Boolean = SpiritLeapMapLogic.showsLeapMap(
-        SpiritLeapMenuModule.showMap.value(), DungeonRoomOverlayModule.INSTANCE.visible(),
-    )
+    internal var leapMapDrawnLast: Boolean? = null
+    internal var leapMapReasonLast: String? = null
 
-    private var leapMapDrawnLast: Boolean? = null
-    private var leapMapReasonLast: String? = null
-
-    /** Top edge of the card group, including hover growth, so the map sits above it. */
-    private fun leapCardsTop(screenWidth: Int, screenHeight: Int): Int {
-        val layout = SpiritLeapLayout.calculate(screenWidth, screenHeight, SpiritLeapMenuModule.cardDistance.value())
-        return (layout.topLeft()?.y() ?: 0) - layout.maxHoverGrowth()
-    }
-
-    private var leapSkipReasonLast: String? = null
-
-    /** Writes why a leap-titled menu got no cards (once per reason), with the head slots, so a ghost-form leap can be read from a log. */
-    private fun leapSkipped(reason: String, screen: AbstractContainerScreen<*>): Boolean {
-        if (reason != leapSkipReasonLast) {
-            leapSkipReasonLast = reason
-            val player = Minecraft.getInstance().player
-            val heads = spiritLeapMenuHeads(screen).filter { it.playerHead }
-                .joinToString(",", limit = 12) { "${it.containerSlot}:${it.displayName?.take(20)}" }
-            SpiritLeapMenuModule.recordEvent(
-                lastClientTick,
-                "CARDS_SKIPPED reason=$reason title=\"${screen.title.string.take(32)}\" inDungeon=${DungeonContextTracker.inDungeon()} " +
-                    "dying=${player?.isDeadOrDying} spectator=${player?.isSpectator} heads=[$heads]",
-            )
-        }
-        return false
-    }
+    internal var leapSkipReasonLast: String? = null
 
     fun shouldRenderSpiritLeapScreen(screen: AbstractContainerScreen<*>?): Boolean {
         if (screen == null || !SpiritLeapSelection.isLeapMenu(screen.title.string)) return false
@@ -1038,165 +772,6 @@ class DungeonAssistModule private constructor() : Module(
         if (!hasValidMenuHead) return leapSkipped("no-valid-head", screen)
         leapSkipReasonLast = null
         return SpiritLeapMenuModule.shouldRenderLeapCards(true, true, hasValidMenuHead, true)
-    }
-
-    private fun renderSpiritLeapCards(
-        graphics: GuiGraphicsExtractor,
-        font: Font,
-        screenWidth: Int,
-        screenHeight: Int,
-        mouseX: Int,
-        mouseY: Int,
-        cards: List<SpiritLeapRoster.Card>,
-    ) {
-        val layout = SpiritLeapLayout.calculate(screenWidth, screenHeight, SpiritLeapMenuModule.cardDistance.value())
-        val hoveredQuadrant = SpiritLeapSelection.quadrantAt(mouseX.toDouble(), mouseY.toDouble(), screenWidth, screenHeight)
-        leapCardHover.advance(hoveredQuadrant, System.nanoTime())
-        val skinTextures = cachedLeapSkinTextures
-        val radius: Int = SpiritLeapMenuModule.extraRoundness.intValue()
-        for (card in cards) {
-            val member = card.member()
-            if (member.empty()) continue
-            val bounds = layout.quadrant(card.quadrant()) ?: continue
-            val x = bounds.x()
-            val y = bounds.y()
-            val classColor = SpiritLeapMenuModule.classColorArgb(member.dungeonClass())
-            val background: Int = if (leapClassColors.value()) {
-                (classColor and 0x00FFFFFF) or 0xB0000000.toInt()
-            } else 0xC025252D.toInt()
-            val hoverGrowth: Int = Math.round(leapCardHover.amount(card.quadrant()) * layout.maxHoverGrowth())
-            GuiTheme.roundedRect(
-                graphics, x - hoverGrowth, y - hoverGrowth, bounds.width() + hoverGrowth * 2,
-                bounds.height() + hoverGrowth * 2, radius, background,
-            )
-            val skin = skinTextures[member.name().lowercase(Locale.ROOT)]
-            val faceX = x + 10
-            val faceSize = minOf(40, maxOf(1, bounds.height() - 12))
-            val faceY = y + (bounds.height() - faceSize) / 2
-            if (skin != null) {
-                val pose = graphics.pose()
-                pose.pushMatrix()
-                pose.translate(faceX.toFloat(), faceY.toFloat())
-                pose.scale(faceSize / 8.0f, faceSize / 8.0f)
-                graphics.blit(RenderPipelines.GUI_TEXTURED, skin, 0, 0, 8f, 8f, 8, 8, 64, 64)
-                graphics.blit(RenderPipelines.GUI_TEXTURED, skin, 0, 0, 40f, 8f, 8, 8, 64, 64)
-                pose.popMatrix()
-            } else {
-                graphics.fill(faceX, faceY, faceX + faceSize, faceY + faceSize, classColor)
-                val visibleName = leapCardName(
-                    member.name(), if (leapClassColors.value()) 0xFFFFFFFF.toInt() else classColor,
-                ).string
-                val initial = if (visibleName.isEmpty()) "?" else {
-                    visibleName.substring(0, visibleName.offsetByCodePoints(0, 1)).uppercase(Locale.ROOT)
-                }
-                val initialText = fitLeapCardText(font, Component.literal(initial), faceSize)
-                graphics.text(
-                    font, initialText, faceX + (faceSize - font.width(initialText)) / 2,
-                    faceY + (faceSize - font.lineHeight) / 2, 0xFFFFFFFF.toInt(),
-                )
-            }
-            val textWidth = maxOf(1, bounds.width() - LEAP_CARD_TEXT_X - LEAP_CARD_RIGHT_PADDING)
-            val nameLine = fitLeapCardText(
-                font, leapCardName(member.name(), if (leapClassColors.value()) 0xFFFFFFFF.toInt() else classColor),
-                textWidth,
-            )
-            val classLine = fitLeapCardText(
-                font, Component.literal(SpiritLeapLayout.displayClassLabel(member.dungeonClass(), member.dead())),
-                textWidth,
-            )
-            val textTop = y + maxOf(2, (bounds.height() - font.lineHeight * 2 - 2) / 2)
-            graphics.text(font, nameLine, x + LEAP_CARD_TEXT_X, textTop, 0xFFFFFFFF.toInt())
-            graphics.text(
-                font, classLine, x + LEAP_CARD_TEXT_X, textTop + font.lineHeight + 2,
-                if (member.dead()) 0xFFFF5555.toInt()
-                else if (leapClassColors.value()) 0xFFFFFFFF.toInt() else 0xFFB8C5DB.toInt(),
-            )
-        }
-    }
-
-    private fun refreshLeapSkinTexturesIfNeeded() {
-        val client = Minecraft.getInstance()
-        val level = client.level
-        if (level == null) {
-            cachedLeapSkinTextures = emptyMap()
-            cachedLeapSkinLevel = null
-            cachedLeapSkinRefreshTick = lastClientTick
-            return
-        }
-        val screen = client.gui.screen() as? AbstractContainerScreen<*> ?: return
-        if (!SpiritLeapSelection.isLeapMenu(screen.title.string)) return
-        if (cachedLeapSkinLevel == level && lastClientTick - cachedLeapSkinRefreshTick < 20L) return
-        val textures = HashMap<String, Identifier>()
-        val localPlayer = client.player
-        if (localPlayer?.connection != null) {
-            for (card in leapCards(screen)) {
-                val member = card.member()
-                if (member == null || member.empty()) continue
-                try {
-                    val info = localPlayer.connection.getPlayerInfo(member.name())
-                    val texture = info?.skin?.body()?.texturePath()
-                    if (texture != null) textures.putIfAbsent(member.name().lowercase(Locale.ROOT), texture)
-                } catch (_: RuntimeException) {
-                    // PlayerInfo only supplies the client-cached skin; the card still works without it.
-                }
-            }
-        }
-        for (player in level.players()) {
-            try {
-                val texture = player.skin?.body()?.texturePath()
-                if (texture != null) textures[player.name.string.lowercase(Locale.ROOT)] = texture
-            } catch (_: RuntimeException) {
-                // The card still shows its name and class while a remote skin asset is unavailable.
-            }
-        }
-        cachedLeapSkinTextures = java.util.Map.copyOf(textures)
-        cachedLeapSkinLevel = level
-        cachedLeapSkinRefreshTick = lastClientTick
-    }
-
-    private fun presentIncomingLeap(
-        incoming: SpiritLeapIncomingRules.Incoming,
-        partyMembers: List<PartyMember>,
-        nowNanos: Long,
-        clientTick: Long,
-    ) {
-        if (!incomingLeapCoalescer.accept(incoming, nowNanos)) return
-        val client = Minecraft.getInstance()
-        var titleResult = "disabled"
-        var title: SpiritLeapIncomingPresentation.Title? = null
-        var titleColor = 0xFFFFFFFF.toInt()
-        if (incomingLeapTitle.value() && client.gui != null) {
-            title = SpiritLeapIncomingPresentation.title(
-                incoming, partyMembers, DungeonPlayerRoster.snapshot(), incomingLeapTitleDurationTicks.intValue(),
-            ).orElse(null)
-            if (title != null) {
-                val titlePlayerName = requireNotNull(title.playerName)
-                val titleClassName = requireNotNull(title.className)
-                titleColor = if (leapClassColors.value()) {
-                    0xFF000000.toInt() or (SpiritLeapMenuModule.classColorArgb(titleClassName) and 0x00FFFFFF)
-                } else 0xFFFFFFFF.toInt()
-                val renderedName = PlayerPresentationModule.replaceRenderedName(
-                    titlePlayerName, Component.literal(titlePlayerName),
-                ) ?: Component.literal(titlePlayerName)
-                val titleText = Component.empty().withStyle(
-                    Style.EMPTY.withColor(TextColor.fromRgb(titleColor and 0x00FFFFFF)),
-                ).append(Component.literal("Leap arrival: "))
-                    .append(renderedName).append(Component.literal(" · $titleClassName"))
-                TitleAlertStack.show(titleText, stayTicks = title.durationTicks)
-                titleResult = "shown"
-            } else {
-                titleResult = "party-member-unavailable"
-            }
-        } else if (incomingLeapTitle.value()) {
-            titleResult = "gui-unavailable"
-        }
-        var titleEvent = "INCOMING_TITLE result=$titleResult classColors=${leapClassColors.value()}"
-        if (title != null && "shown" == titleResult) {
-            titleEvent += " class=${SpiritLeapMenuModule.boundedDiagnosticText(title.className, 32)}" +
-                " color=#${String.format(Locale.ROOT, "%08X", titleColor)} ticks=${title.durationTicks}"
-        }
-        SpiritLeapMenuModule.recordEvent(clientTick, titleEvent)
-        if (leapSound.value()) playLeapSound()
     }
 
     /**
@@ -1258,170 +833,9 @@ class DungeonAssistModule private constructor() : Module(
         screen, mouseX, mouseY, mouseButton, SpiritLeapSelection.MousePhase.RELEASE, dispatcher,
     )
 
-    private fun handleSpiritLeapMouseEvent(
-        screen: AbstractContainerScreen<*>?,
-        mouseX: Double,
-        mouseY: Double,
-        mouseButton: Int,
-        phase: SpiritLeapSelection.MousePhase,
-        dispatcher: ExperimentSolverModule.SlotClickDispatcher?,
-    ): Boolean {
-        if (!spiritLeapEnabled() || !DungeonContextTracker.inDungeon() || screen == null || dispatcher == null)
-            return false
-        val client = Minecraft.getInstance()
-        if (!client.isSameThread || client.gui.screen() != screen || client.player == null ||
-            !shouldRenderSpiritLeapScreen(screen)
-        ) return false
-        val menuTitle = screen.title.string
-        val quadrant = SpiritLeapSelection.quadrantAt(mouseX, mouseY, screen.width, screen.height)
-        val cards = leapCards(screen)
-        val timing = if (leapOnMouseRelease.value()) SpiritLeapSelection.MouseTiming.RELEASE
-            else SpiritLeapSelection.MouseTiming.PRESS
-        if (leapMapShown()) {
-            val scale = SpiritLeapMenuModule.mapScale.value()
-            val cardsTop = leapCardsTop(screen.width, screen.height)
-            val bounds = DungeonRoomOverlayModule.INSTANCE.leapMapBounds(client.font, screen.width, cardsTop, scale)
-            val mx = mouseX.toFloat()
-            val my = mouseY.toFloat()
-            if (bounds != null && SpiritLeapMapLogic.contains(bounds[0], bounds[1], bounds[2], bounds[3], mx, my)) {
-                // Any button is consumed over the map; the configured phase picks the nearest teammate marker.
-                var name: String? = null
-                var target: Optional<SpiritLeapSelection.Target> = Optional.empty()
-                var dispatched = false
-                if (timing.name == phase.name) {
-                    val markers = DungeonRoomOverlayModule.INSTANCE.leapMapMarkers(client.font, screen.width, cardsTop, scale)
-                    name = SpiritLeapMapLogic.nearestName(markers, mx, my, Float.MAX_VALUE)
-                    target = SpiritLeapSelection.targetForPlayerName(
-                        true, menuTitle, name, cards, spiritLeapMenuHeads(screen),
-                    )
-                    dispatched = dispatchSpiritLeapTarget(screen.menu, target, dispatcher)
-                }
-                SpiritLeapMenuModule.recordEvent(
-                    lastClientTick,
-                    "LEAP_INPUT type=map button=$mouseButton phase=${phase.name.lowercase(Locale.ROOT)} " +
-                        "timing=${timing.name.lowercase(Locale.ROOT)} nearest=${diagnosticToken(name, 16)} " +
-                        "mapped=${target.isPresent} slot=${target.map { it.containerSlot }.orElse(-1)} dispatched=$dispatched",
-                )
-                return true
-            }
-        }
-        val action = SpiritLeapSelection.mouseAction(
-            mouseButton, true, menuTitle, quadrant, cards, spiritLeapMenuHeads(screen), timing, phase,
-        )
-        if (!action.consumed) return false
-        val selectedTarget = action.target
-        val dispatched = dispatchSpiritLeapTarget(screen.menu, selectedTarget, dispatcher)
-        SpiritLeapMenuModule.recordEvent(
-            lastClientTick,
-            "LEAP_INPUT type=mouse quadrant=$quadrant phase=${phase.name.lowercase(Locale.ROOT)} " +
-                "timing=${timing.name.lowercase(Locale.ROOT)} consumed=true mapped=${selectedTarget?.isPresent == true} " +
-                "slot=${selectedTarget?.map { it.containerSlot }?.orElse(-1) ?: -1} dispatched=$dispatched",
-        )
-        return true
-    }
-
-    /** Puzzle adapters provide only observations already read on the client; this module draws guidance only. */
-    fun observeBlazes(formattedNames: List<String>?, lowerBlazeRoom: Boolean) {
-        if (!solverEnabled("BLAZE") || formattedNames == null) return
-        val targets = ArrayList<DungeonPuzzleLogic.BlazeTarget>()
-        for ((index, name) in formattedNames.withIndex()) {
-            val health = DungeonPuzzleLogic.parseBlazeHealth(name)
-            if (health != null) targets.add(DungeonPuzzleLogic.BlazeTarget((index + 1).toString(), health))
-        }
-        val ordered = DungeonPuzzleLogic.orderBlazes(targets, lowerBlazeRoom).stream()
-            .map { target -> "Blaze ${target.stableId} · ${target.health} HP" }.toList()
-        setPuzzleLines("Blaze", ordered)
-    }
-
-    fun observeWaterBoard(
-        initialState: Int,
-        valveEffects: List<Int>,
-        stateBits: Int,
-        exactTargetState: Int,
-        reachesDrain: IntPredicate,
-        optimized: Boolean,
-    ) {
-        if (!solverEnabled("WATER_BOARD")) return
-        val route = if (optimized) {
-            DungeonWaterBoardSolver.optimized(initialState, valveEffects, stateBits, reachesDrain)
-        } else DungeonWaterBoardSolver.standard(initialState, exactTargetState, valveEffects, stateBits)
-        setPuzzleLines("Water Board", route.stream().map { index -> "Click valve ${index + 1}" }.toList())
-    }
-
-    fun observeIceFill(
-        walkable: List<DungeonPuzzleLogic.Cell>,
-        start: DungeonPuzzleLogic.Cell,
-        goal: DungeonPuzzleLogic.Cell,
-        nodeBudget: Int,
-    ) {
-        if (!solverEnabled("ICE_FILL")) return
-        val route = DungeonPuzzleLogic.solveIceFill(walkable, start, goal, nodeBudget)
-        setPuzzleLines("Ice Fill", route.stream().map { cell -> "Step ${cell.x}, ${cell.y}" }.toList())
-    }
-
-    fun observeCreeperBeams(endpointIds: List<Int>, pairCost: DungeonPuzzleLogic.PairCost) {
-        if (!solverEnabled("CREEPER_BEAMS")) return
-        val lines = DungeonPuzzleLogic.pairEndpoints(endpointIds, pairCost).stream()
-            .map { pair -> "Connect ${pair.firstEndpointId} → ${pair.secondEndpointId}" }.toList()
-        setPuzzleLines("Creeper Beams", lines)
-    }
-
-    fun observeBoulder(
-        walkable: Set<DungeonPuzzleLogic.Cell>,
-        player: DungeonPuzzleLogic.Cell,
-        boulder: DungeonPuzzleLogic.Cell,
-        goal: DungeonPuzzleLogic.Cell,
-    ) {
-        if (!solverEnabled("BOULDER")) return
-        val pushes = DungeonPuzzleLogic.solveBoulder(walkable, player, boulder, goal)
-        setPuzzleLines(
-            "Boulder", pushes.stream().map { push ->
-                val afterPush = requireNotNull(push.boulderAfterPush)
-                "Push to ${afterPush.x}, ${afterPush.y}"
-            }
-                .toList(),
-        )
-    }
-
-    /** Allows a feature-local answer adapter to use exact, ambiguity-safe fact matching. */
-    fun observeQuiz(question: String?, independentlyAuthoredAnswers: Map<String, String>?) {
-        if (!solverEnabled("QUIZ") || question == null || independentlyAuthoredAnswers == null) return
-        val answer = DungeonQuizRules.resolveExactAnswer(question, independentlyAuthoredAnswers)
-        setPuzzleLines(
-            "Quiz",
-            if (answer == null) listOf(
-                "Observed prompt: ${ChatText.plain(question).trim()}",
-                "Answer unknown; no unique verified fact matches this question.",
-            ) else listOf("Observed prompt: ${ChatText.plain(question).trim()}", "Answer: $answer"),
-        )
-    }
-
-    private fun setPuzzleLines(name: String, guidance: List<String>?) {
-        if (!puzzleFeatureActive() || !DungeonContextTracker.inDungeon()) return
-        val bounded = guidance?.stream()?.limit(10)?.toList() ?: emptyList()
-        puzzleLines = if (bounded.isEmpty()) emptyList() else java.util.stream.Stream.concat(
-            java.util.stream.Stream.of(name), bounded.stream(),
-        ).toList()
-    }
-
     fun clearPuzzleGuidance() {
         puzzleLines = emptyList()
     }
-
-    private fun ensurePuzzlePersonalBestsLoaded() {
-        if (puzzlePersonalBestsLoaded) return
-        puzzleTimingTracker.restorePersonalBests(nullablePuzzleBestMap(DungeonPuzzlePersonalBestStore.load()))
-        puzzlePersonalBestsLoaded = true
-    }
-
-    private fun nullablePuzzleBestMap(values: Map<String, Float>): Map<String?, Float?> =
-        values.mapKeys { (name, _) -> name as String? }.mapValues { (_, seconds) -> seconds as Float? }
-
-    private fun splitStartPriorState(): String {
-        if (splitTracker.complete()) return "complete"
-        return if (splitTracker.running()) "running" else "idle"
-    }
-
 
     /** Snapshot used by the packet mixin before Vanilla applies a position correction. */
     fun captureTpMazeCorrectionStart(): Vec3? {
@@ -1443,9 +857,6 @@ class DungeonAssistModule private constructor() : Module(
         }
     }
 
-    private fun tpMazeCorrectionRoomActive(client: Minecraft?): Boolean =
-        client != null && solverEnabled("TP_MAZE") && puzzleObserver.currentPuzzleRoomMapIdentity(client) != null
-
     /** Forwards a locally observed Boulder target click to display-only route progress tracking. */
     fun observeBoulderClick(position: BlockPos?) {
         if (position == null || !solverEnabled("BOULDER")) return
@@ -1463,80 +874,6 @@ class DungeonAssistModule private constructor() : Module(
         if (client.isSameThread) {
             val accepted = puzzleObserver.observeWaterBoardClick(client, position)
             notePuzzleDiagnosticEvent("water-board-click=${if (accepted) "accepted" else "ignored"}")
-        }
-    }
-
-    private fun tpMazeModeActive(): Boolean {
-        val client = Minecraft.getInstance()
-        return DungeonPuzzleAutoSelectionRules.solverActiveForRoom(
-            puzzleObserver.currentPuzzleRoomDisplayName(client), "TP_MAZE", solverEnabled("TP_MAZE"),
-        )
-    }
-
-    private fun updatePuzzleGuidance(clientTick: Long, nowNanos: Long) {
-        val client = Minecraft.getInstance()
-        if (!puzzleRuntimeActive()) {
-            setPuzzleScanState(client, "inactive", "Puzzle runtime gate is inactive.")
-            puzzleObserver.reset()
-            puzzleTimingTracker.onLevelLoad()
-            lastPuzzleTimingRoomIdentity = null
-            lastPuzzleMapRefreshTick = Long.MIN_VALUE
-            clearPuzzleGuidance()
-            return
-        }
-        val level = client.level
-        if (!client.isSameThread || client.player == null || level == null) {
-            setPuzzleScanState(client, "unavailable", "Client world is unavailable on the client thread.")
-            puzzleLines = emptyList()
-            return
-        }
-        ensurePuzzlePersonalBestsLoaded()
-        if (puzzleTimingLevel != level) {
-            puzzleTimingLevel = level
-            puzzleTimingTracker.onLevelLoad()
-            lastPuzzleTimingRoomIdentity = null
-        }
-        if (!solverEnabled("CREEPER_BEAMS")) puzzleObserver.clearCreeperBeamEndpointConfirmation()
-        // The central context tracker may skip map reads when no other map consumer is enabled.
-        // Refresh this bounded local map view at 2 Hz so the observer sees room transitions without
-        // making its block/entity scans depend on another module's toggle.
-        if (lastPuzzleMapRefreshTick == Long.MIN_VALUE || clientTick - lastPuzzleMapRefreshTick >= 10) {
-            DungeonMapRoomDetector.tick(client)
-            lastPuzzleMapRefreshTick = clientTick
-        }
-        val timingRoom = puzzleObserver.currentPuzzleRoomDisplayName(client)
-        val timingIdentity = puzzleObserver.currentPuzzleRoomIdentity(client)
-        if (timingIdentity != lastPuzzleTimingRoomIdentity) {
-            notePuzzleDiagnosticEvent("room-change=${diagnosticToken(timingRoom, 48)}; reset")
-            lastPuzzleTimingRoomIdentity = timingIdentity
-            if (timingIdentity != null && puzzleTimingActive()) puzzleTimingTracker.onPuzzleRoomEnter(timingRoom, nowNanos)
-        }
-        puzzleObserver.tickQuizTimer(level.gameTime)
-        if (!puzzleFeatureActive()) {
-            setPuzzleScanState(client, "inactive", "Puzzle solver and timer gates are inactive.")
-            puzzleObserver.resetSolver("QUIZ")
-            puzzleObserver.resetSolver("TIC_TAC_TOE")
-            clearPuzzleGuidance()
-            return
-        }
-        val solvers = DungeonPuzzleSolversModule.INSTANCE
-        val guidance = puzzleObserver.observe(
-            client,
-            clientTick,
-            "AUTO",
-            "AUTO",
-            if (optimizedSolutions.value()) "OPTIMIZED" else "STANDARD",
-            if (DungeonPuzzleSolversModule.useOptimizedIcePatterns.value()) DungeonPuzzleObserver.IceFillStrategy.HARD
-                else DungeonPuzzleObserver.IceFillStrategy.EASY,
-            true,
-            solvers.enabledSolverIds(),
-        )
-        if (guidance == null) {
-            setPuzzleScanState(client, "no-guidance", "No confirmed supported puzzle result was produced for the current room.")
-            clearPuzzleGuidance()
-        } else {
-            setPuzzleScanState(client, guidance.scanStatus().id(), guidance.scanReason())
-            setPuzzleLines(guidance.name(), guidance.lines())
         }
     }
 
@@ -1639,7 +976,7 @@ class DungeonAssistModule private constructor() : Module(
         if (solverEnabled("TIC_TAC_TOE")) ticTacToeTargets = renderTicTacToeTarget(context, client)
         if (puzzleFeatureActive()) {
             var snapshot = puzzleObserver.visualSnapshot(client)
-            snapshot = DungeonPuzzleObserver.PuzzleVisualSnapshot(
+            snapshot = DungeonPuzzleObserver.PuzzleVisualSnapshot.of(
                 if (DungeonPuzzleSolversModule.waterBoard.value()) snapshot.waterBoard()
                     else DungeonPuzzleObserver.WaterBoardVisual.empty(),
                 if (DungeonPuzzleSolversModule.creeperBeams.value()) snapshot.creeperPairs() else emptyList(),
@@ -1689,460 +1026,10 @@ class DungeonAssistModule private constructor() : Module(
             "visuals=$visuals iceFill=$iceFill icePath=$icePath"
     }
 
-    private fun renderIcePath(context: LevelRenderContext, client: Minecraft): String {
-        if (client.gameRenderer == null) return "skipped=renderer-unavailable"
-        val path = puzzleObserver.icePathRenderPath(client)
-        val points = path.points()
-        if (points.size < 2) return "points=${points.size} segments=0"
-        val camera = client.gameRenderer.mainCamera().position()
-        val pose = context.poseStack()
-        val buffers = WorldRenderBuffer.current()
-        val color = DungeonPuzzleSolversModule.icePathColor.argb()
-        for (index in 0 until points.size - 1) {
-            val from = points[index]
-            val to = points[index + 1]
-            EspRenderer.renderLine(
-                pose, buffers,
-                from.x - camera.x(), from.y - camera.y(), from.z - camera.z(),
-                to.x - camera.x(), to.y - camera.y(), to.z - camera.z(),
-                color, 4.5f, true,
-            )
-        }
-        GeilerAddonsRenderTypes.endBatches(buffers)
-        return "points=${points.size} segments=${points.size - 1}"
-    }
-
-    private fun renderBoulderTarget(context: LevelRenderContext, client: Minecraft): Int {
-        if (client.gameRenderer == null) return 0
-        val targets = puzzleObserver.boulderTargets(
-            client, DungeonPuzzleSolversModule.showAllBoulderClicks.value(),
-        )
-        if (targets.isEmpty()) return 0
-        val camera = client.gameRenderer.mainCamera().position()
-        val pose = context.poseStack()
-        val buffers = WorldRenderBuffer.current()
-        val color = DungeonPuzzleSolversModule.boulderColor.argb()
-        val style = DungeonPuzzleVisualRenderer.boxStyle(DungeonPuzzleSolversModule.boulderStyle.value())
-        val fillAlpha = (color ushr 24) / 2
-        val fill: Int = when (style) {
-            DungeonPuzzleVisualRenderer.BoxStyle.OUTLINE -> 0
-            DungeonPuzzleVisualRenderer.BoxStyle.FILLED_OUTLINE -> (color and 0x00FFFFFF) or (fillAlpha shl 24)
-            else -> color
-        }
-        val outline: Int = if (style == DungeonPuzzleVisualRenderer.BoxStyle.FILLED) 0 else color
-        for (target in targets) {
-            if (target == null || target.renderPosition() == null) continue
-            val position = target.renderPosition() ?: continue
-            EspRenderer.renderBox(
-                pose, buffers,
-                position.x() - camera.x(), position.y() - camera.y(), position.z() - camera.z(),
-                1.0, 1.0, 1.0, fill, outline, 2.5f, false,
-            )
-        }
-        GeilerAddonsRenderTypes.endBatches(buffers)
-        return targets.size
-    }
-
-    private fun renderTicTacToeTarget(context: LevelRenderContext, client: Minecraft): Int {
-        val targets = puzzleObserver.ticTacToeVisualTargets(client)
-        val target = targets.currentO() ?: return 0
-        val roomIdentity = lastPuzzleTimingRoomIdentity ?: return 0
-        if (cachedTicTacToeFacingLevel != client.level || roomIdentity != cachedTicTacToeFacingRoom) {
-            cachedTicTacToeFacingLevel = client.level
-            cachedTicTacToeFacingRoom = roomIdentity
-            cachedTicTacToeFacing = findTicTacToeBoardFacing(client, target)
-        }
-        val facing = cachedTicTacToeFacing ?: return 0
-        val camera = client.gameRenderer.mainCamera().position()
-        val rendered = if (renderTicTacToePlate(context, camera, facing, target, 0x8055FF55.toInt(), 0xFF55FF55.toInt()))
-            1 else 0
-        GeilerAddonsRenderTypes.endBatches(WorldRenderBuffer.current())
-        return rendered
-    }
-
-    private fun renderTicTacToePlate(
-        context: LevelRenderContext,
-        camera: Vec3,
-        facing: Direction,
-        target: DungeonPuzzleObserver.WorldBlock?,
-        fillColor: Int,
-        outlineColor: Int,
-    ): Boolean {
-        if (target == null) return false
-        val markerSize = 0.82
-        val markerDepth = 0.04
-        val centerX = target.x() + 0.5 - facing.stepX * 0.49
-        val centerY = target.y() + 0.5 - facing.stepY * 0.49
-        val centerZ = target.z() + 0.5 - facing.stepZ * 0.49
-        val sizeX = if (facing.axis == Direction.Axis.X) markerDepth else markerSize
-        val sizeY = if (facing.axis == Direction.Axis.Y) markerDepth else markerSize
-        val sizeZ = if (facing.axis == Direction.Axis.Z) markerDepth else markerSize
-        EspRenderer.renderBox(
-            context.poseStack(), WorldRenderBuffer.current(),
-            centerX - sizeX / 2.0 - camera.x(), centerY - sizeY / 2.0 - camera.y(),
-            centerZ - sizeZ / 2.0 - camera.z(), sizeX, sizeY, sizeZ,
-            fillColor, outlineColor, 2.5f, false,
-        )
-        return true
-    }
-
-    private fun findTicTacToeBoardFacing(
-        client: Minecraft,
-        target: DungeonPuzzleObserver.WorldBlock,
-    ): Direction? {
-        val level = client.level ?: return null
-        val targetCellBounds = AABB(
-            target.x() - 0.1, target.y() - 0.1, target.z() - 0.1,
-            target.x() + 1.1, target.y() + 1.1, target.z() + 1.1,
-        )
-        for (frame in level.getEntities(
-            EntityTypeTest.forClass(ItemFrame::class.java), targetCellBounds,
-        ) { entity -> !entity.isRemoved && entity.isAlive }) {
-            val facing = frame.direction
-            if (facing != null) return facing
-        }
-        val boardBounds = AABB(
-            target.x() - 2.5, target.y() - 2.5, target.z() - 2.5,
-            target.x() + 3.5, target.y() + 3.5, target.z() + 3.5,
-        )
-        val targetCenterX = target.x() + 0.5
-        val targetCenterY = target.y() + 0.5
-        val targetCenterZ = target.z() + 0.5
-        var nearestDistanceSquared = Double.MAX_VALUE
-        var nearestFacing: Direction? = null
-        for (frame in level.getEntities(
-            EntityTypeTest.forClass(ItemFrame::class.java), boardBounds,
-        ) { entity -> !entity.isRemoved && entity.isAlive && entity.item.`is`(Items.FILLED_MAP) }) {
-            val dx = frame.x - targetCenterX
-            val dy = frame.y - targetCenterY
-            val dz = frame.z - targetCenterZ
-            val distanceSquared = dx * dx + dy * dy + dz * dz
-            if (distanceSquared < nearestDistanceSquared) {
-                nearestDistanceSquared = distanceSquared
-                nearestFacing = frame.direction
-            }
-        }
-        return nearestFacing
-    }
-
-    private fun blazeSettings(): DungeonBlazeOverlay.Settings {
-        return DungeonBlazeOverlay.Settings(
-            DungeonPuzzleSolversModule.blazeNextLine.value(), DungeonPuzzleSolversModule.blazeLineCount.intValue(),
-            DungeonPuzzleSolversModule.blazeLineWidth.value(),
-            DungeonPuzzleVisualRenderer.boxStyle(DungeonPuzzleSolversModule.blazeStyle.value()),
-            DungeonPuzzleSolversModule.blazeFirstColor.argb(), DungeonPuzzleSolversModule.blazeSecondColor.argb(),
-            DungeonPuzzleSolversModule.blazeThirdColor.argb(), DungeonPuzzleSolversModule.blazeOtherColor.argb(),
-            DungeonPuzzleSolversModule.blazeSendComplete.value(),
-        )
-    }
-
-    private fun puzzleVisualSettings(): DungeonPuzzleVisualRenderer.Settings {
-        return DungeonPuzzleVisualRenderer.Settings(
-            DungeonPuzzleVisualRenderer.WaterSettings(
-                DungeonPuzzleSolversModule.waterBoardTracer.value(),
-                DungeonPuzzleSolversModule.waterBoardTracerFirstColor.argb(),
-                DungeonPuzzleSolversModule.waterBoardTracerSecondColor.argb(),
-            ),
-            DungeonPuzzleVisualRenderer.CreeperSettings(
-                DungeonPuzzleVisualRenderer.boxStyle(DungeonPuzzleSolversModule.creeperBeamStyle.value()),
-                DungeonPuzzleSolversModule.creeperBeamTracer.value(), DungeonPuzzleSolversModule.creeperBeamAlpha.value(),
-            ),
-            DungeonPuzzleVisualRenderer.WeirdosSettings(
-                DungeonPuzzleVisualRenderer.boxStyle(DungeonPuzzleSolversModule.weirdosStyle.value()),
-                DungeonPuzzleSolversModule.weirdosCorrectColor.argb(), DungeonPuzzleSolversModule.weirdosWrongColor.argb(),
-            ),
-            DungeonPuzzleVisualRenderer.QuizSettings(
-                DungeonPuzzleSolversModule.quizColor.argb(), DungeonPuzzleSolversModule.quizDepth.value(),
-            ),
-        )
-    }
-
-    private fun renderTpMazeLinks(
-        context: LevelRenderContext,
-        client: Minecraft,
-        cameraPosition: Vec3,
-        tracerStart: Vec3,
-    ): String {
-        if (client.gameRenderer == null) return "renderer-unavailable"
-        val level = client.level ?: return "world-unavailable"
-        val padVisuals = puzzleObserver.tpMazePadVisuals(client)
-        val segments = puzzleObserver.tpMazeRenderSegments(client, false, tpMazeTracer.value(), tracerStart)
-        if (padVisuals.isEmpty() && segments.isEmpty()) return "pads=0 tracer=0"
-        val pose = context.poseStack()
-        val buffers = WorldRenderBuffer.current()
-        var renderedPads = 0
-        for (pad in padVisuals) {
-            val position = pad.position() ?: continue
-            val blockPos = BlockPos(position.x, position.y, position.z)
-            if (!level.hasChunkAt(blockPos)) continue
-            val state = level.getBlockState(blockPos)
-            if (!state.`is`(Blocks.END_PORTAL_FRAME)) continue
-            val bounds = state.getShape(level, blockPos).bounds()
-            val style = DungeonTpMazeRenderGeometry.padStyle(
-                pad.visited(), pad.candidate(), pad.remainingCandidates(),
-            )
-            val color = when (style) {
-                DungeonTpMazeRenderGeometry.PadStyle.VISITED -> tpMazeVisitedColor.argb()
-                DungeonTpMazeRenderGeometry.PadStyle.SINGLE_CANDIDATE -> tpMazeSingleCandidateColor.argb()
-                DungeonTpMazeRenderGeometry.PadStyle.MULTIPLE_CANDIDATES -> tpMazeMultipleCandidateColor.argb()
-                else -> 0x80FFFFFF.toInt()
-            }
-            EspRenderer.renderBox(
-                pose, buffers,
-                blockPos.x + bounds.minX - cameraPosition.x(),
-                blockPos.y + bounds.minY - cameraPosition.y(),
-                blockPos.z + bounds.minZ - cameraPosition.z(),
-                bounds.xsize, bounds.ysize, bounds.zsize, color, color, 1.5f,
-                DungeonTpMazeRenderGeometry.depthTested(style),
-            )
-            renderedPads++
-        }
-        for (segment in segments) {
-            val from = segment.from ?: continue
-            val to = segment.to ?: continue
-            EspRenderer.renderLine(
-                pose, buffers,
-                from.x - cameraPosition.x(), from.y - cameraPosition.y(), from.z - cameraPosition.z(),
-                to.x - cameraPosition.x(), to.y - cameraPosition.y(), to.z - cameraPosition.z(),
-                tpMazeTracerColor.argb(), 2.5f, DungeonTpMazeRenderGeometry.tracerDepthTested(),
-            )
-        }
-        GeilerAddonsRenderTypes.endBatches(buffers)
-        return "pads=$renderedPads/${padVisuals.size} tracerSegments=${segments.size},tracerDepthTested=true"
-    }
-
-    private fun blazeVisualGuidanceActive(): Boolean =
-        solverEnabled("BLAZE") && DungeonContextTracker.isMobEspPhase() && puzzleLines.isNotEmpty() &&
-            "Blaze" == puzzleLines.first()
-
-    private fun boulderVisualGuidanceActive(): Boolean {
-        if (!solverEnabled("BOULDER")) return false
-        val activePuzzleName = if (puzzleLines.isEmpty()) null else puzzleLines.first()
-        return DungeonBoulderRules.shouldRenderTarget("AUTO", activePuzzleName)
-    }
-
-    private fun publishHudSnapshots() {
-        val lividModule = DungeonLividSolverModule.INSTANCE
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.F7, lividModule.name(), lividModule.isEnabled())
-        if (!DungeonContextTracker.inDungeon()) {
-            publishedLividTarget = null
-            publishLividTitle(lividModule, null)
-            DungeonRunSplitsModule.INSTANCE.clearSnapshots()
-            DungeonRunSplitsModule.INSTANCE.publishSplitRows(
-                null, emptyList(), lastClientTick, false, null, ServerTickClock.count(),
-            )
-            DungeonLividSolverModule.INSTANCE.clearHudLines()
-            DungeonInvincibilityTimerModule.INSTANCE.publishReadings(emptyList())
-            DungeonTerminalStatsModule.INSTANCE.clearHudLines()
-            val terminalCounts = terminals.counts()
-            DungeonTerminalStatsDiagnostics.recordStatus(
-                lastClientTick, terminalStatsEnabled(), false, null, terminalBreakdownEnabled.value(),
-                terminalSelfOnly.value(), terminalCounts.getOrDefault("terminal", 0),
-                terminalCounts.getOrDefault("lever", 0), terminalCounts.getOrDefault("device", 0),
-                terminals.perPlayer().size, 0,
-            )
-            recordLeapStatus()
-            recordLividDiagnostics()
-            return
-        }
-        val now = System.nanoTime()
-        val floor = DungeonContextTracker.currentFloor()
-        var splitRows: List<DungeonSplitTracker.Split> = emptyList()
-        if (runSplitsEnabled() && showSplits.value()) {
-            splitRows = splitTracker.snapshot(now, lastClientTick, serverPingPacketCount, ServerTickClock.count())
-        }
-        DungeonRunSplitsModule.INSTANCE.publishSplitRows(
-            floor, splitRows, lastClientTick, splitTracker.running(), splitTracker.currentId(), ServerTickClock.count(),
-        )
-
-        val lividLines = ArrayList<String>()
-        var lividTitleColor = 0xFFFFD24A.toInt()
-        val lividClient = Minecraft.getInstance()
-        val lividPlayer = lividClient.player
-        val lividBlinded = lividPlayer?.hasEffect(MobEffects.BLINDNESS) == true
-        val selectedTarget = if (lividEnabled() && livid.value() && floor != null && floor.number() == 5)
-            lividSelectedTarget(lividBlinded) else null
-        publishedLividTarget = selectedTarget
-        publishLividTitle(lividModule, selectedTarget)
-        if (lividEnabled() && livid.value() && floor != null && floor.number() == 5) {
-            if (lividModule.showTargetTitle() && selectedTarget != null) {
-                val colorName = selectedTarget.colorName
-                if (colorName != null) {
-                    lividLines.add(DungeonLividSolverModule.lividLabel(colorName))
-                    lividTitleColor = if (lividModule.useTargetColor()) selectedTarget.colorArgb
-                        else lividModule.tracerColorArgb()
-                }
-            }
-            if (DungeonLividSolverModule.showTimer.value() && lividTracker.timerVisible(lividFloorFiveBoss())) {
-                lividLines.add(
-                    "Livid invulnerability · ${DurationText.ticks(lividTracker.invulnerabilityTicks().toLong())}",
-                )
-            }
-        }
-        lividModule.publishHudLines(lividLines, lividTitleColor)
-
-        val invincibilityReadings = if (invincibilityEnabled()) {
-            maskTimers.snapshot(showBonzo.value(), showSpirit.value(), showPhoenix.value())
-        } else emptyList()
-        DungeonInvincibilityTimerModule.INSTANCE.publishReadings(invincibilityReadings)
-        DungeonInvincibilityTimerModule.INSTANCE.tick()
-
-        val terminalLines = ArrayList<String>()
-        val terminalCounts = terminals.counts()
-        if (terminalStatsEnabled() && terminalBreakdownEnabled.value() && terminalCounts.isNotEmpty()) {
-            terminalLines.add(
-                "Terminals ${terminalCounts.getOrDefault("terminal", 0)} · " +
-                    "Levers ${terminalCounts.getOrDefault("lever", 0)} · Devices ${terminalCounts.getOrDefault("device", 0)}",
-            )
-            for (player in terminals.perPlayer()) {
-                terminalLines.add(
-                    "${player.player} · T${player.terminals} L${player.levers} D${player.devices}",
-                )
-            }
-        }
-        DungeonTerminalStatsModule.INSTANCE.publishHudLines(terminalLines.stream().limit(18).toList())
-        DungeonTerminalStatsDiagnostics.recordStatus(
-            lastClientTick, terminalStatsEnabled(), true, floor?.displayName(), terminalBreakdownEnabled.value(),
-            terminalSelfOnly.value(), terminalCounts.getOrDefault("terminal", 0),
-            terminalCounts.getOrDefault("lever", 0), terminalCounts.getOrDefault("device", 0),
-            terminals.perPlayer().size, terminalLines.size,
-        )
-        recordLeapStatus()
-        recordLividDiagnostics()
-    }
-
-    private fun publishLividTitle(
-        module: DungeonLividSolverModule,
-        selectedTarget: DungeonLividTracker.TargetSnapshot?,
-    ) {
-        if (!module.isEnabled() || !module.showTargetTitle() || selectedTarget == null) {
-            titledLividTargetKey = null
-            return
-        }
-        val colorName = selectedTarget.colorName
-        if (colorName == null) {
-            titledLividTargetKey = null
-            return
-        }
-        val targetKey = "${selectedTarget.uuid}|${selectedTarget.entityName}|${selectedTarget.colorName}"
-        if (targetKey == titledLividTargetKey) return
-        val acquiring = titledLividTargetKey == null
-        val client = Minecraft.getInstance()
-        if (!client.isSameThread || client.gui == null) return
-        val titleText = DungeonLividSolverModule.lividLabel(colorName)
-        val color = if (module.useTargetColor()) selectedTarget.colorArgb else module.tracerColorArgb()
-        val title = Component.literal(titleText).withStyle { style ->
-            style.withColor(TextColor.fromRgb(color and 0x00FFFFFF))
-        }
-        TitleAlertStack.show(title, stayTicks = 20)
-        titledLividTargetKey = targetKey
-        val transition = if (acquiring) "acquired" else "changed"
-        lastLividDiagnosticEvent = "title=$transition target=${diagnosticToken(titleText, 64)} " +
-            "color=${selectedTarget.colorName}"
-        GeilerAddonsLog.write(
-            Category.F7, module.name(), lastClientTick,
-            "TITLE submitted event=$transition target=${diagnosticToken(titleText, 64)} " +
-                "color=${selectedTarget.colorName} durationTicks=20",
-        )
-    }
-
-    private fun recordLividDiagnostics() {
-        val module = DungeonLividSolverModule.INSTANCE
-        if (!module.isEnabled()) {
-            lastLividDiagnosticTick = Long.MIN_VALUE
-            lastLividDiagnosticStatus = null
-            coalescedLividDiagnosticChanges = 0
-            return
-        }
-        val client = Minecraft.getInstance()
-        if (!client.isSameThread) return
-        val floor = DungeonContextTracker.currentFloor()
-        val gate = when {
-            !DungeonContextTracker.inDungeon() -> "outside-dungeon"
-            floor == null -> "floor-unknown"
-            floor.number() != 5 -> "outside-f5"
-            DungeonContextTracker.isMobEspPhase() -> "pre-boss"
-            else -> "eligible"
-        }
-        val target = publishedLividTarget
-        val selected = if (target == null) "none" else
-            "${diagnosticToken(target.entityName, 48)}:${diagnosticToken(target.colorName, 16)}#${target.entityId}"
-        val timerTicks = lividTracker.invulnerabilityTicks()
-        val timerVisible = DungeonLividSolverModule.showTimer.value() && lividTracker.timerVisible(lividFloorFiveBoss())
-        val status = "enabled=true dungeon=${DungeonContextTracker.inDungeon()} " +
-            "floor=${floor?.displayName() ?: "unknown"} phase=$gate " +
-            "markerState=$lastLividMarkerEvidence markerSource=$lastLividMarkerSource " +
-            "markerColor=${diagnosticToken(lividTracker.targetColorName(), 16)} " +
-            "candidates={$lastLividCandidateDiagnostic} selected=$selected timerTicks=$timerTicks " +
-            "timerSeconds=${String.format(Locale.ROOT, "%.1f", timerTicks / 20.0)} timerVisible=$timerVisible " +
-            "titleEnabled=${module.showTargetTitle()} render={$lastLividRenderDiagnostic} " +
-            "event={$lastLividDiagnosticEvent}"
-        val changed = status != lastLividDiagnosticStatus
-        val elapsed = if (lastLividDiagnosticTick == Long.MIN_VALUE) Long.MAX_VALUE
-            else maxOf(0L, lastClientTick - lastLividDiagnosticTick)
-        if (changed && elapsed < 20) {
-            coalescedLividDiagnosticChanges++
-            return
-        }
-        if (changed || elapsed >= 100) {
-            GeilerAddonsLog.write(
-                Category.F7, module.name(), lastClientTick,
-                "STATUS $status coalescedChanges=$coalescedLividDiagnosticChanges",
-            )
-            lastLividDiagnosticStatus = status
-            lastLividDiagnosticTick = lastClientTick
-            coalescedLividDiagnosticChanges = 0
-        }
-    }
-
-    /** A low-rate, settings-complete snapshot; detailed input events are separately tick-capped. */
-    private fun recordLeapStatus() {
-        if (lastClientTick % 20L != 0L || !SpiritLeapMenuModule.INSTANCE.isEnabled()) return
-        val client = Minecraft.getInstance()
-        val openScreen = client.gui.screen()
-        var menuState = "closed"
-        if (openScreen is AbstractContainerScreen<*>) {
-            menuState = if (SpiritLeapSelection.isLeapMenu(openScreen.title.string)) "leap" else "other_container"
-        }
-        val width = openScreen?.width ?: 0
-        val height = openScreen?.height ?: 0
-        var cards = 0
-        var menuHeads = 0
-        var displayCards = 0
-        var cardSource = "none"
-        var online = 0
-        var dead = 0
-        for (card in leapCards()) {
-            if (card == null || card.member() == null || card.member().empty()) continue
-            cards++
-            if (card.member().online()) online++
-            if (card.member().dead()) dead++
-        }
-        if (openScreen is AbstractContainerScreen<*> && SpiritLeapSelection.isLeapMenu(openScreen.title.string)) {
-            val localName = client.player?.gameProfile?.name
-            val heads = spiritLeapMenuHeads(openScreen)
-            menuHeads = SpiritLeapRoster.resolveMenuHeads(heads, emptyList(), localName).size
-            if (shouldRenderSpiritLeapScreen(openScreen)) {
-                displayCards = leapCards(openScreen).stream().filter { card ->
-                    card != null && card.member() != null && !card.member().empty()
-                }.count().toInt()
-                if (displayCards > 0) cardSource = "menu-heads"
-            }
-        }
-        val state = "moduleEnabled=true inDungeon=${DungeonContextTracker.inDungeon()} menu=$menuState " +
-            "screen=${width}x$height rosterCards=$cards menuHeads=$menuHeads displayCards=$displayCards " +
-            "cardSource=$cardSource online=$online dead=$dead ${SpiritLeapMenuModule.diagnosticSettings()} " +
-            "pov=${SpiritLeapPovRenderer.INSTANCE.diagnosticState()}"
-        SpiritLeapMenuModule.recordStatus(lastClientTick, state)
-    }
-
     /** Counts nonzero legacy ping events for split diagnostics; the tick clock itself is [ServerTickClock]. */
     fun onServerPingPacket(pingId: Long) {
         val client = Minecraft.getInstance()
-        if (!client.isSameThread) {
-            client.execute { onServerPingPacket(pingId) }
-            return
-        }
+        if (!ClientThread.here { onServerPingPacket(pingId) }) return
         if (pingId != 0L && serverPingPacketCount < Long.MAX_VALUE) serverPingPacketCount++
     }
 
@@ -2197,6 +1084,7 @@ class DungeonAssistModule private constructor() : Module(
         lastPuzzleTimingRoomIdentity = null
         lastPuzzleMapRefreshTick = Long.MIN_VALUE
         puzzleObserver.reset()
+        clearTicTacToeFacing()
         clearPuzzleGuidance()
     }
 
@@ -2225,38 +1113,6 @@ class DungeonAssistModule private constructor() : Module(
         if (puzzleLines.isNotEmpty() && visibleName == puzzleLines.first()) clearPuzzleGuidance()
     }
 
-    private fun showPuzzleCompletion(completion: DungeonPuzzleTimingTracker.Completion?) {
-        if (completion == null) return
-        ensurePuzzlePersonalBestsLoaded()
-        if (completion.personalBest) {
-            DungeonPuzzlePersonalBestStore.save(nullablePuzzleBestMap(puzzleTimingTracker.personalBestSnapshot()))
-        }
-        val client = Minecraft.getInstance()
-        if (!client.isSameThread || client.gui == null) return
-        val best = if (completion.personalBest) "new PB"
-            else "best ${String.format(Locale.ROOT, "%.2fs", completion.previousBestSeconds)}"
-        client.gui.hud.chat.addClientSystemMessage(
-            Component.literal(
-                "[GeilerAddons] ${completion.puzzleName} completed in " +
-                    "${String.format(Locale.ROOT, "%.2fs", completion.elapsedSeconds)} · $best",
-            ),
-        )
-    }
-
-    private fun showDraftPrompt(prompt: DungeonPuzzleTimingTracker.DraftPrompt?) {
-        val client = Minecraft.getInstance()
-        if (prompt == null || !client.isSameThread || client.gui == null) return
-        val text = requireNotNull(prompt.text)
-        val runCommand = requireNotNull(prompt.runCommand)
-        val hoverText = requireNotNull(prompt.hoverText)
-        val clickable = Component.literal(text).withStyle { style ->
-            style.withUnderlined(true)
-                .withClickEvent(ClickEvent.RunCommand(runCommand))
-                .withHoverEvent(HoverEvent.ShowText(Component.literal(hoverText)))
-        }
-        client.gui.hud.chat.addClientSystemMessage(clickable)
-    }
-
     /** Resets run-scoped observations from the client disconnect/level load hook. */
     fun reset() {
         notePuzzleDiagnosticEvent("lifecycle-reset=level-load-or-disconnect")
@@ -2264,6 +1120,7 @@ class DungeonAssistModule private constructor() : Module(
         SpiritLeapPovRenderer.INSTANCE.close()
         scoreTitles.reset()
         puzzleObserver.reset()
+        clearTicTacToeFacing()
         puzzleTimingTracker.onLevelLoad()
         puzzleTimingLevel = null
         lastPuzzleTimingRoomIdentity = null
@@ -2307,103 +1164,8 @@ class DungeonAssistModule private constructor() : Module(
             if (currentConnection != null && currentConnection != disconnectedConnection) return@Runnable
             reset()
         }
-        if (client.isSameThread) resetIfCurrentSession.run() else client.execute(resetIfCurrentSession)
+        ClientThread.run(resetIfCurrentSession)
     }
 
-    private fun selectedCountMode(): DungeonSplitTimeMode = try {
-        DungeonSplitTimeMode.valueOf(countSource.value())
-    } catch (_: IllegalArgumentException) {
-        DungeonSplitTimeMode.CLIENT_TICKS
-    }
-
-    private fun showLocalRunSummary(floor: DungeonFloor, update: DungeonSplitPersonalBestBook.Update?) {
-        val client = Minecraft.getInstance()
-        if (client.gui == null || update == null) return
-        val countMode = selectedCountMode()
-        val showClientTicks = showTickTime.value()
-        val showExtraCount = showCountValue.value() &&
-            (countMode != DungeonSplitTimeMode.CLIENT_TICKS || !showClientTicks)
-        val newBest = showRealTime.value() && update.isPersonalBest(DungeonSplitTimeMode.REAL_TIME) ||
-            showClientTicks && update.isPersonalBest(DungeonSplitTimeMode.CLIENT_TICKS) ||
-            showExtraCount && update.isPersonalBest(countMode)
-        val entry = update.entry
-        val summary = StringBuilder(floor.displayName()).append(" complete")
-        if (showRealTime.value()) summary.append(" · ").append(
-            DungeonSplitTimeMode.REAL_TIME.format(DungeonSplitTimeMode.REAL_TIME.value(entry, false)),
-        )
-        if (showClientTicks) summary.append(" · ").append(
-            DungeonSplitTimeMode.CLIENT_TICKS.format(DungeonSplitTimeMode.CLIENT_TICKS.value(entry, false)),
-        )
-        if (showExtraCount) summary.append(" · ").append(countMode.format(countMode.value(entry, false)))
-        if (showPbPace.value()) {
-            val savedEntry = requireNotNull(entry)
-            summary.append(" · ").append(
-                DungeonSplitTimeMode.formatPbPace(savedEntry.lastRealTimeNanos, savedEntry.bestRealTimeNanos),
-            )
-        }
-        var result = if (newBest) "new PB" else "best"
-        if (!newBest && showRealTime.value()) result += " " +
-            DungeonSplitTimeMode.REAL_TIME.format(DungeonSplitTimeMode.REAL_TIME.value(entry, true))
-        if (!newBest && showClientTicks) result += ", " +
-            DungeonSplitTimeMode.CLIENT_TICKS.format(DungeonSplitTimeMode.CLIENT_TICKS.value(entry, true))
-        if (!newBest && showExtraCount) result += ", " + countMode.format(countMode.value(entry, true))
-        client.gui.hud.chat.addClientSystemMessage(
-            Component.literal("[GeilerAddons] $summary · $result · chat-observed milestones"),
-        )
-    }
-
-    @JvmRecord
-    data class BlazeObservation(val entityId: String?, val currentHealth: Int)
-
-    private class Settings {
-        val scoreAlerts = BooleanSetting("Score Alerts 270/300", true)
-        val scoreAlertText = TextSetting("Score Alert Text", "Score {score}", 80)
-        val scoreAlertDurationTicks = NumberSetting("Score Alert Duration (Ticks)", 10f, 300f, 100f, true)
-        val scoreAlertSound = BooleanSetting("Score Alert Sound", false)
-        val scoreAlertSoundId = TextSetting("Score Alert Sound ID", "block.note_block.pling", 96)
-        val splits = BooleanSetting("Dungeon Splits", true)
-        val showCurrentSplit = BooleanSetting("Show Current Split", true)
-        val showCountValue = BooleanSetting("Show Tick Timing", "Show Count Value", true)
-        val countSource = ChoiceSetting("Count Source", "CLIENT_TICKS", mapOf(
-            "CLIENT_TICKS" to "Client ticks (local)",
-            "SERVER_PING_PACKETS" to "Odin ping-event proxy (not server ticks)",
-        ), "CLIENT_TICKS", "SERVER_PING_PACKETS")
-        val localRunSummary = BooleanSetting("Local Run Summary", true)
-        val livid = BooleanSetting("Livid Highlight & Timer", true)
-        val showBonzo = BooleanSetting("Bonzo Mask Timer", true)
-        val showSpirit = BooleanSetting("Spirit Mask Timer", true)
-        val showPhoenix = BooleanSetting("Phoenix Proc Timer", true)
-        val terminalBreakdown = BooleanSetting("Terminal Breakdown", true)
-        val terminalTitles = BooleanSetting("Replace Terminal Titles", false)
-        val terminalSelfOnly = BooleanSetting("Count Self Only", false)
-        val spiritLeap = BooleanSetting("Spirit Leap Cards & Keys", true)
-        val leapOnMouseRelease = BooleanSetting("Leap on Mouse Release", false)
-        val leapAnnouncement = BooleanSetting("Announce Leaps", false)
-        val leapSound = BooleanSetting("Spirit Leap Sound", true)
-        val incomingLeapTitle = BooleanSetting("Incoming Leap Title", false)
-        val incomingLeapTitleDurationTicks = NumberSetting(
-            "Incoming Leap Title Duration (Ticks)", SpiritLeapIncomingPresentation.MIN_DURATION_TICKS.toFloat(),
-            SpiritLeapIncomingPresentation.MAX_DURATION_TICKS.toFloat(),
-            SpiritLeapIncomingPresentation.DEFAULT_DURATION_TICKS.toFloat(), true,
-        )
-        val leapSoundId = TextSetting("Spirit Leap Sound ID", "block.note_block.pling", 96)
-        val leapClassColors = BooleanSetting("Class Colors", true)
-        val leapSort = ChoiceSetting("Leap Sorting", "ODIN", mapOf(
-            "ODIN" to "Class Layout", "CLASS" to "Class Order", "NAME" to "Name", "HEALTH" to "Health",
-            "CUSTOM" to "Custom",
-        ), "ODIN", "CLASS", "NAME", "HEALTH", "CUSTOM")
-        val leapKeyMode = ChoiceSetting("Leap Key Mode", "CORNERS", "CORNERS", "CLASS")
-        val terminalTitleTemplate = TextSetting("Terminal Title Template", "&a{type} {current}/{total}", 80)
-        val customLeapOrder = TextSetting("Custom Leap Order", "", 96)
-        val topLeftKey = TextSetting("Top Left Key", "1", 24)
-        val topRightKey = TextSetting("Top Right Key", "2", 24)
-        val bottomLeftKey = TextSetting("Bottom Left Key", "3", 24)
-        val bottomRightKey = TextSetting("Bottom Right Key", "4", 24)
-        val archerKey = TextSetting("Archer Key", "1", 24)
-        val berserkKey = TextSetting("Berserk Key", "2", 24)
-        val healerKey = TextSetting("Healer Key", "3", 24)
-        val mageKey = TextSetting("Mage Key", "4", 24)
-        val tankKey = TextSetting("Tank Key", "5", 24)
-    }
 }
 

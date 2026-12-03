@@ -8,12 +8,12 @@ import geiler.addons.client.module.ModuleSettingsSpec
 
 /**
  * Drops repetitive feedback lines from chat: ability cooldown, blocks in the way, ability damage, heal and Dungeon
- * Breaker, kill combo, teleport pad, mimic, autopet, Lottery and Sky Mall. Wording follows Skyblocker's chat filters
+ * Breaker, kill combo, teleport pad, mimic, autopet, Lottery, Sky Mall and dungeon blessing announcements. Wording follows Skyblocker's chat filters
  * (LGPL-3.0, behavior only, regexes written independently). Chat only: action bar text is never touched.
  */
 class HideSpamModule private constructor(private val s: Settings) : Module(
     "Hide Spam",
-    "Hides repetitive ability, combo, teleport pad, mimic, autopet, Lottery and Sky Mall chat lines.",
+    "Hides repetitive ability, combo, teleport pad, mimic, autopet, Lottery, Sky Mall and blessing chat lines.",
     Category.MISCELLANEOUS,
     false,
     *s.all,
@@ -30,9 +30,10 @@ class HideSpamModule private constructor(private val s: Settings) : Module(
         AUTOPET("autopet"),
         LOTTERY("lottery"),
         SKY_MALL("skyMall"),
+        BLESSING("blessing"),
     }
 
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 240)
     private val hidden = LongArray(Line.entries.size)
 
     override fun onEnable() {
@@ -57,7 +58,7 @@ class HideSpamModule private constructor(private val s: Settings) : Module(
         val line = match(plain) ?: return false
         if (!s.toggles.getValue(line).value()) return false
         // shortcut: Skyblocker also needs the floor to have a mimic; here any dungeon run counts, upgrade if it hides too much.
-        if (line == Line.MIMIC && !DungeonContextTracker.inDungeon()) return false
+        if ((line == Line.MIMIC || line == Line.BLESSING) && !DungeonContextTracker.inDungeon()) return false
         if (hidden[line.ordinal] < Long.MAX_VALUE) hidden[line.ordinal]++
         diagnostics.event("HIDDEN line=$line count=${hidden[line.ordinal]}")
         return true
@@ -109,6 +110,12 @@ class HideSpamModule private constructor(private val s: Settings) : Module(
                     "|New buff: (?:Gain )?.+ (?:Mining Speed|Mining Fortune|more Powder while mining|Pickaxe Ability cooldowns" +
                     "|chance to find Golden and Diamond Goblins|Titanium drops)\\." +
                     "|You can disable this messaging by toggling Sky Mall in your /hotm!)$",
+            ),
+            // Chat only: Blessing Display reads the tab-list footer, so hiding these never changes it. No ':' keeps player chat out.
+            Line.BLESSING to Regex(
+                "^(?:DUNGEON BUFF! [^:]*Blessing of [^:]*" +
+                    "|(?:Also g|G)ranted you [^:]+ (?:and|&) [^:]+\\." +
+                    "|[^:]*Blessing of (?:Power|Time|Stone|Life|Wisdom)\\b[^:]*)$",
             ),
         )
 

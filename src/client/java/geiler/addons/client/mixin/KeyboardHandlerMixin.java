@@ -11,7 +11,6 @@ import geiler.addons.client.module.impl.InventoryCaptureModule;
 import geiler.addons.client.module.impl.PetKeybindsModule;
 import geiler.addons.client.module.impl.WardrobeKeybindsModule;
 import geiler.addons.client.module.impl.SpiritLeapSurfaceOwner;
-import geiler.addons.client.inventory.PlayerInventoryControls;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.KeyboardHandler;
 import net.minecraft.client.Minecraft;
@@ -27,10 +26,6 @@ public abstract class KeyboardHandlerMixin {
 	@Inject(method = "keyPress", at = @At("HEAD"), cancellable = true)
 	private void geileraddons$onKeyPress(long window, int action, KeyEvent event, CallbackInfo ci) {
 		Minecraft client = Minecraft.getInstance();
-		if (PlayerInventoryControls.INSTANCE.handleKeyEvent(client, action, event)) {
-			ci.cancel();
-			return;
-		}
 		if (ModuleKeybindManager.handleKeyEvent(client, action, event)) {
 			ci.cancel();
 			return;
@@ -45,6 +40,7 @@ public abstract class KeyboardHandlerMixin {
 			String keyName = InputConstants.getKey(event).getName();
 			if (WardrobeKeybindsModule.INSTANCE.onKey(menu, keyName) || LoadoutKeybindsModule.INSTANCE.onKey(menu, keyName)
 				|| PetKeybindsModule.INSTANCE.onKey(menu, keyName)
+				|| geiler.addons.client.module.impl.FusionKeybindsModule.INSTANCE.onKey(menu, keyName)
 				|| InventoryCaptureModule.INSTANCE.onKey(menu, keyName)
 				|| geiler.addons.client.module.impl.AutoCroesusModule.INSTANCE.onKey(menu, keyName)) {
 				ci.cancel();

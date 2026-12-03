@@ -44,7 +44,6 @@ import geiler.addons.client.dungeon.helpers.DungeonAcceptanceChecks;
 import geiler.addons.client.dungeon.helpers.DungeonObservationChecks;
 import geiler.addons.client.dungeon.helpers.DungeonPuzzleAutoSelectionChecks;
 import geiler.addons.client.dungeon.helpers.DungeonPuzzleVisualRendererChecks;
-import geiler.addons.client.dungeon.helpers.DungeonTpMazeGraphChecks;
 import geiler.addons.client.dungeon.helpers.DungeonMapChecks;
 import geiler.addons.client.dungeon.helpers.SpiritLeapIncomingChecks;
 import geiler.addons.client.farming.GardenFeatureChecks;
@@ -126,7 +125,6 @@ public final class FeatureAcceptanceChecks {
 		DungeonPuzzleAutoSelectionChecks.run();
 		DungeonMapChecks.run();
 		SpiritLeapIncomingChecks.run();
-		DungeonTpMazeGraphChecks.run();
 		GardenFeatureChecks.run();
 		GardenPlotChecks.run();
 		CropFeverTimerModuleChecks.run();

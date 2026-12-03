@@ -6,13 +6,12 @@ import com.google.gson.JsonObject
 import geiler.addons.client.macros.MacroRuntime
 import geiler.addons.client.macros.killer.AreaKillerMacro
 import geiler.addons.client.macros.pathing.Terrain
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import net.minecraft.client.Minecraft
-import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import geiler.addons.client.utility.AtomicFiles
 
 /**
  * `/pathfind snapshot [radius]`: writes the walkable surfaces around the player as a small JSON file and nothing else of
@@ -29,7 +28,7 @@ object WalkableSnapshot {
     private const val SPAN_DOWN = 24
     private val TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")
 
-    fun directory(): Path = FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("macros").resolve("snapshots")
+    fun directory(): Path = ModPaths.dir().resolve("macros").resolve("snapshots")
 
     @JvmStatic
     fun write(radius: Int, say: (String) -> Unit, fail: (String) -> Unit): Int {
@@ -64,7 +63,8 @@ object WalkableSnapshot {
         val json = JsonObject()
         json.addProperty("schemaVersion", 1)
         json.addProperty("dimension", level.dimension().identifier().toString())
-        json.addProperty("takenAt", LocalDateTime.now().toString())
+        val takenAt = LocalDateTime.now()
+        json.addProperty("takenAt", takenAt.toString())
         val origin = JsonArray(3)
         origin.add(centre.x)
         origin.add(centre.y)
@@ -76,13 +76,11 @@ object WalkableSnapshot {
         json.add("stands", stands)
         val directory = directory()
         val latest = directory.resolve("latest.json")
-        val stamped = directory.resolve("snapshot-" + LocalDateTime.now().format(TIME) + ".json")
+        val stamped = directory.resolve("snapshot-" + takenAt.format(TIME) + ".json")
         try {
-            Files.createDirectories(directory)
-            val temporary = Files.createTempFile(directory, "snapshot-", ".tmp")
-            Files.writeString(temporary, GsonBuilder().create().toJson(json))
-            Files.copy(temporary, stamped, StandardCopyOption.REPLACE_EXISTING)
-            Files.move(temporary, latest, StandardCopyOption.REPLACE_EXISTING)
+            val text = GsonBuilder().create().toJson(json)
+            AtomicFiles.writeString(stamped, text)
+            AtomicFiles.writeString(latest, text)
         } catch (error: java.io.IOException) {
             fail("Could not write the snapshot: ${error.message}")
             return 0

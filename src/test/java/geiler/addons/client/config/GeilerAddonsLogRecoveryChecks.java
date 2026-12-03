@@ -48,10 +48,11 @@ public final class GeilerAddonsLogRecoveryChecks {
 	}
 
 	private static void checkJavaFacade() {
-		checkMethod("start", void.class, true);
-		checkMethod("setModuleDiagnosticsEnabled", void.class, true,
+		// The monitor lock now lives inside the merged log object, so the methods are not JVM-synchronized.
+		checkMethod("start", void.class, false);
+		checkMethod("setModuleDiagnosticsEnabled", void.class, false,
 			Category.class, String.class, boolean.class);
-		checkMethod("stop", void.class, true);
+		checkMethod("stop", void.class, false);
 		checkMethod("close", void.class, false);
 		checkMethod("enabled", boolean.class, false);
 		checkMethod("failure", String.class, false);

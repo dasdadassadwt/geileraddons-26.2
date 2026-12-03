@@ -20,7 +20,7 @@ class QuiverDisplayModule private constructor() : Module(
 ), HudElement {
     private var line: String? = null
     private var ticks = 0
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 240)
 
     override fun id(): String = "quiver_display"
 

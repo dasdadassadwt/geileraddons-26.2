@@ -46,10 +46,6 @@ class MiningCommissionsModule private constructor(settings: Settings) : MiningHu
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         beginTick()
         tickCount++
         if (mc.level == null || mc.player == null || !MiningContext.inMiningIsland()) {
@@ -59,7 +55,7 @@ class MiningCommissionsModule private constructor(settings: Settings) : MiningHu
             return
         }
         readMenu(mc)
-        if (tickCount % REFRESH_TICKS != 0L && lines.isNotEmpty()) return
+        if (tickCount % REFRESH_TICKS != 0L) return
 
         val fromTab = MiningTabText.commissions(MiningContext.tabLines())
         val commissions = if (fromTab.isNotEmpty()) fromTab else menuCommissions
@@ -89,6 +85,15 @@ class MiningCommissionsModule private constructor(settings: Settings) : MiningHu
         }
     }
 
+    private val doneSlotCache = java.util.WeakHashMap<net.minecraft.world.item.ItemStack, Boolean>()
+
+    private fun isDoneCommissionStack(stack: net.minecraft.world.item.ItemStack): Boolean {
+        if (doneSlotCache.containsKey(stack)) return doneSlotCache[stack] == true
+        val done = MiningItemText.commissionFromMenu(stack.hoverName.string, SkyblockItems.loreLines(stack))?.done == true
+        doneSlotCache[stack] = done
+        return done
+    }
+
     /** In the Commissions menu (the Royal Pigeon opens it) fills each finished commission's slot green; called before the slots draw. */
     fun drawSlotHighlights(graphics: GuiGraphicsExtractor, slots: List<Slot>) {
         if (!isEnabled() || !highlightMenu.value()) return
@@ -98,7 +103,7 @@ class MiningCommissionsModule private constructor(settings: Settings) : MiningHu
         for (slot in slots) {
             if (slot.container is Inventory || !slot.hasItem()) continue
             val stack = slot.item
-            if (MiningItemText.commissionFromMenu(stack.hoverName.string, SkyblockItems.loreLines(stack))?.done != true) continue
+            if (!isDoneCommissionStack(stack)) continue
             graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, DONE_FILL)
             filled++
         }

@@ -168,13 +168,14 @@ object TargetPlanner {
         val bonuses = neighbourBonus(usable)
         // What the walk costs over the line, for the first leg: a mob behind a wall is as far as the way round, not as far as it looks.
         val extras = DoubleArray(usable.size) { i -> detour(usable[i], px, pz, py) }
-        val byDistance = usable.indices.sortedBy {
+        val byDistanceIndex = usable.indices.sortedBy {
             hypot(usable[it].x - px, usable[it].z - pz) + heightCost(py, usable[it].y) + extras[it] - bonuses[it] +
                 (if (leaves(usable[it], segment, usable)) SEGMENT_LEAVE else 0.0)
-        }.map { usable[it] }
-        val pool = byDistance.subList(0, min(POOL, byDistance.size))
-        val poolBonus = DoubleArray(pool.size) { i -> bonuses[usable.indexOfFirst { it === pool[i] }] }
-        val poolExtra = DoubleArray(pool.size) { i -> extras[usable.indexOfFirst { it === pool[i] }] }
+        }
+        val poolIndex = byDistanceIndex.subList(0, min(POOL, byDistanceIndex.size))
+        val pool = poolIndex.map { usable[it] }
+        val poolBonus = DoubleArray(pool.size) { i -> bonuses[poolIndex[i]] }
+        val poolExtra = DoubleArray(pool.size) { i -> extras[poolIndex[i]] }
         val w = weights(pattern)
         val crowd = DoubleArray(pool.size) { i ->
             val weighted = if (w.crowd == 0.0) 0.0 else pool.count { it !== pool[i] && hypot(it.x - pool[i].x, it.z - pool[i].z) <= CROWD_RADIUS } * w.crowd
@@ -188,21 +189,7 @@ object TargetPlanner {
 
         if (pattern == TargetPattern.NEAREST) {
             // A chain, not a search: always the mob closest to the last one.
-            val left = pool.indices.toMutableList()
-            val chain = IntArray(depth)
-            var x = px
-            var z = pz
-            var y = py
-            for (step in 0 until depth) {
-                val next = left.minByOrNull {
-                    hypot(pool[it].x - x, pool[it].z - z) + heightCost(y, pool[it].y) - poolBonus[it] + (if (step == 0) poolExtra[it] else 0.0)
-                }!!
-                left.remove(next)
-                chain[step] = next
-                x = pool[next].x
-                z = pool[next].z
-                y = pool[next].y
-            }
+            val chain = nearestOrder(pool, px, pz, py, depth, poolBonus, poolExtra)
             best.add(score(pool, chain, px, pz, py, yaw, w, crowd, segment))
             evaluations = 1
         } else {
@@ -223,14 +210,7 @@ object TargetPlanner {
                 for (i in pool.indices) {
                     if (used[i]) continue
                     val leg = legOf(pool[i], x, z, y, heading, lastSign, w)
-                    var next = cost + leg.cost
-                    if (step == 0) next -= crowd[i]
-                    // The rest of the mobs of the segment still unvisited: those not yet used, in the pool.
-                    if (at >= 0 && pool[i].segment >= 0 && pool[i].segment != at &&
-                        pool.indices.any { !used[it] && it != i && pool[it].segment == at }
-                    ) {
-                        next += SEGMENT_LEAVE
-                    }
+                    val next = stepCost(pool, used, step, i, at, cost, leg, crowd)
                     used[i] = true
                     picked[step] = i
                     search(step + 1, pool[i].x, pool[i].z, pool[i].y, leg.heading, leg.sign, next, turn + abs(leg.turn), if (pool[i].segment >= 0) pool[i].segment else at)
@@ -265,25 +245,37 @@ object TargetPlanner {
         return Plan(ordered, chosen.cost, chosen.turn, kept, evaluations)
     }
 
-    /** [rest] in a chain of the nearest next, from ([x], [z]). */
-    private fun <T> chain(rest: List<Mob<T>>, startX: Double, startZ: Double, startY: Double): List<Mob<T>> {
-        val out = ArrayList<Mob<T>>(rest.size)
-        val left = rest.toMutableList()
+    /** [rest] in a chain of the nearest next, from ([startX], [startZ]). */
+    private fun <T> chain(rest: List<Mob<T>>, startX: Double, startZ: Double, startY: Double): List<Mob<T>> =
+        nearestOrder(rest, startX, startZ, startY, rest.size, null, null).map { rest[it] }
+
+    /**
+     * Indices of the first [count] mobs of [mobs] in a chain of the nearest next, from the start. [bonus] lowers a mob's cost
+     * and [firstExtra] raises it for the first leg only.
+     */
+    private fun <T> nearestOrder(
+        mobs: List<Mob<T>>, startX: Double, startZ: Double, startY: Double, count: Int, bonus: DoubleArray?, firstExtra: DoubleArray?,
+    ): IntArray {
+        val left = mobs.indices.toMutableList()
+        val order = IntArray(count)
         var x = startX
         var z = startZ
         var y = startY
-        while (left.isNotEmpty()) {
+        for (step in 0 until count) {
             val atX = x
             val atZ = z
             val atY = y
-            val next = left.minByOrNull { hypot(it.x - atX, it.z - atZ) + heightCost(atY, it.y) }!!
+            val next = left.minByOrNull {
+                hypot(mobs[it].x - atX, mobs[it].z - atZ) + heightCost(atY, mobs[it].y) -
+                    (bonus?.get(it) ?: 0.0) + (if (step == 0) firstExtra?.get(it) ?: 0.0 else 0.0)
+            }!!
             left.remove(next)
-            out.add(next)
-            x = next.x
-            z = next.z
-            y = next.y
+            order[step] = next
+            x = mobs[next].x
+            z = mobs[next].z
+            y = mobs[next].y
         }
-        return out
+        return order
     }
 
     /** The kept order as pool indices, when its first visits are all in the pool. */
@@ -311,11 +303,7 @@ object TargetPlanner {
         var turn = 0.0
         for ((step, i) in tour.withIndex()) {
             val leg = legOf(pool[i], x, z, y, heading, sign, w)
-            cost += leg.cost
-            if (step == 0) cost -= crowd[i]
-            if (at >= 0 && pool[i].segment >= 0 && pool[i].segment != at && pool.indices.any { !used[it] && it != i && pool[it].segment == at }) {
-                cost += SEGMENT_LEAVE
-            }
+            cost = stepCost(pool, used, step, i, at, cost, leg, crowd)
             used[i] = true
             if (pool[i].segment >= 0) at = pool[i].segment
             turn += abs(leg.turn)
@@ -326,6 +314,21 @@ object TargetPlanner {
             y = pool[i].y
         }
         return Tour(tour, cost, turn)
+    }
+
+    /** The tour cost after one more leg to mob [i]: its first-step crowd credit and the penalty for leaving a segment unfinished. */
+    private fun <T> stepCost(
+        pool: List<Mob<T>>, used: BooleanArray, step: Int, i: Int, at: Int, cost: Double, leg: Leg, crowd: DoubleArray,
+    ): Double {
+        var next = cost + leg.cost
+        if (step == 0) next -= crowd[i]
+        // The rest of the mobs of the segment still unvisited: those not yet used, in the pool.
+        if (at >= 0 && pool[i].segment >= 0 && pool[i].segment != at &&
+            pool.indices.any { !used[it] && it != i && pool[it].segment == at }
+        ) {
+            next += SEGMENT_LEAVE
+        }
+        return next
     }
 
     private class Leg(val cost: Double, val turn: Double, val heading: Double, val sign: Double)

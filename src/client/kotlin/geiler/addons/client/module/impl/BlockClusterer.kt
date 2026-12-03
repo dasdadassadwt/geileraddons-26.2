@@ -63,7 +63,7 @@ object BlockClusterer {
             }
             val size = component.size.toDouble()
             result.add(
-                Cluster(
+                Cluster.of(
                     component,
                     Vec3(
                         (sumX + 0.5 * size) / size,
@@ -93,7 +93,7 @@ object BlockClusterer {
             sumZ += position.z
         }
         val size = immutable.size.toDouble()
-        return Cluster(
+        return Cluster.of(
             immutable,
             Vec3(
                 (sumX + 0.5 * size) / size,
@@ -104,19 +104,23 @@ object BlockClusterer {
     }
 
     /** Immutable result retaining the old Java constructor and accessor names. */
-    class Cluster(blocks: List<BlockPos>?, center: Vec3?) {
-        private val blockValues: List<BlockPos> = java.util.List.copyOf(blocks)
-        private val centerValue: Vec3? = center
-
+    @ConsistentCopyVisibility
+    data class Cluster private constructor(
+        private val blockValues: List<BlockPos>,
+        private val centerValue: Vec3?,
+    ) {
         fun blocks(): List<BlockPos> = blockValues
-
         fun center(): Vec3? = centerValue
 
-        override fun equals(other: Any?): Boolean =
-            this === other || other is Cluster && blockValues == other.blockValues && centerValue == other.centerValue
-
-        override fun hashCode(): Int = 31 * blockValues.hashCode() + (centerValue?.hashCode() ?: 0)
-
-        override fun toString(): String = "Cluster[blocks=$blockValues, center=$centerValue]"
+        companion object {
+            @JvmStatic
+            fun of(
+                blocks: List<BlockPos>?,
+                center: Vec3?,
+            ): Cluster = Cluster(
+                java.util.List.copyOf(blocks),
+                center,
+            )
+        }
     }
 }

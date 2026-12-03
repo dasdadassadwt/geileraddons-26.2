@@ -7,7 +7,6 @@ import geiler.addons.client.module.ClientKeyMappingRegistrar
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.module.NumberSetting
-import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import net.minecraft.client.CameraType
 import net.minecraft.client.KeyMapping
@@ -40,7 +39,7 @@ class ThirdPersonCameraModule private constructor(settings: Settings) : Module(
     private var freeLookYaw = 0.0f
     private var freeLookPitch = 0.0f
     private var clientTick = 0L
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, MAX_DIAGNOSTIC_EVENTS_PER_TICK, 100L, 1024)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, MAX_DIAGNOSTIC_EVENTS_PER_TICK, 100L, 1024)
 
     init {
         group(
@@ -77,7 +76,6 @@ class ThirdPersonCameraModule private constructor(settings: Settings) : Module(
 
     /** True only while the camera module and free-look option are enabled, gameplay has focus, and the key is held. */
     fun holdingFreeLook(): Boolean {
-        syncFreeLookKeybind()
         val client = Minecraft.getInstance()
         val held = isEnabled() && freeLookEnabled.value() && client != null && client.player != null &&
             client.gui.screen() == null && FREE_LOOK_KEY.isDown
@@ -94,7 +92,9 @@ class ThirdPersonCameraModule private constructor(settings: Settings) : Module(
     fun captureFreeLookTurn(yawDelta: Double, pitchDelta: Double): Boolean {
         if (!holdingFreeLook()) return false
         freeLookYaw += yawDelta.toFloat() * 0.15f
-        freeLookPitch = Math.max(-90.0f, Math.min(90.0f, freeLookPitch + pitchDelta.toFloat() * 0.15f))
+        // The camera pitch is the player's plus this offset: clamp the sum, not the offset alone (M-52).
+        val vanillaPitch = Minecraft.getInstance().player?.xRot ?: 0.0f
+        freeLookPitch = Math.max(-90.0f - vanillaPitch, Math.min(90.0f - vanillaPitch, freeLookPitch + pitchDelta.toFloat() * 0.15f))
         return true
     }
 

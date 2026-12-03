@@ -33,6 +33,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.player.Player
+import java.util.Locale
 
 /**
  * `/areakiller`, `/addmobkill` and `/pathfind`. All of them are client commands, so none is ever sent to a server and
@@ -325,28 +326,10 @@ object MacroCommands {
         return Reply(say, say)
     }
 
-    /** The kill list entry typed into a text field. */
-    @JvmStatic
-    fun addTyped(text: String) {
-        if (text.isBlank()) chat().error("Type a mob id or a name first") else addById(text, chat())
-    }
-
-    /** The Click GUI's Remove mob button. */
-    @JvmStatic
-    fun removeTyped(text: String) {
-        if (text.isBlank()) chat().error("Type a mob id or a name first") else remove(text, chat())
-    }
-
     /** The Click GUI's Add looked-at mob button. */
     @JvmStatic
     fun addLookedAt() {
         addLookedAt(chat())
-    }
-
-    /** The Click GUI's Show kill list button. */
-    @JvmStatic
-    fun listMobs() {
-        list(chat())
     }
 
     private fun save() = MacroWorkspaceConfig.save()
@@ -459,7 +442,7 @@ object MacroCommands {
 
         val health = MobNames.healthFraction(level, creature)
         if (!health.isNaN()) {
-            reply.feedback(String.format("Health is read from its name tag: %.0f %% right now", health * 100.0))
+            reply.feedback(String.format(Locale.ROOT, "Health is read from its name tag: %.0f %% right now", health * 100.0))
         }
         return 1
     }

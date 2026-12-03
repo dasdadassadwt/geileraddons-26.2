@@ -11,12 +11,10 @@ enum class ClickGuiMotion(
     private val lifecycleDurationMillis: Int,
     private val closeDurationMillis: Int,
     private val cardStaggerDurationMillis: Int,
-    private val hoverDurationMillis: Int,
-    private val hoverMotionAmplitude: Float,
 ) {
-    NONE("None", 0, 0, 0, 0, 0, 0.0f),
-    REDUCED("Reduced", 140, 220, 120, 0, 180, 0.65f),
-    EXPRESSIVE("Expressive", 280, 420, 200, 28, 280, 1.35f);
+    NONE("None", 0, 0, 0, 0),
+    REDUCED("Reduced", 140, 220, 120, 0),
+    EXPRESSIVE("Expressive", 280, 420, 200, 28);
 
     fun transitionMillis(): Int = transitionDurationMillis
 
@@ -25,10 +23,6 @@ enum class ClickGuiMotion(
     fun closeMillis(): Int = closeDurationMillis
 
     fun cardStaggerMillis(): Int = cardStaggerDurationMillis
-
-    fun hoverMillis(): Int = hoverDurationMillis
-
-    fun hoverAmplitude(): Float = hoverMotionAmplitude
 
     fun animated(): Boolean = this != NONE
 
@@ -144,12 +138,6 @@ enum class ClickGuiMotion(
         @JvmStatic
         fun elapsedMillis(startedNanos: Long, nowNanos: Long): Long =
             maxOf(0L, (nowNanos - startedNanos) / 1_000_000L)
-
-        @JvmStatic
-        fun smoothToggle(progress: Float): Float {
-            val t = Math.max(0.0f, Math.min(1.0f, progress))
-            return t * t * (3.0f - 2.0f * t)
-        }
 
         private fun clamp(value: Float): Float = Math.max(0.0f, Math.min(1.0f, value))
     }

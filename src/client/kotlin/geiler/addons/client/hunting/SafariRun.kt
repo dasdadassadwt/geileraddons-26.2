@@ -47,8 +47,6 @@ class SafariRun(val selfName: String, val startedAtMillis: Long) {
     fun caughtByYou(critter: Critter): Boolean = own.getOrDefault(critter, 0) > 0
     fun ownUnique(): Int = own.size
     fun ownUnique(biome: SafariBiome): Int = own.keys.count { it.biome == biome }
-    fun ownTotal(): Int = own.values.sum()
-
     // --- party progress (yours + loot share) ---
     fun partyCatches(critter: Critter): Int =
         own.getOrDefault(critter, 0) + shared[critter].orEmpty().values.sum()

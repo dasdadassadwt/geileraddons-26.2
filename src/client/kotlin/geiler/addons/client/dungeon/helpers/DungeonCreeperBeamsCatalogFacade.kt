@@ -28,25 +28,27 @@ class DungeonCreeperBeamsCatalog private constructor() {
     }
 
     /** A value class because its former compact record constructor snapshots and normalizes components. */
-    class CatalogResult(available: Boolean, pairs: List<Pair?>?, reason: String?) {
-        private val availableValue = available
-        private val pairsValue: List<Pair> = JavaList.copyOf((pairs ?: JavaList.of()).map { it!! })
-        private val reasonValue = reason ?: ""
-
+    @ConsistentCopyVisibility
+    data class CatalogResult private constructor(
+        private val availableValue: Boolean,
+        private val pairsValue: List<Pair>,
+        private val reasonValue: String,
+    ) {
         fun available(): Boolean = availableValue
         fun pairs(): List<Pair> = pairsValue
         fun reason(): String = reasonValue
 
-        override fun equals(other: Any?): Boolean = other is CatalogResult && availableValue == other.availableValue &&
-            pairsValue == other.pairsValue && reasonValue == other.reasonValue
-
-        override fun hashCode(): Int {
-            var result = availableValue.hashCode()
-            result = 31 * result + pairsValue.hashCode()
-            result = 31 * result + reasonValue.hashCode()
-            return result
+        companion object {
+            @JvmStatic
+            fun of(
+                available: Boolean,
+                pairs: List<Pair?>?,
+                reason: String?,
+            ): CatalogResult = CatalogResult(
+                available,
+                JavaList.copyOf((pairs ?: JavaList.of()).map { it!! }),
+                reason ?: "",
+            )
         }
-
-        override fun toString(): String = "CatalogResult[available=$availableValue, pairs=$pairsValue, reason=$reasonValue]"
     }
 }

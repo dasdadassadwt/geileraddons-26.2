@@ -38,9 +38,9 @@ class CorpseFinderModule private constructor(settings: Settings) : Module(
     private val hideLooted = settings.hideLooted
     private val lineToCorpse = settings.lineToCorpse
 
-    private val diagnostics = ModuleDiagnostics(Category.MINING, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.MINING, 8, 100L, 400)
     private val tracker = CorpseTracker()
-    private var tabRows: Map<String, Boolean> = emptyMap()
+    private var tabRows: Map<String, MiningTabText.CorpseRows> = emptyMap()
     private var tickCount = 0L
 
     init {
@@ -58,22 +58,20 @@ class CorpseFinderModule private constructor(settings: Settings) : Module(
 
     override fun onDisable() {
         tracker.clear()
+        tabRows = emptyMap()
         diagnostics.disable()
     }
 
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         diagnostics.advance()
         tickCount++
         val level = mc.level
         if (level == null || mc.player == null || !MiningContext.on(Island.MINESHAFT)) {
             if (tracker.entries().isNotEmpty()) diagnostics.event("LEFT_SHAFT corpses=${tracker.entries().size}")
             tracker.clear()
+            tabRows = emptyMap()
             report("outside-mineshaft")
             return
         }

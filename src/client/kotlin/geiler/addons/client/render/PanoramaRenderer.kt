@@ -76,9 +76,13 @@ object PanoramaRenderer {
     private var photoLoad: CompletableFuture<PhotoResult>? = null
     private var photoGeneration = 0
 
-    /** Last failure, latched so a broken shader falls back to vanilla instead of failing every frame. */
-    var failure: String? = null
-        private set
+    /**
+     * Last failure, latched per scene so a broken shader falls back to vanilla instead of failing every frame; one
+     * scene failing never turns the other off (M-61).
+     */
+    private var desertFailure: String? = null
+    private var fluidFailure: String? = null
+    val failure: String? get() = desertFailure ?: fluidFailure
     var lastTargetWidth = 0
         private set
     var lastTargetHeight = 0
@@ -98,7 +102,7 @@ object PanoramaRenderer {
         graphics: GuiGraphicsExtractor, guiWidth: Int, guiHeight: Int, time: Float, scale: Float,
         look: PanoramaMath.DesertLook = PanoramaMath.DesertLook.DEFAULT,
     ): Boolean {
-        if (failure != null) return false
+        if (desertFailure != null) return false
         val client = Minecraft.getInstance()
         val fbWidth = maxOf(1, client.window.width)
         val fbHeight = maxOf(1, client.window.height)
@@ -157,7 +161,7 @@ object PanoramaRenderer {
             )
             true
         } catch (error: RuntimeException) {
-            failure = "${error.javaClass.simpleName}: ${error.message}".take(200)
+            desertFailure = "${error.javaClass.simpleName}: ${error.message}".take(200)
             release()
             false
         }
@@ -180,7 +184,7 @@ object PanoramaRenderer {
         graphics: GuiGraphicsExtractor, guiWidth: Int, guiHeight: Int, time: Float, mouseX: Float, mouseY: Float,
         colors: IntArray, fade: Float = 0.55f,
     ): Boolean {
-        if (failure != null) return false
+        if (fluidFailure != null) return false
         return try {
             val started = System.nanoTime()
             val sim = fluid ?: geiler.addons.client.visual.FluidSim(FLUID_W, FLUID_H).also { fluid = it }
@@ -233,7 +237,7 @@ object PanoramaRenderer {
             fluidMillis = (System.nanoTime() - started) / 1e6
             true
         } catch (error: RuntimeException) {
-            failure = "${error.javaClass.simpleName}: ${error.message}".take(200)
+            fluidFailure = "${error.javaClass.simpleName}: ${error.message}".take(200)
             release()
             false
         }
@@ -258,9 +262,6 @@ object PanoramaRenderer {
         graphics.fill(0, 0, guiWidth, guiHeight, PHOTO_SCRIM)
         return true
     }
-
-    /** True while a decode is still running, so the caller can keep showing the desert meanwhile. */
-    fun photoLoading(): Boolean = photoLoad != null
 
     /** Forget the photo so the next title screen reads the file again. */
     fun reloadPhoto() {
@@ -389,7 +390,8 @@ object PanoramaRenderer {
     }
 
     fun clearFailure() {
-        failure = null
+        desertFailure = null
+        fluidFailure = null
     }
 
     fun hasGpuResources(): Boolean = target != null || smoothTarget != null || noise != null || params != null ||

@@ -4,15 +4,10 @@ import java.time.Instant
 
 /** Client-observed Quiz conversation facade with a Java-compatible instance API. */
 class DungeonQuizTracker {
-    private val startStage = DungeonQuizRulesCore.normalize(
-        "[STATUE] Oruo the Omniscient: I am Oruo the Omniscient. I have lived many lives. I have learned all there is to know.",
-    )
-    private val secondStage = DungeonQuizRulesCore.normalize(
-        "[STATUE] Oruo the Omniscient: 2 questions left... Then you will have proven your worth to me!",
-    )
-    private val finalStage = DungeonQuizRulesCore.normalize(
-        "[STATUE] Oruo the Omniscient: One more question!",
-    )
+    private val stageLines = DungeonQuizRules.stageLines()
+    private val startStage = stageLines[0]
+    private val secondStage = stageLines[1]
+    private val finalStage = stageLines[2]
 
     private var active = false
     private var currentQuestion: String? = null
@@ -36,32 +31,32 @@ class DungeonQuizTracker {
             return
         }
         if (rawLine == null) return
-        if (DungeonQuizRulesCore.isOruoFinalAnswer(rawLine)) {
+        if (DungeonQuizRules.isOruoFinalAnswer(rawLine)) {
             reset()
             return
         }
-        val normalized = DungeonQuizRulesCore.normalize(rawLine)
+        val normalized = DungeonQuizRules.normalize(rawLine)
         when (normalized) {
             startStage -> setTimer(220, 1)
             secondStage -> setTimer(100, 2)
             finalStage -> setTimer(100, 3)
         }
-        if (DungeonQuizRulesCore.isOruoStageMessage(rawLine)) {
+        if (DungeonQuizRules.isOruoStageMessage(rawLine)) {
             active = true
             currentConfirmedOption = null
             return
         }
-        if (DungeonQuizRulesCore.isOruoCorrectAnswer(rawLine)) {
+        if (DungeonQuizRules.isOruoCorrectAnswer(rawLine)) {
             active = true
             currentConfirmedOption = null
             return
         }
-        val option = DungeonQuizRulesCore.parseConfirmedOption(rawLine, currentAcceptedAnswers)
+        val option = DungeonQuizRules.parseConfirmedOption(rawLine, currentAcceptedAnswers)
         if (option != null) {
             currentConfirmedOption = option
             return
         }
-        if (DungeonQuizRulesCore.isQuestionHeader(rawLine)) {
+        if (DungeonQuizRules.isQuestionHeader(rawLine)) {
             // Hypixel prints "Question #N" and then the unprefixed question; room detection is not needed.
             active = true
             awaitingQuestionLine = true
@@ -69,15 +64,15 @@ class DungeonQuizTracker {
         }
         val afterHeader = awaitingQuestionLine && rawLine.isNotBlank()
         if (afterHeader) awaitingQuestionLine = false
-        val observed = DungeonQuizRulesCore.observedQuestion(rawLine, true, inPuzzleRoom || afterHeader, active)
+        val observed = DungeonQuizRules.observedQuestion(rawLine, true, inPuzzleRoom || afterHeader, active)
         if (observed != null) {
             active = true
             currentQuestion = observed
-            currentAcceptedAnswers = DungeonQuizRulesCore.acceptedAnswers(observed, epochSeconds)
+            currentAcceptedAnswers = DungeonQuizRules.acceptedAnswers(observed, epochSeconds)
             currentConfirmedOption = null
             unmatched = null
         } else if (afterHeader) {
-            unmatched = DungeonQuizRulesCore.visibleLine(rawLine).take(120)
+            unmatched = DungeonQuizRules.visibleLine(rawLine).take(120)
             currentQuestion = null
             currentAcceptedAnswers = java.util.List.of()
             currentConfirmedOption = null

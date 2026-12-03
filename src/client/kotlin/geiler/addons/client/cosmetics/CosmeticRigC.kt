@@ -41,7 +41,7 @@ object CosmeticRigC {
 
     // ---- shared motion terms --------------------------------------------------------------------
 
-    private fun seedPhase(seed: Int): Float = ((seed * -1640531527 + 12345) ushr 16) / 65536f * TAU
+    private fun seedPhase(seed: Int): Float = RigMath.seedPhase(seed)
 
     /** Integrated step phase for this piece (radians); constant when the speed is 0. */
     private fun phase(motion: Motion, piece: CosmeticPiece, offset: Float = 0f): Float =
@@ -50,7 +50,7 @@ object CosmeticRigC {
     /** Walking and jumping only animate a piece whose speed is above 0. */
     private fun live(piece: CosmeticPiece): Float = if (piece.speed > 0f) 1f else 0f
 
-    private fun fract(v: Float): Float = v - floor(v)
+    private fun fract(v: Float): Float = RigMath.fract(v)
 
     private fun solid(anchor: Anchor, mesh: VoxelMesh, m: Matrix4f, piece: CosmeticPiece, out: MutableList<Placement>) {
         out.add(Placement(anchor, mesh, m, piece.color, piece.color2))

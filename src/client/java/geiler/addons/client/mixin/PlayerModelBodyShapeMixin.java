@@ -1,6 +1,7 @@
 package geiler.addons.client.mixin;
 
 import geiler.addons.client.cosmetics.ArmorBodyWarp;
+import geiler.addons.client.cosmetics.BodyLimbs;
 import geiler.addons.client.cosmetics.BodyShape;
 import geiler.addons.client.cosmetics.CosmeticsRenderLayer;
 import geiler.addons.client.cosmetics.PizzaRodModelPose;
@@ -32,6 +33,8 @@ public abstract class PlayerModelBodyShapeMixin {
 		} else {
 			ArmorBodyWarp.arm(self.body, shape);
 		}
+		// Thicker arms and legs for a belly, on the skin and the armor model alike so armor follows.
+		if (state != null && !state.isInvisible) BodyLimbs.apply(self, shape);
 		// Pizza on a Stick poses arms, lean and head; skin and armor models get the same pose.
 		if (state != null) PizzaRodModelPose.apply(self, state);
 	}

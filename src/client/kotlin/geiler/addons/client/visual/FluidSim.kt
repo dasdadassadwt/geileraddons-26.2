@@ -24,9 +24,6 @@ class FluidSim(val width: Int, val height: Int) {
 
     fun index(x: Int, y: Int): Int = x + y * stride
 
-    fun velocityX(x: Int, y: Int): Float = u[index(x, y)]
-    fun velocityY(x: Int, y: Int): Float = v[index(x, y)]
-
     /** Pushes the fluid at cell ([cx], [cy]) by ([fx], [fy]) cells per second and adds [r], [g], [b] dye, in a soft disc. */
     fun splat(cx: Float, cy: Float, fx: Float, fy: Float, r: Float, g: Float, b: Float, radius: Float) {
         val rad = max(radius, 0.5f)

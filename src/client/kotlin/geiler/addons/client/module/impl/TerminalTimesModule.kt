@@ -26,7 +26,7 @@ class TerminalTimesModule private constructor(private val s: Settings) : Module(
     false,
     s.times, s.splits, s.reset,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 400)
     private val bests = PersonalBestFile("terminal-personal-bests.json", emptyMap())
     private val splits = TerminalSplits()
     private var solves = 0L

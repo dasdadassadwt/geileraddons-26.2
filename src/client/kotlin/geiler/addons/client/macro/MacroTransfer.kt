@@ -10,6 +10,7 @@ import geiler.addons.client.config.MacroScriptConfigCodec
 import geiler.addons.client.config.MacroStepConfigCodec
 import geiler.addons.client.location.Island
 import geiler.addons.client.module.ModuleKeybind
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.ArrayList
 import java.util.EnumSet
 import java.util.HashMap
@@ -26,7 +27,6 @@ object MacroTransfer {
     const val MAX_FUNCTIONS: Int = MacroFunction.MAX_FUNCTIONS
     private const val MAX_STEPS = 512
     private const val MAX_DEPTH = MacroTreeRules.MAX_DEPTH
-    private const val MAX_TEXT_LENGTH = 4_096
 
     /** Encodes the selected macros without their internal ids, so imports never overwrite existing data. */
     @JvmStatic
@@ -84,7 +84,7 @@ object MacroTransfer {
      */
     @JvmStatic
     fun decode(payload: String?, firstId: Int): ImportResult {
-        if (payload == null || MacroJavaStrings.isBlank(payload)) return failure("Clipboard is empty.")
+        if (payload == null || JavaStringSemantics.isBlank(payload)) return failure("Clipboard is empty.")
         if (payload.length > MAX_PAYLOAD_LENGTH) return failure("Clipboard data is too large.")
         try {
             val parsed = JsonParser.parseString(payload)
@@ -150,7 +150,7 @@ object MacroTransfer {
             val value = entry.asJsonObject
             val id = string(value, "id", "")
             val name = limited(string(value, "name", ""), 32)
-            if (MacroJavaStrings.isBlank(id) || id.length > 64 || MacroJavaStrings.isBlank(name)) continue
+            if (JavaStringSemantics.isBlank(id) || id.length > 64 || JavaStringSemantics.isBlank(name)) continue
             result.add(MacroVariableStore.Definition(id, name, valueType(string(value, "type", "TEXT")), false))
         }
         return result
@@ -209,13 +209,16 @@ object MacroTransfer {
         result.setIslandRestricted(booleanValue(value, "islandRestricted", false))
         result.setIslands(readIslands(array(value, "islands")))
         val key = string(value, "key", "")
-        if (!MacroJavaStrings.isBlank(key)) try {
-            result.setKeybind(ModuleKeybind(InputConstants.getKey(key), integer(value, "modifiers", 0)))
+        if (!JavaStringSemantics.isBlank(key)) try {
+            result.setKeybind(ModuleKeybind.of(InputConstants.getKey(key), integer(value, "modifiers", 0)))
         } catch (_: RuntimeException) {
             // A bad shared key is safer as unbound than as an import failure.
         }
         if (version >= 3 && array(value, "scripts") != null) {
-            result.restoreScripts(MacroScriptConfigCodec.decode(array(value, "scripts")))
+            val scripts = MacroScriptConfigCodec.decode(array(value, "scripts"))
+            val totalSteps = scripts.sumOf { it.steps().size }
+            if (totalSteps > MAX_STEPS) throw IllegalArgumentException("Macro package contains too many steps")
+            result.restoreScripts(scripts)
         } else {
             val steps = MacroStepConfigCodec.decode(array(value, "steps"))
             if (steps.size > MAX_STEPS) throw IllegalArgumentException("Macro package contains too many steps")

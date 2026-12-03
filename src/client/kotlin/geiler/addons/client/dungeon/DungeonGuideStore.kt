@@ -3,8 +3,8 @@ package geiler.addons.client.dungeon
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import geiler.addons.GeilerAddons
-import geiler.addons.client.chat.ChatStringSemantics
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.JavaStringSemantics
+import geiler.addons.client.utility.ModPaths
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.charset.StandardCharsets
@@ -18,7 +18,6 @@ import java.nio.file.StandardOpenOption
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
 import java.util.ArrayList
-import java.util.Comparator
 import java.util.HashSet
 import java.util.LinkedHashMap
 import java.util.Locale
@@ -31,6 +30,7 @@ import java.util.concurrent.Future
 import java.util.function.IntConsumer
 import kotlin.jvm.JvmRecord
 import kotlin.jvm.JvmStatic
+import geiler.addons.client.utility.ClientJsonFile
 
 /** One route file per floor, phase, and route name, with a small manifest for discovery. */
 class DungeonGuideStore private constructor() {
@@ -42,15 +42,11 @@ class DungeonGuideStore private constructor() {
         private val MAX_TRANSACTION_ENTRIES = ClientJsonFile.MAX_ENTRIES + 1
         private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
 
-        private val configDirectory: Path? = try {
-            FabricLoader.getInstance().configDir
-        } catch (_: RuntimeException) {
-            null
-        }
-        private val ROOT: Path = configDirectory?.resolve("geileraddons/dungeon-guides")
+        private val modDirectory: Path? = ModPaths.dirOrNull()
+        private val ROOT: Path = modDirectory?.resolve("dungeon-guides")
             ?: Path.of(".", ".geileraddons-offline", "dungeon-guides")
         private val INDEX: Path = ROOT.resolve("index.json")
-        private val LEGACY: Path = configDirectory?.resolve("geileraddons/dungeon-guides.json")
+        private val LEGACY: Path = modDirectory?.resolve("dungeon-guides.json")
             ?: Path.of(".", ".geileraddons-offline", "dungeon-guides.json")
 
         private val SAVE_EXECUTOR: ExecutorService = Executors.newSingleThreadExecutor { task ->
@@ -64,7 +60,7 @@ class DungeonGuideStore private constructor() {
         private val CUSTOM_SEGMENTS = ArrayList<DungeonGuideCustomSegment>()
         private var loaded = false
         private var dirty = false
-        private var persistenceBlocked = configDirectory == null
+        private var persistenceBlocked = modDirectory == null
         private var saveDelayTicks = 0
         private var mutationVersion = 0L
         private var guideRevision = 0L
@@ -273,9 +269,6 @@ class DungeonGuideStore private constructor() {
 
         @JvmStatic fun nextKey(): String { load(); return nextKey }
         @JvmStatic fun previousKey(): String { load(); return previousKey }
-        @JvmStatic fun setNextKey(key: String?) { load(); nextKey = validKey(key, nextKey); markDirty() }
-        @JvmStatic fun setPreviousKey(key: String?) { load(); previousKey = validKey(key, previousKey); markDirty() }
-
         @JvmStatic
         fun routes(): List<Route> {
             load()
@@ -295,8 +288,8 @@ class DungeonGuideStore private constructor() {
         fun setRouteName(floor: String?, name: String?): Boolean {
             load()
             if (DungeonFloor.parse(floor) == null || name == null) return false
-            val cleaned = ChatStringSemantics.trim(name.replace(Regex("[\\p{Cntrl}]"), ""))
-            if (ChatStringSemantics.isBlank(cleaned) || cleaned.length > 48) return false
+            val cleaned = JavaStringSemantics.trim(name.replace(CONTROL_CHARS, ""))
+            if (JavaStringSemantics.isBlank(cleaned) || cleaned.length > 48) return false
             val old = routeName(floor)
             if (old == cleaned) return true
             ROUTE_NAMES[floor!!] = cleaned
@@ -397,39 +390,12 @@ class DungeonGuideStore private constructor() {
         }
 
         @JvmStatic
-        fun createRoute(floor: String?, phase: String?, name: String?, timing: TransitionTiming?): Boolean {
-            load()
-            if (DungeonFloor.parse(floor) == null || phase == null || !Regex("[A-Z][A-Z0-9_]{0,31}").matches(phase) ||
-                name == null || ChatStringSemantics.isBlank(name) || name.length > 48 || timing == null
-            ) return false
-            if (routeName(floor) != "Dungeon Route") return false
-            val cleaned = ChatStringSemantics.trim(name)
-            ROUTE_NAMES[floor!!] = cleaned
-            ROUTE_TIMINGS[routeIdentity(floor, phase, cleaned)] = timing
-            markGuideDataChanged()
-            markDirty()
-            return true
-        }
-
-        @JvmStatic
         fun routeTiming(floor: String?, phase: String?, name: String?): TransitionTiming {
             load()
             return ROUTE_TIMINGS.getOrDefault(routeIdentity(floor, phase, name), TransitionTiming.NEXT_OBJECTIVE)
         }
 
-        @JvmStatic
-        fun setRouteTiming(floor: String?, phase: String?, name: String?, timing: TransitionTiming?): Boolean {
-            load()
-            val key = routeIdentity(floor, phase, name)
-            if (!ROUTE_TIMINGS.containsKey(key) || timing == null) return false
-            ROUTE_TIMINGS[key] = timing
-            markDirty()
-            return true
-        }
-
         @JvmStatic fun activeRoute(floor: String?, phase: String?): String = routeName(floor)
-        @JvmStatic fun setActiveRoute(floor: String?, phase: String?, name: String?): Boolean = setRouteName(floor, name)
-
         /** Migrates absent per-ring fields from the former module-wide settings after config load. */
         @JvmStatic
         fun migrateLegacyRingAppearance(count: Int, height: Float, radius: Float, speed: Float, width: Float): Boolean {
@@ -857,7 +823,7 @@ class DungeonGuideStore private constructor() {
         }
 
         private fun validJournalTarget(relative: String?): Boolean {
-            if (relative == null || ChatStringSemantics.isBlank(relative) || relative.length > 256 || relative.startsWith("/") ||
+            if (relative == null || JavaStringSemantics.isBlank(relative) || relative.length > 256 || relative.startsWith("/") ||
                 relative.contains('\\') || relative.contains(':') || relative.contains('\u0000')
             ) return false
             for (segment in relative.split('/')) {
@@ -871,8 +837,11 @@ class DungeonGuideStore private constructor() {
                     )
                 ) return false
             }
-            return relative == "index.json" ||
-                Regex("F[1-7]/[A-Z][A-Z0-9_]{0,31}/[A-Za-z0-9._-]{1,64}\\.json").matches(relative)
+            if (relative == "index.json") return true
+            // Route files live under every floor's display name (F1-F7, M1-M7, Entrance), not only normal floors.
+            val parts = relative.split('/')
+            return parts.size == 3 && DungeonFloor.entries.any { it.displayName() == parts[0] } &&
+                DungeonGuideNode.PHASE_PATTERN.matches(parts[1]) && Regex("[A-Za-z0-9._-]{1,64}\\.json").matches(parts[2])
         }
 
         private fun validateExistingParent(root: Path, parent: Path) {
@@ -1157,7 +1126,7 @@ class DungeonGuideStore private constructor() {
             val namesByFloor = LinkedHashMap<String, MutableSet<String>>()
             for (node in source) {
                 if (node == null) continue
-                val name = ChatStringSemantics.trim(node.routeName ?: "")
+                val name = JavaStringSemantics.trim(node.routeName ?: "")
                 if (name.isNotEmpty()) {
                     namesByFloor.getOrPut(node.floor) { TreeSet(String.CASE_INSENSITIVE_ORDER) }.add(name)
                 }
@@ -1191,8 +1160,8 @@ class DungeonGuideStore private constructor() {
 
         private fun validEntry(entry: RouteEntry?): Boolean {
             if (entry == null || DungeonFloor.parse(entry.floor) == null || entry.phase == null ||
-                !Regex("[A-Z][A-Z0-9_]{0,31}").matches(entry.phase!!) || entry.name == null ||
-                ChatStringSemantics.isBlank(entry.name!!) || entry.file == null
+                !DungeonGuideNode.PHASE_PATTERN.matches(entry.phase!!) || entry.name == null ||
+                JavaStringSemantics.isBlank(entry.name!!) || entry.file == null
             ) return false
             val file = entry.file!!
             if (!Regex("[A-Za-z0-9._/-]{1,256}").matches(file) ||
@@ -1205,7 +1174,7 @@ class DungeonGuideStore private constructor() {
         private fun routeFileName(name: String): String {
             var slug = name.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9._-]+"), "-")
             while (slug.startsWith('.')) slug = slug.substring(1)
-            if (ChatStringSemantics.isBlank(slug)) slug = "route"
+            if (JavaStringSemantics.isBlank(slug)) slug = "route"
             if (slug.length > 48) slug = slug.substring(0, 48)
             return "$slug-${Integer.toUnsignedString(name.hashCode(), 36)}.json"
         }
@@ -1221,8 +1190,8 @@ class DungeonGuideStore private constructor() {
         }
 
         private fun validKey(value: String?, fallback: String): String {
-            if (value == null || ChatStringSemantics.isBlank(value)) return fallback
-            val cleaned = ChatStringSemantics.trim(value)
+            if (value == null || JavaStringSemantics.isBlank(value)) return fallback
+            val cleaned = JavaStringSemantics.trim(value)
             return if (cleaned.length > 64) fallback else cleaned
         }
     }
@@ -1308,3 +1277,5 @@ class DungeonGuideStore private constructor() {
 }
 
 
+
+private val CONTROL_CHARS = Regex("[\\p{Cntrl}]")

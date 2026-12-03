@@ -154,8 +154,13 @@ public final class DungeonContextDoorChecks {
 			"an older-than-15-second candidate expires");
 		assertFalse(DungeonQueueFloorTracker.isFreshCandidate(100L, 99L, maximumAge),
 			"a monotonic clock value before capture rejects the candidate");
-		assertFalse(DungeonQueueFloorTracker.isFreshCandidate(0L, 100L, maximumAge),
+		assertFalse(DungeonQueueFloorTracker.isFreshCandidate(DungeonQueueFloorTracker.UNSET, 100L, maximumAge),
 			"an unset capture time cannot promote a candidate");
+		// audit C-11: System.nanoTime() may be zero or negative; a real capture there must still count
+		assertTrue(DungeonQueueFloorTracker.isFreshCandidate(-5_000L, -1_000L, maximumAge),
+			"a capture at a negative monotonic time stays fresh");
+		assertTrue(DungeonQueueFloorTracker.isFreshCandidate(0L, 100L, maximumAge),
+			"a capture at monotonic time zero is a real capture");
 
 		var fields = DungeonQueueFloorTracker.CaptureResult.class.getRecordComponents();
 		assertTrue(fields != null && fields.length == 3

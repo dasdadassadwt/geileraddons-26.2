@@ -1,6 +1,7 @@
 package geiler.addons.client.mining
 
 import geiler.addons.client.tree.ChatText
+import java.util.Locale
 
 /**
  * Text rules for the smaller Mining features: heat and cold from the sidebar, goblin spawn messages, the Don Expresso
@@ -118,7 +119,7 @@ object MiningConditions {
         val rows = tab.map { ChatText.stripForMatch(it ?: "") }
         val at = rows.indexOfFirst { it.startsWith("Event:", ignoreCase = true) }
         if (at < 0) return null
-        val shown = rows[at].substringAfter(':').trim().uppercase()
+        val shown = rows[at].substringAfter(':').trim().uppercase(Locale.ROOT)
         val name = EVENT_NAMES.firstOrNull { shown.contains(it) } ?: return null
         val next = rows.getOrNull(at + 1).orEmpty()
         val duration = ENDS_IN.find(next)?.groupValues?.get(1)?.trim()
@@ -143,5 +144,5 @@ object MiningConditions {
     }
 
     @JvmStatic
-    fun eventTitle(name: String): String = name.lowercase().split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
+    fun eventTitle(name: String): String = name.lowercase(Locale.ROOT).split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
 }

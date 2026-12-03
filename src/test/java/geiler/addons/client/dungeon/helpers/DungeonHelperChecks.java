@@ -15,7 +15,6 @@ public final class DungeonHelperChecks {
 	public static void main(String[] args) { run(); }
 
 	public static void run() {
-		checkBossTimers();
 		checkTerminalCounts();
 		checkF7TerminalSections();
 		checkSplitEntryBuffer();
@@ -34,102 +33,6 @@ public final class DungeonHelperChecks {
 		check(method.getReturnType() == returnType && Modifier.isPublic(method.getModifiers())
 			&& !Modifier.isStatic(method.getModifiers()),
 			"public instance descriptor remains stable: " + label);
-	}
-
-	private static void checkBossTimers() {
-		Class<DungeonBossTimers> timersType = DungeonBossTimers.class;
-		Class<DungeonBossTimers.Reading> readingType = DungeonBossTimers.Reading.class;
-		try {
-			check(Modifier.isPublic(timersType.getModifiers()) && Modifier.isFinal(timersType.getModifiers())
-				&& Modifier.isPublic(timersType.getConstructor().getModifiers()),
-				"boss timer tracker keeps its public Java class and no-argument constructor");
-			checkInstanceMethod(timersType.getMethod("onChat", String.class), void.class, "boss timer chat input");
-			checkInstanceMethod(timersType.getMethod("tick", boolean.class), void.class, "boss timer tick");
-			checkInstanceMethod(timersType.getMethod("snapshot"), List.class, "boss timer snapshot");
-			checkInstanceMethod(timersType.getMethod("reset"), void.class, "boss timer reset");
-			checkStaticMethod(timersType.getMethod("formatTicks", int.class, boolean.class, boolean.class),
-				String.class, "boss timer formatter");
-			check(readingType.isRecord()
-				&& java.util.Arrays.stream(readingType.getRecordComponents()).map(java.lang.reflect.RecordComponent::getName)
-					.toList().equals(List.of("name", "ticks", "countUp"))
-				&& Modifier.isPublic(readingType.getConstructor(String.class, int.class, boolean.class).getModifiers()),
-				"timer readings retain their public Java record components and constructor");
-		} catch (ReflectiveOperationException exception) {
-			throw new AssertionError("boss timer Java API changed", exception);
-		}
-		check(new DungeonBossTimers.Reading("Storm", 2, true)
-			.equals(new DungeonBossTimers.Reading("Storm", 2, true)),
-			"timer reading value equality remains stable");
-		DungeonBossTimers timers = new DungeonBossTimers();
-		timers.onChat("\u2003[BOSS] Goldor: Who dares trespass into my domain?\u2003");
-		check(timers.snapshot().isEmpty(), "boss cues preserve Java trim behavior for Unicode whitespace");
-		timers.onChat("  [BOSS] Goldor: Who dares trespass into my domain?  ");
-		check(timers.snapshot().equals(List.of(new DungeonBossTimers.Reading("Goldor", 60, false))),
-			"Goldor's exact chat cue starts the 60 tick timer after trimming boundary whitespace");
-		timers.tick(false);
-		check(timers.snapshot().getFirst().ticks() == 60,
-			"boss timers pause when the caller has not confirmed boss-room context");
-		timers.tick(true);
-		timers.onChat("[BOSS] Storm: Pathetic Maxor, just like expected.");
-		timers.onChat("[BOSS] Storm: ENERGY HEED MY CALL!");
-		check(timers.snapshot().equals(List.of(
-			new DungeonBossTimers.Reading("Goldor", 59, false),
-			new DungeonBossTimers.Reading("Storm Pad", 20, false),
-			new DungeonBossTimers.Reading("Storm Lightning", 520, false),
-			new DungeonBossTimers.Reading("Storm", 0, true),
-			new DungeonBossTimers.Reading("Storm PY", 55, false))),
-			"Storm cues start exact timers once and preserve their display ordering");
-		timers.tick(true);
-		timers.onChat("[BOSS] Storm: ENERGY HEED MY CALL!");
-		check(timers.snapshot().equals(List.of(
-			new DungeonBossTimers.Reading("Goldor", 58, false),
-			new DungeonBossTimers.Reading("Storm Pad", 19, false),
-			new DungeonBossTimers.Reading("Storm Lightning", 519, false),
-			new DungeonBossTimers.Reading("Storm", 1, true),
-			new DungeonBossTimers.Reading("Storm PY", 54, false))),
-			"server ticks decrement countdowns and increment the count-up timer by one tick");
-		timers.onChat("[BOSS] Storm: I should have known that I stood no chance.");
-		check(timers.snapshot().equals(List.of(
-			new DungeonBossTimers.Reading("Goldor", 58, false),
-			new DungeonBossTimers.Reading("Storm Lightning", 519, false),
-			new DungeonBossTimers.Reading("Storm PY", 54, false),
-			new DungeonBossTimers.Reading("Goldor Start", 64, false))),
-			"Storm end removes only the Storm and pad timers while starting Goldor's 64 tick cue");
-		timers.onChat("The Core entrance is opening!");
-		timers.onChat("[BOSS] The Professor: Oh? You found my Guardians' one weakness?");
-		check(timers.snapshot().equals(List.of(
-			new DungeonBossTimers.Reading("Storm Lightning", 519, false),
-			new DungeonBossTimers.Reading("Storm PY", 54, false),
-			new DungeonBossTimers.Reading("Professor Freeze", 206, false))),
-			"Core opening clears Goldor timers and Professor's cue starts the 206 tick freeze timer");
-		check(DungeonBossTimers.formatTicks(21, true, false).equals("21")
-			&& DungeonBossTimers.formatTicks(21, true, true).equals("21t")
-			&& DungeonBossTimers.formatTicks(21, false, false).equals("1.1")
-			&& DungeonBossTimers.formatTicks(21, false, true).equals("1.1s")
-			&& DungeonBossTimers.formatTicks(-1, false, true).equals("0.0s"),
-			"timer formatting preserves tick/second precision, suffix options, and negative clamping");
-		timers.reset();
-		check(timers.snapshot().isEmpty(), "reset clears every boss timer");
-
-		DungeonBossTimers rollover = new DungeonBossTimers();
-		rollover.onChat("[BOSS] Goldor: Who dares trespass into my domain?");
-		for (int i = 0; i < 60; i++) rollover.tick(true);
-		check(rollover.snapshot().equals(List.of(new DungeonBossTimers.Reading("Goldor", 60, false))),
-			"Goldor's countdown restarts at 60 ticks when it reaches zero");
-		DungeonBossTimers padRollover = new DungeonBossTimers();
-		padRollover.onChat("[BOSS] Storm: Pathetic Maxor, just like expected.");
-		for (int i = 0; i < 20; i++) padRollover.tick(true);
-		check(padRollover.snapshot().equals(List.of(
-			new DungeonBossTimers.Reading("Storm Pad", 20, false),
-			new DungeonBossTimers.Reading("Storm Lightning", 500, false),
-			new DungeonBossTimers.Reading("Storm", 20, true))),
-			"Storm pad restarts at 20 ticks while the lightning and Storm timers continue independently");
-
-		DungeonBossTimers alternatePowerLine = new DungeonBossTimers();
-		alternatePowerLine.onChat("[BOSS] Storm: Pathetic Maxor, just like expected.");
-		alternatePowerLine.onChat("[BOSS] Storm: THUNDER LET ME BE YOUR CATALYST!");
-		check(alternatePowerLine.snapshot().stream().anyMatch(row -> row.name().equals("Storm PY")
-			&& row.ticks() == 55), "Storm's alternate power cue starts the same one-shot timer");
 	}
 
 	private static void checkTerminalCounts() {
@@ -551,41 +454,25 @@ public final class DungeonHelperChecks {
 	}
 
 	private static void checkSpecialMobGatesAndPartyPalette() {
-		DungeonSpecialMobRules.ChestLocation known = new DungeonSpecialMobRules.ChestLocation("room-a", 10, 70, 20);
-		check(DungeonSpecialMobRules.shouldHighlightMimic(known, known, true, true),
-			"Mimic rule requires the known coordinate, trapped chest, and Clear phase");
-		check(!DungeonSpecialMobRules.shouldHighlightMimic(known,
-			new DungeonSpecialMobRules.ChestLocation("room-a", 11, 70, 20), true, true)
-			&& !DungeonSpecialMobRules.shouldHighlightMimic(known,
-				new DungeonSpecialMobRules.ChestLocation("room-b", 10, 70, 20), true, true)
-			&& !DungeonSpecialMobRules.shouldHighlightMimic(known, known, false, true)
-			&& !DungeonSpecialMobRules.shouldHighlightMimic(known, known, true, false),
-			"Mimic gate rejects unknown coordinate, another room, normal chest, and other phases");
-		check(DungeonSpecialMobRules.isF7WitherBoss(true, false, true, "Wither")
-			&& !DungeonSpecialMobRules.isF7WitherBoss(false, false, true, "Wither")
-			&& DungeonSpecialMobRules.isF7WitherBoss(true, true, true, "Wither")
-			&& !DungeonSpecialMobRules.isF7WitherBoss(true, false, false, "Wither")
-			&& !DungeonSpecialMobRules.isF7WitherBoss(true, false, true, "Wither King"),
+		check(DungeonSpecialMobRules.isF7WitherBoss(true, true, "Wither")
+			&& !DungeonSpecialMobRules.isF7WitherBoss(false, true, "Wither")
+			&& DungeonSpecialMobRules.isF7WitherBoss(true, true, "Wither")
+			&& !DungeonSpecialMobRules.isF7WitherBoss(true, false, "Wither")
+			&& !DungeonSpecialMobRules.isF7WitherBoss(true, true, "Wither King"),
 			"F7 Wither gate covers regular and Master F7 and excludes other floors, other entity types, and Wither King");
-		check(DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, false, true)
-			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, false, true, false, true)
-			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, false, false)
-			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(false, true, true, false, true)
-			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, false, false, true)
-			&& DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, true, true),
+		check(DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, true)
+			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, false, true, true)
+			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, false)
+			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(false, true, true, true)
+			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, false, true)
+			&& DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, true),
 			"Wither name and entity paths require an enabled F7 dungeon (regular or Master) after observed boss entry");
-		check(DungeonSpecialMobRules.isEarlyF7WitherBoss(true, false, true, true)
-			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(true, false, false, true)
-			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(false, false, true, true)
-			&& DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, true, true)
-			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(true, false, true, false),
+		check(DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, true)
+			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(true, false, true)
+			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(false, true, true)
+			&& DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, true)
+			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, false),
 			"the pre-name type path requires observed boss phase and the exact F7 Wither entity, regular or Master");
-		check(DungeonSpecialMobRules.defaultClassColor(DungeonClass.ARCHER) == 0xFFFFAA00
-			&& DungeonSpecialMobRules.defaultClassColor(DungeonClass.BERSERK) == 0xFFAA0000
-			&& DungeonSpecialMobRules.defaultClassColor(DungeonClass.HEALER) == 0xFFFF55FF
-			&& DungeonSpecialMobRules.defaultClassColor(DungeonClass.MAGE) == 0xFF55FFFF
-			&& DungeonSpecialMobRules.defaultClassColor(DungeonClass.TANK) == 0xFF00AA00,
-			"party outline defaults match Odin's leap-menu colors");
 	}
 
 	private static void check(boolean condition, String message) {

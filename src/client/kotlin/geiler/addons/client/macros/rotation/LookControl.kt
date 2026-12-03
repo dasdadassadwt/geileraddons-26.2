@@ -12,6 +12,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
 import kotlin.math.sqrt
+import java.util.Locale
 
 /**
  * Turns the view toward something, once per frame, off real elapsed time.
@@ -29,7 +30,10 @@ import kotlin.math.sqrt
  * A request goes stale a moment after it was made. The frame pump knows nothing about which macro is active, so a
  * control whose owner has stopped asking has to go quiet on its own.
  */
-class LookControl : FrameSteered {
+class LookControl @JvmOverloads constructor(
+    /** The rotation settings to turn by; the Rotation Engine's by default, a macro may hand its own preset. */
+    private val settings: () -> RotationConfig.Settings = { RotationConfig.current().settings },
+) : FrameSteered {
     private enum class Kind { POINT, ENTITY, ANGLES }
 
     private val rotator = Rotator()
@@ -96,8 +100,9 @@ class LookControl : FrameSteered {
      * @param calm the target is moving up or down fast: hold the pitch instead of following it
      */
     fun lookAtEntity(target: Entity, heightFraction: Double, sideX: Double, sideZ: Double, calm: Boolean) {
+        val switchingToEntity = kind != Kind.ENTITY
         kind = Kind.ENTITY
-        if (entity !== target) {
+        if (switchingToEntity || entity !== target) {
             hasLastY = false
             flyingUntilNanos = 0L
             calmLevel = 0.0
@@ -146,7 +151,7 @@ class LookControl : FrameSteered {
             if (stale && !staleLogged) {
                 staleLogged = true
                 Rotator.diagnostics?.invoke(
-                    "stale request kind=${kind} sinceRequestMs=${(System.nanoTime() - requestedNanos) / 1_000_000L} speed=${"%.1f".format(rotator.speed())}",
+                    "stale request kind=${kind} sinceRequestMs=${(System.nanoTime() - requestedNanos) / 1_000_000L} speed=${"%.1f".format(Locale.ROOT, rotator.speed())}",
                 )
             }
             val coast = rotator.coast(deltaSeconds.toDouble())
@@ -155,11 +160,16 @@ class LookControl : FrameSteered {
         }
         staleLogged = false
         val partialTick = Minecraft.getInstance().deltaTracker.getGameTimeDeltaPartialTick(true)
-        val wanted = wanted(player, partialTick) ?: return
+        val wanted = wanted(player, partialTick)
+        if (wanted == null) {
+            val coast = rotator.coast(deltaSeconds.toDouble())
+            if (coast[0] != 0.0 || coast[1] != 0.0) player.turn(coast[0] / TURN_SCALE, coast[1] / TURN_SCALE)
+            return
+        }
 
         val pitchError = (wanted.pitch - player.xRot).toDouble()
         val step = rotator.step(
-            RotationConfig.current().settings, activity(), player.yRot.toDouble(), player.xRot.toDouble(),
+            settings(), activity(), player.yRot.toDouble(), player.xRot.toDouble(),
             wanted.yaw.toDouble(), wanted.pitch.toDouble(), distance(player, partialTick), deltaSeconds.toDouble(),
         )
         val yawStep = step[0]

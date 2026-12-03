@@ -19,7 +19,7 @@ internal object VoxelKit {
 
     fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
-    fun smooth(t: Float): Float = t * t * (3f - 2f * t)
+    fun smooth(t: Float): Float = RigMath.smooth(t)
 
     fun hypot(x: Float, y: Float): Float = sqrt(x * x + y * y)
 
@@ -66,43 +66,6 @@ internal object VoxelKit {
                     if (onlyEmpty) grid.setIfEmpty(x, y, z, channel, s) else grid.set(x, y, z, channel, s)
                 }
             }
-        }
-    }
-
-    /**
-     * A bar along a 2D polyline lying on a surface: the depth at each point comes from [zOf]. The polyline is
-     * walked in short steps so the bar follows a curved surface.
-     */
-    fun tube2d(
-        grid: VoxelGrid, points: List<FloatArray>, ra: Float, rb: Float, channel: Int,
-        zOf: (Float, Float) -> Float, shade: (Float, Float) -> Float, onlyEmpty: Boolean = false,
-    ) {
-        var total = 0f
-        for (i in 1 until points.size) total += hypot(points[i][0] - points[i - 1][0], points[i][1] - points[i - 1][1])
-        if (total <= 0f) return
-        var walked = 0f
-        for (i in 1 until points.size) {
-            val ax = points[i - 1][0]
-            val ay = points[i - 1][1]
-            val bx = points[i][0]
-            val by = points[i][1]
-            val length = hypot(bx - ax, by - ay)
-            val steps = max(1, ceil(length / 2f).toInt())
-            for (s in 0 until steps) {
-                val t0 = s / steps.toFloat()
-                val t1 = (s + 1) / steps.toFloat()
-                val x0 = lerp(ax, bx, t0)
-                val y0 = lerp(ay, by, t0)
-                val x1 = lerp(ax, bx, t1)
-                val y1 = lerp(ay, by, t1)
-                val f0 = (walked + length * t0) / total
-                val f1 = (walked + length * t1) / total
-                capsule(
-                    grid, p(x0, y0, zOf(x0, y0)), p(x1, y1, zOf(x1, y1)), lerp(ra, rb, f0), lerp(ra, rb, f1), channel,
-                    { t, d -> shade(lerp(f0, f1, t), d) }, onlyEmpty,
-                )
-            }
-            walked += length
         }
     }
 

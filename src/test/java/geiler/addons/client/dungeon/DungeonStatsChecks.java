@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.UUID;
 import java.util.zip.GZIPOutputStream;
+import geiler.addons.client.utility.BoundedDungeonJsonParser;
 
 /** Offline fixtures for the profile-evidence boundary used by AutoKick gear checks. */
 public final class DungeonStatsChecks {
@@ -430,11 +431,11 @@ public final class DungeonStatsChecks {
 		java.util.EnumSet<DungeonStats.Gear> gear = java.util.EnumSet.of(DungeonStats.Gear.HYPERION);
 		java.util.EnumSet<DungeonStats.DataField> fields = java.util.EnumSet.allOf(DungeonStats.DataField.class);
 		java.util.ArrayList<String> lore = new java.util.ArrayList<>(java.util.List.of("Profile lore"));
-		DungeonStats.ItemDetails detail = new DungeonStats.ItemDetails(
+		DungeonStats.ItemDetails detail = DungeonStats.ItemDetails.of(
 			null, null, null, null, lore);
 		java.util.ArrayList<DungeonStats.ItemDetails> details = new java.util.ArrayList<>(java.util.List.of(detail));
 		java.util.ArrayList<DungeonStats.GoldenDragonPet> pets = new java.util.ArrayList<>(java.util.List.of(
-			new DungeonStats.GoldenDragonPet(null, null, null, null, null, null)));
+			DungeonStats.GoldenDragonPet.of(null, null, null, null, null, null)));
 		DungeonStats stats = new DungeonStats(
 			"Model", UUID.fromString("12345678-1234-1234-1234-123456789012"), -1,
 			DungeonClass.MAGE, classLevels, 12.5, -5L, 2L, -4, -1L, true,
@@ -475,7 +476,7 @@ public final class DungeonStatsChecks {
 		if (normalized.gear() != DungeonStats.Gear.TERMINATOR || !normalized.identifier().isEmpty()
 			|| !normalized.displayName().isEmpty() || !normalized.source().isEmpty()
 			|| !normalized.lore().equals(java.util.List.of("Profile lore"))
-			|| !normalized.equals(new DungeonStats.ItemDetails(
+			|| !normalized.equals(DungeonStats.ItemDetails.of(
 				DungeonStats.Gear.TERMINATOR, "", "", "", java.util.List.of("Profile lore")))) {
 			throw new AssertionError("item details preserve null normalization, value behavior, and copied lore");
 		}

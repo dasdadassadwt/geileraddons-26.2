@@ -2,8 +2,8 @@ package geiler.addons.client.dungeon.helpers
 
 import com.google.gson.JsonObject
 import geiler.addons.GeilerAddons
-import geiler.addons.client.dungeon.ClientJsonFile
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ClientJsonFile
+import geiler.addons.client.utility.ModPaths
 import java.nio.file.Path
 import java.util.LinkedHashMap
 import java.util.TreeMap
@@ -15,8 +15,7 @@ private const val MAX_SECONDS = 86_400.0f
 
 /** Stores only the small, local puzzle best-time map using the serialized client JSON writer. */
 object DungeonPuzzlePersonalBestStore {
-    private val PATH: Path = FabricLoader.getInstance().configDir
-        .resolve("geileraddons")
+    private val PATH: Path = ModPaths.dir()
         .resolve("dungeon-puzzle-personal-bests.json")
     private val session = DungeonPuzzlePersonalBestStoreSession(PATH)
 
@@ -32,12 +31,14 @@ object DungeonPuzzlePersonalBestStore {
 /** Path-bound implementation so persistence checks exercise the production codec in isolation. */
 internal class DungeonPuzzlePersonalBestStoreSession(private val path: Path) {
     private var loaded = false
+    private var loadFailed = false
     private var bestTimes: Map<String, Float> = emptyMap()
 
     @Synchronized
     fun load(): Map<String, Float> {
         if (loaded) return bestTimes
         loaded = true
+        loadFailed = false
         val result = ClientJsonFile.readResult(path, JsonObject::class.java)
         if (!result.exists) return bestTimes
         val root = result.value
@@ -46,11 +47,15 @@ internal class DungeonPuzzlePersonalBestStoreSession(private val path: Path) {
             root.get("version").getAsInt() != VERSION || !root.has("bestSeconds") ||
             !root.get("bestSeconds").isJsonObject()
         ) {
+            loadFailed = true
+            ClientJsonFile.markLoadFailed(path)
             GeilerAddons.LOGGER.warn("Dungeon puzzle PB file is invalid; leaving it untouched")
             return bestTimes
         }
         val values = root.getAsJsonObject("bestSeconds")
         if (values.size() > MAX_ENTRIES) {
+            loadFailed = true
+            ClientJsonFile.markLoadFailed(path)
             GeilerAddons.LOGGER.warn("Dungeon puzzle PB file has too many entries; leaving it untouched")
             return bestTimes
         }
@@ -59,11 +64,15 @@ internal class DungeonPuzzlePersonalBestStoreSession(private val path: Path) {
             if (!isKnownPuzzle(name) || element == null || !element.isJsonPrimitive() ||
                 !element.getAsJsonPrimitive().isNumber()
             ) {
+                loadFailed = true
+                ClientJsonFile.markLoadFailed(path)
                 GeilerAddons.LOGGER.warn("Dungeon puzzle PB file has an invalid entry; leaving it untouched")
                 return bestTimes
             }
             val seconds = element.getAsFloat()
             if (!seconds.isFinite() || seconds < 0.0f || seconds > MAX_SECONDS) {
+                loadFailed = true
+                ClientJsonFile.markLoadFailed(path)
                 GeilerAddons.LOGGER.warn("Dungeon puzzle PB file has an out-of-range time; leaving it untouched")
                 return bestTimes
             }
@@ -77,7 +86,7 @@ internal class DungeonPuzzlePersonalBestStoreSession(private val path: Path) {
     /** Returns the queued writer result for checks; runtime callers keep the original void API. */
     @Synchronized
     fun save(snapshot: Map<String?, Float?>?): Future<Boolean>? {
-        if (snapshot == null || snapshot.size > MAX_ENTRIES) return null
+        if (loadFailed || snapshot == null || snapshot.size > MAX_ENTRIES) return null
         val sorted = TreeMap<String, Float>()
         for ((name, seconds) in snapshot) {
             val puzzleName = name ?: return null

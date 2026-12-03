@@ -1,6 +1,7 @@
 package geiler.addons.client.tabwidget
 
 import geiler.addons.client.location.Island
+import geiler.addons.client.tree.ChatText
 
 /**
  * Pure rules of the Tab Widget module: the table of Hypixel tab-list widgets and the split of an ordered tab list into
@@ -101,32 +102,28 @@ object TabWidgetRules {
         """Dungeons:""", """Kat: .*""", """Pet Sitter:.*""", """Crystals: \d+""",
     ).map { Regex(it) }
 
-    private val FORMATTING = Regex("§.")
 
     /** A tab row without formatting codes, no-break spaces or edge spaces; null is an empty row. */
-    fun clean(line: String?): String = line.orEmpty().replace(FORMATTING, "").replace(' ', ' ').trim()
+    fun clean(line: String?): String = ChatText.stripSection(line.orEmpty()).replace(' ', ' ').trim()
 
     /** The widget a cleaned [row] opens, or null (also for the delimiter-only headers). */
     fun headerOf(row: String): Widget? = WIDGETS.firstOrNull { it.header.matches(row) }
 
     private fun isDelimiter(row: String): Boolean = DELIMITERS.any { it.matches(row) }
 
-    /**
-     * The rows of every widget present in [rows] (an ordered tab list), by widget id. A widget that appears twice keeps its
-     * first block; rows before any header, and the rows of headers that are not offered, are dropped.
-     */
-    fun parse(rows: List<String?>?): Map<String, List<String>> {
-        val out = LinkedHashMap<String, List<String>>()
+    /** Each widget's rows as indices into [rows], so callers can keep the original styled rows. */
+    fun parseIndices(rows: List<String?>?): Map<String, List<Int>> {
+        val out = LinkedHashMap<String, List<Int>>()
         if (rows.isNullOrEmpty()) return out
         var current: Widget? = null
-        var block = ArrayList<String>()
+        var block = ArrayList<Int>()
         fun flush() {
             val widget = current
             if (widget != null && widget.id !in out) out[widget.id] = block
             current = null
             block = ArrayList()
         }
-        for (raw in rows) {
+        for ((index, raw) in rows.withIndex()) {
             val row = clean(raw)
             if (row.isEmpty()) {
                 flush()
@@ -136,9 +133,9 @@ object TabWidgetRules {
             if (widget != null || isDelimiter(row)) {
                 flush()
                 current = widget
-                if (widget != null) block.add(row)
+                if (widget != null) block.add(index)
             } else if (current != null && block.size < MAX_LINES) {
-                block.add(row)
+                block.add(index)
             }
         }
         flush()

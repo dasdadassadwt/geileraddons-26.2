@@ -15,6 +15,8 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.time.Duration
 import java.util.zip.ZipFile
+import geiler.addons.client.utility.Platform
+import java.util.Locale
 
 /**
  * Opt-in install of a newer release: downloads the release's own jar for this Minecraft version, checks its SHA-256
@@ -25,7 +27,7 @@ import java.util.zip.ZipFile
 object AutoUpdater {
     private val CONNECT_TIMEOUT = Duration.ofSeconds(10)
     private val DOWNLOAD_TIMEOUT = Duration.ofMinutes(3)
-    private val WINDOWS = System.getProperty("os.name", "").lowercase().contains("win")
+    private val WINDOWS = Platform.isWindows()
 
     /** Version staged or swapped in this session, for the chat notice; null when nothing was installed. */
     @Volatile
@@ -134,7 +136,7 @@ object AutoUpdater {
                     }
                 }
                 if (total != asset.size) throw IOException("the download is smaller than the release says")
-                return digest.digest().joinToString("") { "%02x".format(it) }
+                return digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
             }
         }
     }
@@ -146,10 +148,20 @@ object AutoUpdater {
         AutoUpdateRules.manifestMatches(text, GeilerAddons.MOD_ID, tag, minecraftVersion())
     }
 
-    /** Elsewhere than Windows a running jar can be deleted, so the swap happens now; the old jar goes first so no two jars exist. */
+    /**
+     * Elsewhere than Windows a running jar can be moved, so the swap happens now. The old jar is set aside (not deleted)
+     * until the new one is in place, and put back if that move fails, so a failure never leaves the mods folder without a jar.
+     */
     private fun swapNow(old: Path, staged: Path, newJar: Path) {
-        Files.delete(old)
-        Files.move(staged, newJar)
+        val aside = old.resolveSibling(old.fileName.toString() + ".old")
+        Files.move(old, aside, StandardCopyOption.REPLACE_EXISTING)
+        try {
+            Files.move(staged, newJar)
+        } catch (error: IOException) {
+            Files.move(aside, old, StandardCopyOption.REPLACE_EXISTING)
+            throw error
+        }
+        Files.deleteIfExists(aside)
     }
 
     /** Windows: a batch file started when the game exits waits for the old jar to unlock, deletes it and moves the staged jar in. */
@@ -157,7 +169,12 @@ object AutoUpdater {
         if (!WINDOWS) return swapNow(old, staged, newJar)
         if (hookArmed) return
         val script = Files.createTempFile("geileraddons-update-", ".cmd")
-        Files.writeString(script, AutoUpdateRules.swapScript(old.toString(), staged.toString(), newJar.toString()), StandardCharsets.US_ASCII)
+        try {
+            Files.writeString(script, AutoUpdateRules.swapScript(old.toString(), staged.toString(), newJar.toString()), StandardCharsets.US_ASCII)
+        } catch (error: IOException) {
+            Files.deleteIfExists(script)
+            throw error
+        }
         hookArmed = true
         Runtime.getRuntime().addShutdownHook(Thread({
             try {

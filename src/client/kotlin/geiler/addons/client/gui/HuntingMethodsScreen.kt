@@ -4,11 +4,11 @@ import geiler.addons.client.module.impl.rarityItem
 import geiler.addons.client.config.ModConfig
 import geiler.addons.client.hunting.HuntingMethods
 import geiler.addons.client.hunting.HuntingMethods.Column
-import geiler.addons.client.hunting.ShardPriceFeed
-import geiler.addons.client.hunting.ShardValue
 import geiler.addons.client.itemlist.ItemListRepository
 import geiler.addons.client.module.impl.HuntingMethodsModule
 import geiler.addons.client.module.impl.VisualModule
+import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.CoinFormat
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
@@ -18,7 +18,6 @@ import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.item.Items
 import org.lwjgl.glfw.GLFW
 import java.util.Locale
 import kotlin.math.max
@@ -56,6 +55,16 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
     }
 
     private val targets = ArrayList<Pair<Rect, () -> Unit>>()
+
+    /** The open picker's box and how many of the leading [targets] are its own; everything else sits behind it. */
+    private var pickerBox: Rect? = null
+    private var pickerTargets = 0
+
+    /** A row's hit area clipped to the scissored table body, so a half-scrolled row never takes clicks outside it. */
+    private fun rowRect(x: Int, w: Int, y: Int, body: Rect): Rect {
+        val top = max(y, body.y)
+        return Rect(x, top, w, min(y + ROW_H, body.bottom) - top)
+    }
 
     override fun isPauseScreen(): Boolean = false
 
@@ -104,7 +113,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
             val a = e.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
             val id = a.get("bazaarName")?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapNotNull null
             val name = a.get("displayName")?.takeIf { it.isJsonPrimitive }?.asString ?: id
-            id to name.replace(Regex("§."), "")
+            id to ChatText.stripSection(name)
         }?.distinctBy { it.first }?.sortedBy { it.second } ?: emptyList()
     }
 
@@ -113,6 +122,8 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
         val w = 260
         val h = min(panel.h - 40, 240)
         val box = Rect(panel.x + (panel.w - w) / 2, panel.y + 30, w, h)
+        val before = targets.size
+        pickerBox = box
         GuiTheme.roundedRectBordered(graphics, box.x, box.y, box.w, box.h, GuiTheme.RADIUS_SMALL, GuiTheme.PANEL_TOP, GuiTheme.PANEL_BOTTOM, GuiTheme.BORDER)
         graphics.text(font, "Add shard", box.x + 8, box.y + 7, GuiTheme.TEXT_PRIMARY, false)
         val close = Rect(box.right - 18, box.y + 4, 14, 14)
@@ -139,6 +150,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
             graphics.text(font, GuiTheme.fit(font, choice.second, r.w - 26), r.x + 22, r.y + 6, GuiTheme.TEXT_PRIMARY, false)
             targets.add(0, r to { module.addMethod(choice.first, choice.second); click() })
         }
+        pickerTargets = targets.size - before
     }
 
     private fun openPicker() {
@@ -198,7 +210,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
             if (hovered) GuiTheme.roundedRect(graphics, body.x, y, body.w, ROW_H - 1, GuiTheme.RADIUS_SMALL, GuiTheme.CARD_BG_HOVER)
             else if (index % 2 == 0) graphics.fill(body.x, y, body.right, y + ROW_H - 1, GuiTheme.CARD_BG)
             editorPlaced = drawRow(graphics, body, y, index, row, mouseX, mouseY, hovered) || editorPlaced
-            rowHits.add(Rect(body.x, max(y, body.y), body.w, ROW_H) to row.method.shardId)
+            rowHits.add(rowRect(body.x, body.w, y, body) to row.method.shardId)
         }
         if (rows.isEmpty()) {
             val empty = if (module.methodList().isEmpty()) "No shards yet: click + Add shard. Right click a row to remove it." else "No shard matches."
@@ -304,18 +316,26 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
                     graphics.rarityItem(if (first != null) icon(first.shardId, first.name) else icon(m.shardId, m.name), cell.x + 2 + indent, y + 1)
                     val rank = if (row.inGroup == null && row.ranked && sortColumn == Column.PER_HOUR && descending) "${unitRank(index)}. " else ""
                     val label = if (row.group != null) "§l${m.name}" else m.name
-                    graphics.text(font, GuiTheme.fit(font, rank + label, cell.w - 26 - indent), cell.x + 22 + indent, y + 6,
+                    if (editing == (m.shardId to Column.SHARD)) {
+                        editor.setX(cell.x + 22 + indent)
+                        editor.setY(y + 3)
+                        editor.setWidth(cell.w - 26 - indent)
+                        editorHere = true
+                    } else graphics.text(font, GuiTheme.fit(font, rank + label, cell.w - 26 - indent), cell.x + 22 + indent, y + 6,
                         if (best) GuiTheme.SLIDER_FILL else GuiTheme.TEXT_PRIMARY, false)
                     if (hovered && cell.contains(mouseX.toDouble(), mouseY.toDouble())) {
                         val lines = if (row.group != null) listOf(Component.literal(m.name), Component.literal("§7Group of ${members?.size ?: 0} shards"),
-                            Component.literal("§7Coins/h is the sum of its members."), Component.literal("§8Right click to ungroup"))
+                            Component.literal("§7Coins/h is the sum of its members."), Component.literal("§8Click to rename, right click to ungroup"))
                         else listOf(Component.literal(m.name), Component.literal("§7${m.mob} — ${m.location}"),
                             Component.literal("§8${m.shardId}"), Component.literal("§8Click to select for a group"))
                         graphics.setTooltipForNextFrame(font, lines, java.util.Optional.empty(), mouseX, mouseY)
                     }
-                    if (row.group == null && y + ROW_H > body.y && y < body.bottom) targets.add(Rect(cell.x, max(y, body.y), cell.w, ROW_H) to {
-                        if (!selected.remove(m.shardId)) selected.add(m.shardId)
-                        click()
+                    if (y + ROW_H > body.y && y < body.bottom) targets.add(rowRect(cell.x, cell.w, y, body) to {
+                        if (row.group != null) startEdit(m, Column.SHARD)
+                        else {
+                            if (!selected.remove(m.shardId)) selected.add(m.shardId)
+                            click()
+                        }
                     })
                 }
                 Column.SHARDS_PER_KILL -> if (row.group != null) {
@@ -334,8 +354,8 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
                     val text = when {
                         value.isNaN() -> "—"
                         column == Column.LOST && value <= 0.0 -> "best"
-                        column == Column.LOST -> "-" + ShardValue.coins(value)
-                        else -> ShardValue.coins(value)
+                        column == Column.LOST -> "-" + CoinFormat.coins(value)
+                        else -> CoinFormat.coins(value)
                     }
                     val color = when {
                         value.isNaN() -> GuiTheme.TEXT_MUTED
@@ -374,7 +394,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
         graphics.text(font, text, cell.right - 4 - font.width(text), y + 6, color, false)
         if (cellHovered && row.group != null && column == Column.KILLS) graphics.setTooltipForNextFrame(font, listOf(Component.literal("Total kills/h of the group"),
             Component.literal("§7Members without their own rate share it evenly.")), java.util.Optional.empty(), mouseX, mouseY)
-        if (y >= body.y && y + ROW_H <= body.bottom + ROW_H) targets.add(Rect(cell.x, max(y, body.y), cell.w, ROW_H) to { startEdit(m, column, row.split) })
+        if (y >= body.y && y + ROW_H <= body.bottom + ROW_H) targets.add(rowRect(cell.x, cell.w, y, body) to { startEdit(m, column, row.split) })
         return false
     }
 
@@ -383,23 +403,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
 
     private fun unitRank(index: Int): Int = unitRanks.getOrElse(index) { index + 1 }
 
-    private val iconCache = HashMap<String, ItemStack>()
-
-    /**
-     * The shard's head from the item list once it is loaded; a prismarine shard until then. The item list keys shards by
-     * attribute ("ATTRIBUTE_SHARD_FORAGING_SPEED;1" is the Foxtrot Shard), so the display name finds them.
-     */
-    private fun icon(shardId: String, name: String): ItemStack {
-        iconCache[shardId]?.let { return it }
-        val compiled = ItemListRepository.compiled ?: return FALLBACK
-        val entry = compiled.byId[shardId] ?: compiled.byId["ATTRIBUTE_$shardId"]
-            ?: compiled.entries.firstOrNull { it.id.startsWith("ATTRIBUTE_SHARD_") && it.plainName.equals(name, ignoreCase = true) }
-        val stack = entry?.let { compiled.stacks.get(it) }?.takeIf { !it.isEmpty } ?: return FALLBACK.also {
-            if (entry == null) iconCache[shardId] = FALLBACK
-        }
-        iconCache[shardId] = stack
-        return stack
-    }
+    private fun icon(shardId: String, name: String): ItemStack = geiler.addons.client.hunting.ShardIcons.icon(shardId, name)
 
     private fun number(value: Double): String =
         if (value == Math.floor(value)) value.toLong().toString() else String.format(Locale.ROOT, "%.2f", value)
@@ -409,8 +413,9 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
     private fun startEdit(m: HuntingMethods.Method, column: Column, split: Boolean = false) {
         if (editing != null) commitEdit()
         editing = m.shardId to column
+        editor.setMaxLength(if (column == Column.SHARD) HuntingMethodsModule.MAX_GROUP_NAME else 9)
         val value = if (column == Column.KILLS) (if (split) null else m.killsPerHour) else m.shardsPerKill
-        editor.setValue(value?.let { number(it) } ?: "")
+        editor.setValue(if (column == Column.SHARD) m.name else value?.let { number(it) } ?: "")
         editor.visible = true
         setFocused(editor)
         editor.setFocused(true)
@@ -423,6 +428,11 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
         editor.visible = false
         if (shardId.startsWith(HuntingMethods.GROUP_PREFIX)) {
             val id = shardId.removePrefix(HuntingMethods.GROUP_PREFIX)
+            if (column == Column.SHARD) {
+                module.renameGroup(id, editor.value)
+                setFocused(search)
+                return
+            }
             val total = editor.value.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 && it <= MAX_RATE }
             if (total != module.groupList().firstOrNull { it.id == id }?.killsPerHour) module.setGroupRate(id, total)
             setFocused(search)
@@ -443,8 +453,9 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
     override fun mouseClicked(event: MouseButtonEvent, doubleClick: Boolean): Boolean {
         if (adding) {
             if (event.button() == 0) {
+                if (pickerBox?.contains(event.x(), event.y()) == false) { closePicker(); return true }
                 if (addSearch.isMouseOver(event.x(), event.y())) return super.mouseClicked(event, doubleClick)
-                targets.firstOrNull { it.first.contains(event.x(), event.y()) }?.let { it.second(); return true }
+                targets.take(pickerTargets).firstOrNull { it.first.contains(event.x(), event.y()) }?.let { it.second(); return true }
             }
             return true
         }
@@ -524,6 +535,6 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
 
         const val ROW_H = 20
         const val MAX_RATE = 1_000_000.0
-        val FALLBACK: ItemStack by lazy { ItemStack(Items.PRISMARINE_SHARD) }
     }
 }
+

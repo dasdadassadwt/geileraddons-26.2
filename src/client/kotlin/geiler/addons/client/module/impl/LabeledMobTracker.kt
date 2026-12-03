@@ -59,24 +59,41 @@ class LabeledMobTracker<T : Any>(
         lastScan = "range=${range.toInt()};nearby=${nearby.size};labels=${labels.size};paired=${sightings.size}"
     }
 
-    fun render(context: LevelRenderContext, tracer: Boolean, color: (T) -> Int): Int {
+    fun render(context: LevelRenderContext, tracer: Boolean, color: (T) -> Int): Int =
+        render(context, sightings, tracer, maxRange = Double.POSITIVE_INFINITY, lineWidth = 2.0f, fillColor = color, outlineColor = color)
+
+    fun render(
+        context: LevelRenderContext,
+        sightings: List<Sighting<T>>,
+        tracer: Boolean,
+        maxRange: Double = Double.POSITIVE_INFINITY,
+        lineWidth: Float = 2.0f,
+        fillColor: (T) -> Int,
+        outlineColor: (T) -> Int = fillColor,
+    ): Int {
         if (sightings.isEmpty()) return 0
-        val camera = Minecraft.getInstance().gameRenderer.mainCamera()
+        val mc = Minecraft.getInstance()
+        val player = mc.player
+        val camera = mc.gameRenderer.mainCamera()
         val cam = camera.position()
         val poseStack = context.poseStack()
         val buffer = WorldRenderBuffer.current()
+        var drawn = 0
         for (s in sightings) {
+            if (s.body.isRemoved || !s.body.isAlive) continue
+            if (maxRange.isFinite() && player != null && player.distanceTo(s.body) > maxRange) continue
             val box = ProjectedLabelRenderer.entityBox(s.body)
-            val argb = color(s.tag)
+            val fill = fillColor(s.tag)
+            val outline = outlineColor(s.tag)
             EspRenderer.renderBox(poseStack, buffer, box.minX - cam.x, box.minY - cam.y, box.minZ - cam.z,
-                box.xsize, box.ysize, box.zsize, argb, argb, 2.0f)
+                box.xsize, box.ysize, box.zsize, fill, outline, lineWidth)
             if (tracer) {
-                val c = box.center
-                WorldTracer.draw(poseStack, buffer, c, argb, 2.0f)
+                WorldTracer.draw(poseStack, buffer, box.center, outline, lineWidth)
             }
+            drawn++
         }
-        GeilerAddonsRenderTypes.endBatches(buffer)
-        return sightings.size
+        if (drawn > 0) GeilerAddonsRenderTypes.endBatches(buffer)
+        return drawn
     }
 
     /** World labels, projected through the one shared projector (26.2 has no reachable world text stage). */
@@ -94,7 +111,7 @@ class LabeledMobTracker<T : Any>(
         val camera = mc.gameRenderer.mainCamera()
         var drawn = 0
         for (s in sightings) {
-            if (s.body.isRemoved) continue
+            if (s.body.isRemoved || !s.body.isAlive) continue
             val box = ProjectedLabelRenderer.entityBox(s.body)
             val world = Vec3(box.center.x, box.maxY + 0.4, box.center.z)
             if (ProjectedLabelRenderer.draw(graphics, camera, mc.font, world, text(s), color(s.tag), 1.0f)) drawn++
@@ -104,7 +121,7 @@ class LabeledMobTracker<T : Any>(
 
     private fun isMobLike(entity: Entity): Boolean {
         val type = entity.type
-        if (type === EntityTypes.PLAYER) return npcBodies && entity.uuid.version() != REAL_PLAYER_UUID
+        if (type === EntityTypes.PLAYER) return npcBodies && !geiler.addons.client.utility.SkyblockEligibility.isRealPlayer(entity.uuid)
         return type !== EntityTypes.ARMOR_STAND && type !== EntityTypes.INTERACTION && type !== EntityTypes.ITEM_DISPLAY &&
             type !== EntityTypes.BLOCK_DISPLAY && type !== EntityTypes.TEXT_DISPLAY &&
             type !== EntityTypes.ITEM && Nameplates.hasBody(entity)

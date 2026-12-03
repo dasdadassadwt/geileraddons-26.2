@@ -1,6 +1,6 @@
 package geiler.addons.client.chat;
 
-import geiler.addons.client.dungeon.ClientJsonFile;
+import geiler.addons.client.utility.ClientJsonFile;
 import geiler.addons.client.module.impl.ChatModule;
 
 /** Focused pure checks for native chat sizing, viewport clamps, and legacy layout persistence. */

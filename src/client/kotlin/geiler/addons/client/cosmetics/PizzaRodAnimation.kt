@@ -77,9 +77,9 @@ object PizzaRodMotion {
         var pose: Pose = Pose.still(0f)
     }
 
-    private val states = HashMap<Int, State>()
-    private var lastPrune = 0f
+    private val states = EntityStateStore<State>(PRUNE_NANOS)
 
+    private const val PRUNE_NANOS = 30_000_000_000L
     private const val TAU = (2.0 * PI).toFloat()
     private const val DEG = (PI / 180.0).toFloat()
     private const val SUBSTEP = 1f / 120f
@@ -96,10 +96,10 @@ object PizzaRodMotion {
     private const val ROD_ZETA = 0.14f
 
     @JvmStatic
-    fun pose(id: Int): Pose? = states[id]?.pose
+    fun pose(id: Int): Pose? = states.get(id)?.pose
 
     @JvmStatic
-    fun size(): Int = states.size
+    fun size(): Int = states.size()
 
     @JvmStatic
     fun forget(id: Int) {
@@ -109,7 +109,7 @@ object PizzaRodMotion {
     /** The head pitch the pose hook ended up with; the rig undoes it so the string hangs plumb. */
     @JvmStatic
     fun setHeadPitch(id: Int, pitch: Float) {
-        val s = states[id] ?: return
+        val s = states.get(id) ?: return
         s.headPitch = pitch
         s.pose = s.pose.copy(headPitch = pitch)
     }
@@ -133,7 +133,7 @@ object PizzaRodMotion {
             fresh.flail = keep
             fresh.headPitch = s.headPitch
             fresh.pose = Pose.still(s.headPitch).copy(flail = keep)
-            states[id] = fresh
+            states.put(id, fresh)
             return
         }
         if (dt < 1e-4f) return
@@ -201,7 +201,6 @@ object PizzaRodMotion {
         s.bend = s.bend.coerceIn(-0.45f, 0.45f)
         s.bendSide = s.bendSide.coerceIn(-0.4f, 0.4f)
         s.pose = Pose(s.fore, s.side, s.twist, s.bend, s.bendSide, s.headPitch, s.flail, s.moving, s.air)
-        if (seconds - lastPrune > 30f || seconds < lastPrune) prune(seconds)
     }
 
     /** Turns the swing (and its velocity) by [angle] about the vertical axis. */
@@ -216,17 +215,7 @@ object PizzaRodMotion {
         s.fore = f; s.side = l; s.foreV = fv; s.sideV = lv
     }
 
-    private fun prune(now: Float) {
-        lastPrune = now
-        states.values.removeIf { now - it.seconds > 30f || it.seconds - now > 30f }
-    }
-
-    private fun wrapDegrees(angle: Float): Float {
-        var a = angle % 360f
-        if (a > 180f) a -= 360f
-        if (a < -180f) a += 360f
-        return a
-    }
+    private fun wrapDegrees(angle: Float): Float = geiler.addons.client.utility.ClientMath.wrapDegrees(angle)
 }
 
 /**

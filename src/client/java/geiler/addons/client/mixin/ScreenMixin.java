@@ -90,10 +90,7 @@ public abstract class ScreenMixin {
 	private void geileraddons$hideExperimentBackground(Screen screen, GuiGraphicsExtractor graphics,
 		int mouseX, int mouseY, float delta) {
 		if (screen instanceof AbstractContainerScreen<?> container
-			&& (ExperimentSolverModule.INSTANCE.ownsScreen(container)
-				|| geiler.addons.client.module.impl.TerminalSolverModule.INSTANCE.ownsScreen(container)
-				|| geiler.addons.client.module.impl.StorageOverlayModule.INSTANCE.ownsScreen(container)
-				|| geiler.addons.client.gui.ContainerSkins.owns(container))) return;
+			&& geiler.addons.client.gui.ContainerSurfaces.ownsBackground(container)) return;
 		screen.extractBackground(graphics, mouseX, mouseY, delta);
 	}
 
@@ -103,8 +100,6 @@ public abstract class ScreenMixin {
 		int mouseY, float delta, CallbackInfo ci) {
 		Screen screen = (Screen) (Object) this;
 		if (screen instanceof AbstractContainerScreen<?> container
-			&& (ExperimentSolverModule.INSTANCE.ownsScreen(container)
-				|| geiler.addons.client.module.impl.StorageOverlayModule.INSTANCE.ownsScreen(container)
-				|| geiler.addons.client.gui.ContainerSkins.owns(container))) ci.cancel();
+			&& geiler.addons.client.gui.ContainerSurfaces.ownsBackground(container)) ci.cancel();
 	}
 }

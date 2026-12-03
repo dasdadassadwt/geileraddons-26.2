@@ -2,8 +2,8 @@ package geiler.addons.client.spotify
 
 import com.google.gson.JsonParser
 import com.sun.net.httpserver.HttpServer
-import geiler.addons.client.dungeon.ClientJsonFile
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ClientJsonFile
+import geiler.addons.client.utility.ModPaths
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.URLDecoder
@@ -44,7 +44,7 @@ object SpotifyAuth {
     @Volatile private var loaded = false
     @Volatile var status: String = "not logged in"
         private set
-    private var server: HttpServer? = null
+    @Volatile private var server: HttpServer? = null
     private val http: HttpClient by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build() }
     private val random = SecureRandom()
 
@@ -82,8 +82,11 @@ object SpotifyAuth {
         if (raw.isNullOrBlank()) return emptyMap()
         return raw.split('&').mapNotNull {
             val eq = it.indexOf('=')
-            if (eq <= 0) null else URLDecoder.decode(it.substring(0, eq), StandardCharsets.UTF_8) to
-                URLDecoder.decode(it.substring(eq + 1), StandardCharsets.UTF_8)
+            // A malformed %xx pair is skipped rather than aborting the whole callback.
+            if (eq <= 0) null else runCatching {
+                URLDecoder.decode(it.substring(0, eq), StandardCharsets.UTF_8) to
+                    URLDecoder.decode(it.substring(eq + 1), StandardCharsets.UTF_8)
+            }.getOrNull()
         }.toMap()
     }
 
@@ -119,13 +122,17 @@ object SpotifyAuth {
             exchange.responseHeaders.add("Content-Type", "text/html; charset=utf-8")
             exchange.sendResponseHeaders(200, body.size.toLong())
             exchange.responseBody.use { it.write(body) }
-            Thread { stopServer() }.start()
+            // A stray or forged request must not end the login the browser is still finishing.
+            if (ok || params["error"] != null) Thread { stopServer() }.start()
         }
         created.start()
         server = created
         status = "waiting for the browser login"
         Executors.newSingleThreadScheduledExecutor { Thread(it, "geileraddons-spotify-login-timeout").also { t -> t.isDaemon = true } }
-            .schedule({ if (server === created) { stopServer(); status = "login timed out" } }, LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            .apply {
+                schedule({ if (server === created) { stopServer(); status = "login timed out" } }, LOGIN_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                shutdown() // the delayed timeout still runs; the thread then exits
+            }
         opener(authorizeUrl(clientId, port, verifier, state))
         return true
     }
@@ -189,11 +196,15 @@ object SpotifyAuth {
 
     private fun load() {
         if (loaded) return
-        loaded = true
-        val saved = path()?.let { ClientJsonFile.read(it, Token::class.java) } ?: return
-        if (saved.refresh.isNullOrBlank()) return
-        token = saved
-        status = "logged in"
+        synchronized(this) {
+            if (loaded) return
+            val saved = path()?.let { ClientJsonFile.read(it, Token::class.java) }
+            if (saved != null && !saved.refresh.isNullOrBlank()) {
+                token = saved
+                status = "logged in"
+            }
+            loaded = true
+        }
     }
 
     private fun save() {
@@ -201,11 +212,7 @@ object SpotifyAuth {
         path()?.let { ClientJsonFile.writeAsync(it, ClientJsonFile.GSON.toJson(current)) }
     }
 
-    private fun path(): Path? = try {
-        FabricLoader.getInstance().configDir?.resolve("geileraddons")?.resolve("spotify-token.json")
-    } catch (_: NullPointerException) {
-        null
-    }
+    private fun path(): Path? = ModPaths.fileOrNull("spotify-token.json")
 
     private fun enc(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
 }

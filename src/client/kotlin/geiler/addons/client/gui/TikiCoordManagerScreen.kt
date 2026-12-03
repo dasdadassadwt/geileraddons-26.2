@@ -174,6 +174,7 @@ open class TikiCoordManagerScreen(private val parent: Screen?) : Screen(Componen
         if (addMode) {
             // Text widgets claim focus first; dialog controls get the remaining left clicks.
             if (super.mouseClicked(event, doubleClick)) return true
+            if (event.button() != 0) return true
             if (confirmButtonRect().contains(event.x(), event.y())) confirmAdd()
             else if (cancelButtonRect().contains(event.x(), event.y())) exitAddMode()
             return true

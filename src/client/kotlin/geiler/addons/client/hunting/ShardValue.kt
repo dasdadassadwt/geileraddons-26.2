@@ -1,9 +1,30 @@
 package geiler.addons.client.hunting
 
-import java.util.Locale
 
-/** One shard's two top-of-book bazaar prices; 0 where the book is empty. */
-class ShardPrice(val instantSell: Double, val sellOffer: Double)
+/**
+ * One product's two top-of-book bazaar prices; 0 where the book is empty. [book] is set only by a deep fetch.
+ * [buyOrdersAtTop] and [sellOffersAtTop] are how many orders sit at each top price (Bazaar order alerts).
+ */
+class ShardPrice @JvmOverloads constructor(
+    val instantSell: Double,
+    val sellOffer: Double,
+    val book: ShardBook? = null,
+    val buyOrdersAtTop: Int = 0,
+    val sellOffersAtTop: Int = 0,
+) {
+    /** The price one shard fetches: the sell offer when [offers], else the instant sell. */
+    fun each(offers: Boolean): Double = if (offers) sellOffer else instantSell
+}
+
+/** One visible order-book level: [amount] units at [price] each, in [orders] orders. */
+class BookLevel @JvmOverloads constructor(val amount: Long, val price: Double, val orders: Int = 0)
+
+/**
+ * A shard's visible bazaar depth (Shard Fusion needs it to price several units at once). [sellOffers] is
+ * `buy_summary` (cheapest first, what an instant buy fills), [buyOrders] is `sell_summary` (highest first, what an
+ * instant sell fills); the week volumes are `quick_status.buyMovingWeek` and `sellMovingWeek`.
+ */
+class ShardBook(val sellOffers: List<BookLevel>, val buyOrders: List<BookLevel>, val buyMovingWeek: Long, val sellMovingWeek: Long)
 
 /** Which price a shard is valued at. */
 enum class PriceMode { INSTANT_SELL, SELL_OFFER, BOTH }
@@ -36,31 +57,5 @@ object ShardValue {
     fun perHour(coins: Double, elapsedMillis: Long): Double {
         if (elapsedMillis < 60_000L || coins <= 0.0) return 0.0
         return coins * 3_600_000.0 / elapsedMillis
-    }
-
-    /** `1.2k`, `3.45M`, `1.2B`; whole coins below a thousand. */
-    @JvmStatic
-    fun coins(value: Double): String {
-        val abs = Math.abs(value)
-        return when {
-            abs >= 1_000_000_000.0 -> String.format(Locale.ROOT, "%.2fB", value / 1_000_000_000.0)
-            abs >= 1_000_000.0 -> String.format(Locale.ROOT, "%.2fM", value / 1_000_000.0)
-            abs >= 1_000.0 -> String.format(Locale.ROOT, "%.1fk", value / 1_000.0)
-            else -> String.format(Locale.ROOT, "%.0f", value)
-        }
-    }
-
-    /** `42s`, `12m 05s` or `1h 02m 03s`. */
-    @JvmStatic
-    fun duration(millis: Long): String {
-        val total = (millis / 1000).coerceAtLeast(0)
-        val h = total / 3600
-        val m = total % 3600 / 60
-        val s = total % 60
-        return when {
-            h > 0 -> String.format(Locale.ROOT, "%dh %02dm %02ds", h, m, s)
-            m > 0 -> String.format(Locale.ROOT, "%dm %02ds", m, s)
-            else -> "${s}s"
-        }
     }
 }

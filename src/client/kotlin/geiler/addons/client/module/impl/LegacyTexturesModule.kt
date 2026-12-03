@@ -25,7 +25,7 @@ class LegacyTexturesModule private constructor(private val settings: Settings) :
     false,
     *settings.all.toTypedArray(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 400)
     private val modelsLogged = HashSet<String>()
     private var packsBlocked = 0L
     private var itemsRemapped = 0L

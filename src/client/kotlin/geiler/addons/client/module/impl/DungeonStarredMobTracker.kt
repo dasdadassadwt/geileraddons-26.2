@@ -1,16 +1,14 @@
 package geiler.addons.client.module.impl
 
-import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.multiplayer.ClientLevel
-import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.decoration.ArmorStand
 import java.util.ArrayList
 import java.util.Arrays
 import java.util.HashSet
 import java.util.LinkedHashMap
 import java.util.LinkedHashSet
-import java.util.UUID
 import java.util.function.IntFunction
 import java.util.function.IntPredicate
 
@@ -77,8 +75,8 @@ class DungeonStarredMobTracker {
 
         @JvmStatic
         fun hasDevonianStarEvidence(name: String?): Boolean {
-            if (DungeonMobEspSupport.javaStringIsBlank(name)) return false
-            val plain = DungeonMobEspSupport.javaStringTrim(ChatText.plain(name!!))
+            if (JavaStringSemantics.isBlank(name)) return false
+            val plain = JavaStringSemantics.trim(ChatText.plain(name!!))
             return plain.indexOf('✯') >= 1
         }
 

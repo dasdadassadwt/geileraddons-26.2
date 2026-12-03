@@ -1,6 +1,6 @@
 package geiler.addons.client.module.impl
 
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.FileAlreadyExistsException
@@ -15,8 +15,7 @@ object MinibossAppearanceCatalogStore {
     @JvmStatic
     fun load(): LoadResult {
         return try {
-            val file = FabricLoader.getInstance().configDir
-                .resolve("geileraddons/miniboss-appearance-signatures.json")
+            val file = ModPaths.dir().resolve("miniboss-appearance-signatures.json")
             loadFile(file)
         } catch (error: RuntimeException) {
             result(MinibossAppearanceCatalog.empty(), "catalog could not be read: ${safeError(error)}")

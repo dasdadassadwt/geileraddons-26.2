@@ -1,9 +1,17 @@
 package geiler.addons.client.module.impl
 
+import java.util.Locale
+
 /** Pure rules of the Wardrobe and Loadout keybinds: which container slot a pressed key clicks. */
 object ContainerKeybindRules {
     /** What a key press means: [handled] cancels the key, [slot] is the slot to click or -1, [message] a local chat line. */
-    data class Outcome(val handled: Boolean, val slot: Int, val message: String?, val close: Boolean = false) {
+    data class Outcome(
+        val handled: Boolean,
+        val slot: Int,
+        val message: String?,
+        val close: Boolean = false,
+        val middle: Boolean = false,
+    ) {
         companion object {
             val IGNORED = Outcome(false, -1, null)
         }
@@ -66,7 +74,7 @@ object ContainerKeybindRules {
     @JvmStatic
     fun normalize(serialized: String?): String {
         val value = serialized?.trim().orEmpty()
-        return if (value.length == 1 && !value.contains('.')) "key.keyboard.${value.lowercase()}" else value
+        return if (value.length == 1 && !value.contains('.')) "key.keyboard.${value.lowercase(Locale.ROOT)}" else value
     }
 
     @JvmStatic
@@ -147,18 +155,42 @@ object ContainerKeybindRules {
             pressed.isEmpty() -> return Outcome.IGNORED
             pressed == next -> if (current < total) WARDROBE_NEXT_SLOT else return Outcome.IGNORED
             pressed == previous -> if (current > 1) WARDROBE_PREVIOUS_SLOT else return Outcome.IGNORED
-            pressed == unequip -> equippedSlot ?: return Outcome.IGNORED
+            // Q-11: like pets(), Disallow Unequip also disables the Unequip key
+            pressed == unequip -> if (disallowUnequip) return Outcome.IGNORED else equippedSlot ?: return Outcome.IGNORED
             else -> {
                 val index = setKeys.indexOf(pressed)
                 if (index < 0) return Outcome.IGNORED
-                if (equippedSlot == index + WARDROBE_FIRST_SET_SLOT && disallowUnequip) {
+                val target = index + WARDROBE_FIRST_SET_SLOT
+                if (equippedSlot == target && disallowUnequip) {
                     return Outcome(false, -1, ALREADY_EQUIPPED)
                 }
-                index + WARDROBE_FIRST_SET_SLOT
+                // only set slots: Next/Previous arrows may still be loading (empty) and must still work
+                if (disallowUnequip && slotEmpty(target)) return Outcome.IGNORED
+                target
             }
         }
-        if (disallowUnequip && slotEmpty(slot)) return Outcome.IGNORED
         return Outcome(true, slot, null)
+    }
+
+    private val FUSION_BOX_TITLE = Regex("^(?:\\(\\d+/\\d+\\) )?Fusion Box$")
+    const val CONFIRM_FUSION_TITLE = "Confirm Fusion"
+    const val REPEAT_FUSION_SLOT = 47
+    const val CONFIRM_FUSION_SLOT = 33
+    const val DUPLICATE_FUSION_KEYS = "§bRepeat Fusion §eand §bConfirm Fusion §ecannot use the same key!"
+
+    /**
+     * Fusion Machine: [repeat] middle-clicks Repeat Fusion in a Fusion Box page, [confirm] middle-clicks Confirm in the
+     * Confirm Fusion menu, after SkyHanni Fusion Keybinds. The same key for both is never used.
+     */
+    @JvmStatic
+    fun fusion(title: String, pressed: String, repeat: String, confirm: String): Outcome {
+        if (pressed.isEmpty() || repeat == confirm) return Outcome.IGNORED
+        val slot = when {
+            pressed == repeat && FUSION_BOX_TITLE.matches(title) -> REPEAT_FUSION_SLOT
+            pressed == confirm && title == CONFIRM_FUSION_TITLE -> CONFIRM_FUSION_SLOT
+            else -> return Outcome.IGNORED
+        }
+        return Outcome(true, slot, null, middle = true)
     }
 
     /** Loadout: Next/Previous page, or one of twelve loadout keys. */

@@ -40,7 +40,7 @@ abstract class MiningHudModule(
     category: Category = Category.MINING,
     private val islands: Set<Island> = MINING_ISLANDS,
 ) : Module(moduleName, description, category, false, *(displaySettings + appearance.all()).toTypedArray()), HudElement {
-    protected val diagnostics = ModuleDiagnostics(category, { name() }, 8, 100L, 400)
+    protected val diagnostics = moduleDiagnostics(category, 8, 100L, 400)
 
     @Volatile
     protected var lines: List<String> = emptyList()

@@ -185,11 +185,38 @@ public final class TermSimChecks {
 			if (!item.isBlackPane() && item.getPath().toLowerCase().startsWith("b") && !item.getGlint()) allDone = false;
 		}
 		require(allDone, "starts with: every B item ends selected");
+
+		// M-62: generation and clicks share the display-name rule ("beef" is named "Raw Beef", so it is an R item).
+		ItemPool named = new ItemPool(List.of("beef", "bread", "stone", "raw_iron"), Set.of(),
+			p -> p.equals("beef") ? "Raw Beef" : p.replace('_', ' '));
+		StartsWithSim byName = new StartsWithSim(new kotlin.random.XorWowRandom(3, 7), named, "B");
+		byName.create();
+		for (int i = 0; i < 45; i++) {
+			SimItem item = byName.getSlots()[i];
+			if (item.isBlackPane()) continue;
+			boolean startsB = named.getNameOf().invoke(item.getPath()).toLowerCase(java.util.Locale.ROOT).startsWith("b");
+			require(!item.getPath().equals("beef") || !startsB, "starts with: Raw Beef is never generated as a B item");
+			if (startsB) byName.click(i, 0);
+		}
+		boolean finished = true;
+		for (int i = 0; i < 45; i++) {
+			SimItem item = byName.getSlots()[i];
+			if (!item.isBlackPane() && named.getNameOf().invoke(item.getPath()).toLowerCase(java.util.Locale.ROOT).startsWith("b") && !item.getGlint()) finished = false;
+		}
+		require(finished, "starts with: clicking every item whose name starts with B finishes the terminal");
 	}
 
 	private static void checkSelectAll() {
 		SelectAllSim sim = new SelectAllSim(new kotlin.random.XorWowRandom(8, 13), "light_gray");
 		require(sim.getTitle().equals("Select all the SILVER items!"), "select: light gray is shown as SILVER: " + sim.getTitle());
+		sim.create();
+		for (int i = 0; i < 54; i++) {
+			SimItem item = sim.getSlots()[i];
+			if (item.isBlackPane() || SelectAllSim.possible("light_gray").contains(item.getPath())) continue;
+			String miss = sim.click(i, 0).getMessages().get(0);
+			require(miss.contains("SILVER") && !miss.contains("LIGHT_GRAY"), "select: the miss message uses the title's wording (Q-16): " + miss);
+			break;
+		}
 		require(SelectAllSim.possible("blue").contains("lapis_lazuli") && SelectAllSim.possible("white").contains("bone_meal")
 			&& SelectAllSim.possible("red").contains("red_dye"), "select: item families per color");
 		SelectAllSim blue = new SelectAllSim(new kotlin.random.XorWowRandom(2, 4), "blue");

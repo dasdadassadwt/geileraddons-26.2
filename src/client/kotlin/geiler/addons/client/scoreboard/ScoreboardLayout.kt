@@ -28,17 +28,15 @@ class ScoreboardLayout {
     private var scale = 1.0f
 
     @Suppress("UNCHECKED_CAST")
-    fun lines(): MutableList<ScoreboardLine> = lines as MutableList<ScoreboardLine>
-
-    fun setLines(lines: List<ScoreboardLine?>?) {
-        this.lines = if (lines == null) ArrayList() else ArrayList(lines)
-        normalize()
+    fun lines(): MutableList<ScoreboardLine> {
+        if (lines == null) lines = defaultLines()
+        return lines as MutableList<ScoreboardLine>
     }
 
     fun background(): BackgroundStyle? = background
 
     fun setBackground(background: BackgroundStyle?) {
-        this.background = background ?: BackgroundStyle.GLASS
+        this.background = background ?: BackgroundStyle.GLASS_ROUNDED
     }
 
     fun fontId(): String? = fontId
@@ -76,21 +74,9 @@ class ScoreboardLayout {
 
     fun cornerRadius(): Int = cornerRadius
 
-    fun setCornerRadius(cornerRadius: Int) {
-        this.cornerRadius = cornerRadius.coerceIn(0, 64)
-    }
-
     fun borderWidth(): Int = borderWidth
 
-    fun setBorderWidth(borderWidth: Int) {
-        this.borderWidth = borderWidth.coerceIn(0, 8)
-    }
-
     fun padding(): Int = padding
-
-    fun setPadding(padding: Int) {
-        this.padding = padding.coerceIn(0, 32)
-    }
 
     fun lineSpacing(): Int = lineSpacing
 

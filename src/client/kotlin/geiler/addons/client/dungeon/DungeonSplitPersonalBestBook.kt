@@ -13,6 +13,7 @@ import java.util.ArrayList
 import java.util.LinkedHashMap
 import kotlin.jvm.JvmRecord
 import kotlin.jvm.JvmStatic
+import geiler.addons.client.utility.BoundedDungeonJsonParser
 
 /** Immutable per-floor/per-split best and latest measurements; it does not retain completed runs. */
 class DungeonSplitPersonalBestBook private constructor(entries: Map<Key, Entry>) {
@@ -108,9 +109,10 @@ class DungeonSplitPersonalBestBook private constructor(entries: Map<Key, Entry>)
     companion object {
         const val VERSION = 1
         const val MAX_ENTRIES = 256
-        const val MAX_JSON_BYTES = 64 * 1024
+        // 256 compact rows stay near 70 KB; the old 64 KB pretty-printed cap filled up at about 170 entries.
+        const val MAX_JSON_BYTES = 192 * 1024
         private const val MAX_ATTEMPTS = 1_000_000_000
-        private val GSON: Gson = GsonBuilder().setPrettyPrinting().create()
+        private val GSON: Gson = GsonBuilder().create()
 
         @JvmStatic
         fun empty(): DungeonSplitPersonalBestBook = DungeonSplitPersonalBestBook(java.util.Map.of())
@@ -206,7 +208,7 @@ class DungeonSplitPersonalBestBook private constructor(entries: Map<Key, Entry>)
             for (index in segments.indices) {
                 val segment = segments[index]
                 if (segment.id == splitId) return index * 10
-                if (segment.id == "TERMINALS" && floor.number() == 7 && splitId.matches(Regex("S[1-4]"))) {
+                if (segment.id == "TERMINALS" && floor.number() == 7 && splitId.matches(TERMINAL_STAGE)) {
                     return index * 10 + Character.digit(splitId[1], 10)
                 }
             }
@@ -302,3 +304,5 @@ class DungeonSplitPersonalBestBook private constructor(entries: Map<Key, Entry>)
         override fun toString() = "DecodeResult[valid=$valid, book=$book, error=$error]"
     }
 }
+
+private val TERMINAL_STAGE = Regex("S[1-4]")

@@ -20,7 +20,6 @@ internal class DungeonMobTargetMemoryState {
 
     private data class Key(val uuid: UUID, val group: Group)
     private val targets = LinkedHashMap<Key, Target>()
-    private var compatibilityRoomKey: String? = null
 
     /** Stores current matches and keeps starred/miniboss identities through scan gaps and chunk unloads. */
     fun update(
@@ -67,62 +66,6 @@ internal class DungeonMobTargetMemoryState {
         return java.util.List.copyOf(retained)
     }
 
-    /** Compatibility path for older room-scoped checks; runtime tracking uses the UUID-persistent overload. */
-    @Deprecated("Compatibility overload retained for room-scoped callers")
-    fun update(
-        currentlyMatched: Collection<Target?>?,
-        currentRoom: String?,
-        gameTick: Int,
-        presenceOf: Function<Target, Presence?>?,
-        refreshLoaded: Function<Target, Target?>?,
-    ): List<Target> {
-        if (currentRoom == null || currentRoom.isBlank()) {
-            clear()
-            return emptyList()
-        }
-        if (currentRoom != compatibilityRoomKey) {
-            targets.clear()
-            compatibilityRoomKey = currentRoom
-        }
-        if (currentlyMatched != null) for (seen in currentlyMatched) {
-            if (seen == null || currentRoom != seen.roomKey()) continue
-            val key = Key(seen.uuid(), seen.group())
-            targets.remove(key)
-            targets[key] = seen
-        }
-        trimToLimit()
-        val retained = ArrayList<Target>()
-        val iterator = targets.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            val target = entry.value
-            if (currentRoom != target.roomKey()) {
-                iterator.remove()
-                continue
-            }
-            if (currentlyMatched?.any { seen -> seen != null
-                    && seen.uuid() == target.uuid() && seen.group() == target.group() } == true
-            ) continue
-            val presence = presenceOf?.apply(target) ?: Presence.LOADED_GONE
-            if (presence == Presence.UNLOADED) {
-                iterator.remove()
-                continue
-            }
-            if (presence == Presence.LOADED_ALIVE) {
-                val refreshed = refreshLoaded?.apply(target)
-                if (refreshed != null && currentRoom == refreshed.roomKey()
-                    && refreshed.uuid() == target.uuid() && refreshed.group() == target.group()
-                ) {
-                    entry.setValue(refreshed)
-                    retained.add(refreshed)
-                    continue
-                }
-            }
-            iterator.remove()
-        }
-        return java.util.List.copyOf(retained)
-    }
-
     private fun trimToLimit() {
         while (targets.size > DungeonMobTargetMemory.MAX_TARGETS) {
             val oldest = targets.keys.iterator()
@@ -146,7 +89,6 @@ internal class DungeonMobTargetMemoryState {
 
     fun clear() {
         targets.clear()
-        compatibilityRoomKey = null
     }
 
     fun size(): Int = targets.size

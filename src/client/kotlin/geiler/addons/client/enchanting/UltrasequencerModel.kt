@@ -1,6 +1,5 @@
 package geiler.addons.client.enchanting
 
-import java.util.Collections
 import java.util.LinkedHashMap
 
 /**
@@ -85,8 +84,9 @@ class UltrasequencerModel {
 
     private fun capture(cells: List<ExperimentCell?>?) {
         clearRound()
+        if (cells == null) return
         var captured = false
-        for (cell in cells!!) {
+        for (cell in cells) {
             if (cell == null || cell.removed() || !cell.hasValue()) continue
             val value = cell.value()
             if (value == null) continue
@@ -101,7 +101,7 @@ class UltrasequencerModel {
 
     /** Inspect panes in slot order on actual menu mutations, including during memory. */
     fun markDirty(paneColors: List<String?>?) {
-        for (color in paneColors!!) {
+        for (color in paneColors ?: return) {
             if (color == null || color == "black") continue
             if (color != lastPaneColor) {
                 val completed = roundFinished()
@@ -174,7 +174,7 @@ class UltrasequencerModel {
     fun sequence(): List<SequenceStep> {
         val result = ArrayList<SequenceStep>()
         remembered.values.sortedBy { it.numericValue() }.forEach { cell ->
-            result.add(SequenceStep(result.size, cell.value(), listOf(cell.slotId())))
+            result.add(SequenceStep.of(result.size, cell.value(), listOf(cell.slotId())))
         }
         return java.util.List.copyOf(result)
     }

@@ -131,11 +131,13 @@
         { "id": "attunement", "type": "toggle", "name": "Attunement Highlight", "default": true },
         { "id": "firePillar", "type": "toggle", "name": "Fire Pillar Countdown", "default": true },
         { "id": "pillarSound", "type": "toggle", "name": "Fire Pillar Sound", "default": true },
-        { "id": "depthCheck", "type": "toggle", "name": "Depth Check", "default": false }
+        { "id": "depthCheck", "type": "toggle", "name": "Depth Check", "default": false },
+        { "id": "hideVisuals", "type": "toggle", "name": "Hide Fight Visuals", "default": false }
       ],
       "groups": [
         { "name": "Attunement", "settings": ["attunement", "depthCheck"] },
-        { "name": "Fire Pillar", "toggle": "firePillar", "settings": ["pillarSound"] }
+        { "name": "Fire Pillar", "toggle": "firePillar", "settings": ["pillarSound"] },
+        { "name": "Hide Visuals", "settings": ["hideVisuals"] }
       ]
     },
     "Vampire Slayer": {
@@ -349,15 +351,12 @@
         { "id": "extraFocusedHeight", "type": "slider", "name": "Extra Focused Height", "min": 0, "max": 16384, "default": 0, "integer": true },
         { "id": "extraUnfocusedHeight", "type": "slider", "name": "Extra Unfocused Height", "min": 0, "max": 16384, "default": 0, "integer": true },
         { "id": "copyOnRightClick", "type": "toggle", "name": "Copy Message on Right-click", "default": true },
-        { "id": "chatHelper", "type": "toggle", "name": "Chat Helper", "default": true },
-        { "id": "chatHelperTrigger", "type": "text", "name": "Chat Helper Trigger", "default": "crash", "maxLength": 32 },
         { "id": "legacyWindowWidth", "type": "slider", "name": "Window Width", "min": 0, "max": 16384, "default": 0, "integer": true },
         { "id": "legacyWindowHeight", "type": "slider", "name": "Window Height", "min": 0, "max": 16384, "default": 0, "integer": true }
       ],
       "groups": [
         { "name": "Size", "settings": ["extraWidth", "extraFocusedHeight", "extraUnfocusedHeight"] },
-        { "name": "Messages", "settings": ["copyOnRightClick"] },
-        { "name": "Chat Helper", "settings": ["chatHelper", "chatHelperTrigger"] }
+        { "name": "Messages", "settings": ["copyOnRightClick"] }
       ]
     },
     "Pest Highlighter": {
@@ -475,7 +474,8 @@
         {"id": "mimic", "type": "toggle", "name": "Mimic", "label": "Hide Mimic Killed Messages (Dungeons)", "default": true},
         {"id": "autopet", "type": "toggle", "name": "Autopet", "label": "Hide Autopet Equipped Messages", "default": true},
         {"id": "lottery", "type": "toggle", "name": "Lottery", "label": "Hide Lottery Buff Messages", "default": true},
-        {"id": "skyMall", "type": "toggle", "name": "Sky Mall", "label": "Hide Sky Mall Buff Messages", "default": true}
+        {"id": "skyMall", "type": "toggle", "name": "Sky Mall", "label": "Hide Sky Mall Buff Messages", "default": true},
+        {"id": "blessing", "type": "toggle", "name": "Blessings", "label": "Hide Blessing Messages (Dungeons)", "default": true}
       ]
     },
     "Hide F7 Boss Sounds": {
@@ -752,6 +752,12 @@
       "groups": [
         {"name": "Navigation", "settings": ["nextPage", "previousPage", "unequip", "disableUnequip", "closeIfEquipped"]},
         {"name": "Pet Keys", "folded": true, "settings": ["pet1", "pet2", "pet3", "pet4", "pet5", "pet6", "pet7", "pet8", "pet9"]}
+      ]
+    },
+    "Fusion Keybinds": {
+      "settings": [
+        {"id": "repeatFusion", "type": "text", "name": "Repeat Fusion", "default": "", "maxLength": 64, "keybind": true},
+        {"id": "confirmFusion", "type": "text", "name": "Confirm Fusion", "default": "", "maxLength": 64, "keybind": true}
       ]
     },
     "Loadout Keybinds": {
@@ -1082,6 +1088,175 @@
         {"id": "swiftness", "type": "toggle", "name": "Swiftness Helper", "default": true},
         {"id": "control", "type": "toggle", "name": "Control Helper", "default": true},
         {"id": "tenacity", "type": "toggle", "name": "Tenacity Helper", "default": true}
+      ]
+    },
+    "Secret Routes": {
+      "settings": [
+        {"id": "routePack", "type": "dropdown", "name": "Route Pack", "default": "FOW", "choices": ["FOW", "3PPOPKA", "CUSTOM"], "labels": {"FOW": "FlameOfWar", "3PPOPKA": "3ppopka", "CUSTOM": "Custom"}},
+        {"id": "customRouteFile", "type": "text", "name": "Custom Route File", "default": "routes.json", "maxLength": 96},
+        {"id": "wholeRoute", "type": "toggle", "name": "Whole Route", "default": false},
+        {"id": "visibleRouteSteps", "type": "slider", "name": "Visible Steps", "min": 1, "max": 5, "default": 1, "integer": true},
+        {"id": "allSteps", "type": "toggle", "name": "All Steps", "default": false},
+        {"id": "allSecrets", "type": "toggle", "name": "All Secrets", "default": false},
+        {"id": "renderComplete", "type": "toggle", "name": "Render Complete", "default": false},
+        {"id": "trackPersonalBests", "type": "toggle", "name": "Track Personal Bests", "default": true},
+        {"id": "showSecretSplits", "type": "toggle", "name": "Show Secret Splits", "default": false},
+        {"id": "sendChatMessages", "type": "toggle", "name": "Send Chat Messages", "default": true},
+        {"id": "showHud", "type": "toggle", "name": "Show HUD", "default": true},
+        {"id": "hudOnlyWhenRecording", "type": "toggle", "name": "HUD Only When Recording", "default": false},
+
+        {"id": "pdRoutesEnabled", "type": "toggle", "name": "Predev Routes", "default": false},
+        {"id": "pdRouteMode", "type": "dropdown", "name": "Predev Mode", "default": "ADG", "choices": ["ADG", "CLASSIC"], "labels": {"ADG": "ADG", "CLASSIC": "Classic"}},
+        {"id": "pdHideAfterPhase2", "type": "toggle", "name": "Hide After Phase 2", "default": true},
+
+        {"id": "lineType", "type": "dropdown", "name": "Line Type", "default": "LINES", "choices": ["LINES", "PARTICLES", "NONE"], "labels": {"LINES": "Lines", "PARTICLES": "Particles", "NONE": "None"}},
+        {"id": "lineColor", "type": "color", "name": "Line Color", "default": [255, 0, 0, 255]},
+        {"id": "lineWidth", "type": "slider", "name": "Line Width", "min": 1, "max": 12, "default": 5, "integer": true},
+        {"id": "renderThroughWalls", "type": "toggle", "name": "Through Walls", "default": true},
+        {"id": "particleType", "type": "dropdown", "name": "Particle Type", "default": "FLAME", "choices": ["FLAME", "CRIT", "ENCHANTED_HIT", "PORTAL", "ENCHANT", "WITCH", "HAPPY_VILLAGER", "NOTE", "HEART", "SMOKE", "CLOUD", "LAVA", "FIREWORK", "EXPLOSION"], "labels": {"FLAME": "Flame", "CRIT": "Crit", "ENCHANTED_HIT": "Magic Crit", "PORTAL": "Portal", "ENCHANT": "Enchant", "WITCH": "Witch Magic", "HAPPY_VILLAGER": "Happy Villager", "NOTE": "Note", "HEART": "Heart", "SMOKE": "Smoke", "CLOUD": "Cloud", "LAVA": "Lava", "FIREWORK": "Firework", "EXPLOSION": "Explosion"}},
+        {"id": "particleDensity", "type": "slider", "name": "Particle Density", "min": 0.5, "max": 5.0, "default": 2.0},
+        {"id": "particleTickInterval", "type": "slider", "name": "Particle Tick Interval", "min": 1, "max": 20, "default": 1, "integer": true},
+        {"id": "filledBoxAlpha", "type": "slider", "name": "Filled Box Opacity", "min": 0.05, "max": 1.0, "default": 0.5},
+        {"id": "playerWaypointLine", "type": "toggle", "name": "Tracer to Secret", "default": false},
+        {"id": "playerToSecretLineWidth", "type": "slider", "name": "Secret Tracer Width", "min": 1, "max": 10, "default": 4, "integer": true},
+        {"id": "playerToSecretLineColor", "type": "color", "name": "Secret Tracer Color", "default": [255, 0, 0, 255]},
+        {"id": "playerToEtherwarp", "type": "toggle", "name": "Tracer to Etherwarp", "default": false},
+        {"id": "playerToEtherwarpLineWidth", "type": "slider", "name": "Etherwarp Tracer Width", "min": 1, "max": 10, "default": 4, "integer": true},
+        {"id": "useEtherwarpColorForLine", "type": "toggle", "name": "Use Etherwarp Color", "default": true},
+        {"id": "playerToEtherwarpLineColor", "type": "color", "name": "Etherwarp Tracer Color", "default": [128, 0, 128, 255]},
+
+        {"id": "autoSkipEtherwarps", "type": "toggle", "name": "Auto-Skip Etherwarps", "default": true},
+        {"id": "etherwarpDetectionDistance", "type": "slider", "name": "Etherwarp Reach", "min": 0.5, "max": 5.0, "default": 1.5},
+        {"id": "etherwarpAimSound", "type": "toggle", "name": "Etherwarp Aim Sound", "default": false},
+        {"id": "etherwarpAimSoundType", "type": "dropdown", "name": "Aim Sound", "default": "minecraft:block.note_block.pling", "choices": ["minecraft:block.note_block.pling", "minecraft:entity.blaze.hurt", "minecraft:item.flintandsteel.use", "minecraft:entity.experience_orb.pickup", "minecraft:entity.item.break", "minecraft:entity.guardian.hurt_land"], "labels": {"minecraft:block.note_block.pling": "Note Pling", "minecraft:entity.blaze.hurt": "Blaze Hit", "minecraft:item.flintandsteel.use": "Fire Ignite", "minecraft:entity.experience_orb.pickup": "Experience Orb", "minecraft:entity.item.break": "Item Break", "minecraft:entity.guardian.hurt_land": "Guardian Land Hit"}},
+        {"id": "etherwarpAimSoundVolume", "type": "slider", "name": "Aim Sound Volume", "min": 0.0, "max": 2.0, "default": 0.35},
+        {"id": "etherwarpAimSoundPitch", "type": "slider", "name": "Aim Sound Pitch", "min": 0.5, "max": 2.0, "default": 1.6},
+        {"id": "etherwarpAimSoundRearmDelay", "type": "slider", "name": "Aim Sound Rearm (ms)", "min": 50, "max": 2000, "default": 400, "integer": true},
+
+        {"id": "customSecretSound", "type": "toggle", "name": "Custom Secret Sound", "default": false},
+        {"id": "customSecretSoundType", "type": "dropdown", "name": "Secret Sound", "default": "minecraft:block.note_block.pling", "choices": ["minecraft:block.note_block.pling", "minecraft:entity.blaze.hurt", "minecraft:item.flintandsteel.use", "minecraft:entity.experience_orb.pickup", "minecraft:entity.item.break", "minecraft:entity.guardian.hurt_land", "CUSTOM"], "labels": {"minecraft:block.note_block.pling": "Note Pling", "minecraft:entity.blaze.hurt": "Blaze Hit", "minecraft:item.flintandsteel.use": "Fire Ignite", "minecraft:entity.experience_orb.pickup": "Experience Orb", "minecraft:entity.item.break": "Item Break", "minecraft:entity.guardian.hurt_land": "Guardian Land Hit", "CUSTOM": "Custom Sound ID"}},
+        {"id": "customSecretSoundId", "type": "text", "name": "Custom Sound ID", "default": "minecraft:block.note_block.pling", "maxLength": 96},
+        {"id": "customSecretSoundVolume", "type": "slider", "name": "Secret Sound Volume", "min": 0.0, "max": 2.0, "default": 1.0},
+        {"id": "customSecretSoundPitch", "type": "slider", "name": "Secret Sound Pitch", "min": 0.5, "max": 2.0, "default": 1.0},
+
+        {"id": "renderEtherwarps", "type": "toggle", "name": "Render Etherwarps", "default": true},
+        {"id": "etherwarpFullBlock", "type": "toggle", "name": "Etherwarp Filled", "default": false},
+        {"id": "etherwarpBoxLineWidth", "type": "slider", "name": "Etherwarp Line Width", "min": 1, "max": 12, "default": 7},
+        {"id": "etherwarpColor", "type": "color", "name": "Etherwarp Color", "default": [128, 0, 128, 255]},
+        {"id": "secondStepEtherwarpColor", "type": "color", "name": "Next Etherwarp Color", "default": [95, 61, 97, 255]},
+
+        {"id": "renderMines", "type": "toggle", "name": "Render Mines", "default": true},
+        {"id": "mineFullBlock", "type": "toggle", "name": "Mine Filled", "default": false},
+        {"id": "mineBoxLineWidth", "type": "slider", "name": "Mine Line Width", "min": 1, "max": 12, "default": 5},
+        {"id": "mineColor", "type": "color", "name": "Mine Color", "default": [255, 236, 0, 255]},
+        {"id": "secondStepMineColor", "type": "color", "name": "Next Mine Color", "default": [177, 173, 97, 255]},
+
+        {"id": "renderInteracts", "type": "toggle", "name": "Render Levers", "default": true},
+        {"id": "interactsFullBlock", "type": "toggle", "name": "Lever Filled", "default": false},
+        {"id": "leverBoxLineWidth", "type": "slider", "name": "Lever Line Width", "min": 1, "max": 12, "default": 5},
+        {"id": "interactsColor", "type": "color", "name": "Lever Color", "default": [0, 0, 255, 255]},
+        {"id": "secondStepInteractsColor", "type": "color", "name": "Next Lever Color", "default": [73, 82, 149, 255]},
+
+        {"id": "renderSuperboom", "type": "toggle", "name": "Render Superboom", "default": true},
+        {"id": "superboomsFullBlock", "type": "toggle", "name": "Superboom Filled", "default": false},
+        {"id": "superboomBoxLineWidth", "type": "slider", "name": "Superboom Line Width", "min": 1, "max": 12, "default": 5},
+        {"id": "superboomsColor", "type": "color", "name": "Superboom Color", "default": [255, 0, 0, 255]},
+        {"id": "secondStepSuperboomsColor", "type": "color", "name": "Next Superboom Color", "default": [168, 90, 90, 255]},
+
+        {"id": "renderBonzoStaff", "type": "toggle", "name": "Render Bonzo Staff", "default": true},
+        {"id": "bonzoStaffFullBlock", "type": "toggle", "name": "Bonzo Staff Filled", "default": false},
+        {"id": "bonzoStaffBoxLineWidth", "type": "slider", "name": "Bonzo Staff Line Width", "min": 1, "max": 12, "default": 5},
+        {"id": "bonzoStaffColor", "type": "color", "name": "Bonzo Staff Color", "default": [255, 165, 0, 255]},
+        {"id": "secondStepBonzoStaffColor", "type": "color", "name": "Next Bonzo Staff Color", "default": [200, 110, 0, 255]},
+
+        {"id": "renderEnderpearls", "type": "toggle", "name": "Render Ender Pearls", "default": true},
+        {"id": "enderpearlFullBlock", "type": "toggle", "name": "Ender Pearl Filled", "default": false},
+        {"id": "enderpearlBoxLineWidth", "type": "slider", "name": "Ender Pearl Line Width", "min": 1, "max": 12, "default": 5},
+        {"id": "enderpearlsColor", "type": "color", "name": "Ender Pearl Color", "default": [0, 255, 255, 255]},
+        {"id": "secondStepEnderpearlsColor", "type": "color", "name": "Next Ender Pearl Color", "default": [95, 167, 167, 255]},
+        {"id": "pearlLineWidth", "type": "slider", "name": "Pearl Aim Line Width", "min": 1, "max": 12, "default": 5, "integer": true},
+        {"id": "pearlLineColor", "type": "color", "name": "Pearl Aim Line Color", "default": [0, 255, 255, 255]},
+
+        {"id": "renderSecretInteract", "type": "toggle", "name": "Render Interact Secrets", "default": true},
+        {"id": "secretsInteractFullBlock", "type": "toggle", "name": "Interact Secret Filled", "default": false},
+        {"id": "interactBoxLineWidth", "type": "slider", "name": "Interact Secret Width", "min": 1, "max": 12, "default": 5},
+        {"id": "secretsInteractColor", "type": "color", "name": "Interact Secret Color", "default": [0, 0, 255, 255]},
+        {"id": "secondStepSecretsInteractColor", "type": "color", "name": "Next Interact Secret Color", "default": [73, 82, 149, 255]},
+
+        {"id": "renderSecretsItem", "type": "toggle", "name": "Render Item Secrets", "default": true},
+        {"id": "secretsItemFullBlock", "type": "toggle", "name": "Item Secret Filled", "default": false},
+        {"id": "itemBoxLineWidth", "type": "slider", "name": "Item Secret Width", "min": 1, "max": 12, "default": 5},
+        {"id": "secretsItemColor", "type": "color", "name": "Item Secret Color", "default": [0, 255, 255, 255]},
+        {"id": "secondStepSecretsItemColor", "type": "color", "name": "Next Item Secret Color", "default": [95, 167, 167, 255]},
+
+        {"id": "renderSecretBat", "type": "toggle", "name": "Render Bat Secrets", "default": true},
+        {"id": "secretsBatFullBlock", "type": "toggle", "name": "Bat Secret Filled", "default": false},
+        {"id": "batBoxLineWidth", "type": "slider", "name": "Bat Secret Width", "min": 1, "max": 12, "default": 5},
+        {"id": "secretsBatColor", "type": "color", "name": "Bat Secret Color", "default": [0, 255, 0, 255]},
+        {"id": "secondStepSecretsBatColor", "type": "color", "name": "Next Bat Secret Color", "default": [91, 154, 91, 255]},
+
+        {"id": "startTextToggle", "type": "toggle", "name": "Start Label", "default": true},
+        {"id": "startTextColor", "type": "color", "name": "Start Label Color", "default": [255, 85, 85, 255]},
+        {"id": "startTextSize", "type": "slider", "name": "Start Label Scale", "min": 0.5, "max": 2.5, "default": 1.0},
+        {"id": "exitTextToggle", "type": "toggle", "name": "Exit Label", "default": true},
+        {"id": "exitTextColor", "type": "color", "name": "Exit Label Color", "default": [255, 85, 85, 255]},
+        {"id": "exitTextSize", "type": "slider", "name": "Exit Label Scale", "min": 0.5, "max": 2.5, "default": 1.0},
+        {"id": "etherwarpsTextToggle", "type": "toggle", "name": "Etherwarp Label", "default": false},
+        {"id": "etherwarpNumberingToggle", "type": "toggle", "name": "Etherwarp Numbering", "default": false},
+        {"id": "etherwarpsTextColor", "type": "color", "name": "Etherwarp Label Color", "default": [170, 0, 170, 255]},
+        {"id": "etherwarpsTextSize", "type": "slider", "name": "Etherwarp Label Scale", "min": 0.5, "max": 2.5, "default": 1.0},
+        {"id": "minesTextToggle", "type": "toggle", "name": "Mine Label", "default": false},
+        {"id": "minesNumberingToggle", "type": "toggle", "name": "Mine Numbering", "default": true},
+        {"id": "minesTextColor", "type": "color", "name": "Mine Label Color", "default": [255, 255, 85, 255]},
+        {"id": "minesTextSize", "type": "slider", "name": "Mine Label Scale", "min": 0.5, "max": 2.5, "default": 1.0},
+        {"id": "interactsTextToggle", "type": "toggle", "name": "Lever Label", "default": true},
+        {"id": "interactsNumberingToggle", "type": "toggle", "name": "Lever Numbering", "default": true},
+        {"id": "interactsTextColor", "type": "color", "name": "Lever Label Color", "default": [85, 85, 255, 255]},
+        {"id": "interactsTextSize", "type": "slider", "name": "Lever Label Scale", "min": 0.5, "max": 2.5, "default": 1.0},
+        {"id": "superboomsTextToggle", "type": "toggle", "name": "Superboom Label", "default": true},
+        {"id": "superboomsNumberingToggle", "type": "toggle", "name": "Superboom Numbering", "default": true},
+        {"id": "superboomsTextColor", "type": "color", "name": "Superboom Label Color", "default": [255, 85, 85, 255]},
+        {"id": "superboomsTextSize", "type": "slider", "name": "Superboom Label Scale", "min": 0.5, "max": 2.5, "default": 1.0},
+        {"id": "bonzoStaffTextToggle", "type": "toggle", "name": "Bonzo Staff Label", "default": true},
+        {"id": "bonzoStaffNumberingToggle", "type": "toggle", "name": "Bonzo Staff Numbering", "default": true},
+        {"id": "bonzoStaffTextColor", "type": "color", "name": "Bonzo Staff Label Color", "default": [255, 85, 85, 255]},
+        {"id": "bonzoStaffTextSize", "type": "slider", "name": "Bonzo Staff Label Scale", "min": 0.5, "max": 2.5, "default": 1.0},
+        {"id": "enderpearlTextToggle", "type": "toggle", "name": "Ender Pearl Label", "default": true},
+        {"id": "enderpearlNumberingToggle", "type": "toggle", "name": "Ender Pearl Numbering", "default": true},
+        {"id": "enderpearlTextColor", "type": "color", "name": "Ender Pearl Label Color", "default": [85, 255, 255, 255]},
+        {"id": "enderpearlTextSize", "type": "slider", "name": "Ender Pearl Label Scale", "min": 0.5, "max": 2.5, "default": 1.0},
+        {"id": "interactSecretTextToggle", "type": "toggle", "name": "Interact Secret Label", "default": true},
+        {"id": "interactSecretTextColor", "type": "color", "name": "Interact Label Color", "default": [85, 85, 255, 255]},
+        {"id": "interactSecretTextSize", "type": "slider", "name": "Interact Label Scale", "min": 0.5, "max": 2.5, "default": 1.0},
+        {"id": "itemSecretTextToggle", "type": "toggle", "name": "Item Secret Label", "default": true},
+        {"id": "itemSecretTextColor", "type": "color", "name": "Item Label Color", "default": [85, 255, 85, 255]},
+        {"id": "itemSecretTextSize", "type": "slider", "name": "Item Label Scale", "min": 0.5, "max": 2.5, "default": 1.0},
+        {"id": "batSecretTextToggle", "type": "toggle", "name": "Bat Secret Label", "default": true},
+        {"id": "batSecretTextColor", "type": "color", "name": "Bat Label Color", "default": [85, 255, 85, 255]},
+        {"id": "batSecretTextSize", "type": "slider", "name": "Bat Label Scale", "min": 0.5, "max": 2.5, "default": 1.0},
+
+        {"id": "colorProfileName", "type": "text", "name": "Color Profile Name", "default": "default", "maxLength": 64},
+        {"id": "recordingVariantNumber", "type": "slider", "name": "Recording Variant #", "min": 0, "max": 10, "default": 0, "integer": true},
+        {"id": "recordingExportFile", "type": "text", "name": "Export Route File", "default": "routes.json", "maxLength": 96}
+      ],
+      "groups": [
+        {"name": "General", "settings": ["routePack", "customRouteFile", "wholeRoute", "visibleRouteSteps", "allSteps", "allSecrets", "renderComplete", "trackPersonalBests", "showSecretSplits", "sendChatMessages", "showHud", "hudOnlyWhenRecording"]},
+        {"name": "F7 / M7 Boss Predev", "toggle": "pdRoutesEnabled", "folded": true, "settings": ["pdRouteMode", "pdHideAfterPhase2"]},
+        {"name": "Path & Tracers", "folded": true, "settings": ["lineType", "lineColor", "lineWidth", "renderThroughWalls", "particleType", "particleDensity", "particleTickInterval", "filledBoxAlpha", "playerWaypointLine", "playerToSecretLineWidth", "playerToSecretLineColor", "playerToEtherwarp", "playerToEtherwarpLineWidth", "useEtherwarpColorForLine", "playerToEtherwarpLineColor"]},
+        {"name": "Etherwarp Assist", "folded": true, "settings": ["autoSkipEtherwarps", "etherwarpDetectionDistance", "etherwarpAimSound", "etherwarpAimSoundType", "etherwarpAimSoundVolume", "etherwarpAimSoundPitch", "etherwarpAimSoundRearmDelay"]},
+        {"name": "Secret Sound", "toggle": "customSecretSound", "folded": true, "settings": ["customSecretSoundType", "customSecretSoundId", "customSecretSoundVolume", "customSecretSoundPitch"]},
+        {"name": "Waypoint Visuals", "folded": true, "groups": [
+          {"name": "Etherwarps", "toggle": "renderEtherwarps", "folded": true, "settings": ["etherwarpFullBlock", "etherwarpBoxLineWidth", "etherwarpColor", "secondStepEtherwarpColor"]},
+          {"name": "Mines", "toggle": "renderMines", "folded": true, "settings": ["mineFullBlock", "mineBoxLineWidth", "mineColor", "secondStepMineColor"]},
+          {"name": "Levers", "toggle": "renderInteracts", "folded": true, "settings": ["interactsFullBlock", "leverBoxLineWidth", "interactsColor", "secondStepInteractsColor"]},
+          {"name": "Superboom", "toggle": "renderSuperboom", "folded": true, "settings": ["superboomsFullBlock", "superboomBoxLineWidth", "superboomsColor", "secondStepSuperboomsColor"]},
+          {"name": "Bonzo Staff", "toggle": "renderBonzoStaff", "folded": true, "settings": ["bonzoStaffFullBlock", "bonzoStaffBoxLineWidth", "bonzoStaffColor", "secondStepBonzoStaffColor"]},
+          {"name": "Ender Pearls", "toggle": "renderEnderpearls", "folded": true, "settings": ["enderpearlFullBlock", "enderpearlBoxLineWidth", "enderpearlsColor", "secondStepEnderpearlsColor", "pearlLineWidth", "pearlLineColor"]},
+          {"name": "Interact Secrets", "toggle": "renderSecretInteract", "folded": true, "settings": ["secretsInteractFullBlock", "interactBoxLineWidth", "secretsInteractColor", "secondStepSecretsInteractColor"]},
+          {"name": "Item Secrets", "toggle": "renderSecretsItem", "folded": true, "settings": ["secretsItemFullBlock", "itemBoxLineWidth", "secretsItemColor", "secondStepSecretsItemColor"]},
+          {"name": "Bat Secrets", "toggle": "renderSecretBat", "folded": true, "settings": ["secretsBatFullBlock", "batBoxLineWidth", "secretsBatColor", "secondStepSecretsBatColor"]}
+        ]},
+        {"name": "World Labels", "folded": true, "settings": ["startTextToggle", "startTextColor", "startTextSize", "exitTextToggle", "exitTextColor", "exitTextSize", "etherwarpsTextToggle", "etherwarpNumberingToggle", "etherwarpsTextColor", "etherwarpsTextSize", "minesTextToggle", "minesNumberingToggle", "minesTextColor", "minesTextSize", "interactsTextToggle", "interactsNumberingToggle", "interactsTextColor", "interactsTextSize", "superboomsTextToggle", "superboomsNumberingToggle", "superboomsTextColor", "superboomsTextSize", "bonzoStaffTextToggle", "bonzoStaffNumberingToggle", "bonzoStaffTextColor", "bonzoStaffTextSize", "enderpearlTextToggle", "enderpearlNumberingToggle", "enderpearlTextColor", "enderpearlTextSize", "interactSecretTextToggle", "interactSecretTextColor", "interactSecretTextSize", "itemSecretTextToggle", "itemSecretTextColor", "itemSecretTextSize", "batSecretTextToggle", "batSecretTextColor", "batSecretTextSize"]}
       ]
     }
   }

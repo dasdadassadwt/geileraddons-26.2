@@ -1,42 +1,32 @@
 package geiler.addons.client.enchanting
 
 /** One remembered value and the playable slots that currently contain it. */
-class SequenceStep(index: Int, value: String?, slotIds: List<Int?>?) {
-    private val stepIndex: Int
-    private val stepValue: String
-    private val playableSlotIds: List<Int>
-
-    init {
-        SequenceStep.validateIndex(index)
-        stepIndex = index
-        stepValue = SequenceStep.normalizeValue(value)
-        playableSlotIds = SequenceStep.normalizeSlotIds(slotIds)
-    }
-
+@ConsistentCopyVisibility
+data class SequenceStep private constructor(
+    private val stepIndex: Int,
+    private val stepValue: String,
+    private val playableSlotIds: List<Int>,
+) {
     fun index(): Int = stepIndex
-
     fun value(): String = stepValue
-
     fun slotIds(): List<Int> = playableSlotIds
-
     fun containsSlot(slotId: Int): Boolean = SequenceStep.containsSlot(playableSlotIds, slotId)
 
-    override fun equals(other: Any?): Boolean =
-        this === other || (other is SequenceStep
-            && stepIndex == other.stepIndex
-            && stepValue == other.stepValue
-            && playableSlotIds == other.playableSlotIds)
-
-    override fun hashCode(): Int = ExperimentValueSemantics.recordHashCode(stepIndex, stepValue, playableSlotIds)
-
-    override fun toString(): String = ExperimentValueSemantics.recordString(
-        "SequenceStep",
-        "index" to stepIndex,
-        "value" to stepValue,
-        "slotIds" to playableSlotIds,
-    )
-
     companion object {
+        @JvmStatic
+        fun of(
+            index: Int,
+            value: String?,
+            slotIds: List<Int?>?,
+        ): SequenceStep {
+            SequenceStep.validateIndex(index)
+            return SequenceStep(
+                index,
+                SequenceStep.normalizeValue(value),
+                SequenceStep.normalizeSlotIds(slotIds),
+            )
+        }
+
         @JvmStatic
         fun containsSlot(slotIds: List<Int>, slotId: Int): Boolean = slotIds.contains(slotId)
 

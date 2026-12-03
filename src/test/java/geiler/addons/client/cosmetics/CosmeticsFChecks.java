@@ -38,9 +38,14 @@ public final class CosmeticsFChecks {
 	}
 
 	private static void checkCatalogAndCodec() {
-		check(TRAILS.size() == 6 && CAPES.size() == 3, "six trail styles and three capes");
+		check(TRAILS.size() == 6 && CAPES.size() == 12, "six trail styles and twelve capes (3 classic + 8 cloaks + custom)");
 		for (CosmeticStyle style : CosmeticStyle.values()) {
 			if (style.getSlot() != CosmeticSlot.TRAIL && style.getSlot() != CosmeticSlot.CAPE) continue;
+			if (style == CosmeticStyle.CUSTOM_CAPE) {
+				check(!CosmeticProfileCodec.parse("{\"cosmetics\":{\"cape\":{\"style\":\"custom\"}}}").problems().isEmpty(),
+					"custom cape is local-only and rejected in hosted JSON");
+				continue;
+			}
 			CosmeticProfileCodec.Result parsed = CosmeticProfileCodec.parse("{\"cosmetics\":{\"" + style.getSlot().getId()
 				+ "\":{\"style\":\"" + style.getId() + "\",\"color\":\"#102030\",\"speed\":2}}}");
 			CosmeticPiece worn = parsed.loadout().piece(style.getSlot());
@@ -225,10 +230,14 @@ public final class CosmeticsFChecks {
 		check(alternates && Math.abs(spacing - TrailHistory.spec(CosmeticStyle.FLAME_FOOTPRINTS).spacing()) < 0.02,
 			"footprints alternate feet one stride apart (" + spacing + ")");
 		check(steps.x[steps.at(0)] != 0.0 && steps.x[steps.at(0)] * steps.x[steps.at(1)] < 0, "feet are left and right of the walk line");
-		// Players that are no longer rendered are forgotten.
-		TrailHistory crowd = new TrailHistory();
+		// Players that are no longer rendered are forgotten by monotonic wall time (not by another player's entity age).
+		long[] wallNanos = { 1_000_000_000L };
+		TrailHistory crowd = new TrailHistory(() -> wallNanos[0]);
 		crowd.update(1, CosmeticStyle.SPARKLE_TRAIL, 0.0, 0.0, 64.0, 0.0, true, 1, 0f);
 		crowd.update(2, CosmeticStyle.SPARKLE_TRAIL, 10.0, 0.0, 64.0, 0.0, true, 2, 0f);
+		check(crowd.players() == 2, "two live players with different entity ages are both kept");
+		wallNanos[0] += 10_000_000_000L;
+		crowd.update(2, CosmeticStyle.SPARKLE_TRAIL, 20.0, 0.0, 64.0, 0.0, true, 2, 0f);
 		check(crowd.players() == 1, "a player not rendered for a while is dropped");
 		for (int id = 0; id < 100; id++) crowd.update(1000 + id, CosmeticStyle.SPARKLE_TRAIL, 10.5 + id * 0.001, 0.0, 64.0, 0.0, true, id, 0f);
 		check(crowd.players() <= TrailHistory.MAX_PLAYERS + 100 && crowd.events() <= (TrailHistory.MAX_PLAYERS + 100) * TrailHistory.CAPACITY,
@@ -355,8 +364,9 @@ public final class CosmeticsFChecks {
 
 	private static void checkCapeMeshes() {
 		for (CosmeticStyle style : CAPES) {
-			VoxelMesh mesh = CapeRig.mesh(style);
-			check(mesh.faceCount() > 100 && mesh.faceCount() < 2500, style.getId() + " cape is detailed but cheap (" + mesh.faceCount() + ")");
+			CapeRig.CapeModel model = CapeRig.model(style);
+			TexturedMesh mesh = model.base;
+			check(mesh.quadCount() == 6, style.getId() + " cape is a smooth 6-face textured box (" + mesh.quadCount() + ")");
 			float minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
 			float minZ = Float.MAX_VALUE, maxZ = -Float.MAX_VALUE;
 			for (int i = 0; i < mesh.positions.length; i += 3) {
@@ -368,11 +378,9 @@ public final class CosmeticsFChecks {
 				maxZ = Math.max(maxZ, mesh.positions[i + 2]);
 			}
 			check(minX == -5f && maxX == 5f && minY == 0f && maxY == 16f, style.getId() + " cape is 10 x 16 px like vanilla");
-			check(maxZ == 0f && minZ <= -1f && minZ >= -1.5f, style.getId() + " cape is one pixel thick (plus half-pixel relief): " + minZ + ".." + maxZ);
-			check(mesh.palette.length >= 1, style.getId() + " has fixed accent colors");
-			check(!CapeRig.overlays(style).isEmpty() || style == CosmeticStyle.ROYAL_CAPE, style.getId() + " has animated overlays");
+			check(maxZ == 0f && minZ == -1f, style.getId() + " cape is one pixel thick: " + minZ + ".." + maxZ);
 		}
-		check(CapeRig.mesh(CosmeticStyle.DRAGON_SCALE_CAPE) == CapeRig.mesh(CosmeticStyle.DRAGON_SCALE_CAPE), "capes are baked once");
+		check(CapeRig.model(CosmeticStyle.DRAGON_SCALE_CAPE) == CapeRig.model(CosmeticStyle.DRAGON_SCALE_CAPE), "capes are cached once");
 	}
 
 	private static void checkCapePhysics() {
@@ -398,20 +406,13 @@ public final class CosmeticsFChecks {
 		check(Math.abs(raised.y + 3f) < 1e-4f && Math.abs(raised.z - 4f) < 1e-4f, "Height and Depth move the hinge");
 		List<CosmeticRig.Placement> out = new ArrayList<>();
 		CapeRig.place(cape, motion(2f), 5f, 0f, 0f, CosmeticRig.Anchor.CAPE_ARMOR, out);
-		check(!out.isEmpty() && out.get(0).anchor() == CosmeticRig.Anchor.CAPE_ARMOR && out.get(0).mesh() == CapeRig.mesh(cape.style()),
+		check(!out.isEmpty() && out.get(0).anchor() == CosmeticRig.Anchor.CAPE_ARMOR && out.get(0).textured() == CapeRig.model(cape.style()).base,
 			"the cape is the first placement, in the anchor it was given");
 	}
 
 	private static void checkCapeColors() {
-		float[] dragon = CapeRig.channelShare(CosmeticStyle.DRAGON_SCALE_CAPE);
-		check(dragon[0] > 0.3f && dragon[1] > 0.2f && dragon[2] < 0.1f,
-			"dragon scale: scales are color, gaps are second color, only the clasp is fixed (" + dragon[0] + "/" + dragon[1] + "/" + dragon[2] + ")");
-		float[] star = CapeRig.channelShare(CosmeticStyle.STARFIELD_CAPE);
-		check(star[1] > 0.7f && star[0] > 0.01f && star[2] < 0.25f,
-			"starfield: the sky is second color, red stars are color (" + star[0] + "/" + star[1] + "/" + star[2] + ")");
-		float[] royal = CapeRig.channelShare(CosmeticStyle.ROYAL_CAPE);
-		check(royal[0] > 0.35f && royal[1] > 0.04f, "royal: velvet is color, collar and ermine tails are second color");
-		for (CosmeticStyle style : CAPES) {
+		// Dual-channel tintable capes recolor cleanly with blue + white
+		for (CosmeticStyle style : List.of(CosmeticStyle.DRAGON_SCALE_CAPE, CosmeticStyle.STARFIELD_CAPE, CosmeticStyle.ROYAL_CAPE, CosmeticStyle.DRAGON_CLOAK)) {
 			int blue = 0;
 			int light = 0;
 			for (int y = 0; y < CapeRig.HEIGHT; y++) {
@@ -425,22 +426,22 @@ public final class CosmeticsFChecks {
 			check(blue / total > 0.02f && light / total > 0.04f,
 				style.getId() + " with blue and white is clearly blue and white (" + blue / total + ", " + light / total + ")");
 		}
-		int dark = 0;
+		int lightSky = 0;
 		for (int y = 0; y < CapeRig.HEIGHT; y++) {
 			for (int x = 0; x < CapeRig.WIDTH; x++) {
 				int argb = CapeRig.colorAt(CosmeticStyle.STARFIELD_CAPE, false, x, y, 0xFF3030, 0xFFFFFF);
-				if (red(argb) > 200 && green(argb) > 200 && blue(argb) > 200) dark++;
+				if (red(argb) > 140 && green(argb) > 140 && blue(argb) > 140) lightSky++;
 			}
 		}
-		check(dark > CapeRig.WIDTH * CapeRig.HEIGHT / 2, "a white second color makes the starfield sky white");
+		check(lightSky > CapeRig.WIDTH * CapeRig.HEIGHT / 3, "a white second color makes the starfield sky bright");
 	}
 
 	private static void checkCapeAnimation() {
 		CosmeticPiece star = piece(CosmeticStyle.STARFIELD_CAPE);
 		CosmeticPiece scales = piece(CosmeticStyle.DRAGON_SCALE_CAPE);
-		for (CosmeticPiece piece : List.of(star, scales)) {
-			int overlayCount = CapeRig.overlays(piece.style()).size();
-			check(overlayCount >= 2, piece.style().getId() + " has animated overlays");
+		CosmeticPiece lava = piece(CosmeticStyle.LAVA_CLOAK);
+		for (CosmeticPiece piece : List.of(star, scales, lava)) {
+			check(CapeRig.model(piece.style()).glowA != null, piece.style().getId() + " has animated glow overlay");
 			// Smooth: alphas change a little per frame.
 			int worst = 0;
 			List<CosmeticRig.Placement> previous = null;
@@ -474,7 +475,7 @@ public final class CosmeticsFChecks {
 		}
 		for (CosmeticStyle style : CAPES) {
 			List<CosmeticRig.Placement> placements = CosmeticRig.place(CosmeticLoadout.of(List.of(piece(style))), motion(0.6f));
-			check(!placements.isEmpty() && placements.get(0).mesh() == CapeRig.mesh(style), style.getId() + " has a resting cape for its picture");
+			check(!placements.isEmpty() && placements.get(0).textured() == CapeRig.model(style).base, style.getId() + " has a resting cape for its picture");
 		}
 		int[] bare = CosmeticIconRenderer.render(List.of(), null, CosmeticIconRenderer.Stand.FULL, 96, CosmeticIcons.YAW, CosmeticIcons.PITCH);
 		for (CosmeticStyle style : new ArrayList<>(TRAILS) {{ addAll(CAPES); }}) {

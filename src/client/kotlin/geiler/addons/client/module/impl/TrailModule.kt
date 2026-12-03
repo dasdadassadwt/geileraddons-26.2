@@ -35,7 +35,7 @@ class TrailModule private constructor(
     }
 
     private val path = TrailPath()
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() })
+    private val diagnostics = moduleDiagnostics(Category.VISUAL)
     private var lastLevel: Any? = null
     private var drawnSegments = 0
 
@@ -112,12 +112,16 @@ class TrailModule private constructor(
         }
         // Close the gap between the newest sample and the player's current feet.
         val newest = points.last()
-        val feetY = player.y + FOOT_LIFT
-        EspRenderer.renderLine(
-            pose, buffers, newest.x - cameraPosition.x, newest.y - cameraPosition.y, newest.z - cameraPosition.z,
-            player.x - cameraPosition.x, feetY - cameraPosition.y, player.z - cameraPosition.z,
-            TrailPath.fadedArgb(color, TrailPath.alpha(now, newest.tick, decay)), width, true,
-        )
+        val feet = player.getPosition(Minecraft.getInstance().deltaTracker.getGameTimeDeltaPartialTick(true))
+        val closing = TrailPath.fadedArgb(color, TrailPath.alpha(now, newest.tick, decay))
+        if (closing ushr 24 != 0) {
+            EspRenderer.renderLine(
+                pose, buffers, newest.x - cameraPosition.x, newest.y - cameraPosition.y, newest.z - cameraPosition.z,
+                feet.x - cameraPosition.x, feet.y + FOOT_LIFT - cameraPosition.y, feet.z - cameraPosition.z,
+                closing, width, true,
+            )
+            drawnSegments++
+        }
         if (drew || points.isNotEmpty()) GeilerAddonsRenderTypes.endBatches(buffers)
     }
 

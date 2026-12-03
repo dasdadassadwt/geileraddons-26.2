@@ -4,6 +4,7 @@ import geiler.addons.client.party.PartyMember
 import geiler.addons.client.party.PartySnapshot
 import geiler.addons.client.tree.ChatText
 import geiler.addons.client.utility.BuiltInAliases
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.ArrayList
 import java.util.Locale
 import java.util.Optional
@@ -39,56 +40,28 @@ object ChatReplyCommandRules {
         CUSTOM_REPLY,
     }
 
-    class LocalPartyTransfer(target: String?) {
-        private val targetValue = target
-
+    data class LocalPartyTransfer(private val targetValue: String?) {
         fun target(): String? = targetValue
-
-        override fun equals(other: Any?): Boolean = other is LocalPartyTransfer && targetValue == other.targetValue
-
-        override fun hashCode(): Int = targetValue?.hashCode() ?: 0
 
         override fun toString(): String = "LocalPartyTransfer[target=$targetValue]"
     }
 
-    class LocalActionRequest(entry: ChatReplyEntry?, arguments: String?) {
-        private val entryValue = entry
-        private val argumentsValue = arguments
-
+    data class LocalActionRequest(private val entryValue: ChatReplyEntry?, private val argumentsValue: String?) {
         fun entry(): ChatReplyEntry? = entryValue
         fun arguments(): String? = argumentsValue
-
-        override fun equals(other: Any?): Boolean = other is LocalActionRequest &&
-            entryValue == other.entryValue && argumentsValue == other.argumentsValue
-
-        override fun hashCode(): Int = 31 * (entryValue?.hashCode() ?: 0) + (argumentsValue?.hashCode() ?: 0)
 
         override fun toString(): String = "LocalActionRequest[entry=$entryValue, arguments=$argumentsValue]"
     }
 
-    class Request(
-        channel: ChatChannel?,
-        sender: String?,
-        command: Command?,
-        argument: String?,
-        response: String?,
-        replyChannel: ChatChannel?,
+    @ConsistentCopyVisibility
+    data class Request private constructor(
+        private val channelValue: ChatChannel?,
+        private val senderValue: String?,
+        private val commandValue: Command?,
+        private val argumentValue: String?,
+        private val responseValue: String?,
+        private val replyChannelValue: ChatChannel?,
     ) {
-        private val channelValue = channel
-        private val senderValue = sender
-        private val commandValue = command
-        private val argumentValue = argument
-        private val responseValue = response
-        private val replyChannelValue = replyChannel ?: channel
-
-        constructor(
-            channel: ChatChannel?,
-            sender: String?,
-            command: Command?,
-            argument: String?,
-            response: String?,
-        ) : this(channel, sender, command, argument, response, channel)
-
         fun channel(): ChatChannel? = channelValue
         fun sender(): String? = senderValue
         fun command(): Command? = commandValue
@@ -96,24 +69,27 @@ object ChatReplyCommandRules {
         fun response(): String? = responseValue
         fun replyChannel(): ChatChannel? = replyChannelValue
 
-        override fun equals(other: Any?): Boolean = other is Request &&
-            channelValue == other.channelValue && senderValue == other.senderValue &&
-            commandValue == other.commandValue && argumentValue == other.argumentValue &&
-            responseValue == other.responseValue && replyChannelValue == other.replyChannelValue
+        companion object {
+            /** The reply goes back to [replyChannel], or to [channel] when it is null. */
+            @JvmStatic
+            fun of(
+                channel: ChatChannel?,
+                sender: String?,
+                command: Command?,
+                argument: String?,
+                response: String?,
+                replyChannel: ChatChannel?,
+            ): Request = Request(channel, sender, command, argument, response, replyChannel ?: channel)
 
-        override fun hashCode(): Int {
-            var result = channelValue?.hashCode() ?: 0
-            result = 31 * result + (senderValue?.hashCode() ?: 0)
-            result = 31 * result + (commandValue?.hashCode() ?: 0)
-            result = 31 * result + (argumentValue?.hashCode() ?: 0)
-            result = 31 * result + (responseValue?.hashCode() ?: 0)
-            result = 31 * result + (replyChannelValue?.hashCode() ?: 0)
-            return result
+            @JvmStatic
+            fun of(
+                channel: ChatChannel?,
+                sender: String?,
+                command: Command?,
+                argument: String?,
+                response: String?,
+            ): Request = of(channel, sender, command, argument, response, channel)
         }
-
-        override fun toString(): String =
-            "Request[channel=$channelValue, sender=$senderValue, command=$commandValue, argument=$argumentValue, " +
-                "response=$responseValue, replyChannel=$replyChannelValue]"
     }
 
     private const val MAX_CHAT_LENGTH = 512
@@ -126,9 +102,6 @@ object ChatReplyCommandRules {
     private val PRIVATE_LINE = Pattern.compile(
         "(?i)^from\\s+(?:\\[[^]]+]\\s*)*([a-z0-9_]{1,16})\\s*:\\s*(.*)$",
     )
-    private val CUSTOM_CHANNEL_LINE = Pattern.compile(
-        "(?i)^(?:[^:>]{1,80}>\\s*)?(?:\\[[^]]+]\\s*)*([a-z0-9_]{1,16})\\s*:\\s*(.*)$",
-    )
     private val OFFICER_LINE = Pattern.compile("(?i)^officer\\s*>.*$")
     private val USERNAME = ChatStringSemantics.MINECRAFT_USERNAME
     private val WHITESPACE = Pattern.compile("\\s+")
@@ -138,24 +111,41 @@ object ChatReplyCommandRules {
         "t1", "t2", "t3", "t4", "t5",
     )
 
+    /** Built-in commands that take no argument in any channel; every built-in name lives in one of these tables. */
+    private val ANYWHERE_COMMANDS = mapOf(
+        "help" to Command.HELP, "h" to Command.HELP,
+        "coords" to Command.COORDS, "co" to Command.COORDS,
+        "cf" to Command.COIN_FLIP, "8ball" to Command.EIGHT_BALL, "dice" to Command.DICE,
+        "ping" to Command.PING, "tps" to Command.TPS, "fps" to Command.FPS, "time" to Command.TIME,
+        "lobby" to Command.LOBBY, "location" to Command.LOBBY, "holding" to Command.HOLDING,
+    )
+    private val PARTY_NO_ARGUMENT = mapOf(
+        "warp" to Command.PARTY_WARP, "w" to Command.PARTY_WARP,
+        "allinvite" to Command.PARTY_ALLINVITE, "allinv" to Command.PARTY_ALLINVITE,
+        "kickoffline" to Command.PARTY_KICK_OFFLINE, "ko" to Command.PARTY_KICK_OFFLINE,
+        "reinv" to Command.PARTY_REINVITE, "reinvite" to Command.PARTY_REINVITE,
+        "undt" to Command.PARTY_UNDOWNTIME, "undowntime" to Command.PARTY_UNDOWNTIME,
+    )
+    private val PARTY_TARGET = mapOf(
+        "boop" to Command.PARTY_BOOP, "kick" to Command.PARTY_KICK, "k" to Command.PARTY_KICK,
+        "promote" to Command.PARTY_PROMOTE, "demote" to Command.PARTY_DEMOTE,
+    )
+    private val BUILTIN_NAMES: Set<String> = ANYWHERE_COMMANDS.keys + PARTY_NO_ARGUMENT.keys + PARTY_TARGET.keys +
+        QUEUE_INSTANCE_COMMANDS + setOf("inv", "invite", "dt", "downtime", "pt", "ptme", "transfer")
+
+    /** True when [name] (already lower case) is handled by a built-in reply command, so a custom reply may not use it. */
+    @JvmStatic
+    fun isBuiltinName(name: String): Boolean = name in BUILTIN_NAMES
+
     @JvmStatic
     fun parse(rawChat: String?, configuredPrefix: String?): Optional<ChatReplyCommandRules.Request> =
-        parse(rawChat, configuredPrefix, emptyList(), emptyList())
+        parse(rawChat, configuredPrefix, emptyList())
 
     @JvmStatic
     fun parse(
         rawChat: String?,
         configuredPrefix: String?,
         customReplies: List<ChatReplyEntry?>?,
-    ): Optional<ChatReplyCommandRules.Request> =
-        parse(rawChat, configuredPrefix, customReplies, emptyList())
-
-    @JvmStatic
-    fun parse(
-        rawChat: String?,
-        configuredPrefix: String?,
-        customReplies: List<ChatReplyEntry?>?,
-        channelRules: List<ChatChannelRule?>?,
     ): Optional<ChatReplyCommandRules.Request> {
         val prefix = normalizePrefix(configuredPrefix)
         if (prefix == null || rawChat == null || rawChat.length > MAX_CHAT_LENGTH) return Optional.empty()
@@ -175,89 +165,34 @@ object ChatReplyCommandRules {
             }
             sender = channelLine.group(2)
             body = channelLine.group(3)
-            replyChannel = matchingRule(line, sender, channelRules)
-                .map(ChatChannelRule::tab)
-                .orElse(channel)
+            replyChannel = channel
         } else {
             val privateLine = PRIVATE_LINE.matcher(line)
-            if (privateLine.matches()) {
-                channel = ChatChannel.PRIVATE
-                sender = privateLine.group(1)
-                body = privateLine.group(2)
-                // Custom rules classify private lines, but private replies always use /r.
-                replyChannel = channel
-            } else {
-                val customLine = CUSTOM_CHANNEL_LINE.matcher(line)
-                if (!customLine.matches()) return Optional.empty()
-                sender = customLine.group(1)
-                val rule = matchingRule(line, sender, channelRules).orElse(null) ?: return Optional.empty()
-                channel = rule.tab()
-                replyChannel = channel
-                body = customLine.group(2)
-            }
+            if (!privateLine.matches()) return Optional.empty()
+            channel = ChatChannel.PRIVATE
+            sender = privateLine.group(1)
+            body = privateLine.group(2)
+            replyChannel = channel
         }
 
-        val commandText = stripLeadingJavaWhitespace(body)
+        val commandText = JavaStringSemantics.stripLeading(body)
         if (!commandText.startsWith(prefix)) return Optional.empty()
-        val remainder = javaTrim(commandText.substring(prefix.length))
+        val remainder = JavaStringSemantics.trim(commandText.substring(prefix.length))
         if (remainder.isEmpty()) return Optional.empty()
         val parts = WHITESPACE.split(remainder, 0)
         val name = parts[0].lowercase(Locale.ROOT)
-        if (name == "help" || name == "h") {
-            return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.HELP)
-        }
-        if (name == "coords" || name == "co") {
-            return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.COORDS)
-        }
-        if (name == "cf") {
-            return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.COIN_FLIP)
-        }
-        if (name == "8ball") {
-            return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.EIGHT_BALL)
-        }
-        if (name == "dice") {
-            return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.DICE)
-        }
-        if (name == "ping") {
-            return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.PING)
-        }
-        if (name == "tps") {
-            return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.TPS)
-        }
-        if (name == "fps") {
-            return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.FPS)
-        }
-        if (name == "time") {
-            return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.TIME)
-        }
-        if (name == "lobby" || name == "location") {
-            return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.LOBBY)
-        }
-        if (name == "holding") {
-            return noArgument(parts, channel, replyChannel, sender, ChatReplyCommandRules.Command.HOLDING)
-        }
+        ANYWHERE_COMMANDS[name]?.let { return noArgument(parts, channel, replyChannel, sender, it) }
         if ((name == "inv" || name == "invite") && channel == ChatChannel.PRIVATE && parts.size == 1) {
-            return Optional.of(Request(channel, sender, Command.PRIVATE_INVITE, null, null, replyChannel))
+            return Optional.of(Request.of(channel, sender, Command.PRIVATE_INVITE, null, null, replyChannel))
         }
         if (channel == ChatChannel.PARTY) {
-            when (name) {
-                "warp", "w" -> return noArgument(parts, channel, replyChannel, sender, Command.PARTY_WARP)
-                "allinvite", "allinv" ->
-                    return noArgument(parts, channel, replyChannel, sender, Command.PARTY_ALLINVITE)
-                "boop" -> return partyTargetRequest(parts, channel, replyChannel, sender, Command.PARTY_BOOP)
-                "kick", "k" -> return partyTargetRequest(parts, channel, replyChannel, sender, Command.PARTY_KICK)
-                "promote" -> return partyTargetRequest(parts, channel, replyChannel, sender, Command.PARTY_PROMOTE)
-                "demote" -> return partyTargetRequest(parts, channel, replyChannel, sender, Command.PARTY_DEMOTE)
-                "kickoffline", "ko" ->
-                    return noArgument(parts, channel, replyChannel, sender, Command.PARTY_KICK_OFFLINE)
-                "reinv", "reinvite" -> return noArgument(parts, channel, replyChannel, sender, Command.PARTY_REINVITE)
-                "undt", "undowntime" -> return noArgument(parts, channel, replyChannel, sender, Command.PARTY_UNDOWNTIME)
-                "dt", "downtime" -> return Optional.of(
-                    Request(channel, sender, Command.PARTY_DOWNTIME, downtimeReason(remainder, parts[0]), null, replyChannel),
-                )
-                else -> if (name in QUEUE_INSTANCE_COMMANDS && parts.size == 1) {
-                    return Optional.of(Request(channel, sender, Command.PARTY_QUEUE_INSTANCE, name, null, replyChannel))
-                }
+            PARTY_NO_ARGUMENT[name]?.let { return noArgument(parts, channel, replyChannel, sender, it) }
+            PARTY_TARGET[name]?.let { return partyTargetRequest(parts, channel, replyChannel, sender, it) }
+            if (name == "dt" || name == "downtime") return Optional.of(
+                Request.of(channel, sender, Command.PARTY_DOWNTIME, downtimeReason(remainder, parts[0]), null, replyChannel),
+            )
+            if (name in QUEUE_INSTANCE_COMMANDS && parts.size == 1) {
+                return Optional.of(Request.of(channel, sender, Command.PARTY_QUEUE_INSTANCE, name, null, replyChannel))
             }
         }
         if (name == "pt" || name == "ptme" || name == "transfer") {
@@ -266,7 +201,7 @@ object ChatReplyCommandRules {
             ) return Optional.empty()
             // Party transfer aliases default to the requesting member when no target is supplied.
             return Optional.of(
-                ChatReplyCommandRules.Request(
+                ChatReplyCommandRules.Request.of(
                     channel,
                     sender,
                     ChatReplyCommandRules.Command.PARTY_TRANSFER,
@@ -284,7 +219,7 @@ object ChatReplyCommandRules {
                 // Replies that begin with the active prefix would recursively trigger this handler.
                 if (entry.response().startsWith(prefix)) return Optional.empty()
                 return Optional.of(
-                    ChatReplyCommandRules.Request(
+                    ChatReplyCommandRules.Request.of(
                         channel,
                         sender,
                         ChatReplyCommandRules.Command.CUSTOM_REPLY,
@@ -307,13 +242,13 @@ object ChatReplyCommandRules {
     ): Optional<ChatReplyCommandRules.LocalActionRequest> {
         val prefix = normalizePrefix(configuredPrefix)
         if (prefix == null || input == null || input.length > MAX_CHAT_LENGTH) return Optional.empty()
-        val text = stripLeadingJavaWhitespace(input)
+        val text = JavaStringSemantics.stripLeading(input)
         if (!text.startsWith(prefix)) return Optional.empty()
-        val remainder = stripLeadingJavaWhitespace(text.substring(prefix.length))
+        val remainder = JavaStringSemantics.stripLeading(text.substring(prefix.length))
         if (remainder.isEmpty()) return Optional.empty()
         val parts = WHITESPACE.split(remainder, 2)
         val name = parts[0].lowercase(Locale.ROOT)
-        val arguments = if (parts.size == 2) javaTrim(parts[1]) else ""
+        val arguments = if (parts.size == 2) JavaStringSemantics.trim(parts[1]) else ""
         var unsafeInput = false
         for (current in input) {
             val type = Character.getType(current)
@@ -346,9 +281,9 @@ object ChatReplyCommandRules {
     ): Optional<ChatReplyCommandRules.LocalPartyTransfer> {
         val prefix = normalizePrefix(configuredPrefix)
         if (prefix == null || input == null || input.length > MAX_CHAT_LENGTH) return Optional.empty()
-        val text = stripLeadingJavaWhitespace(input)
+        val text = JavaStringSemantics.stripLeading(input)
         if (!text.startsWith(prefix)) return Optional.empty()
-        val remainder = javaTrim(text.substring(prefix.length))
+        val remainder = JavaStringSemantics.trim(text.substring(prefix.length))
         if (remainder.isEmpty()) return Optional.empty()
         val parts = WHITESPACE.split(remainder, 0)
         if (parts.size != 2 || !isPartyTransferName(parts[0]) || !USERNAME.matcher(parts[1]).matches()) {
@@ -362,9 +297,9 @@ object ChatReplyCommandRules {
     fun isLocalHelpCommand(input: String?, configuredPrefix: String?): Boolean {
         val prefix = normalizePrefix(configuredPrefix)
         if (prefix == null || input == null || input.length > MAX_CHAT_LENGTH) return false
-        val text = stripLeadingJavaWhitespace(input)
+        val text = JavaStringSemantics.stripLeading(input)
         if (!text.startsWith(prefix)) return false
-        val remainder = javaTrim(text.substring(prefix.length))
+        val remainder = JavaStringSemantics.trim(text.substring(prefix.length))
         if (remainder.isEmpty()) return false
         val parts = WHITESPACE.split(remainder, 0)
         val name = parts[0].lowercase(Locale.ROOT)
@@ -376,9 +311,9 @@ object ChatReplyCommandRules {
     fun isLocalPartyTransferTrigger(input: String?, configuredPrefix: String?): Boolean {
         val prefix = normalizePrefix(configuredPrefix)
         if (prefix == null || input == null || input.length > MAX_CHAT_LENGTH) return false
-        val text = stripLeadingJavaWhitespace(input)
+        val text = JavaStringSemantics.stripLeading(input)
         if (!text.startsWith(prefix)) return false
-        val remainder = javaTrim(text.substring(prefix.length))
+        val remainder = JavaStringSemantics.trim(text.substring(prefix.length))
         return remainder.isNotEmpty() && isPartyTransferName(WHITESPACE.split(remainder, 2)[0])
     }
 
@@ -393,8 +328,8 @@ object ChatReplyCommandRules {
     @JvmStatic
     fun outgoingWhisperTarget(command: String?): Optional<String> {
         if (command == null || command.length > MAX_CHAT_LENGTH) return Optional.empty()
-        var text = javaTrim(command)
-        if (text.startsWith("/")) text = stripLeadingJavaWhitespace(text.substring(1))
+        var text = JavaStringSemantics.trim(command)
+        if (text.startsWith("/")) text = JavaStringSemantics.stripLeading(text.substring(1))
         val parts = WHITESPACE.split(text, 0)
         if (parts.size < 2) return Optional.empty()
         val alias = parts[0].lowercase(Locale.ROOT)
@@ -410,16 +345,6 @@ object ChatReplyCommandRules {
         observedCounterpart: String?,
     ): Boolean = request != null && (!ChatChannel.PRIVATE.equals(request.channel()) ||
         observedCounterpart != null && request.sender()!!.equals(observedCounterpart, ignoreCase = true))
-
-    @JvmStatic
-    fun remotePartyTransferAllowed(
-        request: ChatReplyCommandRules.Request?,
-        allowlistEnabled: Boolean,
-        allowlist: List<String?>?,
-        blocklistEnabled: Boolean,
-        blocklist: List<String?>?,
-    ): Boolean = request != null && request.command() == ChatReplyCommandRules.Command.PARTY_TRANSFER &&
-        remotePartyActionAllowed(request, allowlistEnabled, allowlist, blocklistEnabled, blocklist)
 
     /**
      * Every party action is open to any sender; only an enabled blocklist vetoes. The allowlist arguments are legacy
@@ -536,7 +461,7 @@ object ChatReplyCommandRules {
     /** The words after `!dt`, kept as typed but limited to printable text and 60 characters; null when empty. */
     private fun downtimeReason(remainder: String, commandWord: String): String? {
         val printable = remainder.substring(commandWord.length).filter { it.code >= 0x20 && !Character.isISOControl(it) && it != '\u00a7' }
-        return javaTrim(javaTrim(printable).take(60)).ifEmpty { null }
+        return JavaStringSemantics.trim(JavaStringSemantics.trim(printable).take(60)).ifEmpty { null }
     }
 
     private fun noArgument(
@@ -546,7 +471,7 @@ object ChatReplyCommandRules {
         sender: String,
         command: ChatReplyCommandRules.Command,
     ): Optional<ChatReplyCommandRules.Request> = if (parts.size == 1) {
-        Optional.of(ChatReplyCommandRules.Request(channel, sender, command, null, null, replyChannel))
+        Optional.of(ChatReplyCommandRules.Request.of(channel, sender, command, null, null, replyChannel))
     } else {
         Optional.empty()
     }
@@ -561,21 +486,7 @@ object ChatReplyCommandRules {
         if (parts.size > 2) return Optional.empty()
         val target = if (parts.size == 2) parts[1] else sender
         if (!USERNAME.matcher(target).matches()) return Optional.empty()
-        return Optional.of(Request(channel, sender, command, target, null, replyChannel))
-    }
-
-    private fun matchingRule(
-        line: String,
-        sender: String?,
-        rules: List<ChatChannelRule?>?,
-    ): Optional<ChatChannelRule> {
-        if (rules == null || sender == null || !USERNAME.matcher(sender).matches()) return Optional.empty()
-        var best: ChatChannelRule? = null
-        for (rule in rules) {
-            if (rule == null || ChatStringSemantics.isBlank(rule.commandPrefix()) || !rule.matches(line, sender)) continue
-            if (best == null || rule.incomingContains().length > best.incomingContains().length) best = rule
-        }
-        return Optional.ofNullable(best)
+        return Optional.of(Request.of(channel, sender, command, target, null, replyChannel))
     }
 
     private fun isPartyTransferName(value: String?): Boolean =
@@ -586,7 +497,7 @@ object ChatReplyCommandRules {
     @JvmStatic
     fun normalizePrefix(configuredPrefix: String?): String? {
         if (configuredPrefix == null) return null
-        val prefix = javaTrim(configuredPrefix)
+        val prefix = JavaStringSemantics.trim(configuredPrefix)
         if (prefix.isEmpty() || prefix.length > MAX_PREFIX_LENGTH) return null
         for (current in prefix) {
             if (Character.isWhitespace(current) || Character.isISOControl(current) ||
@@ -719,7 +630,7 @@ object ChatReplyCommandRules {
     /** Returns the slashless command, or null if this channel cannot carry a reply. */
     @JvmStatic
     fun replyCommand(channel: ChatChannel?, message: String?): String? {
-        if (channel == null || message == null || ChatStringSemantics.isBlank(message) ||
+        if (channel == null || message == null || JavaStringSemantics.isBlank(message) ||
             message.length > MAX_HELP_LENGTH
         ) return null
         for (current in message) {
@@ -729,10 +640,10 @@ object ChatReplyCommandRules {
             ) return null
         }
         var prefix = channel.commandPrefix()
-        if (prefix == null || ChatStringSemantics.isBlank(prefix)) return null
-        prefix = javaTrim(prefix)
+        if (prefix == null || JavaStringSemantics.isBlank(prefix)) return null
+        prefix = JavaStringSemantics.trim(prefix)
         if (prefix.startsWith("/")) prefix = prefix.substring(1)
-        if (ChatStringSemantics.isBlank(prefix) || prefix.length > 80 || prefix.startsWith("/")) return null
+        if (JavaStringSemantics.isBlank(prefix) || prefix.length > 80 || prefix.startsWith("/")) return null
         for (current in prefix) {
             if (Character.isISOControl(current) || current == '\u00a7' || current == ';' || current == '|') return null
         }
@@ -755,17 +666,6 @@ object ChatReplyCommandRules {
         return matches.singleOrNull()
     }
 
-    /** Mirrors Java String.stripLeading(), including Character.isWhitespace's NBSP distinction. */
-    private fun stripLeadingJavaWhitespace(value: String): String {
-        var index = 0
-        while (index < value.length) {
-            val codePoint = Character.codePointAt(value, index)
-            if (!Character.isWhitespace(codePoint)) break
-            index += Character.charCount(codePoint)
-        }
-        return if (index == 0) value else value.substring(index)
-    }
-
     /** Uses Java's locale-independent String.equalsIgnoreCase for source-compatible matching. */
     private fun sameIgnoreCase(first: String?, second: String?): Boolean =
         first != null && second != null && first.equals(second, ignoreCase = true)
@@ -781,5 +681,4 @@ object ChatReplyCommandRules {
         Command.PARTY_PROMOTE, Command.PARTY_DEMOTE, Command.PARTY_KICK_OFFLINE, Command.PARTY_QUEUE_INSTANCE,
     )
 
-    private fun javaTrim(value: String): String = value.trim { it.code <= 0x20 }
 }

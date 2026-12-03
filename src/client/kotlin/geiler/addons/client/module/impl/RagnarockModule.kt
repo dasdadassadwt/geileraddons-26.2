@@ -52,7 +52,7 @@ class RagnarockModule private constructor() : Module(
 
     private var casts = 0L
     private var cancels = 0L
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
 
     override fun onEnable() {
         casts = 0L
@@ -96,7 +96,9 @@ class RagnarockModule private constructor() : Module(
         if (castAlert.value()) PlayerAlerts.alert("§aCasted Rag")
         if (strengthGained.value()) {
             PlayerAlerts.chat("§7Gained strength: §4$gained")
-            if (announceStrength.value()) PlayerAlerts.command("pc Gained strength from Ragnarock: $gained")
+            if (announceStrength.value() && geiler.addons.client.party.PartyListBackend.snapshot().inParty()) {
+                PlayerAlerts.command("pc Gained strength from Ragnarock: $gained")
+            }
         }
     }
 

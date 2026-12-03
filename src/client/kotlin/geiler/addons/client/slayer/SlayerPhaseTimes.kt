@@ -10,7 +10,7 @@ object SlayerPhaseRules {
     @JvmStatic
     fun phase(family: SlayerRules.Family?, labelTexts: List<String>): String? = when (family) {
         SlayerRules.Family.DEMONLORD ->
-            labelTexts.firstNotNullOfOrNull(SlayerRules::attunement)?.name?.lowercase(Locale.ROOT)?.replaceFirstChar { it.uppercase() }
+            labelTexts.firstNotNullOfOrNull(SlayerRules::attunement)?.name?.lowercase(Locale.ROOT)?.replaceFirstChar { it.uppercase(Locale.ROOT) }
         SlayerRules.Family.VAMPIRE -> when {
             labelTexts.any(SlayerRules::hasStakeMarker) -> "Stake"
             labelTexts.any(SlayerRules::hasTwinclaws) -> "Twinclaws"

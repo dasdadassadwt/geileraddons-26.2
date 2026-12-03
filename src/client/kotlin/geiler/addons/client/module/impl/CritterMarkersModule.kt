@@ -70,7 +70,7 @@ class CritterMarkersModule private constructor(private val s: Settings) : Module
     /** One thing to draw. Whether it hides behind terrain is the module's single Depth Check. */
     class Marker(val box: AABB, val label: String, val argb: Int)
 
-    private val diagnostics = ModuleDiagnostics(Category.HUNTING, { name() }, 8, 100L, 640)
+    private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 100L, 640)
 
     init {
         // Folded sections keep the page short: only the critters you box live are open by default.

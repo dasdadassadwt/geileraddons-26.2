@@ -21,7 +21,7 @@ internal class DungeonMobTargetMemory {
     enum class Group { STARRED, MINIBOSS, FEL_SKULL, FEL_MOVING }
     enum class Presence { LOADED_ALIVE, LOADED_GONE, UNLOADED }
 
-    class Bounds(
+    data class Bounds(
         private val minXValue: Double,
         private val minYValue: Double,
         private val minZValue: Double,
@@ -50,63 +50,24 @@ internal class DungeonMobTargetMemory {
         fun centerY(): Double = (minYValue + maxYValue) * 0.5
         fun centerZ(): Double = (minZValue + maxZValue) * 0.5
 
-        override fun equals(other: Any?): Boolean =
-            this === other || other is Bounds
-                && java.lang.Double.compare(minXValue, other.minXValue) == 0
-                && java.lang.Double.compare(minYValue, other.minYValue) == 0
-                && java.lang.Double.compare(minZValue, other.minZValue) == 0
-                && java.lang.Double.compare(maxXValue, other.maxXValue) == 0
-                && java.lang.Double.compare(maxYValue, other.maxYValue) == 0
-                && java.lang.Double.compare(maxZValue, other.maxZValue) == 0
-
-        override fun hashCode(): Int {
-            var result = java.lang.Double.hashCode(minXValue)
-            result = 31 * result + java.lang.Double.hashCode(minYValue)
-            result = 31 * result + java.lang.Double.hashCode(minZValue)
-            result = 31 * result + java.lang.Double.hashCode(maxXValue)
-            result = 31 * result + java.lang.Double.hashCode(maxYValue)
-            result = 31 * result + java.lang.Double.hashCode(maxZValue)
-            return result
-        }
-
         override fun toString(): String =
             "Bounds[minX=$minXValue, minY=$minYValue, minZ=$minZValue, " +
                 "maxX=$maxXValue, maxY=$maxYValue, maxZ=$maxZValue]"
     }
 
     /** Immutable identity and last-seen rendering data; never keeps a live Entity reference. */
-    class Target(
-        uuid: UUID?,
-        entityId: Int,
-        group: Group?,
-        type: String?,
-        label: String?,
-        bounds: Bounds?,
-        roomKey: String?,
-        seenAtTick: Long,
-        fullShadowAssassin: Boolean,
+    @ConsistentCopyVisibility
+    data class Target private constructor(
+        private val uuidValue: UUID,
+        private val entityIdValue: Int,
+        private val groupValue: Group,
+        private val typeValue: String,
+        private val labelValue: String,
+        private val boundsValue: Bounds,
+        private val roomKeyValue: String,
+        private val seenAtTickValue: Long,
+        private val fullShadowAssassinValue: Boolean,
     ) {
-        private val uuidValue: UUID = Objects.requireNonNull(uuid, "uuid")!!
-        private val entityIdValue = entityId
-        private val groupValue: Group = Objects.requireNonNull(group, "group")!!
-        private val typeValue = type ?: "unknown"
-        private val labelValue = label ?: ""
-        private val boundsValue: Bounds = Objects.requireNonNull(bounds, "bounds")!!
-        private val roomKeyValue: String = Objects.requireNonNull(roomKey, "roomKey")!!
-        private val seenAtTickValue = seenAtTick
-        private val fullShadowAssassinValue = fullShadowAssassin
-
-        constructor(
-            uuid: UUID?,
-            entityId: Int,
-            group: Group?,
-            type: String?,
-            label: String?,
-            bounds: Bounds?,
-            roomKey: String?,
-            seenAtTick: Long,
-        ) : this(uuid, entityId, group, type, label, bounds, roomKey, seenAtTick, false)
-
         fun uuid(): UUID = uuidValue
         fun entityId(): Int = entityIdValue
         fun group(): Group = groupValue
@@ -117,34 +78,43 @@ internal class DungeonMobTargetMemory {
         fun seenAtTick(): Long = seenAtTickValue
         fun fullShadowAssassin(): Boolean = fullShadowAssassinValue
 
-        override fun equals(other: Any?): Boolean =
-            this === other || other is Target
-                && entityIdValue == other.entityIdValue
-                && seenAtTickValue == other.seenAtTickValue
-                && fullShadowAssassinValue == other.fullShadowAssassinValue
-                && uuidValue == other.uuidValue
-                && groupValue == other.groupValue
-                && typeValue == other.typeValue
-                && labelValue == other.labelValue
-                && boundsValue == other.boundsValue
-                && roomKeyValue == other.roomKeyValue
+        companion object {
+            @JvmStatic
+            fun of(
+                uuid: UUID?,
+                entityId: Int,
+                group: Group?,
+                type: String?,
+                label: String?,
+                bounds: Bounds?,
+                roomKey: String?,
+                seenAtTick: Long,
+                fullShadowAssassin: Boolean,
+            ): Target = Target(
+                Objects.requireNonNull(uuid, "uuid")!!,
+                entityId,
+                Objects.requireNonNull(group, "group")!!,
+                type ?: "unknown",
+                label ?: "",
+                Objects.requireNonNull(bounds, "bounds")!!,
+                Objects.requireNonNull(roomKey, "roomKey")!!,
+                seenAtTick,
+                fullShadowAssassin,
+            )
 
-        override fun hashCode(): Int = Objects.hash(
-            uuidValue,
-            entityIdValue,
-            groupValue,
-            typeValue,
-            labelValue,
-            boundsValue,
-            roomKeyValue,
-            seenAtTickValue,
-            fullShadowAssassinValue,
-        )
-
-        override fun toString(): String =
-            "Target[uuid=$uuidValue, entityId=$entityIdValue, group=$groupValue, type=$typeValue, " +
-                "label=$labelValue, bounds=$boundsValue, roomKey=$roomKeyValue, seenAtTick=$seenAtTickValue, " +
-                "fullShadowAssassin=$fullShadowAssassinValue]"
+            @JvmStatic
+            fun of(
+                uuid: UUID?,
+                entityId: Int,
+                group: Group?,
+                type: String?,
+                label: String?,
+                bounds: Bounds?,
+                roomKey: String?,
+                seenAtTick: Long,
+            ): Target =
+                of(uuid, entityId, group, type, label, bounds, roomKey, seenAtTick, false)
+        }
     }
 
     private val state = DungeonMobTargetMemoryState()
@@ -155,15 +125,6 @@ internal class DungeonMobTargetMemory {
         presenceOf: Function<Target, Presence?>?,
         refreshLoaded: Function<Target, Target?>?,
     ): List<Target> = state.update(currentlyMatched, gameTick, presenceOf, refreshLoaded)
-
-    @Deprecated("Compatibility overload retained for room-scoped callers")
-    fun update(
-        currentlyMatched: Collection<Target?>?,
-        currentRoom: String?,
-        gameTick: Int,
-        presenceOf: Function<Target, Presence?>?,
-        refreshLoaded: Function<Target, Target?>?,
-    ): List<Target> = state.update(currentlyMatched, currentRoom, gameTick, presenceOf, refreshLoaded)
 
     fun clearGroup(group: Group?) = state.clearGroup(group)
     fun removeEntityId(entityId: Int) = state.removeEntityId(entityId)

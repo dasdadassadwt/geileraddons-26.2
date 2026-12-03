@@ -10,6 +10,7 @@ import geiler.addons.client.macros.rotation.LookControl
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
+import geiler.addons.client.utility.CoinFormat
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
@@ -56,7 +57,7 @@ class AutoSimonSaysModule private constructor() : Module(
     private var clicks = 0
     private var skips = 0
     private var lastState = ""
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     init {
         group(*spec.groups.toTypedArray())
@@ -221,8 +222,8 @@ class AutoSimonSaysModule private constructor() : Module(
         }
         noteState("${current.name} ${next.toShortString()} step=${ss.step()}/${ss.roundSize()} button=$buttonUp")
         diagnostics.status {
-            "enabled=true mode=$current next=${next.toShortString()} step=${ss.step()}/${ss.roundSize()} error=${fmt(error)} " +
-                "distance=${fmt(distance)} buttonUp=$buttonUp clicks=$clicks skips=$skips suppressedEvents=$it"
+            "enabled=true mode=$current next=${next.toShortString()} step=${ss.step()}/${ss.roundSize()} error=${CoinFormat.fixed(error)} " +
+                "distance=${CoinFormat.fixed(distance)} buttonUp=$buttonUp clicks=$clicks skips=$skips suppressedEvents=$it"
         }
     }
 
@@ -231,7 +232,7 @@ class AutoSimonSaysModule private constructor() : Module(
         if (!trigger.update(key, inFov, aimed, now, delayMin.value().toLong(), delayMax.value().toLong())) return
         press(client)
         clicks++
-        diagnostics.event("CLICK pos=${next.toShortString()} delayMs=${trigger.lastDelayMs()} error=${fmt(error)} clicks=$clicks")
+        diagnostics.event("CLICK pos=${next.toShortString()} delayMs=${trigger.lastDelayMs()} error=${CoinFormat.fixed(error)} clicks=$clicks")
     }
 
     private fun noteState(line: String) {
@@ -253,8 +254,6 @@ class AutoSimonSaysModule private constructor() : Module(
         val step = pull.step(pullKey, errYaw, errPitch, deltaSeconds.toDouble(), pullStrength.value() / 100.0, pullSpeed.value().toDouble())
         if (step[0] != 0.0 || step[1] != 0.0) player.turn(step[0] / TURN_SCALE, step[1] / TURN_SCALE)
     }
-
-    private fun fmt(value: Double): String = String.format(java.util.Locale.ROOT, "%.2f", value)
 
     companion object {
         private const val LOCK_NAME = "auto-ss"

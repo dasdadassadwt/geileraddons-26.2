@@ -19,13 +19,14 @@ object ChatNativeCopy {
         val mc = Minecraft.getInstance()
         if (!module.isEnabled() || !module.copyOnRightClick() || mc.gui == null ||
             mc.options.chatVisibility().get() == ChatVisiblity.HIDDEN ||
-            mc.gui.screen() != null && mc.gui.screen() !is ChatScreen
+            // In game the grabbed cursor still has a position; without open chat a right-click would copy and be eaten.
+            mc.gui.screen() !is ChatScreen
         ) return false
 
         val chat = mc.gui.hud.getChat()
         ChatChannelsBackend.refreshVisibleMessageFilter(chat)
         val access = chat as ChatComponentPresentationAccessor
-        val scale = safeScale(access.`geileraddons$scale`())
+        val scale = ChatNativeSizeRules.safeScale(access.`geileraddons$scale`())
         val width = access.`geileraddons$width`()
         val screenWidth = mc.window.guiScaledWidth
         if (mouseX < 0.0 || mouseX > minOf(screenWidth.toDouble(), width + 8.0 * scale)) return false
@@ -48,7 +49,6 @@ object ChatNativeCopy {
         val lineIndex = ChatNativeCopyRules.lineIndexFromBottom(lines.size, scroll, rowFromBottom)
         if (lineIndex < 0) return false
         val message = lines[lineIndex].parent()
-        if (!chat.isChatFocused() && mc.gui.hud.getGuiTicks() - message.addedTime() >= 200) return false
 
         mc.keyboardHandler.setClipboard(message.content().getString())
         val channelId = if (ChatChannelsModule.INSTANCE.isEnabled()) {
@@ -62,7 +62,4 @@ object ChatNativeCopy {
         module.logMessageCopied(channelId)
         return true
     }
-
-    private fun safeScale(scale: Double): Double =
-        if (scale.isFinite() && scale > 0.0) scale else 1.0
 }

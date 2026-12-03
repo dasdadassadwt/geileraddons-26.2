@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Future;
+import geiler.addons.client.utility.ClientJsonFile;
 
 /** Focused checks for failure reporting across serialized client JSON writes. */
 public final class ClientJsonFileFlushChecks {
@@ -63,6 +64,8 @@ public final class ClientJsonFileFlushChecks {
 			check(!ClientJsonFile.flushAndReport(), "flush reports a rejected write batch");
 			check(!ClientJsonFile.writeBatchAsync(List.of()).get(), "an empty write batch is rejected");
 			check(!ClientJsonFile.flushAndReport(), "flush reports an empty write batch");
+
+			checkCorruptLoadGuard(root);
 		} catch (Exception error) {
 			throw new AssertionError("ClientJsonFile flush check failed", error);
 		} finally {
@@ -101,6 +104,40 @@ public final class ClientJsonFileFlushChecks {
 		Files.write(oversized, new byte[ClientJsonFile.MAX_FILE_BYTES + 1]);
 		check("file size is outside the allowed range".equals(ClientJsonFile.readResult(oversized, Object.class).error()),
 			"files over the configured byte limit are rejected");
+	}
+
+	private static void checkCorruptLoadGuard(Path root) throws Exception {
+		Path corrupt = root.resolve("corrupt-store.json");
+		String brokenJson = "{\"broken\": ";
+		Files.writeString(corrupt, brokenJson);
+		ClientJsonFile.ReadResult<?> failed = ClientJsonFile.readResult(corrupt, Map.class);
+		check(failed.exists() && !failed.valid(), "corrupt JSON reports a read failure");
+		check(ClientJsonFile.isLoadFailed(corrupt), "corrupt JSON latches loadFailed for that path");
+		boolean hasBackup;
+		try (var stream = Files.list(root)) {
+			hasBackup = stream.anyMatch(p -> p.getFileName().toString().startsWith("corrupt-store.json.corrupt-")
+				&& p.getFileName().toString().endsWith(".bak"));
+		}
+		check(hasBackup, "corrupt JSON read creates a .corrupt-<ts>.bak sibling backup");
+		check(!ClientJsonFile.writeAsync(corrupt, "{\"wiped\":true}").get(),
+			"writeAsync refuses to overwrite a path whose previous read failed");
+		check(brokenJson.equals(Files.readString(corrupt)),
+			"refused overwrite leaves the original corrupt file intact");
+		check(ClientJsonFile.flushAndReport(),
+			"a guarded refusal does not poison unrelated flushes");
+
+		ClientJsonFile.clearLoadFailed(corrupt);
+		check(!ClientJsonFile.isLoadFailed(corrupt), "clearLoadFailed lifts the overwrite guard");
+		check(ClientJsonFile.writeAsync(corrupt, "{\"recovered\":true}").get(),
+			"writeAsync succeeds after the guard is cleared");
+		check("{\"recovered\":true}".equals(Files.readString(corrupt)), "recovered write reaches disk");
+		check(ClientJsonFile.flushAndReport(), "flush succeeds after recovered write");
+
+		Path zeroByteChat = root.resolve("zero-chat.json");
+		Files.createFile(zeroByteChat);
+		var sanitizedZero = geiler.addons.client.chat.ChatChannelsLocalStore.readSanitized(zeroByteChat);
+		check(sanitizedZero.persistenceAllowed(),
+			"a zero-byte chat-channels-local.json is treated as absent rather than read-only forever");
 	}
 
 	private static void deleteTree(Path root) throws IOException {

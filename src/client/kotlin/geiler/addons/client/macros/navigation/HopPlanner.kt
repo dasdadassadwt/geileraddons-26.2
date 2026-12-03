@@ -178,27 +178,10 @@ object HopPlanner {
         level: ClientLevel, player: LocalPlayer, terrain: Terrain, region: Region, path: Path, progress: Double, feet: Vec3,
         range: Double, maxFall: Double, base: Vec3,
     ): Plan? {
-        val straight = SmoothRotation.lookAt(Vec3.ZERO, base)
-        var best: Plan? = null
-        var bestScore = Double.NEGATIVE_INFINITY
-        for (up in FREE_UP_DEGREES) {
-            for (yawOffset in FREE_YAW_DEGREES) {
-                val pitch = Mth.clamp(straight.pitch - up, -89.0, 89.0).toFloat()
-                val direction = Vec3.directionFromRotation(pitch, (straight.yaw + yawOffset).toFloat())
-                val landing = landingOf(level, player, terrain, region, feet, direction, range, maxFall) ?: continue
-                val where = path.project(landing, progress, range + 2.0)
-                val gain = where.distance - progress
-                if (where.deviation > FREE_MAX_DEVIATION || gain < range * FREE_MIN_GAIN_SHARE) continue
-                val floor = groundFloorY(terrain, landing, maxFall)
-                if (floor.isNaN() || abs(floor - path.pointAt(where.distance).y) > FREE_MAX_HEIGHT_OFF) continue
-                val score = gain - 2.0 * where.deviation - 0.02 * (abs(up) + abs(yawOffset))
-                if (score > bestScore) {
-                    bestScore = score
-                    best = Plan(direction, landing, where.distance)
-                }
-            }
-        }
-        return best
+        return planFan(
+            level, player, terrain, region, path, progress, feet, range, maxFall, base,
+            FREE_UP_DEGREES, FREE_YAW_DEGREES, range * FREE_MIN_GAIN_SHARE, false,
+        )
     }
 
     /**
@@ -240,23 +223,34 @@ object HopPlanner {
         val base = path.pointAt(chord ?: path.length()).subtract(feet)
         if (base.lengthSqr() < 1.0E-6) return null
 
+        return planFan(
+            level, player, terrain, region, path, progress, feet, range, maxFall, base,
+            EXIT_UP_DEGREES, EXIT_YAW_DEGREES, EXIT_MIN_GAIN, true,
+        )
+    }
+
+    /**
+     * The best landing of a fan of looks around the way to [base]: each look that is clear and lands on ground ([dryOnly]: not
+     * in water) near the route and at least [minGain] further along it scores what it gains, less its deviation and
+     * how far the look turned from the straight line.
+     */
+    private fun planFan(
+        level: ClientLevel, player: LocalPlayer, terrain: Terrain, region: Region, path: Path, progress: Double, feet: Vec3,
+        range: Double, maxFall: Double, base: Vec3, ups: DoubleArray, yaws: DoubleArray, minGain: Double, dryOnly: Boolean,
+    ): Plan? {
         val straight = SmoothRotation.lookAt(Vec3.ZERO, base)
         var best: Plan? = null
         var bestScore = Double.NEGATIVE_INFINITY
-        for (up in EXIT_UP_DEGREES) {
-            for (yawOffset in EXIT_YAW_DEGREES) {
+        for (up in ups) {
+            for (yawOffset in yaws) {
                 val pitch = Mth.clamp(straight.pitch - up, -89.0, 89.0).toFloat()
                 val direction = Vec3.directionFromRotation(pitch, (straight.yaw + yawOffset).toFloat())
                 val landing = landingOf(level, player, terrain, region, feet, direction, range, maxFall) ?: continue
-                val floor = groundFloorY(terrain, landing, maxFall, true)
-                if (floor.isNaN()) continue
                 val where = path.project(landing, progress, range + 2.0)
                 val gain = where.distance - progress
-                if (where.deviation > FREE_MAX_DEVIATION || gain < EXIT_MIN_GAIN ||
-                    abs(floor - path.pointAt(where.distance).y) > FREE_MAX_HEIGHT_OFF
-                ) {
-                    continue
-                }
+                if (where.deviation > FREE_MAX_DEVIATION || gain < minGain) continue
+                val floor = groundFloorY(terrain, landing, maxFall, dryOnly)
+                if (floor.isNaN() || abs(floor - path.pointAt(where.distance).y) > FREE_MAX_HEIGHT_OFF) continue
                 val score = gain - 2.0 * where.deviation - 0.02 * (abs(up) + abs(yawOffset))
                 if (score > bestScore) {
                     bestScore = score
@@ -441,6 +435,11 @@ object HopPlanner {
     private const val TOWARD_PITCH_UP = -72.0f
     private const val TOWARD_PITCH_DOWN = 48.0f
 
+    /** The sweep angles of [planToward], built once with the same float stepping as the loops they replace. */
+    private val TOWARD_YAWS: FloatArray = generateSequence(0.0f) { it + TOWARD_YAW_STEP }.takeWhile { it < 360.0f }.toList().toFloatArray()
+    private val TOWARD_PITCHES: FloatArray =
+        generateSequence(TOWARD_PITCH_UP) { it + TOWARD_PITCH_STEP }.takeWhile { it <= TOWARD_PITCH_DOWN }.toList().toFloatArray()
+
     /** How much nearer to the goal a landing has to be to be worth it, unless it gets the player out of water. */
     private const val TOWARD_MIN_GAIN = 2.0
 
@@ -467,20 +466,8 @@ object HopPlanner {
         var best: EtherPlan? = null
         var bestScore = Double.POSITIVE_INFINITY
         val reach = range - ETHER_RANGE_MARGIN
-        val yaws = ArrayList<Float>()
-        var yawValue = 0.0f
-        while (yawValue < 360.0f) {
-            yaws.add(yawValue)
-            yawValue += TOWARD_YAW_STEP
-        }
-        val pitches = ArrayList<Float>()
-        var pitchValue = TOWARD_PITCH_UP
-        while (pitchValue <= TOWARD_PITCH_DOWN) {
-            pitches.add(pitchValue)
-            pitchValue += TOWARD_PITCH_STEP
-        }
-        for (yaw in yaws) {
-            for (pitch in pitches) {
+        for (yaw in TOWARD_YAWS) {
+            for (pitch in TOWARD_PITCHES) {
                 val direction = Vec3.directionFromRotation(pitch, yaw)
                 val hit = level.clip(ClipContext(origin, origin.add(direction.scale(reach)), ClipContext.Block.OUTLINE, ClipContext.Fluid.NONE, player))
                 if (hit.type != HitResult.Type.BLOCK) continue

@@ -98,14 +98,19 @@ object NeuRecipes {
     ) {
         private val cache = HashMap<String, Double>().also { it[COINS] = 1.0; it[""] = 0.0 }
 
-        /** Cost of one [id] when crafted, or -1 when it has no usable recipe. */
-        fun itemCost(id: String): Double = itemCost(id, 0)
+        /** Crafted cost answers for top-level asks: at depth 0 the whole depth budget was used, so they are final. */
+        private val crafted = HashMap<String, Double>()
+
+        /** Cost of one [id] when crafted, or -1 when it has no usable recipe (or an ingredient has no price). */
+        fun itemCost(id: String): Double = crafted.getOrPut(id) { itemCost(id, 0) }
 
         private fun itemCost(id: String, depth: Int): Double {
             val recipe = recipes[id] ?: return -1.0
-            return recipeCost(recipe, depth + 1) / recipe.output
+            val total = recipeCost(recipe, depth)
+            return if (total < 0) -1.0 else total / recipe.output
         }
 
+        /** One level of [depth] per crafting hop (M-54); -1 when the chain is too deep, loops, or cannot be priced. */
         private fun recipeCost(recipe: Recipe, depth: Int): Double {
             if (depth >= MAX_DEPTH) return -1.0
             var total = 0.0
@@ -124,17 +129,20 @@ object NeuRecipes {
                     lowestBin[key]?.let { cost = it }
                 }
                 if (cost > 0) cache[input] = cost
-                val crafted = itemCost(input, depth + 1)
-                if (crafted > 0) {
-                    cost = if (cost > 0) minOf(cost, crafted) else crafted
+                val craftCost = itemCost(input, depth + 1)
+                if (craftCost > 0) {
+                    cost = if (cost > 0) minOf(cost, craftCost) else craftCost
                     cache[input] = cost
                 }
+                // An unpriced ingredient used to count as free and under-price the craft.
+                if (cost <= 0) return -1.0
                 total += cost * amount
             }
             return total
         }
 
         fun clear() {
+            crafted.clear()
             cache.clear()
             cache[COINS] = 1.0
             cache[""] = 0.0

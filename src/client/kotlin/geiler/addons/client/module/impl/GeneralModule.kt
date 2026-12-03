@@ -13,7 +13,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ConfirmLinkScreen
 
 /** Mod-wide switches that belong to no single overlay. */
-class GeneralModule private constructor(settings: Settings) : Module(
+class GeneralModule private constructor(private val settings: Settings) : Module(
     "General",
     "Mod-wide settings for macros, island detection, updates, and the utility timer.",
     Category.MISCELLANEOUS,
@@ -31,30 +31,17 @@ class GeneralModule private constructor(settings: Settings) : Module(
     settings.timerCompletionText,
     settings.timerTitleDurationTicks,
     settings.customWindowIcon,
+    settings.friendsAutofill,
+    settings.clearFriends,
     settings.openDiscord,
 ) {
     /** Chat feedback for /ga ep and /ga sb; the withdrawal itself is unaffected. */
-    fun supplyMessagesEnabled(): Boolean = supplyMessagesSetting.value()
+    fun supplyMessagesEnabled(): Boolean = settings.supplyMessages.value()
 
     companion object {
         @JvmField
         val INSTANCE = GeneralModule(Settings())
     }
-
-    private val chatTriggersInTextScreensSetting = settings.chatTriggersInTextScreens
-    private val checkForUpdatesSetting = settings.checkForUpdates
-    private val autoUpdateSetting = settings.autoUpdate
-    private val islandDetectionApiSetting = settings.islandDetectionApi
-    private val availabilityNoticesSetting = settings.availabilityNotices
-    private val supplyMessagesSetting = settings.supplyMessages
-    private val showTimerHudSetting = settings.showTimerHud
-    private val timerCompletionAlertSetting = settings.timerCompletionAlert
-    private val timerCompletionChatSetting = settings.timerCompletionChat
-    private val timerCompletionTitleSetting = settings.timerCompletionTitle
-    private val timerCompletionSoundSetting = settings.timerCompletionSound
-    private val timerCompletionTextSetting = settings.timerCompletionText
-    private val timerTitleDurationTicksSetting = settings.timerTitleDurationTicks
-    private val customWindowIconSetting = settings.customWindowIcon
 
     init {
         group(
@@ -73,6 +60,7 @@ class GeneralModule private constructor(settings: Settings) : Module(
                 settings.timerTitleDurationTicks,
             ),
             SettingGroup("Window", settings.customWindowIcon),
+            SettingGroup("Friends", settings.friendsAutofill, settings.clearFriends),
             SettingGroup("Community", settings.openDiscord),
         )
     }
@@ -108,6 +96,14 @@ class GeneralModule private constructor(settings: Settings) : Module(
         val timerCompletionText =
             TextSetting("Completion Text", TimerCompletionPresentation.DEFAULT_MESSAGE, 128)
         val customWindowIcon = BooleanSetting("Custom Window Icon", false)
+
+        /** On by default: it only reads `/fl` and friend chat and adds Tab suggestions; nothing is sent. */
+        val friendsAutofill = BooleanSetting("Friends Autofill", true)
+        val clearFriends = ModuleAction(
+            "Clear Friends",
+            "Forget every remembered friend name.",
+            Runnable { geiler.addons.client.friends.FriendsAutofill.clear() },
+        )
         val openDiscord = ModuleAction(
             "Open Discord",
             "Open the official GeilerAddons Discord server.",
@@ -122,32 +118,35 @@ class GeneralModule private constructor(settings: Settings) : Module(
         )
     }
 
-    fun islandDetectionApi(): BooleanSetting = islandDetectionApiSetting
+    fun islandDetectionApi(): BooleanSetting = settings.islandDetectionApi
 
-    fun chatTriggersInTextScreens(): BooleanSetting = chatTriggersInTextScreensSetting
+    fun chatTriggersInTextScreens(): BooleanSetting = settings.chatTriggersInTextScreens
 
-    fun checkForUpdates(): BooleanSetting = checkForUpdatesSetting
+    fun checkForUpdates(): BooleanSetting = settings.checkForUpdates
 
-    fun autoUpdate(): BooleanSetting = autoUpdateSetting
+    fun autoUpdate(): BooleanSetting = settings.autoUpdate
 
-    fun availabilityNotices(): BooleanSetting = availabilityNoticesSetting
+    fun availabilityNotices(): BooleanSetting = settings.availabilityNotices
 
-    fun showTimerHud(): BooleanSetting = showTimerHudSetting
+    fun showTimerHud(): BooleanSetting = settings.showTimerHud
 
-    fun timerCompletionAlert(): BooleanSetting = timerCompletionAlertSetting
+    fun timerCompletionAlert(): BooleanSetting = settings.timerCompletionAlert
 
-    fun timerCompletionChat(): BooleanSetting = timerCompletionChatSetting
+    fun timerCompletionChat(): BooleanSetting = settings.timerCompletionChat
 
-    fun timerCompletionTitle(): BooleanSetting = timerCompletionTitleSetting
+    fun timerCompletionTitle(): BooleanSetting = settings.timerCompletionTitle
 
-    fun timerCompletionSound(): BooleanSetting = timerCompletionSoundSetting
+    fun timerCompletionSound(): BooleanSetting = settings.timerCompletionSound
 
-    fun timerCompletionText(): TextSetting = timerCompletionTextSetting
+    fun timerCompletionText(): TextSetting = settings.timerCompletionText
 
-    fun timerTitleDurationTicks(): NumberSetting = timerTitleDurationTicksSetting
+    fun timerTitleDurationTicks(): NumberSetting = settings.timerTitleDurationTicks
 
     /** Swaps the game window and taskbar icon for the GeilerAddons logo. */
-    fun customWindowIcon(): BooleanSetting = customWindowIconSetting
+    fun customWindowIcon(): BooleanSetting = settings.customWindowIcon
+
+    /** Tab-completes remembered friend names in player commands; see `friends/FriendsAutofill`. */
+    fun friendsAutofill(): BooleanSetting = settings.friendsAutofill
 
     override fun showsToggleControl(): Boolean = false
 

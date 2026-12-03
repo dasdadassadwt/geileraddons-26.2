@@ -22,7 +22,7 @@ class AutoClickerModule private constructor() : Module(
     false,
     holdKey, action, customKey, minCps, maxCps,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 4, 200L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 4, 200L, 300)
     private val schedule = ClickTimingRules.Schedule()
     private val rnd = Random()
     private var clicks = 0L

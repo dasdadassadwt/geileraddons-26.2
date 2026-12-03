@@ -1,11 +1,12 @@
 package geiler.addons.client.module.impl
 
-import com.mojang.authlib.properties.Property
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.DungeonRoomTracker
 import geiler.addons.client.entity.ClientEntitySnapshot
 import geiler.addons.client.entity.Nameplates
-import geiler.addons.client.macro.MacroItemCountRules
+import geiler.addons.client.pricing.SkyblockItemIds
+import geiler.addons.client.utility.JavaStringSemantics
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.render.WorldToScreen
 import geiler.addons.client.tree.ChatText
 import net.minecraft.client.Camera
@@ -22,10 +23,7 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
-import net.minecraft.world.item.Items
-import net.minecraft.world.item.component.CustomData
 import net.minecraft.world.item.component.DyedItemColor
-import net.minecraft.world.item.component.ResolvableProfile
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
@@ -110,7 +108,7 @@ internal object DungeonMobEspSupport {
             val name = plainName(nameSource)
             val displayMatch = nameFilter.test(name)
             val confirmedMinibossLabel = if (collectConfirmedMinibossNameplates) recognizedMinibossLabel(name) else null
-            if (captureNameSamples && nameSamples.size < 8 && !javaStringIsBlank(name)
+            if (captureNameSamples && nameSamples.size < 8 && !JavaStringSemantics.isBlank(name)
                 && (nameSource is ArmorStand || nameSource.hasCustomName())
             ) {
                 val sample = "${nameSource.javaClass.simpleName}#${nameSource.getId()}=\"$name\""
@@ -287,15 +285,8 @@ internal object DungeonMobEspSupport {
     @JvmStatic
     fun isFelHeadTexture(texture: String?): Boolean = FEL_HEAD_TEXTURE == texture
 
-    private fun headTexture(stack: ItemStack?): String {
-        if (stack == null || !stack.`is`(Items.PLAYER_HEAD)) return ""
-        val profile: ResolvableProfile = stack.get(DataComponents.PROFILE) ?: return ""
-        return profile.partialProfile().properties().get("textures").asSequence()
-            .filterNotNull()
-            .map { it.value() }
-            .filterNotNull()
-            .firstOrNull() ?: ""
-    }
+    private fun headTexture(stack: ItemStack?): String =
+        geiler.addons.client.utility.SkullTextures.headTexture(stack)
 
     /** Resolves the Fels nameplate to a nearby living body without guessing beyond the normal nameplate radius. */
     @JvmStatic
@@ -345,15 +336,6 @@ internal object DungeonMobEspSupport {
         footprint ?: currentConfirmedRoomFootprint()
 
     @JvmStatic
-    fun confirmedRoomFootprint(
-        calibratedMapGeometry: Boolean,
-        cells: List<DungeonRoomTracker.CellKey?>?,
-    ): DungeonRoomTracker.MapRoomFootprint? {
-        if (!calibratedMapGeometry || cells.isNullOrEmpty()) return null
-        return DungeonRoomTracker.MapRoomFootprint(null, cells)
-    }
-
-    @JvmStatic
     fun currentConfirmedRoomFootprint(): DungeonRoomTracker.MapRoomFootprint? =
         if (DungeonContextTracker.inDungeon()) DungeonRoomTracker.currentFootprint() else null
 
@@ -367,33 +349,8 @@ internal object DungeonMobEspSupport {
 
     @JvmStatic fun shouldRetainRoomFootprint(sameLevel: Boolean, playerInside: Boolean): Boolean = sameLevel && playerInside
 
-    @JvmStatic
-    fun isEligibleMinibossName(name: String?, onlyStarred: Boolean): Boolean =
-        isNamedMiniboss(name) && (isShadowAssassin(name) || !onlyStarred || isStarred(name))
-
     @JvmStatic fun shouldClassifyFelsForStarFilter(starredEnabled: Boolean, felsEnabled: Boolean): Boolean =
         starredEnabled || felsEnabled
-
-    @JvmStatic fun isStarredGroupTarget(felBody: Boolean, shadowAssassinBody: Boolean): Boolean =
-        !felBody && !shadowAssassinBody
-
-    @JvmStatic
-    fun nearAnyStarredPosition(
-        x: Double, y: Double, z: Double, positions: List<WorldPosition?>?, radius: Double,
-    ): Boolean {
-        if (positions.isNullOrEmpty() || !x.isFinite() || !y.isFinite() || !z.isFinite()
-            || !radius.isFinite() || radius < 0
-        ) return false
-        val radiusSquared = radius * radius
-        for (position in positions) {
-            if (position == null || !position.x.isFinite() || !position.y.isFinite() || !position.z.isFinite()) continue
-            val dx = position.x - x
-            val dy = position.y - y
-            val dz = position.z - z
-            if (dx * dx + dy * dy + dz * dz <= radiusSquared) return true
-        }
-        return false
-    }
 
     @JvmStatic
     fun isShadowAssassinProfile(player: Player?): Boolean =
@@ -416,8 +373,8 @@ internal object DungeonMobEspSupport {
 
     private fun skyBlockItemId(stack: ItemStack?): String {
         if (stack == null || stack.isEmpty) return ""
-        val customData: CustomData? = stack.get(DataComponents.CUSTOM_DATA)
-        return customData?.let { MacroItemCountRules.skyBlockIdFromCustomData(it.copyTag().toString()) } ?: ""
+        // One reader for the id, from the cached tag: no per-player deep copy and no NBT stringify (S25-13).
+        return SkyblockItems.readTag(stack)?.let { SkyblockItemIds.id(it) } ?: ""
     }
 
     private fun dyedRgb(stack: ItemStack?): Int {
@@ -473,27 +430,6 @@ internal object DungeonMobEspSupport {
         return "associated"
     }
 
-    /** Devonian correlates the exact named armor-stand label with the living entity at ID - 1. */
-    @JvmStatic
-    fun isNamedShadowAssassinArmorStandAssociation(
-        name: String?, armorStandId: Int, bodyId: Int, bodyLiving: Boolean, bodyArmorStand: Boolean,
-        distanceSquared: Double,
-    ): Boolean = shadowAssassinAssociationReason(
-        name, armorStandId, bodyId, bodyLiving, bodyArmorStand, distanceSquared,
-    ) == "associated"
-
-    @JvmStatic
-    fun <T> addShadowAssassinCandidateOnce(
-        minibosses: MutableList<T>?, shadowAssassins: MutableList<T>?, seenByIdentity: MutableSet<T>?, candidate: T?,
-    ): Boolean {
-        if (minibosses == null || shadowAssassins == null || seenByIdentity == null || candidate == null
-            || !seenByIdentity.add(candidate)
-        ) return false
-        minibosses.add(candidate)
-        shadowAssassins.add(candidate)
-        return true
-    }
-
     @JvmRecord data class WorldPosition(val x: Double, val y: Double, val z: Double)
     @JvmRecord data class FelCandidate(val entity: LivingEntity, val starred: Boolean)
     @JvmRecord data class MinibossNameplateMatch(val body: LivingEntity, val label: String)
@@ -521,7 +457,7 @@ internal object DungeonMobEspSupport {
             )
         }
 
-        fun summary(): String = if (!javaStringIsBlank(reason!!)) reason else "entities=$nearbyEntities, names=$namedCandidates" +
+        fun summary(): String = if (!JavaStringSemantics.isBlank(reason)) reason!! else "entities=$nearbyEntities, names=$namedCandidates" +
             ", bodies=$resolvedBodies, unresolved=$unresolvedBodies, range=$rangeRejected" +
             ", room=$roomRejected, rendered=${matches.size}, named entities=$nameSamples"
     }
@@ -554,29 +490,20 @@ internal object DungeonMobEspSupport {
             ", exactProfiles=$exactProfiles, profileAccepted=$exactProfileAccepted" +
             ", profileRangeRejected=$exactProfileRangeRejections, profileRoomRejected=$exactProfileRoomRejections" +
             ", profileDeadRejected=$exactProfileDeadRejections (last=$lastProfileRejection)" +
-            (if (javaStringIsBlank(earlyExitReason)) "" else ", scanExit=$earlyExitReason")
+            (if (JavaStringSemantics.isBlank(earlyExitReason)) "" else ", scanExit=$earlyExitReason")
     }
 
     @JvmStatic
     fun plainName(entity: Entity?): String {
         if (entity == null) return ""
         val custom = entity.getCustomName()
-        return javaStringTrim(ChatText.plain((custom ?: entity.getName()).getString()))
+        return JavaStringSemantics.trim(ChatText.plain((custom ?: entity.getName()).getString()))
     }
-
-    /** Preserve java.lang.String.trim semantics while Kotlin ports share the same source names. */
-    @JvmStatic
-    fun javaStringTrim(value: String): String = value.trim { it <= '\u0020' }
-
-    /** Preserve java.lang.String.isBlank semantics, including Character.isWhitespace's NBSP rule. */
-    @JvmStatic
-    fun javaStringIsBlank(value: String?): Boolean =
-        value == null || value.all { Character.isWhitespace(it) }
 
     @JvmStatic
     fun isStarred(name: String?): Boolean {
-        if (javaStringIsBlank(name)) return false
-        val plain = javaStringTrim(ChatText.plain(name!!))
+        if (JavaStringSemantics.isBlank(name)) return false
+        val plain = JavaStringSemantics.trim(ChatText.plain(name!!))
         // Require at least one visible character before the star, matching the packet nameplate rule.
         return plain.indexOf('✯') >= 1
     }
@@ -629,8 +556,8 @@ internal object DungeonMobEspSupport {
 
     @JvmStatic
     fun normalizedMobName(value: String?): String {
-        var plain = javaStringTrim(ChatText.plain(value ?: "")).replace("✯", " ")
-        plain = javaStringTrim(plain)
+        var plain = JavaStringSemantics.trim(ChatText.plain(value ?: "")).replace("✯", " ")
+        plain = JavaStringSemantics.trim(plain)
         // Hypixel prefixes some dungeon attributes with private-use glyphs. Remove those glyphs
         // before the anchored attribute matcher, otherwise "Healthy Fels" becomes an unmatched name.
         plain = stripPrivateUseGlyphs(plain)
@@ -642,7 +569,7 @@ internal object DungeonMobEspSupport {
         // SkyHanni's dungeon grammar treats the final health value as one token, including current/max.
         plain = DUNGEON_HEALTH_SUFFIX.matcher(plain).replaceFirst("")
         plain = plain.replace("ᛤ", " ")
-        return javaStringTrim(plain.replace(NON_LETTERS, " "))
+        return JavaStringSemantics.trim(plain.replace(NON_LETTERS, " "))
             .lowercase(Locale.ROOT).replace(WHITESPACE_RUN, " ")
     }
 
@@ -654,7 +581,7 @@ internal object DungeonMobEspSupport {
             val codePoint = iterator.nextInt()
             if (Character.getType(codePoint) != Character.PRIVATE_USE.toInt()) result.appendCodePoint(codePoint)
         }
-        return javaStringTrim(result.toString())
+        return JavaStringSemantics.trim(result.toString())
     }
 
     enum class HudBoxSubmission {

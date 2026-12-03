@@ -2,7 +2,6 @@ package geiler.addons.client.dungeon.helpers
 
 import geiler.addons.client.dungeon.DungeonGridRules
 import geiler.addons.client.dungeon.helpers.DungeonCreeperBeamsCatalog.CatalogResult
-import geiler.addons.client.dungeon.helpers.DungeonCreeperBeamsCatalog.Pair as CatalogPair
 import geiler.addons.client.dungeon.helpers.DungeonCreeperBeamsCatalog.Point
 import geiler.addons.client.dungeon.helpers.DungeonCreeperBeamsRules.BlockKind
 import geiler.addons.client.dungeon.helpers.DungeonCreeperBeamsRules.Detection
@@ -84,7 +83,7 @@ object DungeonCreeperBeamsRulesLogic {
             val second = pair.second ?: return unknown(UnknownReason.INVALID_CATALOG)
             if (first == second || !uniqueStarts.add(first)) return unknown(UnknownReason.INVALID_CATALOG)
         }
-        return Detection(match.rotation, JavaList.copyOf(match.pairs), null)
+        return Detection.of(match.rotation, JavaList.copyOf(match.pairs), null)
     }
 
     /** Keeps a previously resolved room rotation stable as endpoints change from lantern to prismarine. */
@@ -116,7 +115,7 @@ object DungeonCreeperBeamsRulesLogic {
         if (pairs.size < DungeonCreeperBeamsRules.REQUIRED_MIN_PAIRS) {
             return unknown(UnknownReason.NO_CATALOG_MATCH)
         }
-        return Detection(resolvedRotation, JavaList.copyOf(pairs), null)
+        return Detection.of(resolvedRotation, JavaList.copyOf(pairs), null)
     }
 
     private fun validatedObservations(
@@ -255,7 +254,7 @@ object DungeonCreeperBeamsRulesLogic {
         return WorldPosition(roomBaseX + rotated.x, point.y, roomBaseZ + rotated.z)
     }
 
-    private fun unknown(reason: UnknownReason): Detection = Detection(-1, JavaList.of(), reason)
+    private fun unknown(reason: UnknownReason): Detection = Detection.of(-1, JavaList.of(), reason)
 
     private data class OrientationCandidate(val rotation: Int, val pairs: List<BeamPair>)
 }

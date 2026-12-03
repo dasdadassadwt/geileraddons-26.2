@@ -28,7 +28,7 @@ class VampireSlayerModule private constructor(private val s: Settings) : Module(
     false,
     *s.spec.settings.toTypedArray(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.SLAYER, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.SLAYER, 8, 100L, 300)
     private var iceSinceTick = Long.MIN_VALUE
     private var iceShown = false
     private var stakeShown = false
@@ -121,22 +121,28 @@ class VampireSlayerModule private constructor(private val s: Settings) : Module(
         springs = snapshot.springs.filter { it.distanceToSqr(player) <= limit }
         val newIchor = ichors.count { seenIchors.add(it.id) }
         val newSpring = springs.count { seenSprings.add(it.id) }
-        seenIchors.retainAll(ichors.map { it.id }.toSet())
-        seenSprings.retainAll(springs.map { it.id }.toSet())
+        seenIchors.removeIf { id -> ichors.none { it.id == id } }
+        seenSprings.removeIf { id -> springs.none { it.id == id } }
 
         // One title at a time; the most time-critical warning wins.
+        // Each alert pings once when it first appears, whatever else was already up (M-50).
+        var iceTitled = false
         when {
-            stake -> showTitle("Stake Now!", RED, refresh || !stakeShown)
-            newIchor > 0 && s.ichorWarning.value() -> showTitle("Blood Ichor!", DARK_RED, true)
-            newSpring > 0 && s.springWarning.value() -> showTitle("Killer Spring!", GOLD, true)
-            iceDue -> showTitle("Ice Now!", AQUA, refresh || !iceShown)
+            stake -> showTitle("Stake Now!", RED, refresh || !stakeShown, !stakeShown)
+            newIchor > 0 && s.ichorWarning.value() -> showTitle("Blood Ichor!", DARK_RED, true, true)
+            newSpring > 0 && s.springWarning.value() -> showTitle("Killer Spring!", GOLD, true, true)
+            iceDue -> {
+                showTitle("Ice Now!", AQUA, refresh || !iceShown, !iceShown)
+                iceTitled = true
+            }
         }
         if (stake && !stakeShown) diagnostics.event("STAKE_MARKER")
-        if (iceDue && !iceShown) diagnostics.event("TWINCLAWS_MARKER delayTicks=${now - iceSinceTick}")
+        if (iceTitled && !iceShown) diagnostics.event("TWINCLAWS_MARKER delayTicks=${now - iceSinceTick}")
         if (newIchor > 0) diagnostics.event("BLOOD_ICHOR new=$newIchor total=${ichors.size}")
         if (newSpring > 0) diagnostics.event("KILLER_SPRING new=$newSpring total=${springs.size}")
         stakeShown = stake
-        iceShown = iceDue
+        // Only once "Ice Now!" was really on screen: a stake or ichor title in front of it does not count.
+        iceShown = iceDue && (iceShown || iceTitled)
 
         val signature = "$ice/$stake/${ichors.size}/${springs.size}"
         diagnostics.statusOnChangeBy(20L, { signature }) {
@@ -145,11 +151,11 @@ class VampireSlayerModule private constructor(private val s: Settings) : Module(
         }
     }
 
-    private fun showTitle(text: String, color: Int, show: Boolean) {
+    private fun showTitle(text: String, color: Int, show: Boolean, ping: Boolean) {
         if (!show) return
         warnings++
         TitleAlertStack.submit("vampire_slayer", text, TITLE_TICKS, color)
-        if (s.sound.value() && (!stakeShown && !iceShown)) {
+        if (s.sound.value() && ping) {
             ModuleSounds.play("minecraft:block.note_block.pling", 1f, 1f)
         }
     }

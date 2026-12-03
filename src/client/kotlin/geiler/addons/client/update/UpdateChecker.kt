@@ -179,7 +179,7 @@ object UpdateChecker {
         }
     }
 
-    /** Numeric compare per dot-separated part, so 1.10.0 correctly beats 1.9.0. */
+    /** Numeric compare per dot-separated part, ordering final releases above pre-releases of the same version. */
     @JvmStatic
     fun isNewer(candidate: String, current: String): Boolean {
         val leftParts = parse(candidate)
@@ -189,13 +189,19 @@ object UpdateChecker {
             val right = rightParts.getOrElse(index) { 0 }
             if (left != right) return left > right
         }
-        return false
+        return !hasPreRelease(candidate) && hasPreRelease(current)
+    }
+
+    private fun hasPreRelease(version: String): Boolean {
+        val plus = version.indexOf('+')
+        val core = if (plus < 0) version else version.substring(0, plus)
+        return core.indexOf('-') >= 0
     }
 
     private fun parse(version: String): IntArray {
         // Everything from a pre-release or build suffix on is dropped: "1.4.0-rc1" compares as 1.4.0.
         val cut = version.indexOfAny(charArrayOf('-', '+')).let { if (it < 0) version.length else it }
-        val parts = Pattern.compile("\\.").split(version.substring(0, cut))
+        val parts = DOT.split(version.substring(0, cut))
         return IntArray(parts.size) { index ->
             try {
                 Integer.parseInt(parts[index].trim { it <= ' ' })
@@ -205,3 +211,5 @@ object UpdateChecker {
         }
     }
 }
+
+private val DOT: Pattern = Pattern.compile("\\.")

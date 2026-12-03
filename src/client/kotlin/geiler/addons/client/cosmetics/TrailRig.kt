@@ -5,7 +5,6 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
@@ -64,10 +63,6 @@ object TrailRig {
             return this
         }
 
-        fun noCamera(): Frame {
-            hasCamera = false
-            return this
-        }
     }
 
     /** Model-space pixels of the world point ([px], [py], [pz]) for the player described by [frame]. */
@@ -245,13 +240,13 @@ object TrailRig {
     private var bandKey = -1L
     private var bandColors = IntArray(TrailSprites.BANDS)
 
-    private fun bands(color: Int, color2: Int): IntArray = synchronized(this) {
+    private fun bands(color: Int, color2: Int): IntArray {
         val key = (color.toLong() shl 24) or (color2.toLong() and 0xFFFFFF)
         if (key != bandKey) {
             bandColors = TrailSprites.bandColors(color, color2)
             bandKey = key
         }
-        bandColors
+        return bandColors
     }
 
     private val points = FloatArray((TrailHistory.CAPACITY + 1) * 3)
@@ -372,5 +367,5 @@ object TrailRig {
         return 1f + c3 * x * x * x + c1 * x * x
     }
 
-    private fun fract(value: Float): Float = value - floor(value)
+    private fun fract(value: Float): Float = RigMath.fract(value)
 }

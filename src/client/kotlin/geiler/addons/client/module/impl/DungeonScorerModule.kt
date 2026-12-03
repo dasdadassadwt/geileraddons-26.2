@@ -24,9 +24,7 @@ class DungeonScorerModule private constructor() : Module(
     chat300,
     paulBonus,
 ), ModulePreview {
-    private var notice: String? = null
-    private var noticeUntilTick = 0L
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 16, 100L, 1024)
+    private val diagnostics = moduleDiagnostics(Category.F7, 16, 100L, 1024)
 
     init {
         group(*spec.groups.toTypedArray())
@@ -35,10 +33,9 @@ class DungeonScorerModule private constructor() : Module(
     /** Keep the former module key so existing profiles retain their enable state and settings. */
     override fun configName(): String = "Scorer"
 
+    @Suppress("UNUSED_PARAMETER")
     fun showAlert(text: String?, untilTick: Long) {
-        notice = text
-        noticeUntilTick = Math.max(0L, untilTick)
-        TitleAlertStack.submit("score.titles", text, durationTicks.intValue(), ALERT_COLOR)
+        TitleAlertStack.submit(TITLE_SOURCE, text, durationTicks.intValue(), ALERT_COLOR)
         diagnostics.event(
             "TITLE result=submitted,durationTicks=${durationTicks.intValue()},text=${bounded(text)}",
         )
@@ -59,9 +56,11 @@ class DungeonScorerModule private constructor() : Module(
     }
 
     override fun onDisable() {
+        clearAlert()
         diagnostics.disable()
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun tick(clientTick: Long) {
         if (isEnabled()) {
             diagnostics.advance()
@@ -72,11 +71,11 @@ class DungeonScorerModule private constructor() : Module(
                     ",paulBonus=${paulBonus.value()},suppressedEvents=$suppressed"
             }
         }
-        if (clientTick > noticeUntilTick) notice = null
     }
 
+    /** Drops this module's score title, leaving any other module's title alone. */
     fun clearAlert() {
-        notice = null
+        TitleAlertStack.clearSource(TITLE_SOURCE)
     }
 
     /** Bounded trace written on every score input change, so a log shows which input (tab, team, bonus) arrives late. */
@@ -123,6 +122,7 @@ class DungeonScorerModule private constructor() : Module(
 
     companion object {
         private const val ALERT_COLOR = -43691
+        private const val TITLE_SOURCE = "score.titles"
 
         /** Declared in `module-settings.json`; this module only binds behaviour to the setting ids. */
         private val spec = ModuleSettingsSpec.of("Score Titles")

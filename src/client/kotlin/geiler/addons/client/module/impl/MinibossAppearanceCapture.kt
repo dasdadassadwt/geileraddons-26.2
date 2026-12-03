@@ -1,12 +1,11 @@
 package geiler.addons.client.module.impl
 
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
 import com.mojang.authlib.GameProfile
-import com.mojang.authlib.properties.Property
+import geiler.addons.client.utility.JavaStringSemantics
 import java.io.IOException
 import java.io.StringReader
 import java.net.URI
@@ -51,7 +50,7 @@ class MinibossAppearanceCapture {
 
         @JvmStatic
         fun appearanceIdentityFromTexturePropertyValue(encodedValue: String?): AppearanceIdentity? {
-            if (encodedValue == null || DungeonMobEspSupport.javaStringIsBlank(encodedValue)
+            if (encodedValue == null || JavaStringSemantics.isBlank(encodedValue)
                 || encodedValue.length > MAX_PROFILE_PROPERTY_CHARS
             ) return null
             try {
@@ -71,7 +70,7 @@ class MinibossAppearanceCapture {
                         && "textures.minecraft.net".equals(uri.host, ignoreCase = true)
                         && uri.rawUserInfo == null && uri.port == -1
                         && uri.rawQuery == null && uri.rawFragment == null
-                        && path != null && path.matches(Regex("(?i)^/texture/[0-9a-f]{32,64}$")))
+                        && path != null && path.matches(TEXTURE_PATH))
                 ) return null
                 val canonicalIdentity = "textures.minecraft.net" + path!!.lowercase(Locale.ROOT)
                 val signature = "sha256:" + HexFormat.of().formatHex(
@@ -90,7 +89,7 @@ class MinibossAppearanceCapture {
             val modelElement = metadata?.get("model")
             if (modelElement == null || modelElement.isJsonNull) return "classic"
             if (!modelElement.isJsonPrimitive || !modelElement.asJsonPrimitive.isString) return "unknown"
-            return when (DungeonMobEspSupport.javaStringTrim(modelElement.asString).lowercase(Locale.ROOT)) {
+            return when (JavaStringSemantics.trim(modelElement.asString).lowercase(Locale.ROOT)) {
                 "slim" -> "slim"
                 "", "classic", "default" -> "classic"
                 else -> "unknown"
@@ -155,7 +154,7 @@ class MinibossAppearanceCapture {
         }
 
         private fun normalizeName(value: String?): String =
-            value?.let { DungeonMobEspSupport.javaStringTrim(it).lowercase(Locale.ROOT) } ?: ""
+            value?.let { JavaStringSemantics.trim(it).lowercase(Locale.ROOT) } ?: ""
 
         @JvmStatic
         fun shouldMarkAutomaticallyInspected(result: RecordResult?): Boolean =
@@ -185,7 +184,7 @@ class MinibossAppearanceCapture {
 
         private fun boundedText(value: String?, maxChars: Int): String {
             if (value == null) return ""
-            val trimmed = DungeonMobEspSupport.javaStringTrim(value)
+            val trimmed = JavaStringSemantics.trim(value)
             return if (trimmed.length <= maxChars) trimmed else trimmed.substring(0, maxChars)
         }
 
@@ -211,7 +210,7 @@ class MinibossAppearanceCapture {
         }
 
         private fun isValidSignature(value: String?): Boolean =
-            value != null && value.matches(Regex("^sha256:[0-9a-f]{64}$"))
+            value != null && value.matches(SHA256_SIGNATURE)
 
         private fun isValidSkinModel(value: String?): Boolean = value == "classic" || value == "slim" || value == "unknown"
     }
@@ -235,8 +234,8 @@ class MinibossAppearanceCapture {
         val profileId = profile.id()!!
         val cleanLabel = boundedText(label, MAX_FIELD_CHARS)
         val profileName = boundedText(profile.name(), MAX_FIELD_CHARS)
-        if (DungeonMobEspSupport.javaStringIsBlank(cleanLabel)
-            || DungeonMobEspSupport.javaStringIsBlank(profileName)
+        if (JavaStringSemantics.isBlank(cleanLabel)
+            || JavaStringSemantics.isBlank(profileName)
         ) return RecordResult.INVALID
         val key = recordKey(profileId, cleanLabel, skinSignature!!, skinModel!!)
         if (recordedKeys.contains(key)) return RecordResult.DUPLICATE
@@ -256,7 +255,7 @@ class MinibossAppearanceCapture {
             || !isValidSkinModel(skinModel)
         ) return false
         val cleanLabel = boundedText(label, MAX_FIELD_CHARS)
-        if (DungeonMobEspSupport.javaStringIsBlank(cleanLabel)) return false
+        if (JavaStringSemantics.isBlank(cleanLabel)) return false
         return recordedKeys.remove(recordKey(profile.id()!!, cleanLabel, skinSignature!!, skinModel!!))
     }
 
@@ -311,3 +310,6 @@ class MinibossAppearanceCapture {
 
     private class InvalidProfileJson : RuntimeException()
 }
+
+private val TEXTURE_PATH = Regex("(?i)^/texture/[0-9a-f]{32,64}$")
+private val SHA256_SIGNATURE = Regex("^sha256:[0-9a-f]{64}$")

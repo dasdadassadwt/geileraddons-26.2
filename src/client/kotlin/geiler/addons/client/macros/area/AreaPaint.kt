@@ -4,7 +4,7 @@ import geiler.addons.client.macros.MacroRuntime
 import geiler.addons.client.macros.pathing.Terrain
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.impl.ModuleDiagnostics
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
@@ -15,6 +15,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
 import kotlin.math.roundToInt
+import geiler.addons.client.utility.AtomicFiles
 
 /**
  * The painted areas on disk and in memory: one text file per area under `config/geileraddons/areas/`. An area is used by the Area
@@ -25,18 +26,16 @@ object PaintStore {
     private val areas = HashMap<String, PaintedArea>()
     private val dirty = HashSet<String>()
     private var lastEditMillis = 0L
-    private var scanned = false
     private var shown: String? = null
-    private var ticks = 0
     private var logging = false
 
-    private fun directory(): Path = FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("areas")
+    private fun directory(): Path = ModPaths.dir().resolve("areas")
 
     /** A name is letters, digits, dash and underscore, up to 32, lower case. Null when it is none of that. */
     @JvmStatic
     fun clean(name: String): String? {
         val lower = name.trim().lowercase(Locale.ROOT)
-        return if (Regex("[a-z0-9_-]{1,32}").matches(lower)) lower else null
+        return if (AREA_NAME.matches(lower)) lower else null
     }
 
     @JvmStatic
@@ -54,7 +53,6 @@ object PaintStore {
         } catch (exception: java.io.IOException) {
             event("list failed ${exception.javaClass.simpleName}")
         }
-        scanned = true
         return found.sorted()
     }
 
@@ -122,22 +120,26 @@ object PaintStore {
     @JvmStatic
     fun saveAll() {
         for (key in dirty.toList()) {
-            val area = areas[key] ?: continue
+            val area = areas[key]
+            if (area == null) {
+                dirty.remove(key)
+                continue
+            }
             try {
-                Files.createDirectories(directory())
-                Files.write(directory().resolve(key + EXTENSION), area.serialize().toByteArray(StandardCharsets.UTF_8))
+                AtomicFiles.writeBytes(directory().resolve(key + EXTENSION), area.serialize().toByteArray(StandardCharsets.UTF_8))
+                dirty.remove(key)
                 event("saved name=$key cells=${area.size()}")
             } catch (exception: java.io.IOException) {
+                // stays dirty; the tick retries one save delay later instead of every tick
+                lastEditMillis = System.currentTimeMillis()
                 event("save failed name=$key ${exception.javaClass.simpleName}")
             }
         }
-        dirty.clear()
     }
 
     /** Called every client tick: keeps the log's budget and writes edits a moment after the last one. */
     @JvmStatic
     fun tick() {
-        ticks++
         if (logging) {
             diagnostics.advance()
             diagnostics.status { suppressed ->
@@ -303,3 +305,5 @@ object PaintBrush {
     const val MAX_RADIUS = 16
     private const val REACH = 64.0
 }
+
+private val AREA_NAME = Regex("[a-z0-9_-]{1,32}")

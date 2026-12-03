@@ -1,6 +1,7 @@
 package geiler.addons.client.farming
 
 import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Locale
 import java.util.regex.Pattern
 
@@ -25,7 +26,7 @@ class SlayerScoreboardParser private constructor() {
 
         @JvmStatic
         fun parse(text: String?): State {
-            if (text == null || isJavaBlank(text)) return State.INCOMPLETE
+            if (text == null || JavaStringSemantics.isBlank(text)) return State.INCOMPLETE
             val normalized = ChatText.stripForMatch(text).lowercase(Locale.ROOT)
             if (normalized.contains("boss slain!")) return State.BOSS_SLAIN
             if (normalized.contains("slay the boss!")) return State.BOSS_ACTIVE
@@ -35,7 +36,7 @@ class SlayerScoreboardParser private constructor() {
             val lines = LINE_BREAK.split(text)
             var nonEmptyLines = 0
             for (line in lines) {
-                if (!isJavaBlank(ChatText.stripForMatch(line))) nonEmptyLines++
+                if (!JavaStringSemantics.isBlank(ChatText.stripForMatch(line))) nonEmptyLines++
             }
             if (nonEmptyLines < 2) return State.INCOMPLETE
 
@@ -75,10 +76,5 @@ class SlayerScoreboardParser private constructor() {
             return false
         }
 
-        /** Mirrors String.isBlank() from Java, which uses Character.isWhitespace. */
-        private fun isJavaBlank(text: String): Boolean {
-            for (character in text) if (!Character.isWhitespace(character)) return false
-            return true
-        }
     }
 }

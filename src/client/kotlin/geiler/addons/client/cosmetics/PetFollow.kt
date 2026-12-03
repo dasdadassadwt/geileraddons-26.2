@@ -76,12 +76,12 @@ class PetFollow(private val roam: Boolean = true) {
         var sx: Double, var sy: Double, var sz: Double,
         var svx: Double, var svy: Double, var svz: Double,
         var heading: Float, var headVel: Float, var lean: Float, var bank: Float, var phase: Float,
+        var lastSeenNanos: Long = System.nanoTime(),
     )
 
     private class Entry(var a: State?, var b: State?)
 
-    private val entries = HashMap<Int, Entry>()
-    private var lastPrune = 0f
+    private val entries = EntityStateStore<Entry>(PRUNE_NANOS)
     private val spotBuffer = FloatArray(3)
 
     /**
@@ -124,9 +124,16 @@ class PetFollow(private val roam: Boolean = true) {
         val look = Math.toRadians(lookYaw.toDouble()).toFloat()
 
         var st = pick(entry, x, y, z)
+        val nowNanos = System.nanoTime()
         if (st == null || seconds < st.seconds - 1f || hypot(st.wx - tx, st.wz - tz) > SNAP_BLOCKS * s || Math.abs(st.wy - ty) > SNAP_BLOCKS * s) {
-            st = State(seconds, x, y, z, tx, ty, tz, 0.0, 0.0, 0.0, tx, ty, tz, 0.0, 0.0, 0.0, look, 0f, 0f, 0f, 0f)
-            if (entry.a == null || (entry.b != null && entry.a!!.seconds <= entry.b!!.seconds)) entry.a = st else entry.b = st
+            st = State(seconds, x, y, z, tx, ty, tz, 0.0, 0.0, 0.0, tx, ty, tz, 0.0, 0.0, 0.0, look, 0f, 0f, 0f, 0f, nowNanos)
+            if (entry.a == null || (entry.b != null && entry.a!!.lastSeenNanos <= entry.b!!.lastSeenNanos)) entry.a = st else entry.b = st
+        } else {
+            st.lastSeenNanos = nowNanos
+        }
+        val other = if (st === entry.a) entry.b else entry.a
+        if (other != null && nowNanos - other.lastSeenNanos > PRUNE_NANOS) {
+            if (other === entry.a) entry.a = null else entry.b = null
         }
         val dt = (seconds - st.seconds).coerceIn(0f, MAX_STEP)
         st.lastX = x; st.lastY = y; st.lastZ = z
@@ -155,11 +162,10 @@ class PetFollow(private val roam: Boolean = true) {
         } else if (seconds < st.seconds - 1f) {
             st.seconds = seconds
         }
-        if (seconds - lastPrune > PRUNE_SECONDS || seconds < lastPrune) prune(seconds)
         return pose(st, x, y, z, c, sn, s, bodyRad.toFloat())
     }
 
-    fun size(): Int = entries.values.sumOf { (if (it.a != null) 1 else 0) + (if (it.b != null) 1 else 0) }
+    fun size(): Int = entries.values().sumOf { (if (it.a != null) 1 else 0) + (if (it.b != null) 1 else 0) }
 
     private fun pick(entry: Entry, x: Double, y: Double, z: Double): State? {
         val a = entry.a
@@ -241,15 +247,6 @@ class PetFollow(private val roam: Boolean = true) {
         )
     }
 
-    private fun prune(now: Float) {
-        lastPrune = now
-        entries.values.removeIf { e ->
-            if (e.a != null && (now - e.a!!.seconds > PRUNE_SECONDS || e.a!!.seconds - now > PRUNE_SECONDS)) e.a = null
-            if (e.b != null && (now - e.b!!.seconds > PRUNE_SECONDS || e.b!!.seconds - now > PRUNE_SECONDS)) e.b = null
-            e.a == null && e.b == null
-        }
-    }
-
     companion object {
         private const val STEP = 1.0 / 120.0
         private const val MAX_STEP = 0.25f
@@ -266,7 +263,7 @@ class PetFollow(private val roam: Boolean = true) {
         private const val PICK_BLOCKS = 8.0
         private const val LEASH_BLOCKS = 1.4
         private const val DRAG_BLOCKS = 0.5
-        private const val PRUNE_SECONDS = 30f
+        private const val PRUNE_NANOS = 30_000_000_000L
 
         /** How long the roaming pet stays at one spot, and how long its hop to the next one takes. */
         const val SPOT_SECONDS = 10f

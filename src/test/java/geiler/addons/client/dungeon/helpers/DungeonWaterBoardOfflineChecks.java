@@ -41,13 +41,13 @@ public final class DungeonWaterBoardOfflineChecks {
 			require(DungeonGridRules.toWorld(rotation, 14, 27).equals(expected[rotation]),
 				"canonical marker transforms through rotation " + rotation);
 		List<DungeonWaterBoardRules.Candidate> candidates = new ArrayList<>();
-		for (int rotation = 0; rotation < 4; rotation++) candidates.add(new DungeonWaterBoardRules.Candidate(
+		for (int rotation = 0; rotation < 4; rotation++) candidates.add(DungeonWaterBoardRules.Candidate.of(
 			rotation, rotation == 2 ? List.of(3) : List.of(), rotation == 2 ? "024" : "", true));
 		DungeonWaterBoardRules.Detection detected = DungeonWaterBoardRules.detect(candidates);
 		require(detected.known() && detected.rotation() == 2 && detected.patternId() == 3
 			&& detected.extendedSlots().equals("024"), "one unique fully loaded rotated signature is accepted");
 		DungeonWaterBoardRules.Detection activeOnly = DungeonWaterBoardRules.detect(List.of(
-			new DungeonWaterBoardRules.Candidate(2, List.of(3), "024", true)));
+			DungeonWaterBoardRules.Candidate.of(2, List.of(3), "024", true)));
 		require(activeOnly.known() && activeOnly.rotation() == 2 && activeOnly.patternId() == 3,
 			"the known active orientation resolves without reading unused alternatives or lever blocks");
 	}
@@ -58,8 +58,8 @@ public final class DungeonWaterBoardOfflineChecks {
 			== DungeonWaterBoardRules.UnknownReason.UNLOADED_PROBES,
 			"one unloaded rotation keeps the route unknown");
 		List<DungeonWaterBoardRules.Candidate> ambiguous = candidates(-1);
-		ambiguous.set(0, new DungeonWaterBoardRules.Candidate(0, List.of(0), "012", true));
-		ambiguous.set(3, new DungeonWaterBoardRules.Candidate(3, List.of(2), "013", true));
+		ambiguous.set(0, DungeonWaterBoardRules.Candidate.of(0, List.of(0), "012", true));
+		ambiguous.set(3, DungeonWaterBoardRules.Candidate.of(3, List.of(2), "013", true));
 		require(DungeonWaterBoardRules.detect(ambiguous).unknownReason()
 			== DungeonWaterBoardRules.UnknownReason.AMBIGUOUS_ROTATION,
 			"multiple matching orientations do not select a guessed route");
@@ -111,7 +111,7 @@ public final class DungeonWaterBoardOfflineChecks {
 
 	private static List<DungeonWaterBoardRules.Candidate> candidates(int unloadedRotation) {
 		List<DungeonWaterBoardRules.Candidate> result = new ArrayList<>();
-		for (int rotation = 0; rotation < 4; rotation++) result.add(new DungeonWaterBoardRules.Candidate(
+		for (int rotation = 0; rotation < 4; rotation++) result.add(DungeonWaterBoardRules.Candidate.of(
 			rotation, List.of(), "", rotation != unloadedRotation));
 		return result;
 	}

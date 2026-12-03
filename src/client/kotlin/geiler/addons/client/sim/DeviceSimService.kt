@@ -233,11 +233,23 @@ object DeviceSimService {
         current.ticks++
         if (current.kind == Kind.I4) bossTick(current)
         // Presses and arrows arriving this tick come before the device's own tick, as on the server.
-        val due = current.delayed.filter { it.due <= current.ticks }
-        current.delayed.removeAll(due.toSet())
-        for (event in due) {
-            if (session !== current) return
-            event.action()
+        if (current.delayed.isNotEmpty()) {
+            var due: MutableList<Delayed>? = null
+            val it = current.delayed.iterator()
+            while (it.hasNext()) {
+                val event = it.next()
+                if (event.due <= current.ticks) {
+                    if (due == null) due = ArrayList()
+                    due.add(event)
+                    it.remove()
+                }
+            }
+            if (due != null) {
+                for (event in due) {
+                    if (session !== current) return
+                    event.action()
+                }
+            }
         }
         if (session !== current) return
         if (current.target != null && current.cooldown.tick(current.ticks, DeviceSimulatorModule.INSTANCE.cooldownTicks())) {

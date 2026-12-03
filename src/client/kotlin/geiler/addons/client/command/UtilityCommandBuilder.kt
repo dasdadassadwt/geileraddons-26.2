@@ -9,7 +9,9 @@ import geiler.addons.client.module.impl.GeneralModule
 import geiler.addons.client.module.impl.LeverAimAssistModule
 import geiler.addons.client.module.impl.UtilityTimerModule
 import geiler.addons.client.utility.CarriedSupplyCounter
+import geiler.addons.client.utility.ChatNotice
 import geiler.addons.client.utility.CarriedSupplyPlanner
+import geiler.addons.client.utility.DurationText
 import geiler.addons.client.utility.TimerDurationParser
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
@@ -66,15 +68,15 @@ object UtilityCommandBuilder {
     private fun testLever(place: Boolean): Int {
         if (!place) {
             LeverAimAssistModule.INSTANCE.clearTestLevers()
-            supplyMessage("Test levers removed.")
+            message("Test levers removed.")
             return 1
         }
         val placed = LeverAimAssistModule.INSTANCE.placeTestLevers()
         when {
-            placed < 0 -> supplyMessage("Join a world first.")
+            placed < 0 -> message("Join a world first.")
             LeverAimAssistModule.INSTANCE.isEnabled() ->
-                supplyMessage("Placed $placed test levers ahead of you. /ga testlever clear removes them.")
-            else -> supplyMessage("Placed $placed test levers, but Lever Aim Assist is off. Enable it to try it.")
+                message("Placed $placed test levers ahead of you. /ga testlever clear removes them.")
+            else -> message("Placed $placed test levers, but Lever Aim Assist is off. Enable it to try it.")
         }
         return 1
     }
@@ -202,7 +204,7 @@ object UtilityCommandBuilder {
         }
         val parsedSeconds = seconds.asLong
         UtilityTimerModule.INSTANCE.setTimer(parsedSeconds)
-        message("Timer started: ${TimerDurationParser.formatSeconds(parsedSeconds)}.")
+        message("Timer started: ${DurationText.words(parsedSeconds)}.")
         return 1
     }
 
@@ -233,7 +235,7 @@ object UtilityCommandBuilder {
             return 0
         }
         message(
-            "Timer reset to ${TimerDurationParser.formatSeconds(
+            "Timer reset to ${DurationText.words(
                 UtilityTimerModule.INSTANCE.state().initialDurationSeconds(),
             )} (paused).",
         )
@@ -249,10 +251,5 @@ object UtilityCommandBuilder {
         if (GeneralModule.INSTANCE.supplyMessagesEnabled()) message(text)
     }
 
-    private fun message(text: String) {
-        val mc = Minecraft.getInstance()
-        if (mc.gui != null) {
-            mc.gui.hud.getChat().addClientSystemMessage(Component.literal("[GA] $text"))
-        }
-    }
+    private fun message(text: String) = ChatNotice.send(text)
 }

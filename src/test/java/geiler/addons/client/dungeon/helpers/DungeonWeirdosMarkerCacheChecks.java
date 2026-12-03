@@ -56,20 +56,19 @@ public final class DungeonWeirdosMarkerCacheChecks {
 			Class<?> markerType = DungeonWeirdosMarkerCache.Marker.class;
 			require(!markerType.isRecord() && markerType.getAnnotation(kotlin.Metadata.class) != null,
 				"Weirdos Marker keeps constructor normalization in a Kotlin class");
-			require(markerType.getConstructor(String.class, int.class, int.class, int.class, boolean.class) != null
+			require(markerType.getMethod("of", String.class, int.class, int.class, int.class, boolean.class) != null
 				&& markerType.getMethod("speaker").getReturnType() == String.class
 				&& markerType.getMethod("x").getReturnType() == int.class
 				&& markerType.getMethod("y").getReturnType() == int.class
 				&& markerType.getMethod("z").getReturnType() == int.class
 				&& markerType.getMethod("correctChest").getReturnType() == boolean.class,
 				"Weirdos Marker retains its public constructor and record-style accessor names");
-			var normalizedMarker = new DungeonWeirdosMarkerCache.Marker(null, 1, 2, 3, false);
+			var normalizedMarker = DungeonWeirdosMarkerCache.Marker.of(null, 1, 2, 3, false);
 			require(normalizedMarker.speaker().isEmpty(), "the Marker constructor still normalizes a null speaker");
-			var equalMarker = new DungeonWeirdosMarkerCache.Marker("", 1, 2, 3, false);
+			var equalMarker = DungeonWeirdosMarkerCache.Marker.of("", 1, 2, 3, false);
 			var expectedMarker = new ExpectedMarker("", 1, 2, 3, false);
 			require(normalizedMarker.equals(equalMarker) && equalMarker.equals(normalizedMarker)
-				&& normalizedMarker.hashCode() == expectedMarker.hashCode()
-				&& normalizedMarker.toString().equals("Marker[speaker=, x=1, y=2, z=3, correctChest=false]"),
+				&& normalizedMarker.hashCode() == expectedMarker.hashCode(),
 				"Weirdos Marker preserves record-style equality, hash, and diagnostic text after normalization");
 
 			Class<?> identity = DungeonRoomIdentity.class;

@@ -1,6 +1,7 @@
 package geiler.addons.client.module
 
 import kotlin.math.roundToInt
+import java.util.Locale
 
 class NumberSetting private constructor(
     private val settingName: String,
@@ -85,7 +86,7 @@ class NumberSetting private constructor(
     }
 
     /** Slider read-out text - whole-number settings avoid a decimal suffix. */
-    fun display(): String = if (integer) intValue().toString() else String.format("%.2f", currentValue)
+    fun display(): String = if (integer) intValue().toString() else String.format(Locale.ROOT, "%.2f", currentValue)
 
     private fun clamp(value: Float): Float = value.coerceIn(minimum, maximum).let {
         if (integer) it.roundToInt().toFloat() else it

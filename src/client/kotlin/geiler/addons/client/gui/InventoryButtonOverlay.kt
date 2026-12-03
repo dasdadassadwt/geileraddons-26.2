@@ -16,6 +16,7 @@ import geiler.addons.client.module.impl.InventoryButtonTextAction
 import geiler.addons.client.module.impl.InventoryButtonsModule
 import geiler.addons.client.module.impl.MacrosModule
 import geiler.addons.client.module.impl.VisualModule
+import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
@@ -34,9 +35,7 @@ import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import java.io.IOException
-import java.io.InputStream
 import java.nio.file.Files
-import java.nio.file.Path
 import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
 import java.util.ArrayList
@@ -489,10 +488,7 @@ object InventoryButtonOverlay {
         if (selectedPlacementId >= 0 && (event.key() == InputConstants.KEY_DELETE
                 || event.key() == InputConstants.KEY_BACKSPACE)
         ) {
-            InventoryButtonsModule.INSTANCE.remove(selectedPlacementId)
-            selectedPlacementId = -1
-            moveMode = false
-            status = "Button deleted."
+            deleteSelected()
             return true
         }
         return false
@@ -547,10 +543,7 @@ object InventoryButtonOverlay {
             6 -> {
                 if (selectedPlacementId < 0) status = "Select a button before deleting it."
                 else {
-                    InventoryButtonsModule.INSTANCE.remove(selectedPlacementId)
-                    selectedPlacementId = -1
-                    moveMode = false
-                    status = "Button deleted."
+                    deleteSelected()
                 }
             }
             7 -> reflow(placements, left, top, screenWidth, screenHeight, blocked)
@@ -570,6 +563,17 @@ object InventoryButtonOverlay {
                 Runnable { cancelPendingCell() },
             ),
         )
+    }
+
+    /** Deletes the selected button and drops every bit of its selection so no ghost follows the cursor. */
+    private fun deleteSelected() {
+        InventoryButtonsModule.INSTANCE.remove(selectedPlacementId)
+        selectedPlacementId = -1
+        moveMode = false
+        selectedTextAction = null
+        textActionMode = false
+        hoverTooltipValue = ""
+        status = "Button deleted."
     }
 
     private fun selectMacro(value: String) {
@@ -912,13 +916,13 @@ object InventoryButtonOverlay {
         )
         drawPanelRow(
             graphics, panel, 4,
-            "Hover tooltip: ${if (isJavaBlank(hoverTooltipValue)) "none" else "edit"}", mouseX, mouseY,
+            "Hover tooltip: ${if (JavaStringSemantics.isBlank(hoverTooltipValue)) "none" else "edit"}", mouseX, mouseY,
         )
         drawPanelRow(graphics, panel, 5, if (moveMode) "Click a cell to move…" else "Move selected button", mouseX, mouseY)
         drawPanelRow(graphics, panel, 6, "Delete selected button", mouseX, mouseY)
         drawPanelRow(graphics, panel, 7, "Reflow invalid ($invalid)", mouseX, mouseY)
         drawPanelRow(graphics, panel, 8, "Done editing", mouseX, mouseY)
-        if (!isJavaBlank(status)) {
+        if (!JavaStringSemantics.isBlank(status)) {
             graphics.text(
                 Minecraft.getInstance().font, trim(status, panel.width - 14),
                 panel.x + 7, panel.y + panel.height - 12, GuiTheme.TEXT_MUTED,
@@ -955,7 +959,7 @@ object InventoryButtonOverlay {
             val macro: MacroDefinition? = if (placement.macroId() < 0) null
             else MacrosModule.INSTANCE.macro(placement.macroId())
             val lines = ArrayList<String>()
-            if (!isJavaBlank(placement.hoverTooltip())) lines.add(placement.hoverTooltip())
+            if (!JavaStringSemantics.isBlank(placement.hoverTooltip())) lines.add(placement.hoverTooltip())
             lines.add(
                 if (placement.hasTextAction()) "Text action: ${placement.textAction()}"
                 else if (macro == null) "Unassigned button" else macro.name(),
@@ -1038,7 +1042,7 @@ object InventoryButtonOverlay {
             }
             InventoryButtonPlacement.Appearance.TEXT -> {
                 var label = placement.value()
-                if (isJavaBlank(label)) label = "?"
+                if (JavaStringSemantics.isBlank(label)) label = "?"
                 graphics.pose().pushMatrix()
                 graphics.pose().translate((x + 1).toFloat(), (y + 4).toFloat())
                 graphics.pose().scale(0.55f, 0.55f)
@@ -1180,7 +1184,7 @@ object InventoryButtonOverlay {
         editSurface: Boolean,
     ): Component {
         val lines = ArrayList<String>()
-        if (!isJavaBlank(placement.hoverTooltip())) lines.add(placement.hoverTooltip())
+        if (!JavaStringSemantics.isBlank(placement.hoverTooltip())) lines.add(placement.hoverTooltip())
         if (placement.hasTextAction()) {
             lines.add("Text action: ${placement.textAction()}")
             lines.add(if (placement.textAction()!!.startsWith("/")) "Sends a command" else "Sends a chat message")
@@ -1300,13 +1304,6 @@ object InventoryButtonOverlay {
     private fun screenHeight(): Int = Minecraft.getInstance().window.guiScaledHeight
 
     private fun trim(value: String?, maxWidth: Int): String = GuiTheme.fit(Minecraft.getInstance().font, value, maxWidth)
-
-    private fun isJavaBlank(value: String): Boolean {
-        for (character in value) {
-            if (!java.lang.Character.isWhitespace(character)) return false
-        }
-        return true
-    }
 
     private data class Panel(val x: Int, val y: Int, val width: Int, val height: Int, val rowHeight: Int) {
         fun bounds(): InventoryButtonLayout.Bounds = InventoryButtonLayout.Bounds(x, y, width, height)

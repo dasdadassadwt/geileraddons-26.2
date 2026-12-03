@@ -41,6 +41,10 @@ object KuudraState {
     var runStartNanos = 0L
         private set
 
+    /** The pre a teammate called missing this run ("No Equals!"), or null; drives Pearl Waypoints' pre spots. */
+    var missingPre: Int? = null
+        private set
+
     private var lastLevel: Any? = null
     private var ticks = 0
 
@@ -49,9 +53,20 @@ object KuudraState {
 
     fun onChat(plainMessage: String) {
         if (!inKuudra()) return
+        KuudraRules.missingPre(plainMessage)?.let {
+            missingPre = it
+            return
+        }
         val next = KuudraPhase.fromMessage(plainMessage) ?: return
         phase = next
-        if (next == KuudraPhase.SUPPLIES) runStartNanos = System.nanoTime()
+        if (next != KuudraPhase.BUILD) {
+            buildPercent = 0
+            builders = 0
+        }
+        if (next == KuudraPhase.SUPPLIES) {
+            runStartNanos = System.nanoTime()
+            missingPre = null
+        }
     }
 
     /** One client tick; refreshes the entity lists every 10 ticks while in Kuudra. */
@@ -63,7 +78,10 @@ object KuudraState {
             clear()
         }
         if (level == null || !inKuudra()) {
-            if (phase != KuudraPhase.NONE || boss != null || giants.isNotEmpty() || piles.isNotEmpty()) clear()
+            if (phase != KuudraPhase.NONE || tier != 0 || boss != null || giants.isNotEmpty() ||
+                piles.isNotEmpty() || receivedStands.isNotEmpty() || buildPercent != 0 || builders != 0 || runStartNanos != 0L ||
+                missingPre != null
+            ) clear()
             return
         }
         val player = client.player
@@ -75,6 +93,8 @@ object KuudraState {
         val foundGiants = ArrayList<Giant>()
         val foundPiles = ArrayList<Tag>()
         val foundStands = ArrayList<Tag>()
+        var foundBuildPercent = 0
+        var foundBuilders = 0
         for (entity in level.entitiesForRendering()) {
             when (entity) {
                 is MagmaCube -> if (entity.size == 30 && entity.maxHealth >= 10_000f && (foundBoss == null || entity.y > foundBoss.y)) {
@@ -84,7 +104,7 @@ object KuudraState {
                     entity.getItemBySlot(EquipmentSlot.MAINHAND).hoverName.string.endsWith("Head")) foundGiants.add(entity)
                 is ArmorStand -> {
                     val name = entity.customName?.string?.let { ChatText.plain(it) } ?: continue
-                    KuudraRules.buildStatus(name)?.let { buildPercent = it[0]; builders = it[1] }
+                    KuudraRules.buildStatus(name)?.let { foundBuildPercent = it[0]; foundBuilders = it[1] }
                     val percent = KuudraRules.pilePercent(name)
                     if (percent != null && foundPiles.size < KuudraRules.MAX_PILES) foundPiles.add(Tag(entity.x, entity.y, entity.z, name, percent))
                     else if (name.contains("SUPPLIES RECEIVED") && foundStands.size < KuudraRules.MAX_PILES) foundStands.add(Tag(entity.x, entity.y, entity.z, name, 100))
@@ -95,6 +115,13 @@ object KuudraState {
         giants = foundGiants
         piles = foundPiles
         receivedStands = foundStands
+        if (phase == KuudraPhase.BUILD) {
+            buildPercent = foundBuildPercent
+            builders = foundBuilders
+        } else {
+            buildPercent = 0
+            builders = 0
+        }
     }
 
     private fun clear() {
@@ -107,6 +134,7 @@ object KuudraState {
         buildPercent = 0
         builders = 0
         runStartNanos = 0L
+        missingPre = null
         ticks = 0
     }
 }

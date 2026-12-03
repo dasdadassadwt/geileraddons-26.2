@@ -8,7 +8,7 @@ object FishingHookRules {
     /** How far from the bobber the stand may sit; the stand tracks the hook, so this only absorbs a tick of lag. */
     const val MAX_DISTANCE = 1.5
 
-    private val COUNTDOWN = Regex("""\d.\d""")
+    private val COUNTDOWN = Regex("""\d\.\d""")
     private const val BITE = "!!!"
 
     /** A countdown such as `2.4`, or the bite marker. Anything else (damage tags, pet names) is not the hook text. */

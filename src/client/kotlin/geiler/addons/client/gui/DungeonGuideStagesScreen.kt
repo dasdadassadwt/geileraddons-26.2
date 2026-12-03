@@ -1,6 +1,5 @@
 package geiler.addons.client.gui
 
-import geiler.addons.client.chat.ChatStringSemantics
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.DungeonFloor
 import geiler.addons.client.dungeon.DungeonGuideCustomSegment
@@ -8,6 +7,7 @@ import geiler.addons.client.dungeon.DungeonGuideSegments
 import geiler.addons.client.dungeon.DungeonGuideStore
 import geiler.addons.client.module.impl.DungeonHelperModule
 import geiler.addons.client.module.impl.VisualModule
+import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.Screen
@@ -35,33 +35,33 @@ class DungeonGuideStagesScreen(private val parent: Screen?) : Screen(Component.l
         val layout = layout()
         val x = layout.right + 8
         val width = maxOf(1, layout.w - layout.leftWidth - 20)
-        label = field(x, layout.y + 96, width, selected.label) { value ->
+        label = field(x, layout, 0, width, selected.label) { value ->
             selected.label = value
             DungeonGuideStore.customSegmentChanged()
         }
-        event = field(x, layout.y + 132, width, selected.eventText) { value ->
+        event = field(x, layout, 1, width, selected.eventText) { value ->
             selected.eventText = value
             DungeonGuideStore.customSegmentChanged()
         }
-        position = field(x, layout.y + 168, width, "${selected.x},${selected.y},${selected.z}") { value ->
+        position = field(x, layout, 2, width, "${selected.x},${selected.y},${selected.z}") { value ->
             val parts = value.split(',', ignoreCase = false, limit = Int.MAX_VALUE)
             if (parts.size != 3) return@field
             try {
-                selected.x = ChatStringSemantics.trim(parts[0]).toInt()
-                selected.y = ChatStringSemantics.trim(parts[1]).toInt()
-                selected.z = ChatStringSemantics.trim(parts[2]).toInt()
+                selected.x = JavaStringSemantics.trim(parts[0]).toInt()
+                selected.y = JavaStringSemantics.trim(parts[1]).toInt()
+                selected.z = JavaStringSemantics.trim(parts[2]).toInt()
                 DungeonGuideStore.customSegmentChanged()
             } catch (_: NumberFormatException) {
             }
         }
-        radius = field(x, layout.y + 204, width, selected.radius.toString()) { value ->
+        radius = field(x, layout, 3, width, selected.radius.toString()) { value ->
             try {
                 selected.radius = value.toFloat()
                 DungeonGuideStore.customSegmentChanged()
             } catch (_: NumberFormatException) {
             }
         }
-        seconds = field(x, layout.y + 240, width, selected.seconds.toString()) { value ->
+        seconds = field(x, layout, 4, width, selected.seconds.toString()) { value ->
             try {
                 selected.seconds = value.toFloat()
                 DungeonGuideStore.customSegmentChanged()
@@ -70,8 +70,17 @@ class DungeonGuideStagesScreen(private val parent: Screen?) : Screen(Component.l
         }
     }
 
-    private fun field(x: Int, y: Int, width: Int, value: String, responder: (String) -> Unit): EditBox {
-        val box = addRenderableWidget(EditBox(font, x, y, width, 18, Component.literal("Stage setting")))
+    /**
+     * The five fields shrink their spacing on short windows so they and the trigger line stay above the footer
+     * buttons; below the label spacing the names move into the boxes as hints.
+     */
+    private fun rowStep(layout: Layout): Int = ((layout.h - 147) / 5).coerceIn(20, 36)
+
+    private fun fieldY(layout: Layout, index: Int): Int = layout.y + 96 + index * rowStep(layout)
+
+    private fun field(x: Int, layout: Layout, index: Int, width: Int, value: String, responder: (String) -> Unit): EditBox {
+        val box = addRenderableWidget(EditBox(font, x, fieldY(layout, index), width, 18, Component.literal("Stage setting")))
+        if (rowStep(layout) < 32) box.setHint(Component.literal(FIELD_NAMES[index]))
         box.setMaxLength(128)
         box.setValue(value)
         box.setResponder(Consumer { responder(it) })
@@ -113,10 +122,12 @@ class DungeonGuideStagesScreen(private val parent: Screen?) : Screen(Component.l
         graphics.text(font, fit(selectedId, layout.w - layout.leftWidth - 22), layout.right + 8, layout.y + 67,
             GuiTheme.TEXT_MUTED)
         if (custom != null) {
-            val names = arrayOf("Stage name", "Exact chat event", "Location · x,y,z", "Location radius", "Timer · seconds")
-            for (i in names.indices) graphics.text(font, names[i], layout.right + 8, layout.y + 82 + i * 36, GuiTheme.TEXT_MUTED)
+            val step = rowStep(layout)
+            if (step >= 32) for (i in FIELD_NAMES.indices) {
+                graphics.text(font, FIELD_NAMES[i], layout.right + 8, fieldY(layout, i) - 14, GuiTheme.TEXT_MUTED)
+            }
             graphics.text(font, "Trigger: ${custom.trigger} · after built-in #${custom.afterBuiltInIndex}",
-                layout.right + 8, layout.y + 270, GuiTheme.TEXT_SECONDARY)
+                layout.right + 8, fieldY(layout, 4) + step - 6, GuiTheme.TEXT_SECONDARY)
         }
         val buttons = arrayOf("Add Custom", "Use Stage", "Auto", "Trigger", "Earlier", "Later", "Remove", "Done")
         val buttonWidth = maxOf(1, (layout.w - 20) / 4)
@@ -125,7 +136,7 @@ class DungeonGuideStagesScreen(private val parent: Screen?) : Screen(Component.l
             button(graphics, layout.x + 5 + (i % 4) * (buttonWidth + 3), top + (i / 4) * 21,
                 buttonWidth, 19, buttons[i], mouseX, mouseY)
         }
-        if (!ChatStringSemantics.isBlank(notice)) graphics.text(font, fit(notice, layout.w - 20), layout.x + 10,
+        if (!JavaStringSemantics.isBlank(notice)) graphics.text(font, fit(notice, layout.w - 20), layout.x + 10,
             layout.y + layout.h - 61, GuiTheme.TEXT_MUTED)
         super.extractRenderState(graphics, mouseX, mouseY, partialTick)
     }
@@ -181,7 +192,7 @@ class DungeonGuideStagesScreen(private val parent: Screen?) : Screen(Component.l
                 }
                 3 -> if (selected != null) {
                     val triggers = DungeonGuideCustomSegment.Trigger.values()
-                    selected.trigger = triggers[(selected.trigger!!.ordinal + 1) % triggers.size]
+                    selected.trigger = triggers[((selected.trigger?.ordinal ?: -1) + 1) % triggers.size]
                     DungeonGuideStore.customSegmentChanged()
                 }
                 4 -> if (selected != null) DungeonGuideStore.moveCustomSegment(selected.id, -1)
@@ -277,5 +288,9 @@ class DungeonGuideStagesScreen(private val parent: Screen?) : Screen(Component.l
     }
 
     private data class Stage(val id: String, val label: String)
+
+    private companion object {
+        val FIELD_NAMES = arrayOf("Stage name", "Exact chat event", "Location · x,y,z", "Location radius", "Timer · seconds")
+    }
     private data class Layout(val x: Int, val y: Int, val w: Int, val h: Int, val leftWidth: Int, val right: Int)
 }

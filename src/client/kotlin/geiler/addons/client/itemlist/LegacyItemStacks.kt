@@ -26,10 +26,14 @@ import net.minecraft.world.item.component.TooltipDisplay
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import geiler.addons.client.utility.AtomicFiles
+import net.fabricmc.fabric.api.resource.ResourceManagerHelper
+import net.fabricmc.fabric.api.resource.SimpleSynchronousResourceReloadListener
+import net.minecraft.server.packs.PackType
+import net.minecraft.server.packs.resources.ResourceManager
 
 /**
  * NotEnoughUpdates items are 1.8 data (`itemid` + `damage` + SNBT `nbttag`). They go through the Legacy Item DFU library
@@ -201,9 +205,12 @@ object LegacyItemStacks {
         fun load(path: Path, key: String, entries: List<Entry>): Int {
             if (!Files.isRegularFile(path)) return 0
             val root = try {
-                NbtIo.readCompressed(path, NbtAccounter.unlimitedHeap())
+                // shortcut: 256 MB covers the whole item list many times over; raise it only if the list outgrows it
+                NbtIo.readCompressed(path, NbtAccounter.create(256L * 1024 * 1024))
             } catch (_: IOException) {
                 return 0
+            } catch (_: RuntimeException) {
+                return 0 // over the accounter limit or malformed: the worker rebuilds
             }
             if (root.getStringOr("key", "") != key) return 0
             val saved = root.getCompoundOrEmpty("stacks")
@@ -236,10 +243,7 @@ object LegacyItemStacks {
             root.putString("key", key)
             root.put("stacks", saved)
             try {
-                Files.createDirectories(path.parent)
-                val temp = path.resolveSibling(path.fileName.toString() + ".tmp")
-                NbtIo.writeCompressed(root, temp)
-                Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING)
+                AtomicFiles.write(path) { NbtIo.writeCompressed(root, it) }
             } catch (_: IOException) {
                 // the next launch rebuilds
             }
@@ -270,16 +274,31 @@ object LegacyItemStacks {
 
 /** Which item models exist in the loaded resource packs; the answer resets when packs reload (Hypixel's pack arrives on join). */
 object ItemModels {
-    private var manager: Any? = null
     private val known = ConcurrentHashMap<Identifier, Boolean>()
+    @Volatile
+    private var listening = false
+
+    /**
+     * The client keeps one ReloadableResourceManager across reloads, so its identity never changes: a pack loaded later
+     * (the Hypixel pack) is only seen if the answers are dropped on every client resource reload. Registered on first
+     * real use, so nothing here needs Fabric before the client runs.
+     */
+    @Synchronized
+    private fun listen() {
+        if (listening) return
+        listening = true
+        ResourceManagerHelper.get(PackType.CLIENT_RESOURCES).registerReloadListener(
+            object : SimpleSynchronousResourceReloadListener {
+                override fun getFabricId(): Identifier = geiler.addons.GeilerAddons.id("item_list_models")
+                override fun onResourceManagerReload(resourceManager: ResourceManager) = known.clear()
+            },
+        )
+    }
 
     @JvmStatic
     fun available(model: Identifier): Boolean {
         val current = Minecraft.getInstance()?.resourceManager ?: return false
-        if (current !== manager) {
-            known.clear()
-            manager = current
-        }
+        if (!listening) listen()
         return known.computeIfAbsent(model) { current.getResource(Identifier.fromNamespaceAndPath(it.namespace, "items/${it.path}.json")).isPresent }
     }
 }

@@ -16,11 +16,14 @@ class InputSwap {
     fun attach(player: LocalPlayer): WalkInput {
         val installed = input
         if (installed != null && controlled === player && player.input === installed) return installed
+        val prior = activeOwner
+        if (prior != null && prior !== this) prior.release()
         release()
         controlled = player
         saved = player.input
         val created = WalkInput(player)
         input = created
+        activeOwner = this
         player.input = created
         return created
     }
@@ -29,9 +32,15 @@ class InputSwap {
         val player = controlled
         val walk = input
         val original = saved
+        walk?.releaseAll()
         if (player != null && walk != null && player.input === walk && original != null) player.input = original
+        if (activeOwner === this) activeOwner = null
         controlled = null
         saved = null
         input = null
+    }
+
+    private companion object {
+        var activeOwner: InputSwap? = null
     }
 }

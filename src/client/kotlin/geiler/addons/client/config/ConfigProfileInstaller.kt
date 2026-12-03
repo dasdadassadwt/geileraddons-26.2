@@ -45,7 +45,7 @@ object ConfigProfileInstaller {
     ): Result {
         try {
             replace(root, incoming, safePath, validator, injector, restoring = false)
-            return Result(true, true)
+            return Result(true, false)
         } catch (failedInstall: IOException) {
             if (backup == null || backup.isEmpty()) return Result(false, false)
             return try {
@@ -79,12 +79,16 @@ object ConfigProfileInstaller {
                 throw IOException("Replacement contains an unsafe or oversized file.")
             }
         }
-        validator!!.validate(JavaMap.copyOf(files))
+        // A missing validator must fail as an IOException so install() still rolls back.
+        (validator ?: throw IOException("Missing payload validator.")).validate(JavaMap.copyOf(files))
         val oldFiles = collectOwnedFiles(dataRoot, safePath)
         Files.createDirectories(dataRoot)
         val dataGuard = ConfigPathGuard.checkedDirectory(dataRoot)
-        val stage = Files.createTempDirectory(dataRoot, ".ga-profile-stage-")
+        val stage = Files.createTempDirectory(dataRoot, STAGE_PREFIX)
         ConfigPathGuard.assertContained(dataGuard, stage)
+        // Targets that did not exist before this install; a failure deletes them so no partial profile is left.
+        val created = ArrayList<Path>()
+        var failure: Throwable? = null
         try {
             for ((relative, bytes) in files) {
                 val content = bytes ?: throw IOException("Replacement contains a missing file body.")
@@ -107,7 +111,9 @@ object ConfigProfileInstaller {
                 injector?.beforeMove(restoring, index, target)
                 val staged = stage.resolve(relative).normalize()
                 ConfigPathGuard.assertContained(dataGuard, staged)
+                val existed = Files.exists(target, LinkOption.NOFOLLOW_LINKS)
                 move(staged, target)
+                if (!existed) created.add(target)
                 ConfigPathGuard.assertContained(dataGuard, target)
                 index++
             }
@@ -120,10 +126,23 @@ object ConfigProfileInstaller {
                 if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) ConfigPathGuard.assertContained(dataGuard, target)
                 Files.deleteIfExists(target)
             }
+        } catch (error: Throwable) {
+            failure = error
+            for (target in created) {
+                try { Files.deleteIfExists(target) } catch (cleanup: IOException) { error.addSuppressed(cleanup) }
+            }
+            throw error
         } finally {
-            deleteTree(stage)
+            // A stage cleanup failure must not hide the install error that is already propagating.
+            try {
+                deleteTree(stage)
+            } catch (cleanup: IOException) {
+                failure?.addSuppressed(cleanup) ?: throw cleanup
+            }
         }
     }
+
+    private const val STAGE_PREFIX = ".ga-profile-stage-"
 
     @Throws(IOException::class)
     private fun collectOwnedFiles(root: Path, safePath: Predicate<String>?): Map<String, ByteArray> {
@@ -138,6 +157,8 @@ object ConfigProfileInstaller {
                 ConfigPathGuard.assertSafe(dir, attrs)
                 ConfigPathGuard.assertContained(rootGuard, dir)
                 if (dir == root.toAbsolutePath().normalize().resolve("exports")) return FileVisitResult.SKIP_SUBTREE
+                // A stage left behind by a crashed install is not profile content and must not block later imports.
+                if (dir.parent == root && dir.fileName.toString().startsWith(STAGE_PREFIX)) return FileVisitResult.SKIP_SUBTREE
                 return FileVisitResult.CONTINUE
             }
 
@@ -147,10 +168,12 @@ object ConfigProfileInstaller {
                 ConfigPathGuard.assertContained(rootGuard, file)
                 if (!attrs.isRegularFile) throw IOException("Config profile contains a non-regular file.")
                 val relative = root.relativize(file).toString().replace('\\', '/')
-                // These files are outside profile ownership: replacement and stale-file cleanup must preserve them.
-                if (ConfigProfileCodec.isLocalOnlyPath(relative)) return FileVisitResult.CONTINUE
-                if (!ConfigProfileCodec.isTransferablePath(relative) || safePath == null || !safePath.test(relative)) {
-                    throw IOException("Unknown active config path: $relative")
+                if (safePath == null) throw IOException("Missing config path validator.")
+                // Files outside transferable profile ownership are client-local: replacement and stale-file cleanup must preserve them.
+                if (ConfigProfileCodec.isLocalOnlyPath(relative) ||
+                    !ConfigProfileCodec.isTransferablePath(relative) || !safePath.test(relative)
+                ) {
+                    return FileVisitResult.CONTINUE
                 }
                 val size = attrs.size()
                 val remainingBytes = ConfigProfileCodec.MAX_TOTAL_BYTES - totalBytes[0]

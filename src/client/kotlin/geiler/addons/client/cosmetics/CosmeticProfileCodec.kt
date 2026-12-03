@@ -63,12 +63,15 @@ object CosmeticProfileCodec {
         return Result(CosmeticLoadout.of(pieces, body), problems)
     }
 
-    /** `"body": {"chest": 0.5, "waist": 0.3}`, both 0..1 and optional. */
+    /** `"body": {"chest": 0.5, "waist": 0.3, "belly": 0.4}`, each 0..1 and optional. */
     private fun body(value: JsonElement): BodyShape {
         require(value.isJsonObject) { "must be an object" }
         val json = value.asJsonObject
-        for (key in json.keySet()) require(key == "chest" || key == "waist") { "unknown field $key" }
-        return BodyShape(number(json.get("chest"), 0f, 1f, 0f, "chest"), number(json.get("waist"), 0f, 1f, 0f, "waist"))
+        for (key in json.keySet()) require(key == "chest" || key == "waist" || key == "belly") { "unknown field $key" }
+        return BodyShape(
+            number(json.get("chest"), 0f, 1f, 0f, "chest"), number(json.get("waist"), 0f, 1f, 0f, "waist"),
+            number(json.get("belly"), 0f, 1f, 0f, "belly"),
+        )
     }
 
     private fun piece(slot: CosmeticSlot, json: JsonObject): CosmeticPiece {
@@ -79,7 +82,9 @@ object CosmeticProfileCodec {
             require(styles.size == 1) { "style is required" }
             styles[0]
         } else {
-            CosmeticStyle.byId(slot, styleId) ?: throw IllegalArgumentException("unknown style $styleId")
+            val resolved = CosmeticStyle.byId(slot, styleId) ?: throw IllegalArgumentException("unknown style $styleId")
+            require(resolved != CosmeticStyle.CUSTOM_CAPE) { "custom cape is local-only" }
+            resolved
         }
         return CosmeticPiece(
             style,

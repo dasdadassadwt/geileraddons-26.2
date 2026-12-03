@@ -1,18 +1,19 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.enchanting.EnchantRules
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import net.fabricmc.fabric.api.client.item.v1.ItemTooltipCallback
 import net.minecraft.client.Minecraft
-import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.Style
 import net.minecraft.network.chat.TextColor
 import net.minecraft.util.Mth
 import net.minecraft.world.item.ItemStack
 import java.util.Optional
+import java.util.Locale
 
 /**
  * Recolours enchantments in item tooltips by level, after SkyHanni's enchant parser: a maxed enchant is perfect
@@ -34,7 +35,7 @@ class EnchantColorsModule private constructor() : Module(
     private val poor = spec.color("poor")
     private val ultimate = spec.color("ultimate")
 
-    private val diagnostics = ModuleDiagnostics(Category.ENCHANTING, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.ENCHANTING, 8, 100L, 300)
     private var lastStack: ItemStack? = null
     private var tooltips = 0L
     private var recoloured = 0L
@@ -49,7 +50,10 @@ class EnchantColorsModule private constructor() : Module(
         diagnostics.enable(settingsText())
     }
 
-    override fun onDisable() = diagnostics.disable()
+    override fun onDisable() {
+        lastStack = null
+        diagnostics.disable()
+    }
 
     fun tick() {
         if (!isEnabled()) return
@@ -139,7 +143,7 @@ class MissingEnchantsModule private constructor() : Module(
     *spec.settings.toTypedArray(),
 ) {
     private val color = spec.color("color")
-    private val diagnostics = ModuleDiagnostics(Category.ENCHANTING, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.ENCHANTING, 8, 100L, 300)
     private var lastStack: ItemStack? = null
     private var shown = 0L
 
@@ -149,7 +153,10 @@ class MissingEnchantsModule private constructor() : Module(
         diagnostics.enable("color=${color.hex()}")
     }
 
-    override fun onDisable() = diagnostics.disable()
+    override fun onDisable() {
+        lastStack = null
+        diagnostics.disable()
+    }
 
     fun tick() {
         if (!isEnabled()) return
@@ -162,8 +169,8 @@ class MissingEnchantsModule private constructor() : Module(
         if (!Minecraft.getInstance().hasShiftDown()) return
         val data = EnchantRules.data()
         val type = EnchantRules.itemType(lines.map { it.string }, data) ?: return
-        val present = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getCompoundOrEmpty("enchantments")
-            ?.keySet()?.map { it.lowercase() }?.toSet().orEmpty()
+        val present = SkyblockItems.readTag(stack)?.getCompoundOrEmpty("enchantments")
+            ?.keySet()?.map { it.lowercase(Locale.ROOT) }?.toSet().orEmpty()
         val missing = EnchantRules.missing(type, present, data)
         if (missing.isEmpty()) return
         val style = Style.EMPTY.withColor(TextColor.fromRgb(color.opaqueArgb() and 0xFFFFFF))

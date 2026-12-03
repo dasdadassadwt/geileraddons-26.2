@@ -16,7 +16,7 @@ object SlayerBossBar {
     private var event: LerpingBossEvent? = null
 
     /** Whether the bar is currently in the overlay. */
-    fun shown(): Boolean = event != null
+    fun shown(): Boolean = event != null && events()?.get(ID) === event
 
     /** Adds the bar when absent, then sets its text, fill, color and notches. Returns true on the call that added it. */
     fun show(title: Component, progress: Float, color: BossEvent.BossBarColor, notches: SlayerBossPhases.Notches): Boolean {

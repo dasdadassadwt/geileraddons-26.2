@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.dungeon.f7.RareDropRatRules
 import kotlin.math.PI
 import kotlin.math.cos
 
@@ -7,16 +8,13 @@ import kotlin.math.cos
 object RareDropEffectRules {
     const val DEFAULT_LIST = "Judgement Core, Necron's Handle, Implosion, Shadow Warp, Wither Shield"
 
-    private val CHAT_DROP =
-        Regex("""^(?:RARE DROP!|RNG METER!|CRAZY RARE DROP!|INSANE DROP!|PRAY TO RNGESUS DROP!|VERY RARE DROP!) (.+?)(?: \(\+[\d,.]+% ✯ Magic Find\))?$""")
-
     @JvmStatic
     fun parseList(text: String): List<String> = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
 
     /** The dropped item's name when [line] is a rare drop line naming one of [drops], else null. */
     @JvmStatic
     fun match(line: String, drops: List<String>): String? {
-        val item = CHAT_DROP.find(line.trim())?.groupValues?.get(1)?.trim() ?: return null
+        val item = RareDropRatRules.chatItem(line) ?: return null
         return item.takeIf { name -> drops.any { name.contains(it, ignoreCase = true) } }
     }
 

@@ -18,7 +18,7 @@ class TerminalSimulatorModule private constructor(private val s: Settings) : Mod
     false,
     s.ping, s.firstClickProt,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 6, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.F7, 6, 100L, 240)
 
     override fun onEnable() {
         diagnostics.enable("ping=${s.ping.intValue()} firstClickProt=${s.firstClickProt.value()}")

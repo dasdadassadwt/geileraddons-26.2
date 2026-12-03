@@ -1,6 +1,6 @@
 package geiler.addons.client.dungeon
 
-import geiler.addons.client.chat.ChatStringSemantics
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Locale
 
 /** Catacombs floors shared across Party Finder and dungeon features. */
@@ -48,7 +48,7 @@ enum class DungeonFloor(
 
         @JvmStatic
         fun parse(value: String?): DungeonFloor? {
-            val normalized = value?.let { ChatStringSemantics.trim(it) }?.uppercase(Locale.ROOT) ?: return null
+            val normalized = value?.let { JavaStringSemantics.trim(it) }?.uppercase(Locale.ROOT) ?: return null
             if (normalized == "ENTRANCE" || normalized == "ENT" || normalized == "F0") return ENTRANCE
             return entries.firstOrNull { it.label == normalized }
         }

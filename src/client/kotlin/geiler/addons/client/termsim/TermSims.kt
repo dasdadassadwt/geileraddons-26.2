@@ -3,6 +3,7 @@ package geiler.addons.client.termsim
 import geiler.addons.client.dungeon.terminal.RubixHandler
 import geiler.addons.client.dungeon.terminal.TerminalHandler
 import kotlin.random.Random
+import java.util.Locale
 
 /**
  * The terminal simulators of Odin's Terminal Simulator (BSD 3-Clause, tag 0.3.6): boards, click rules and completion,
@@ -116,7 +117,7 @@ class PanesSim(rng: Random) : TermSim("Correct all the panes!", 45, rng) {
 }
 
 class RubixSim(rng: Random) : TermSim("Change all to same color!", 45, rng) {
-    private val order = RubixHandler.ORDER.map { it.lowercase() }
+    private val order = RubixHandler.ORDER.map { it.lowercase(Locale.ROOT) }
     private val indices = listOf(12, 13, 14, 21, 22, 23, 30, 31, 32)
 
     override fun create() = fill {
@@ -167,10 +168,14 @@ class StartsWithSim(rng: Random, private val pool: ItemPool, val letter: String 
         }
     }
 
+    // The same rule the click check uses: the display name ("Raw Beef" is R, not B), not the registry path (M-62).
+    // Split once per simulator: naming every registry item for each of the 21 slots would be slow.
+    private val byLetter by lazy {
+        pool.paths.filter { !it.contains("pane", true) && it != "air" }.partition { pool.nameOf(it).startsWith(letter, true) }
+    }
+
     private fun letterItem(other: Boolean): SimItem {
-        val match = pool.paths.filter { path ->
-            path.startsWith(letter, true) != other && !path.contains("pane", true) && path != "air"
-        }
+        val match = if (other) byLetter.second else byLetter.first
         return if (match.isEmpty()) SimItem("air", 0) else SimItem(match[rng.nextInt(match.size)])
     }
 
@@ -195,7 +200,7 @@ class StartsWithSim(rng: Random, private val pool: ItemPool, val letter: String 
 }
 
 class SelectAllSim(rng: Random, val color: String = COLORS[rng.nextInt(COLORS.size)]) :
-    TermSim("Select all the ${color.uppercase().replace("LIGHT_GRAY", "SILVER").replace("_", " ")} items!", 54, rng) {
+    TermSim("Select all the ${label(color)} items!", 54, rng) {
 
     override fun create() {
         val valid = (10..16) + (19..25) + (28..34) + (37..43)
@@ -213,14 +218,18 @@ class SelectAllSim(rng: Random, val color: String = COLORS[rng.nextInt(COLORS.si
         val item = slots[index]
         if (item.isBlackPane) return ignored
         val mine = possible(color)
-        if (item.path !in mine) return SimOutcome(messages = listOf("§cThat item is not: ${color.uppercase()}!"))
+        if (item.path !in mine) return SimOutcome(messages = listOf("§cThat item is not: ${label(color)}!"))
         if (item.glint) return SimOutcome(messages = listOf("§cAlready selected!"))
         set(index, item.withGlint())
         return if (slots.none { !it.glint && it.path in mine }) done else ok
     }
 
     companion object {
-        val COLORS = TerminalHandler.DYES.map { it.lowercase() }
+        val COLORS = TerminalHandler.DYES.map { it.lowercase(Locale.ROOT) }
+
+        /** The color as the terminal names it, one wording for title and miss message (Q-16): light_gray is SILVER. */
+        @JvmStatic
+        fun label(color: String): String = color.uppercase(Locale.ROOT).replace("LIGHT_GRAY", "SILVER").replace("_", " ")
 
         @JvmStatic
         fun possible(color: String): List<String> = listOf(

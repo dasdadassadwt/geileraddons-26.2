@@ -1,6 +1,7 @@
 package geiler.addons.client.mining
 
 import com.google.gson.JsonParser
+import geiler.addons.client.tree.ChatText
 import java.util.PriorityQueue
 
 /**
@@ -103,7 +104,7 @@ class GlaciteGraph private constructor(private val nodes: Map<Int, Node>) {
         }
 
         /** Drops legacy color codes from a graph label. */
-        private fun plain(label: String): String = label.replace(Regex("§."), "").trim()
+        private fun plain(label: String): String = ChatText.stripSection(label).trim()
 
         @JvmStatic
         fun parse(json: String): GlaciteGraph {
@@ -127,7 +128,7 @@ class GlaciteGraph private constructor(private val nodes: Map<Int, Node>) {
         /** The target a collector commission points at (`Ruby Gemstone Collector` is Ruby Gemstone), or null. */
         @JvmStatic
         fun targetForCommission(commissionName: String, targets: Collection<String>): String? {
-            val match = Regex("^(\\w+(?: \\w+)?) Collector$").matchEntire(commissionName.trim()) ?: return null
+            val match = COLLECTOR.matchEntire(commissionName.trim()) ?: return null
             val what = match.groupValues[1]
             if (what.equals("Glacite", true) || what.equals("Scrap", true)) return null
             return targets.firstOrNull { it.equals(what, true) }
@@ -235,3 +236,5 @@ class GlaciteRoute(private val graph: GlaciteGraph) {
         private const val CAMPFIRE_REACH = 15.0
     }
 }
+
+private val COLLECTOR = Regex("^(\\w+(?: \\w+)?) Collector$")

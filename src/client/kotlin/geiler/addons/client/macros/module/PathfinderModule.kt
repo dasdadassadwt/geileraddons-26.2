@@ -3,6 +3,7 @@ package geiler.addons.client.macros.module
 import geiler.addons.client.macros.MacroRuntime
 import geiler.addons.client.macros.config.AreaKillerConfig
 import geiler.addons.client.macros.input.TeleportDetect
+import geiler.addons.client.macros.sim.InstantTransmission
 import geiler.addons.client.macros.killer.AreaKillerMacro
 import geiler.addons.client.macros.navigation.PathfindMacro
 import geiler.addons.client.module.BooleanSetting
@@ -13,7 +14,6 @@ import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.RangeSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
-import geiler.addons.client.module.impl.ModuleDiagnostics
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.network.chat.Component
@@ -32,7 +32,7 @@ class PathfinderModule private constructor(private val c: Carrier) : Module(
     false,
     *c.all(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.ENGINE, { name() })
+    private val diagnostics = moduleDiagnostics(Category.ENGINE)
     private val config: AreaKillerConfig get() = MacroRuntime.config
 
     /** The place a command asked for, used by the next start instead of the typed target. */
@@ -86,6 +86,8 @@ class PathfinderModule private constructor(private val c: Carrier) : Module(
             return
         }
         pull()
+        // pull() only copies Travel while the trip runs; a fresh start needs them (and the item) before begin().
+        if (!AreaKillerMacro.isRunning()) pullTravel()
         PathfindMacro.start(destination)
     }
 
@@ -109,6 +111,31 @@ class PathfinderModule private constructor(private val c: Carrier) : Module(
         diagnostics.status { suppressed -> "running=true ${PathfindMacro.hudLine()} suppressedEvents=$suppressed" }
     }
 
+    /** The teleport item settings of this module, for a trip it runs. */
+    private fun pullTravel() {
+        val k = config
+        k.useTeleport = c.useTeleport.rawValue()
+        k.teleportSlot = c.teleportSlot.value().toInt()
+        k.scanRadius = c.scanRadius.value().toInt()
+        k.teleportDistance = c.teleportDistance.value().toDouble()
+        k.hopDrop = c.hopDrop.value().toDouble()
+        k.hopGapTicks = c.hopGap.value().toInt()
+        k.warpGapTicks = c.warpGap.value().toInt()
+        k.useEtherwarp = c.useEtherwarp.rawValue()
+        k.etherRange = c.etherRange.value().toDouble()
+        k.etherMinDistance = c.etherMinDistance.value().toDouble()
+        k.canInstantHop = true
+        if (c.autoItem.rawValue()) {
+            val player = Minecraft.getInstance().player
+            if (player != null) TeleportDetect.apply(player, k)?.let { diagnostics.event(it) }
+        }
+        // In singleplayer the shovel of the Etherwarp Sim is the item, also when the item is not detected.
+        if (EtherwarpSimModule.INSTANCE.isActive() && !c.autoItem.rawValue()) {
+            k.teleportDistance = InstantTransmission.distance(EtherwarpSimModule.INSTANCE.tuners())
+        }
+        k.normalize()
+    }
+
     private fun pull() {
         val k = config
         k.sprintMode = AreaKillerConfig.SprintMode.valueOf(c.sprint.value())
@@ -122,22 +149,7 @@ class PathfinderModule private constructor(private val c: Carrier) : Module(
         k.sprintJump = c.sprintJump.rawValue()
         k.respectGate = c.respectGate.rawValue()
         // The teleport item: this module's settings count while it is the one running, the Area Killer's while that is.
-        if (isEnabled() && PathfindMacro.isRunning() && !AreaKillerMacro.isRunning()) {
-            k.useTeleport = c.useTeleport.rawValue()
-            k.teleportSlot = c.teleportSlot.value().toInt()
-            k.scanRadius = c.scanRadius.value().toInt()
-            k.teleportDistance = c.teleportDistance.value().toDouble()
-            k.hopDrop = c.hopDrop.value().toDouble()
-            k.hopGapTicks = c.hopGap.value().toInt()
-            k.warpGapTicks = c.warpGap.value().toInt()
-            k.useEtherwarp = c.useEtherwarp.rawValue()
-            k.etherRange = c.etherRange.value().toDouble()
-            k.etherMinDistance = c.etherMinDistance.value().toDouble()
-            if (c.autoItem.rawValue()) {
-                val player = Minecraft.getInstance().player
-                if (player != null) TeleportDetect.apply(player, k)?.let { diagnostics.event(it) }
-            }
-        }
+        if (isEnabled() && PathfindMacro.isRunning() && !AreaKillerMacro.isRunning()) pullTravel()
         k.pathSearchMillis = c.searchMillis.value().toDouble()
         k.pathStraightness = c.straightness.value().toDouble()
         k.pathRandomnessMin = c.randomness.low().toDouble()

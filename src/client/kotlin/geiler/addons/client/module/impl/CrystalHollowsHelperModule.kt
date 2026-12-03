@@ -15,6 +15,8 @@ import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.utility.ChatNotice
+import geiler.addons.client.utility.ClientThread
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
@@ -35,7 +37,6 @@ import net.minecraft.world.level.chunk.ChunkAccess
 import net.minecraft.world.level.chunk.status.ChunkStatus
 import net.minecraft.world.phys.Vec3
 import geiler.addons.client.mining.CrystalHollowsScan
-import geiler.addons.client.utility.PlayerAlerts
 
 /**
  * Crystal Hollows waypoints, after Skyblocker's locations manager (LGPL-3.0) without its server sharing: a structure
@@ -65,10 +66,11 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
 
     private class Waypoint(val name: String, val argb: Int, val x: Int, val y: Int, val z: Int, val structure: CrystalHollowsRules.Structure?)
 
-    private val diagnostics = ModuleDiagnostics(Category.MINING, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.MINING, 8, 100L, 400)
     private val waypoints = LinkedHashMap<String, Waypoint>()
     private val chestSpots = LinkedHashSet<BlockPos>()
     private var waitingForChest = 0
+    private var waitingSinceTick = 0L
     private var tickCount = 0L
     private var chatHits = 0L
     private var customCount = 0
@@ -134,13 +136,11 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
     fun onChatMessage(plain: String) {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { onChatMessage(plain) }
-            return
-        }
+        if (!ClientThread.here { onChatMessage(plain) }) return
         if (!MiningContext.on(Island.CRYSTAL_HOLLOWS)) return
         if (chests.value() && plain == CrystalHollowsRules.CHEST_MESSAGE) {
-            waitingForChest++
+            waitingForChest = minOf(waitingForChest + 1, MAX_WAITING_CHESTS)
+            waitingSinceTick = tickCount
             diagnostics.event("CHEST_MESSAGE waiting=$waitingForChest")
             return
         }
@@ -225,10 +225,6 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         diagnostics.advance()
         tickCount++
         val player = mc.player
@@ -250,7 +246,7 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
         }
         if (tickCount % AREA_TICKS == 0L && structures.value()) {
             val structure = CrystalHollowsRules.structureForArea(MiningContext.sidebarLines())
-            if (structure != null && !waypoints.containsKey(structure.label)) {
+            if (structure != null && !waypoints.containsKey(structure.label) && waypoints.size < MAX_WAYPOINTS) {
                 add(Waypoint(structure.label, structure.argb, player.blockX, player.blockY, player.blockZ, structure), "area")
                 waypoints.keys.removeIf { it.startsWith(UNKNOWN) && close(waypoints[it]!!, player.blockX, player.blockY, player.blockZ) }
             }
@@ -269,7 +265,7 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
             val structure = CrystalHollowsRules.npcStructure(entity.customName?.string) ?: continue
             if (waypoints.containsKey(structure.label) || waypoints.size >= MAX_WAYPOINTS) continue
             add(Waypoint(structure.label, structure.argb, entity.blockX, entity.blockY, entity.blockZ, structure), "npc")
-            PlayerAlerts.chat("§6[GeilerAddons] §fFound §e${structure.label}§f at §6${entity.blockX}§r, §3${entity.blockY}§r, §d${entity.blockZ}")
+            ChatNotice.sendGold("§fFound §e${structure.label}§f at §6${entity.blockX}§r, §3${entity.blockY}§r, §d${entity.blockZ}")
         }
     }
 
@@ -350,7 +346,7 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
         var n = 1
         while (waypoints.containsKey(name)) name = structure.label + " " + (++n)
         add(Waypoint(name, structure.argb, at[0], at[1], at[2], structure), "scan")
-        PlayerAlerts.chat("§6[GeilerAddons] §fFound §e$name§f at §6${at[0]}§r, §3${at[1]}§r, §d${at[2]}")
+        ChatNotice.sendGold("§fFound §e$name§f at §6${at[0]}§r, §3${at[1]}§r, §d${at[2]}")
     }
 
     private fun close(w: Waypoint, x: Int, y: Int, z: Int): Boolean = CrystalHollowsRules.sameSpot(w.x, w.y, w.z, x, y, z)
@@ -361,8 +357,12 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
         val mc = Minecraft.getInstance()
         if (!mc.isSameThread || !MiningContext.on(Island.CRYSTAL_HOLLOWS)) return
         val player = mc.player ?: return
+        if (waitingForChest > 0 && tickCount - waitingSinceTick > CHEST_WAIT_TICKS) {
+            diagnostics.event("CHEST_WAIT_EXPIRED waiting=$waitingForChest")
+            waitingForChest = 0
+        }
         if (waitingForChest > 0 && new.`is`(Blocks.CHEST)) {
-            if (player.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) > CHEST_RANGE_SQ) return
+            if (player.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) > CHEST_RANGE_SQ || chestSpots.size >= MAX_CHEST_SPOTS) return
             chestSpots.add(pos.immutable())
             waitingForChest--
             diagnostics.event("CHEST_BOXED x=${pos.x} y=${pos.y} z=${pos.z} boxed=${chestSpots.size}")
@@ -505,6 +505,9 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
         private const val MAX_WAYPOINTS = 12
         private const val MAX_PROMPTED = 20
         private const val CHEST_RANGE_SQ = 100.0
+        private const val MAX_WAITING_CHESTS = 4
+        private const val MAX_CHEST_SPOTS = 64
+        private const val CHEST_WAIT_TICKS = 1200L
         private const val FILL_ALPHA = 0x40000000
         private const val LINE_WIDTH = 3.0f
         private const val WHITE = 0xFFFFFFFF.toInt()

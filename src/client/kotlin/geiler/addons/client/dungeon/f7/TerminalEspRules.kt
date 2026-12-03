@@ -11,16 +11,6 @@ object TerminalEspRules {
 
     const val ANCHOR_RADIUS_SQUARED = 1.5
 
-    /** Section index of an exact anchor block, or -1. */
-    @JvmStatic
-    fun sectionOf(x: Int, y: Int, z: Int): Int =
-        SECTIONS.indexOfFirst { group -> group.any { it[0] == x && it[1] == y && it[2] == z } }
-
-    /** Section whose anchor lies within the anchor radius of an armor stand at the given position, or -1. */
-    @JvmStatic
-    fun terminalSection(x: Double, y: Double, z: Double): Int =
-        SECTIONS.indexOfFirst { group -> group.any { distanceSquared(x, y, z, it) <= ANCHOR_RADIUS_SQUARED } }
-
     /** The section whose closest terminal is nearest the player. */
     @JvmStatic
     fun playerSection(x: Double, y: Double, z: Double): Int {
@@ -64,14 +54,26 @@ class TerminalMarkerBoard {
 
     /** Index of the marker an armor stand at the position stands on, or -1. */
     fun anchorAt(x: Double, y: Double, z: Double): Int =
-        markers.indices.filter { distanceSquared(x, y, z, markers[it]) <= TerminalEspRules.ANCHOR_RADIUS_SQUARED }
-            .minByOrNull { distanceSquared(x, y, z, markers[it]) } ?: -1
+        nearestWithin(x, y, z, TerminalEspRules.ANCHOR_RADIUS_SQUARED, false)
 
     /** Marks the unfinished terminal nearest the position as done, if one is within [REACH]; returns its index or -1. */
     fun markDoneNear(x: Double, y: Double, z: Double): Int {
-        val best = markers.indices.filter { !markers[it].done && distanceSquared(x, y, z, markers[it]) <= REACH * REACH }
-            .minByOrNull { distanceSquared(x, y, z, markers[it]) } ?: return -1
-        markers[best].done = true
+        val best = nearestWithin(x, y, z, REACH * REACH, true)
+        if (best >= 0) markers[best].done = true
+        return best
+    }
+
+    private fun nearestWithin(x: Double, y: Double, z: Double, maxSquared: Double, unfinishedOnly: Boolean): Int {
+        var best = -1
+        var bestDistance = Double.MAX_VALUE
+        for (i in markers.indices) {
+            if (unfinishedOnly && markers[i].done) continue
+            val distance = distanceSquared(x, y, z, markers[i])
+            if (distance <= maxSquared && distance < bestDistance) {
+                best = i
+                bestDistance = distance
+            }
+        }
         return best
     }
 

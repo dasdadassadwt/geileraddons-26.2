@@ -1,5 +1,6 @@
 package geiler.addons.client.hunting
 
+import geiler.addons.client.tree.ChatText
 import kotlin.random.Random
 
 /**
@@ -14,7 +15,7 @@ object QueenAnt {
     @JvmStatic
     fun matches(label: String?): Boolean {
         if (label == null) return false
-        val text = label.replace(FORMATTING, "")
+        val text = ChatText.stripSection(label)
         if (text.contains("Shard", ignoreCase = true)) return false
         return text.contains(NAME, ignoreCase = true) || text.contains("Ant Queen", ignoreCase = true)
     }
@@ -38,7 +39,7 @@ object BlueJay {
     @JvmStatic
     fun state(label: String?, markRgb: Int?): State? {
         if (label == null) return null
-        val text = label.replace(FORMATTING, "")
+        val text = ChatText.stripSection(label)
         if (!text.contains(NAME, ignoreCase = true) || text.contains("Shard", ignoreCase = true)) return null
         if (!text.contains(ALERT_MARK)) return State.SAFE
         if (label.contains("§e$ALERT_MARK")) return State.ALMOST
@@ -76,7 +77,7 @@ object LassoLogic {
 
     /** The REEL prompt Hypixel floats over a lassoed critter. */
     @JvmStatic
-    fun isReelPrompt(plain: String?): Boolean = plain?.replace(FORMATTING, "")?.trim()?.equals("REEL", ignoreCase = true) == true
+    fun isReelPrompt(plain: String?): Boolean = plain?.let(ChatText::stripSection)?.trim()?.equals("REEL", ignoreCase = true) == true
 }
 
 /**
@@ -134,4 +135,3 @@ class ReelScheduler(private val random: Random = Random.Default) {
     }
 }
 
-private val FORMATTING = Regex("§.")

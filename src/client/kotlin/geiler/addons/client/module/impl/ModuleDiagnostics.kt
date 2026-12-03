@@ -31,7 +31,9 @@ class ModuleDiagnostics @JvmOverloads constructor(
 ) {
     var tick = 0L
         private set
-    private var active = false
+    var active = false
+        private set
+    private var tickAtLastClientTickEnd = Long.MIN_VALUE
     private var statusTick = Long.MIN_VALUE
     private var budgetTick = Long.MIN_VALUE
     /** Events written in the current tick (the FEATURE ENABLED bookend counts as one); read by offline checks. */
@@ -47,12 +49,17 @@ class ModuleDiagnostics @JvmOverloads constructor(
         eventsThisTick = 0
         suppressed = 0
         lastState = null
-        active = true
-        activation.set(category, moduleName(), true)
+        tickAtLastClientTickEnd = Long.MIN_VALUE
+        if (!active) {
+            active = true
+            activation.set(category, moduleName(), true)
+        }
         event("FEATURE ENABLED $settings")
     }
 
+    /** Writes the closing bookend and releases the log source; a no-op while already disabled. */
     fun disable() {
+        if (!active) return
         event("FEATURE DISABLED")
         flush()
         active = false
@@ -62,6 +69,22 @@ class ModuleDiagnostics @JvmOverloads constructor(
     /** Advances the diagnostic clock; call once per client tick while the module is enabled. */
     fun advance() {
         if (tick < Long.MAX_VALUE) tick++
+    }
+
+    /**
+     * Called once at the end of every client tick for an enabled module. A module that returned early and never
+     * advanced gets its clock advanced here, and a module whose own status was not due gets an idle heartbeat, so
+     * every enabled feature keeps writing `STATUS` lines whatever path its tick took.
+     */
+    fun endClientTick() {
+        if (!active) return
+        if (tick == tickAtLastClientTickEnd) advance()
+        tickAtLastClientTickEnd = tick
+        if (statusTick == Long.MIN_VALUE || tick - statusTick >= statusIntervalTicks) {
+            record("STATUS idle suppressedEvents=$suppressed")
+            statusTick = tick
+            suppressed = 0
+        }
     }
 
     /** Writes one `EVENT` line, or counts it as suppressed once the per-tick budget is spent. */

@@ -70,7 +70,7 @@ public final class DungeonRoomOverlayGapIntersectionChecks {
 	}
 
 	private static DungeonRoomOverlayGeometry.Cell cell(int x, int z) {
-		return new DungeonRoomOverlayGeometry.Cell(x, z, DungeonMapGeometry.RoomType.ROOM, "room");
+		return DungeonRoomOverlayGeometry.Cell.of(x, z, DungeonMapGeometry.RoomType.ROOM, "room");
 	}
 
 	private static void require(boolean condition, String message) {

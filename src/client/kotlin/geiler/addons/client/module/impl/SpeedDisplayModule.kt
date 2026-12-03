@@ -19,13 +19,24 @@ class SpeedDisplayModule private constructor() : Module(
 ), HudElement {
     private var speed = 0
     private var live = false
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 240)
 
     override fun id(): String = "speed_display"
 
     override fun displayName(): String = "Speed Display"
 
-    private fun text(): String = if (live) SpeedRules.text(speed) else SpeedRules.PREVIEW
+    private var cachedSpeed = Int.MIN_VALUE
+    private var cachedText = SpeedRules.PREVIEW
+
+    /** Formatted again only when the speed changes, not on every frame (S30-15). */
+    private fun text(): String {
+        if (!live) return SpeedRules.PREVIEW
+        if (speed != cachedSpeed) {
+            cachedSpeed = speed
+            cachedText = SpeedRules.text(speed)
+        }
+        return cachedText
+    }
 
     override fun width(font: Font?): Int = font!!.width(text())
 

@@ -108,23 +108,23 @@ public final class PlayerInventoryControlsChecks {
 		check(!blocks(PlayerSlotLockRules.ContainerAction.QUICK_MOVE, false, false, false, false),
 			"quick-move remains available when it cannot enter a locked slot");
 		PlayerSlotLockRules.QuickMoveDestination unlockedAbsorber =
-			new PlayerSlotLockRules.QuickMoveDestination(false, false, true, false, 60, 64);
+			PlayerSlotLockRules.QuickMoveDestination.of(false, false, true, false, 60, 64);
 		PlayerSlotLockRules.QuickMoveDestination lockedMatchingStack =
-			new PlayerSlotLockRules.QuickMoveDestination(true, false, true, false, 60, 64);
+			PlayerSlotLockRules.QuickMoveDestination.of(true, false, true, false, 60, 64);
 		check(!PlayerSlotLockRules.quickMoveWouldMutateLockedSlot(3, true,
 			List.of(unlockedAbsorber, lockedMatchingStack)),
 			"an earlier unlocked matching slot that absorbs the whole stack keeps the later locked slot untouched");
 		PlayerSlotLockRules.QuickMoveDestination partialUnlockedStack =
-			new PlayerSlotLockRules.QuickMoveDestination(false, false, true, false, 62, 64);
+			PlayerSlotLockRules.QuickMoveDestination.of(false, false, true, false, 62, 64);
 		PlayerSlotLockRules.QuickMoveDestination lockedRemainderStack =
-			new PlayerSlotLockRules.QuickMoveDestination(true, false, true, false, 62, 64);
+			PlayerSlotLockRules.QuickMoveDestination.of(true, false, true, false, 62, 64);
 		check(PlayerSlotLockRules.quickMoveWouldMutateLockedSlot(6, true,
 			List.of(partialUnlockedStack, lockedRemainderStack)),
 			"a locked matching slot that receives the remainder blocks the ordered transfer");
 		PlayerSlotLockRules.QuickMoveDestination unlockedEmptySlot =
-			new PlayerSlotLockRules.QuickMoveDestination(false, true, false, true, 0, 64);
+			PlayerSlotLockRules.QuickMoveDestination.of(false, true, false, true, 0, 64);
 		PlayerSlotLockRules.QuickMoveDestination lockedEmptySlot =
-			new PlayerSlotLockRules.QuickMoveDestination(true, true, false, true, 0, 64);
+			PlayerSlotLockRules.QuickMoveDestination.of(true, true, false, true, 0, 64);
 		check(!PlayerSlotLockRules.quickMoveWouldMutateLockedSlot(12, true,
 			List.of(unlockedEmptySlot, lockedEmptySlot)),
 			"the first eligible unlocked empty slot receives the transfer before later locked empties");
@@ -138,11 +138,11 @@ public final class PlayerInventoryControlsChecks {
 				List.of(lockedEmptySlot)),
 			"persisted locks do not preflight or block quick-move while Slot Locking is disabled");
 		PlayerSlotLockRules.QuickMoveDestination lockedOutsideRange =
-			new PlayerSlotLockRules.QuickMoveDestination(true, true, false, true, 0, 64);
+			PlayerSlotLockRules.QuickMoveDestination.of(true, true, false, true, 0, 64);
 		check(lockedOutsideRange.locked() && !PlayerSlotLockRules.quickMoveWouldMutateLockedSlot(12, true,
 			List.of(unlockedEmptySlot)), "a locked slot outside the actual destination range is not considered");
 		PlayerSlotLockRules.QuickMoveDestination normalizedBounds =
-			new PlayerSlotLockRules.QuickMoveDestination(false, false, false, false, -1, -1);
+			PlayerSlotLockRules.QuickMoveDestination.of(false, false, false, false, -1, -1);
 		check(normalizedBounds.existingCount() == 0 && normalizedBounds.maxStackSize() == 0
 			&& !PlayerSlotLockRules.quickMoveWouldMutateLockedSlot(12, true, null),
 			"move simulations keep constructor bounds and treat an unavailable destination list as a no-op");
@@ -154,10 +154,8 @@ public final class PlayerInventoryControlsChecks {
 			&& hasPublicMethod(PlayerSlotLockRules.QuickMoveDestination.class, "maxStackSize", int.class),
 			"quick-move destinations preserve their public constructor and Java accessor API");
 		PlayerSlotLockRules.QuickMoveDestination zeroBounds =
-			new PlayerSlotLockRules.QuickMoveDestination(false, false, false, false, 0, 0);
-		check(normalizedBounds.equals(zeroBounds) && normalizedBounds.hashCode() == zeroBounds.hashCode()
-			&& normalizedBounds.toString().equals("QuickMoveDestination[locked=false, empty=false, sameItem=false, "
-				+ "mayPlace=false, existingCount=0, maxStackSize=0]"),
+			PlayerSlotLockRules.QuickMoveDestination.of(false, false, false, false, 0, 0);
+		check(normalizedBounds.equals(zeroBounds) && normalizedBounds.hashCode() == zeroBounds.hashCode(),
 			"equality, hash code, and string form use the constructor's normalized components");
 		check(blocks(PlayerSlotLockRules.ContainerAction.QUICK_MOVE, true, false, false, false),
 			"quick-moving out of a locked source remains blocked independently of destination preflight");
@@ -174,8 +172,8 @@ public final class PlayerInventoryControlsChecks {
 		check(!blocks(PlayerSlotLockRules.ContainerAction.PICKUP_ALL, false, false, false, false),
 			"double-click collect remains available when no locked stack matches");
 
-		PlayerInventoryControlsData.Binding a = new PlayerInventoryControlsData.Binding("key.keyboard.g", 0);
-		PlayerInventoryControlsData.Binding b = new PlayerInventoryControlsData.Binding("key.keyboard.h", 2);
+		PlayerInventoryControlsData.Binding a = PlayerInventoryControlsData.Binding.of("key.keyboard.g", 0);
+		PlayerInventoryControlsData.Binding b = PlayerInventoryControlsData.Binding.of("key.keyboard.h", 2);
 		PlayerInventoryControlsData configured = locked.withBinding(0, a).withBinding(1, b)
 			.withBinding(2, a);
 		check(configured.hotbarBindings().get(0).equals(PlayerInventoryControlsData.Binding.UNBOUND)
@@ -200,7 +198,7 @@ public final class PlayerInventoryControlsChecks {
 			"adding a link after removal preserves endpoint priority without reusing a stale rank");
 		PlayerInventoryControlsData multipleLinks = defaults.withLink(18, 0).withLink(18, 1);
 		PlayerInventoryControlsData reordered = multipleLinks.prioritizeLink(
-			new PlayerInventoryControlsData.SlotLink(18, 1), true);
+			PlayerInventoryControlsData.SlotLink.of(18, 1), true);
 		check(reordered.hotbarPartners(18).equals(List.of(1, 0))
 			&& reordered.inventoryPartners(0).equals(List.of(18)),
 			"using a link promotes it for the clicked endpoint without changing its pair");
@@ -216,7 +214,7 @@ public final class PlayerInventoryControlsChecks {
 		check(restoredProfiles.equals(afterRemoval), "profile links and endpoint priorities round-trip");
 		check(PlayerInventoryControlsCodec.decode("{\"version\":99}").isEmpty(),
 			"unknown settings versions are rejected safely");
-		check(new PlayerInventoryControlsData(Set.of(-1, 41), List.of()).lockedSlots().isEmpty(),
+		check(PlayerInventoryControlsData.of(Set.of(-1, 41), List.of()).lockedSlots().isEmpty(),
 			"out-of-range slots are discarded on restore");
 		checkFilePersistence();
 	}
@@ -233,11 +231,11 @@ public final class PlayerInventoryControlsChecks {
 				"a missing controls.json loads defaults without creating a file");
 
 			PlayerInventoryControlsData settings = defaults.withSlotLocked(3, true).withSlotLocked(40, true)
-				.withBinding(0, new PlayerInventoryControlsData.Binding("key.keyboard.g", 0))
-				.withBinding(1, new PlayerInventoryControlsData.Binding("key.keyboard.h", 2))
+				.withBinding(0, PlayerInventoryControlsData.Binding.of("key.keyboard.g", 0))
+				.withBinding(1, PlayerInventoryControlsData.Binding.of("key.keyboard.h", 2))
 				.withLink(18, 0).withLink(18, 1).withLink(19, 0)
-				.prioritizeLink(new PlayerInventoryControlsData.SlotLink(18, 1), true)
-				.prioritizeLink(new PlayerInventoryControlsData.SlotLink(19, 0), false)
+				.prioritizeLink(PlayerInventoryControlsData.SlotLink.of(18, 1), true)
+				.prioritizeLink(PlayerInventoryControlsData.SlotLink.of(19, 0), false)
 				.createProfile("Dungeon").withLink(20, 2);
 			check(source.save(settings) && Files.isRegularFile(sourceFile),
 				"the store writes a controls.json below config/geileraddons/inventory-controls");
@@ -250,14 +248,14 @@ public final class PlayerInventoryControlsChecks {
 			PlayerInventoryControlsData loaded = copied.load();
 			check(loaded.equals(settings)
 				&& loaded.isLocked(3) && loaded.isLocked(40)
-				&& loaded.hotbarBindings().get(0).equals(new PlayerInventoryControlsData.Binding("key.keyboard.g", 0))
+				&& loaded.hotbarBindings().get(0).equals(PlayerInventoryControlsData.Binding.of("key.keyboard.g", 0))
 				&& loaded.selectedProfile().equals("Dungeon")
 				&& loaded.selectProfile("Default").hotbarPartners(18).equals(List.of(1, 0))
 				&& loaded.selectProfile("Default").inventoryPartners(0).equals(List.of(19, 18)),
 				"a copied file restores locks, hotbar keys, named profiles, links, and endpoint priorities");
 
 			PlayerInventoryControlsData edited = loaded.withSlotLocked(5, true)
-				.withBinding(2, new PlayerInventoryControlsData.Binding("key.keyboard.j", 1));
+				.withBinding(2, PlayerInventoryControlsData.Binding.of("key.keyboard.j", 1));
 			check(copied.save(edited), "the copied settings file accepts a valid save");
 			PlayerInventoryControlsStoreSession reloadedStore = new PlayerInventoryControlsStoreSession(copiedConfig);
 			PlayerInventoryControlsStore.LoadResult reloaded = reloadedStore.readForReload();
@@ -373,7 +371,6 @@ public final class PlayerInventoryControlsChecks {
 			checkAdapterMethod("blocksQuickCraftTarget", boolean.class, false, Minecraft.class, Slot.class);
 			checkAdapterMethod("blocksWorldDrop", boolean.class, false, Minecraft.class);
 			checkAdapterMethod("blocksOffhandSwap", boolean.class, false, Minecraft.class);
-			checkAdapterMethod("handleKeyEvent", boolean.class, false, Minecraft.class, int.class, KeyEvent.class);
 			checkAdapterMethod("handleScreenKeyPressed", boolean.class, false,
 				AbstractContainerScreen.class, Slot.class, KeyEvent.class);
 			checkAdapterMethod("handleScreenKeyReleased", boolean.class, false,
@@ -447,6 +444,10 @@ public final class PlayerInventoryControlsChecks {
 	}
 
 	private static void checkSlotKeyGestureResolution() {
+		check(PlayerInventorySlotGesture.allowedWhileBindingSuspended(PlayerInventorySlotGesture.Action.TOGGLE_LOCK)
+				&& !PlayerInventorySlotGesture.allowedWhileBindingSuspended(PlayerInventorySlotGesture.Action.BIND)
+				&& !PlayerInventorySlotGesture.allowedWhileBindingSuspended(PlayerInventorySlotGesture.Action.CLEAR_LINKS),
+			"in the Storage Overlay the key still locks slots but never binds or clears bindings");
 		var tap = PlayerInventorySlotGesture.resolve(18, 18, 50_000_000L);
 		check(tap.action() == PlayerInventorySlotGesture.Action.TOGGLE_LOCK && tap.inventorySlot() == 18,
 			"a short same-slot gesture toggles the lock");

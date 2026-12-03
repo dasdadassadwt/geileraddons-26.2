@@ -10,6 +10,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import geiler.addons.client.utility.JavaStringSemantics;
 
 /** Isolated no-server checks for room filtering, markers, miniboss identity, and capture boundaries. */
 public final class DungeonMobEspAcceptanceChecks {
@@ -78,7 +79,7 @@ public final class DungeonMobEspAcceptanceChecks {
 			Set.of(), Set.of()), "manual appearance capture excludes profiles listed as online players");
 		check(!MinibossAppearanceCapture.isExcludedPlayerProfile(localId, npcId, "Lost Adventurer", false,
 			Set.of(partyId), Set.of("PartyMate")), "unlisted non-party NPC profile remains eligible for manual review");
-		var currentIdentities = new MinibossProfileMatchPolicy.IdentitySnapshot(localId, "LocalPlayer",
+		var currentIdentities = MinibossProfileMatchPolicy.IdentitySnapshot.of(localId, "LocalPlayer",
 			Set.of(partyId), Set.of("PartyMate"));
 		check(!MinibossProfileMatchPolicy.allowsAutomaticCapture(localId, "Shadow Assassin", currentIdentities)
 			&& !MinibossProfileMatchPolicy.allowsAutomaticCapture(partyId, "Shadow Assassin", currentIdentities)
@@ -217,13 +218,13 @@ public final class DungeonMobEspAcceptanceChecks {
 	private static void checkJavaStringSemantics() {
 		String emSpace = "\u2003";
 		String nonBreakingSpace = "\u00a0";
-		check((emSpace + "✯").equals(DungeonMobEspSupport.javaStringTrim(emSpace + "✯"))
+		check((emSpace + "✯").equals(JavaStringSemantics.trim(emSpace + "✯"))
 			&& !DungeonMobEspSupport.isStarred(emSpace + "✯")
 			&& !DungeonStarredMobTracker.hasDevonianStarEvidence(emSpace + "✯"),
 			"raw Java trim preserves non-ASCII whitespace while chat normalization still flattens it before star checks");
-		check(nonBreakingSpace.equals(DungeonMobEspSupport.javaStringTrim(" " + nonBreakingSpace + " "))
-			&& !DungeonMobEspSupport.javaStringIsBlank(nonBreakingSpace)
-			&& DungeonMobEspSupport.javaStringIsBlank(emSpace),
+		check(nonBreakingSpace.equals(JavaStringSemantics.trim(" " + nonBreakingSpace + " "))
+			&& !JavaStringSemantics.isBlank(nonBreakingSpace)
+			&& JavaStringSemantics.isBlank(emSpace),
 			"shared whitespace helpers match Java trim and isBlank boundaries");
 
 		UUID localId = UUID.randomUUID();
@@ -275,7 +276,7 @@ public final class DungeonMobEspAcceptanceChecks {
 				"local capture review", "session-log#13", "user-local", "reviewed visual identity"))).catalog();
 		UUID profileId = UUID.randomUUID();
 		DungeonMinibossProfileTracker exactNameWins = new DungeonMinibossProfileTracker();
-		var matchingIdentity = new MinibossProfileMatchPolicy.IdentitySnapshot(profileId, "Diamond Guy",
+		var matchingIdentity = MinibossProfileMatchPolicy.IdentitySnapshot.of(profileId, "Diamond Guy",
 			Set.of(profileId), Set.of("Diamond Guy"));
 		exactNameWins.onPlayerInfo(profileId, "Diamond Guy", knownAppearance, profileConflict, matchingIdentity);
 		exactNameWins.onPlayerSpawn(profileId, 88, true);
@@ -296,7 +297,7 @@ public final class DungeonMobEspAcceptanceChecks {
 			"a reviewed skin mapping provides the label but is not captured as independent confirmed-profile evidence");
 
 		UUID partyProfile = UUID.randomUUID();
-		var currentParty = new MinibossProfileMatchPolicy.IdentitySnapshot(UUID.randomUUID(), "LocalPlayer",
+		var currentParty = MinibossProfileMatchPolicy.IdentitySnapshot.of(UUID.randomUUID(), "LocalPlayer",
 			Set.of(partyProfile), Set.of("PartyMate"));
 		DungeonMinibossProfileTracker partyExcluded = new DungeonMinibossProfileTracker();
 		partyExcluded.onPlayerInfo(partyProfile, "NPC-PARTY", knownAppearance, parsed.catalog(), currentParty);
@@ -390,12 +391,8 @@ public final class DungeonMobEspAcceptanceChecks {
 
 	private static void checkConfirmedRoomFootprints() {
 		var cell = new DungeonRoomTracker.CellKey(2, 3);
-		check(DungeonMobEspSupport.confirmedRoomFootprint(false, List.of(cell)) == null,
-			"uncalibrated map geometry cannot enable current-room-only ESP");
-		check(DungeonMobEspSupport.confirmedRoomFootprint(true, List.of()) == null,
-			"an empty physical footprint cannot enable current-room-only ESP");
-		var footprint = DungeonMobEspSupport.confirmedRoomFootprint(true, List.of(cell));
-		check(footprint != null && footprint.cells().equals(List.of(cell))
+		var footprint = DungeonRoomTracker.MapRoomFootprint.of(null, List.of(cell));
+		check(footprint.cells().equals(List.of(cell))
 			&& "cells:2,3".equals(footprint.footprintKey()),
 			"calibrated geometry keeps the confirmed physical cells in a geometry-derived key");
 		int roomX = geiler.addons.client.dungeon.DungeonGridRules.GRID_MIN
@@ -439,21 +436,12 @@ public final class DungeonMobEspAcceptanceChecks {
 			"profile-only recovery remains exact and excludes label-only targets and case variants");
 		check(!DungeonMobEspSupport.isShadowAssassinProfileName("shadow assassin"),
 			"a similarly named player profile does not match the exact NPC name");
-		check(DungeonMobEspSupport.isNamedShadowAssassinArmorStandAssociation(
-			"✯ Shadow Assassin 100,000❤", 42, 41, true, false, 9_000_000.0),
+		check("associated".equals(DungeonMobEspSupport.shadowAssassinAssociationReason(
+			"✯ Shadow Assassin 100,000❤", 42, 41, true, false, 9_000_000.0)),
 			"the named armor stand resolves to its adjacent living body without a distance cutoff");
-		check(!DungeonMobEspSupport.isNamedShadowAssassinArmorStandAssociation(
-			"Lost Adventurer", 42, 41, true, false, 1.0),
+		check(!"associated".equals(DungeonMobEspSupport.shadowAssassinAssociationReason(
+			"Lost Adventurer", 42, 41, true, false, 1.0)),
 			"another miniboss name cannot claim the Shadow Assassin body association");
-		check(DungeonMobEspSupport.isEligibleMinibossName("Shadow Assassin", true)
-			&& DungeonMobEspSupport.isEligibleMinibossName("[Lv 100] ✯ Shadow Assassin", true)
-			&& DungeonMobEspSupport.isEligibleMinibossName("✯ Shadow Assassin", true),
-			"Shadow Assassin eligibility is independent of star evidence");
-		check(!DungeonMobEspSupport.isEligibleMinibossName("Lost Adventurer", true)
-			&& DungeonMobEspSupport.isEligibleMinibossName("[Lv 100] ✯ Lost Adventurer", true)
-			&& !DungeonMobEspSupport.isEligibleMinibossName("King Midas", true)
-			&& DungeonMobEspSupport.isEligibleMinibossName("[Lv 100] ✯ King Midas", true),
-			"Only Starred keeps filtering every miniboss, including King Midas, by star evidence");
 
 		UUID profile = UUID.randomUUID();
 		DungeonMinibossProfileTracker tracker = new DungeonMinibossProfileTracker();
@@ -615,9 +603,9 @@ public final class DungeonMobEspAcceptanceChecks {
 			"only starred/miniboss snapshots persist across unloads; transient and missing groups do not");
 		UUID normalizedId = UUID.randomUUID();
 		var validBounds = new DungeonMobTargetMemory.Bounds(1, 2, 3, 4, 5, 6);
-		var normalized = new DungeonMobTargetMemory.Target(normalizedId, 7,
+		var normalized = DungeonMobTargetMemory.Target.of(normalizedId, 7,
 			DungeonMobTargetMemory.Group.MINIBOSS, null, null, validBounds, "F7:room", 10);
-		var explicitDefaults = new DungeonMobTargetMemory.Target(normalizedId, 7,
+		var explicitDefaults = DungeonMobTargetMemory.Target.of(normalizedId, 7,
 			DungeonMobTargetMemory.Group.MINIBOSS, "unknown", "", validBounds, "F7:room", 10, false);
 		check(normalized.type().equals("unknown") && normalized.label().isEmpty()
 			&& !normalized.fullShadowAssassin() && normalized.equals(explicitDefaults),
@@ -717,7 +705,7 @@ public final class DungeonMobEspAcceptanceChecks {
 			case MINIBOSS -> "Shadow Assassin";
 			case FEL_SKULL, FEL_MOVING -> "Fel";
 		};
-		return new DungeonMobTargetMemory.Target(uuid, 7, group, type, label,
+		return DungeonMobTargetMemory.Target.of(uuid, 7, group, type, label,
 			new DungeonMobTargetMemory.Bounds(1, 2, 3, 2, 4, 5), roomKey, tick, miniboss);
 	}
 

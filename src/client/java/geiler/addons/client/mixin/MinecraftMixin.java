@@ -34,19 +34,21 @@ public abstract class MinecraftMixin {
 	@Inject(method = "disconnect(Lnet/minecraft/client/gui/screens/Screen;ZZ)V", at = @At("HEAD"))
 	private void geileraddons$restoreDoorOverlayBeforeDisconnect(Screen screen, boolean preserveResourcePacks,
 		boolean showTitle, CallbackInfo ci) {
-		Minecraft client = (Minecraft) (Object) this;
-		if (client.level != null) SpiritLeapPovRenderer.INSTANCE.onWorldChanged(client.level, null);
-		if (client.isSameThread() && client.level != null)
-			geiler.addons.client.dungeon.DungeonDoorBlockOverlayController.restoreAndClear(client.level);
+		geileraddons$onLevelLeaving((Minecraft) (Object) this);
 	}
 
 	/** Safety net for teardown paths that clear the world without using Minecraft.disconnect. */
 	@Inject(method = "clearClientLevel", at = @At("HEAD"))
 	private void geileraddons$restoreDoorOverlayBeforeLevelTeardown(Screen screen, CallbackInfo ci) {
-		Minecraft client = (Minecraft) (Object) this;
-		if (client.level != null) SpiritLeapPovRenderer.INSTANCE.onWorldChanged(client.level, null);
-		if (client.isSameThread() && client.level != null)
-			geiler.addons.client.dungeon.DungeonDoorBlockOverlayController.restoreAndClear(client.level);
+		geileraddons$onLevelLeaving((Minecraft) (Object) this);
+	}
+
+	private static void geileraddons$onLevelLeaving(Minecraft client) {
+		ClientLevel level = client.level;
+		if (level == null) return;
+		SpiritLeapPovRenderer.INSTANCE.onWorldChanged(level, null);
+		if (client.isSameThread())
+			geiler.addons.client.dungeon.DungeonDoorBlockOverlayController.restoreAndClear(level);
 	}
 
 	@Inject(method = "startAttack", at = @At("HEAD"))

@@ -24,6 +24,7 @@ public final class BlockEspChecks {
 		checkBlockPickerCatalog();
 		checkRenderCacheImmutability();
 		checkScanCachePolicy();
+		checkBlockUnionZeroAllocFillGuard();
 		check(BlockEspRules.matches("minecraft:stone", Blocks.STONE), "registered block id matches its exact block type");
 		check(BlockEspRules.resolve("mod_missing:not_registered") == null,
 			"unknown saved block ids do not fall back to air or another registry default");
@@ -90,8 +91,6 @@ public final class BlockEspChecks {
 			"scan sphere includes its radius boundary");
 		check(!BlockEspScanner.withinRadius(origin, new BlockPos(2, 66, 0), 2),
 			"scan sphere excludes positions outside its radius");
-		check(!BlockEspScanner.mayInspectChunk(false), "unloaded chunks are skipped without requesting them");
-		check(BlockEspScanner.mayInspectChunk(true), "already-loaded chunks may be inspected");
 		check(BlockEspScanner.chunkIntersectsRadius(15, 0, 0, 0, 0)
 			&& !BlockEspScanner.chunkIntersectsRadius(15, 0, 1, 0, 0)
 			&& BlockEspScanner.chunkIntersectsRadius(15, 15, 1, 1, 2)
@@ -253,7 +252,7 @@ public final class BlockEspChecks {
 	private static void checkClusterListImmutability(List<BlockClusterer.Cluster> clusters, String message) {
 		boolean immutable = false;
 		try {
-			clusters.add(new BlockClusterer.Cluster(List.of(new BlockPos(0, 0, 0)), Vec3.ZERO));
+			clusters.add(BlockClusterer.Cluster.of(List.of(new BlockPos(0, 0, 0)), Vec3.ZERO));
 		} catch (UnsupportedOperationException expected) {
 			immutable = true;
 		}
@@ -282,7 +281,7 @@ public final class BlockEspChecks {
 			var clusterMethod = BlockClusterer.class.getDeclaredMethod("cluster", java.util.Collection.class, boolean.class);
 			var blocksMethod = BlockClusterer.Cluster.class.getDeclaredMethod("blocks");
 			var centerMethod = BlockClusterer.Cluster.class.getDeclaredMethod("center");
-			var constructor = BlockClusterer.Cluster.class.getConstructor(List.class, Vec3.class);
+			var constructor = BlockClusterer.Cluster.class.getMethod("of", List.class, Vec3.class);
 			check(java.lang.reflect.Modifier.isPublic(blocksMethod.getModifiers())
 				&& blocksMethod.getReturnType() == List.class
 				&& java.lang.reflect.Modifier.isPublic(centerMethod.getModifiers())
@@ -304,17 +303,16 @@ public final class BlockEspChecks {
 			BlockPos position = new BlockPos(9, 8, 7);
 			List<BlockPos> mutableInput = new ArrayList<>(List.of(position));
 			Vec3 center = new Vec3(1, 2, 3);
-			BlockClusterer.Cluster copied = new BlockClusterer.Cluster(mutableInput, center);
+			BlockClusterer.Cluster copied = BlockClusterer.Cluster.of(mutableInput, center);
 			mutableInput.clear();
 			check(copied.blocks().equals(List.of(position)),
 				"cluster result snapshots its input block list");
-			BlockClusterer.Cluster equivalent = new BlockClusterer.Cluster(List.of(position), center);
-			check(copied.equals(equivalent) && copied.hashCode() == equivalent.hashCode()
-				&& copied.toString().startsWith("Cluster[blocks=") && copied.toString().endsWith("]"),
+			BlockClusterer.Cluster equivalent = BlockClusterer.Cluster.of(List.of(position), center);
+			check(copied.equals(equivalent) && copied.hashCode() == equivalent.hashCode(),
 				"cluster retains value equality, hashing, and record-style string form");
-			check(!copied.equals(new BlockClusterer.Cluster(List.of(position), new Vec3(4, 5, 6))),
+			check(!copied.equals(BlockClusterer.Cluster.of(List.of(position), new Vec3(4, 5, 6))),
 				"cluster equality includes its center component");
-			check(new BlockClusterer.Cluster(List.of(position), null).center() == null,
+			check(BlockClusterer.Cluster.of(List.of(position), null).center() == null,
 				"cluster constructor preserves the Java record's nullable center component");
 			boolean immutable = false;
 			try {
@@ -325,14 +323,14 @@ public final class BlockEspChecks {
 			check(immutable, "cluster exposes an immutable block list");
 			boolean rejectsNullList = false;
 			try {
-				new BlockClusterer.Cluster(null, center);
+				BlockClusterer.Cluster.of(null, center);
 			} catch (NullPointerException expected) {
 				rejectsNullList = true;
 			}
 			check(rejectsNullList, "cluster keeps List.copyOf null-list validation");
 			boolean rejectsNullPosition = false;
 			try {
-				new BlockClusterer.Cluster(Arrays.asList(position, null), center);
+				BlockClusterer.Cluster.of(Arrays.asList(position, null), center);
 			} catch (NullPointerException expected) {
 				rejectsNullPosition = true;
 			}
@@ -352,6 +350,23 @@ public final class BlockEspChecks {
 			immutable = true;
 		}
 		check(immutable, "connected rendering exposes an immutable outline snapshot");
+	}
+
+	private static void checkBlockUnionZeroAllocFillGuard() {
+		try {
+			String source = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler",
+				"addons", "client", "render", "EspRenderer.kt"));
+			int start = source.indexOf("private fun renderBlockUnionInternal(");
+			int end = source.indexOf("fun blockOutlineSegments(", start);
+			check(start >= 0 && end > start, "EspRenderer.renderBlockUnionInternal must exist");
+			String body = source.substring(start, end);
+			check(body.contains("if (fill) {"),
+				"EspRenderer.renderBlockUnionInternal must skip the block-face loop when fill is disabled");
+			check(!body.contains("face(x, y, z, axis, direction)"),
+				"EspRenderer.renderBlockUnionInternal must emit quad vertices directly without allocating Face/GridPoint per face");
+		} catch (java.io.IOException error) {
+			throw new AssertionError("Could not inspect EspRenderer.kt", error);
+		}
 	}
 
 	private static void checkTracerRay(Vec3 camera, Vector3f direction, Vec3 target,

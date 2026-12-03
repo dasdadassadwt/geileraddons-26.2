@@ -36,11 +36,12 @@ object SearchCalculator {
         return value
     }
 
-    @JvmStatic
-    fun format(value: Double): String {
-        val pattern = DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.ROOT))
-        return pattern.format(value)
+    private val NUMBER_FORMAT = ThreadLocal.withInitial {
+        DecimalFormat("#,##0.##", DecimalFormatSymbols(Locale.ROOT))
     }
+
+    @JvmStatic
+    fun format(value: Double): String = NUMBER_FORMAT.get().format(value)
 
     /** The number as plain digits without grouping, for the clipboard. */
     @JvmStatic
@@ -146,7 +147,7 @@ object SearchCalculator {
         fun function(): Double {
             val start = pos
             while (pos < s.length && s[pos].isLetter()) pos++
-            val name = s.substring(start, pos).lowercase()
+            val name = s.substring(start, pos).lowercase(Locale.ROOT)
             if (name !in FUNCTIONS || peek() != '(') throw Failure()
             pos++
             val argStart = pos

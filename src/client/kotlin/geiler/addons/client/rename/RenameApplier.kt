@@ -22,6 +22,7 @@ import net.minecraft.world.item.component.ResolvableProfile
 import java.nio.charset.StandardCharsets
 import java.util.UUID
 import java.util.WeakHashMap
+import java.util.Locale
 
 /**
  * Rewrites the components of a received stack so the rest of the client (slots, tooltips, hotbar, held item) shows the
@@ -171,8 +172,8 @@ object RenameApplier {
     private fun writeLore(stack: ItemStack, o: RenameOverride) {
         if (o.lore.isEmpty() && o.rarityLine.isEmpty() && o.hide.isEmpty() && o.loreMode == "Keep") return
         var lines: List<Component> = stack.get(DataComponents.LORE)?.lines() ?: emptyList()
-        val terms = o.hide.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
-        if (terms.isNotEmpty()) lines = lines.filter { line -> val s = line.string.lowercase(); terms.none { s.contains(it) } }
+        val terms = o.hide.split(',').map { it.trim().lowercase(Locale.ROOT) }.filter { it.isNotEmpty() }
+        if (terms.isNotEmpty()) lines = lines.filter { line -> val s = line.string.lowercase(Locale.ROOT); terms.none { s.contains(it) } }
         val extra = if (o.lore.isEmpty()) emptyList() else o.lore.split('|').take(ItemLore.MAX_LINES).map { line(it) }
         lines = when (o.loreMode) {
             "Replace" -> extra

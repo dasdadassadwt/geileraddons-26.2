@@ -104,7 +104,11 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
     private var coverScreen: AbstractContainerScreen<*>? = null
     private var coverStartMs = 0L
     private var coverDrawn = false
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 320)
+    /** The last chest screen and menu state read on a frame, and whether its slots held loot. */
+    private var judgedScreen: AbstractContainerScreen<*>? = null
+    private var judgedStateId = -1
+    private var judgedLoot = false
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 320)
 
     init {
         group(*s.spec.groups.toTypedArray(), SettingGroup("Test", s.test))
@@ -126,6 +130,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         rolledContents.clear()
         knownScreen = null
         coverScreen = null
+        judgedScreen = null
         diagnostics.event("DISABLE")
         diagnostics.disable()
     }
@@ -254,7 +259,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
             return
         }
         val items = readItems(screen)
-        val signature = if (items.isEmpty()) null else items.joinToString("|") { "${it.name}x${it.stack.count}" }
+        val signature = signatureOf(items)
         val key = signature?.let { "${tier.label}|$it" }
         val now = System.currentTimeMillis()
         val known = key != null && rolled.contains(key, now)
@@ -280,6 +285,9 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         while (rolledContents.size > MAX_ROLLED_CONTENTS) rolledContents.removeFirst()
         startRoll(screen, tier, items, resolveFloor())
     }
+
+    private fun signatureOf(items: List<Item>): String? =
+        if (items.isEmpty()) null else items.joinToString("|") { "${it.name}x${it.stack.count}" }
 
     /** The floor of the run you are in wins over the floor remembered from the last Croesus preview, which can be stale. */
     private fun resolveFloor(): String? =
@@ -406,6 +414,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
             coverScreen = null
         }
         if (knownScreen === screen) knownScreen = null
+        if (judgedScreen === screen) judgedScreen = null
         val r = roll ?: return
         if (r.screen !== screen) return
         diagnostics.event("ABORT screen closed tier=${r.tier.label}")
@@ -425,7 +434,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
             val name = stack.hoverName.string
             val id = SkyblockItems.skyBlockIdOrNull(stack)
             val openedSlot = if (stack.item == Items.ENCHANTED_BOOK) {
-                val enchants = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getCompoundOrEmpty("enchantments")
+                val enchants = SkyblockItems.readTag(stack)?.getCompoundOrEmpty("enchantments")
                 val key = enchants?.keySet()?.firstOrNull()
                 if (enchants == null || key == null) CroesusRules.OpenedSlot.item(name, id) else CroesusRules.OpenedSlot.book(name, key, enchants.getIntOr(key, 0))
             } else {
@@ -539,21 +548,35 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
             restartCover(screen)
         }
         val elapsed = System.currentTimeMillis() - coverStartMs
-        if (!ChestRollRules.covers(tierEnabled(tier), knownScreen === screen, elapsed)) {
+        val hasLoot = judgeFrame(screen, tier)
+        if (!ChestRollRules.coversNow(tierEnabled(tier), hasLoot, knownScreen === screen, elapsed)) {
             if (coverDrawn) endCover(if (elapsed >= ChestRollRules.COVER_MAX_MS) "timeout" else "known")
             return false
         }
         if (!coverDrawn) diagnostics.event("COVER start tier=${tier.label}")
         coverDrawn = true
-        val blurred = s.blur.value() && try {
-            graphics.blurBeforeThisStratum()
-            graphics.nextStratum()
-            true
-        } catch (_: IllegalStateException) {
-            false
-        }
+        val blurred = tryBlur(graphics)
         graphics.fill(0, 0, graphics.guiWidth(), graphics.guiHeight(), if (blurred) 0x70000000 else 0xB0000000.toInt())
         return true
+    }
+
+    /**
+     * Reads the slots on the frame itself (once per menu state): whether any loot shows yet, and whether that loot
+     * already rolled, so a known chest is marked known before the tick and never flashes the cover.
+     */
+    private fun judgeFrame(screen: AbstractContainerScreen<*>, tier: ChestRollRules.Tier): Boolean {
+        val state = screen.menu.stateId
+        if (judgedScreen === screen && judgedStateId == state) return judgedLoot
+        judgedScreen = screen
+        judgedStateId = state
+        val key = signatureOf(readItems(screen))?.let { "${tier.label}|$it" }
+        judgedLoot = key != null
+        if (key != null && knownScreen !== screen && rolled.contains(key, System.currentTimeMillis())) {
+            knownScreen = screen
+            knownStateId = state
+            diagnostics.event("FRAME known tier=${tier.label} cover=skipped")
+        }
+        return judgedLoot
     }
 
     /** Draws a test roll, which has no chest screen, over the game view. */
@@ -582,15 +605,22 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
      * Blurs everything drawn so far (world and HUD) so the band and the reveal sit on a blurred backdrop. The vanilla blur
      * follows the player's Menu Background Blur option and can run once per frame; a refusal only costs the blur.
      */
-    private fun applyBlur(graphics: GuiGraphicsExtractor, r: Roll): Boolean {
+    private fun tryBlur(graphics: GuiGraphicsExtractor, onRefused: ((IllegalStateException) -> Unit)? = null): Boolean {
         if (!s.blur.value()) return false
-        val applied = try {
+        return try {
             graphics.blurBeforeThisStratum()
             graphics.nextStratum()
             true
         } catch (error: IllegalStateException) {
-            if (!r.blurLogged) diagnostics.event("BLUR refused ${error.message}")
+            onRefused?.invoke(error)
             false
+        }
+    }
+
+    private fun applyBlur(graphics: GuiGraphicsExtractor, r: Roll): Boolean {
+        if (!s.blur.value()) return false
+        val applied = tryBlur(graphics) { error ->
+            if (!r.blurLogged) diagnostics.event("BLUR refused ${error.message}")
         }
         if (!r.blurLogged && applied) diagnostics.event("BLUR applied (strength follows Options > Menu Background Blur)")
         r.blurLogged = true

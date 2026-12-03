@@ -154,7 +154,7 @@ class Terrain @JvmOverloads constructor(
     fun graphSignature(): WalkGraph.Signature = WalkGraph.Signature(
         region, settings.allowJumps(), settings.allowDiagonals(), settings.allowWater(), settings.allowSwim(),
         settings.maxFallHeight(), Math.round(jumpHeight * 100.0) / 100.0, settings.sprint(),
-        Math.round(settings.straightness() * 100.0) / 100.0, settings.searchRadius(),
+        Math.round(settings.jumpCost() * 100.0) / 100.0, settings.searchRadius(),
     )
 
     fun eyeHeight(): Double = eyeHeight
@@ -187,9 +187,6 @@ class Terrain @JvmOverloads constructor(
         escapeFrom = outside
         return outside
     }
-
-    /** Whether the last [standUnder] had to take a stand the region shuts. */
-    fun startedOutside(): Boolean = escapeFrom != null
 
     private fun standUnder(target: LocalPlayer, anywhere: Boolean): Stand? {
         val direct = standInColumn(Mth.floor(target.x), Mth.floor(target.z), target.y, anywhere)
@@ -692,6 +689,7 @@ class Terrain @JvmOverloads constructor(
 
     /** Like [surfaceUnder], under a footprint this much wider on every side. */
     private fun surfaceUnder(x: Double, z: Double, expectedY: Double, tolerance: Double, extra: Double): Double {
+        if (!expectedY.isFinite()) return Double.NaN
         var best = Double.NaN
         val low = expectedY - tolerance
         val high = expectedY + tolerance

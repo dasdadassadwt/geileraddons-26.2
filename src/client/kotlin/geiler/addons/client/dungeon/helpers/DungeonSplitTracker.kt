@@ -9,28 +9,34 @@ import kotlin.jvm.JvmRecord
 
 private const val MAX_COMPLETED_ROWS = 32
 
+/** The four raw clocks sampled at one instant; a split is the non-negative distance from an earlier mark. */
+internal data class Mark(val nanos: Long, val ticks: Long, val pingPackets: Long, val serverTicks: Long) {
+    fun split(id: String?, label: String?, now: Mark, complete: Boolean): DungeonSplitTracker.Split =
+        DungeonSplitTracker.Split(
+            id,
+            label,
+            maxOf(0L, now.nanos - nanos),
+            maxOf(0L, now.ticks - ticks),
+            maxOf(0L, now.pingPackets - pingPackets),
+            maxOf(0L, now.serverTicks - serverTicks),
+            complete,
+        )
+
+    companion object {
+        val ZERO = Mark(0L, 0L, 0L, 0L)
+    }
+}
+
 /** Client-observed run splits using the existing floor-specific Guide segment vocabulary. */
 class DungeonSplitTracker {
     private var activeFloor: DungeonFloor? = null
     private var trackerRunning = false
     private var trackerComplete = false
     private var currentSegmentId: String? = null
-    private var currentStartedNanos = 0L
-    private var currentStartedTick = 0L
-    private var currentStartedPingPackets = 0L
-    private var currentStartedServerTicks = 0L
-    private var runStartedNanos = 0L
-    private var runStartedTick = 0L
-    private var runStartedPingPackets = 0L
-    private var runStartedServerTicks = 0L
-    private var campStartedNanos = 0L
-    private var campStartedTick = 0L
-    private var campStartedPingPackets = 0L
-    private var campStartedServerTicks = 0L
-    private var portalStartedNanos = 0L
-    private var portalStartedTick = 0L
-    private var portalStartedPingPackets = 0L
-    private var portalStartedServerTicks = 0L
+    private var currentStart = Mark.ZERO
+    private var runStart = Mark.ZERO
+    private var campStart = Mark.ZERO
+    private var portalStart = Mark.ZERO
     private var bloodComplete = false
     private var campStarted = false
     private var campComplete = false
@@ -42,28 +48,17 @@ class DungeonSplitTracker {
     private val observedCueIds = HashSet<String>()
     private val terminalSections = DungeonTerminalSectionTracker()
 
-    /** A run starts only from a positively identified Entry event. */
-    fun observe(eventFloor: DungeonFloor?, segmentId: String?, nowNanos: Long, clientTick: Long): Boolean =
-        observe(eventFloor, segmentId, nowNanos, clientTick, 0L)
-
-    /** Server ping packets are kept as a separate raw event count from local client ticks. */
+    @JvmOverloads
     fun observe(
         eventFloor: DungeonFloor?,
         segmentId: String?,
         nowNanos: Long,
         clientTick: Long,
-        serverPingPackets: Long,
-    ): Boolean = observe(eventFloor, segmentId, nowNanos, clientTick, serverPingPackets, 0L)
-
-    fun observe(
-        eventFloor: DungeonFloor?,
-        segmentId: String?,
-        nowNanos: Long,
-        clientTick: Long,
-        serverPingPackets: Long,
-        serverTickCount: Long,
+        serverPingPackets: Long = 0L,
+        serverTickCount: Long = 0L,
     ): Boolean {
         if (eventFloor == null || segmentId.isNullOrBlank()) return false
+        val now = Mark(nowNanos, clientTick, serverPingPackets, serverTickCount)
         if (segmentId == "ENTRY") {
             begin(eventFloor, nowNanos, clientTick, serverPingPackets, serverTickCount)
             return true
@@ -77,112 +72,52 @@ class DungeonSplitTracker {
         if (incomingIndex < 0 || currentIndex < 0 || incomingIndex <= currentIndex) return false
 
         retainFinished(
-            Split(
-                currentSegmentId,
-                intervalLabel(runFloor, currentSegmentId),
-                maxOf(0L, nowNanos - currentStartedNanos),
-                maxOf(0L, clientTick - currentStartedTick),
-                maxOf(0L, serverPingPackets - currentStartedPingPackets),
-                maxOf(0L, serverTickCount - currentStartedServerTicks),
-                true,
-            ),
+            currentStart.split(currentSegmentId, intervalLabel(runFloor, currentSegmentId), now, true),
         )
         if (segmentId == "BLOOD_OPEN") {
             retainFinished(
-                Split(
-                    "BLOOD",
-                    "Blood",
-                    maxOf(0L, nowNanos - runStartedNanos),
-                    maxOf(0L, clientTick - runStartedTick),
-                    maxOf(0L, serverPingPackets - runStartedPingPackets),
-                    maxOf(0L, serverTickCount - runStartedServerTicks),
-                    true,
-                ),
+                runStart.split("BLOOD", "Blood", now, true),
             )
             bloodComplete = true
             campStarted = true
-            campStartedNanos = nowNanos
-            campStartedTick = clientTick
-            campStartedPingPackets = serverPingPackets
-            campStartedServerTicks = serverTickCount
+            campStart = now
         }
         if (segmentId == "BLOOD_CLEAR" && campStarted && !campComplete) {
             retainFinished(
-                Split(
-                    "CAMP",
-                    "Camp",
-                    maxOf(0L, nowNanos - campStartedNanos),
-                    maxOf(0L, clientTick - campStartedTick),
-                    maxOf(0L, serverPingPackets - campStartedPingPackets),
-                    maxOf(0L, serverTickCount - campStartedServerTicks),
-                    true,
-                ),
+                campStart.split("CAMP", "Camp", now, true),
             )
             campComplete = true
             portalStarted = true
-            portalStartedNanos = nowNanos
-            portalStartedTick = clientTick
-            portalStartedPingPackets = serverPingPackets
-            portalStartedServerTicks = serverTickCount
+            portalStart = now
         }
         // Use the floor's first opening boss dialogue as the client-observed entry cue.
         if (portalStarted && !portalComplete && (segmentId == "BOSS_ENTRY" || isBossStage(segmentId))) {
             retainFinished(
-                Split(
-                    "PORTAL",
-                    "Portal",
-                    maxOf(0L, nowNanos - portalStartedNanos),
-                    maxOf(0L, clientTick - portalStartedTick),
-                    maxOf(0L, serverPingPackets - portalStartedPingPackets),
-                    maxOf(0L, serverTickCount - portalStartedServerTicks),
-                    true,
-                ),
+                portalStart.split("PORTAL", "Portal", now, true),
             )
             portalComplete = true
         }
         if (segmentId == "COMPLETE") {
             retainFinished(
-                Split(
-                    segmentId,
-                    intervalLabel(runFloor, segmentId),
-                    maxOf(0L, nowNanos - runStartedNanos),
-                    maxOf(0L, clientTick - runStartedTick),
-                    maxOf(0L, serverPingPackets - runStartedPingPackets),
-                    maxOf(0L, serverTickCount - runStartedServerTicks),
-                    true,
-                ),
+                runStart.split(segmentId, intervalLabel(runFloor, segmentId), now, true),
             )
             currentSegmentId = null
             trackerComplete = true
             return true
         }
         currentSegmentId = segmentId
-        currentStartedNanos = nowNanos
-        currentStartedTick = clientTick
-        currentStartedPingPackets = serverPingPackets
-        currentStartedServerTicks = serverTickCount
+        currentStart = now
         return true
     }
 
-    /** Consumes a client-observed phase line through the existing floor-specific milestone table. */
-    fun observeChat(eventFloor: DungeonFloor?, plainMessage: String?, nowNanos: Long, clientTick: Long): Boolean =
-        observeChat(eventFloor, plainMessage, nowNanos, clientTick, 0L)
-
+    @JvmOverloads
     fun observeChat(
         eventFloor: DungeonFloor?,
         plainMessage: String?,
         nowNanos: Long,
         clientTick: Long,
-        serverPingPackets: Long,
-    ): Boolean = observeChat(eventFloor, plainMessage, nowNanos, clientTick, serverPingPackets, 0L)
-
-    fun observeChat(
-        eventFloor: DungeonFloor?,
-        plainMessage: String?,
-        nowNanos: Long,
-        clientTick: Long,
-        serverPingPackets: Long,
-        serverTickCount: Long,
+        serverPingPackets: Long = 0L,
+        serverTickCount: Long = 0L,
     ): Boolean {
         if (eventFloor == null || plainMessage == null) return false
         val event = DungeonGuideSegments.fromChat(eventFloor, plainMessage)
@@ -198,22 +133,14 @@ class DungeonSplitTracker {
         return changed
     }
 
-    /** Starts the Watcher fight interval from the client-observed Watcher entity name. */
+    @JvmOverloads
     fun observeWatcherName(
         eventFloor: DungeonFloor?,
         observedName: String?,
         nowNanos: Long,
         clientTick: Long,
         serverPingPackets: Long,
-    ): Boolean = observeWatcherName(eventFloor, observedName, nowNanos, clientTick, serverPingPackets, 0L)
-
-    fun observeWatcherName(
-        eventFloor: DungeonFloor?,
-        observedName: String?,
-        nowNanos: Long,
-        clientTick: Long,
-        serverPingPackets: Long,
-        serverTickCount: Long,
+        serverTickCount: Long = 0L,
     ): Boolean {
         if (observedName == null || !observedName.lowercase(Locale.ROOT).contains("the watcher")) return false
         if (!trackerRunning || activeFloor !== eventFloor || trackerComplete || currentSegmentId != "BLOOD_OPEN")
@@ -221,22 +148,14 @@ class DungeonSplitTracker {
         return observe(eventFloor, "WATCHER", nowNanos, clientTick, serverPingPackets, serverTickCount)
     }
 
-    /** Routes an ordered phase or an independent, source-backed cue without inventing cue ordering. */
+    @JvmOverloads
     fun observeEvent(
         eventFloor: DungeonFloor?,
         event: DungeonGuideSegments.Event?,
         nowNanos: Long,
         clientTick: Long,
         serverPingPackets: Long,
-    ): Boolean = observeEvent(eventFloor, event, nowNanos, clientTick, serverPingPackets, 0L)
-
-    fun observeEvent(
-        eventFloor: DungeonFloor?,
-        event: DungeonGuideSegments.Event?,
-        nowNanos: Long,
-        clientTick: Long,
-        serverPingPackets: Long,
-        serverTickCount: Long,
+        serverTickCount: Long = 0L,
     ): Boolean {
         if (event == null) return false
         if (event.independentCue) return observeCue(eventFloor, event, nowNanos, clientTick)
@@ -299,33 +218,22 @@ class DungeonSplitTracker {
                 event.segmentId,
                 DungeonGuideSegments.label(runFloor, event.segmentId),
                 event.source,
-                maxOf(0L, nowNanos - runStartedNanos),
-                maxOf(0L, clientTick - runStartedTick),
+                maxOf(0L, nowNanos - runStart.nanos),
+                maxOf(0L, clientTick - runStart.ticks),
                 cueMarkers.size + 1,
             ),
         )
         return true
     }
 
-    /** Allows separately observed stable boss phase markers to advance a split without chat parsing. */
-    fun observePhase(eventFloor: DungeonFloor?, segmentId: String?, nowNanos: Long, clientTick: Long): Boolean =
-        observePhase(eventFloor, segmentId, nowNanos, clientTick, 0L)
-
+    @JvmOverloads
     fun observePhase(
         eventFloor: DungeonFloor?,
         segmentId: String?,
         nowNanos: Long,
         clientTick: Long,
-        serverPingPackets: Long,
-    ): Boolean = observePhase(eventFloor, segmentId, nowNanos, clientTick, serverPingPackets, 0L)
-
-    fun observePhase(
-        eventFloor: DungeonFloor?,
-        segmentId: String?,
-        nowNanos: Long,
-        clientTick: Long,
-        serverPingPackets: Long,
-        serverTickCount: Long,
+        serverPingPackets: Long = 0L,
+        serverTickCount: Long = 0L,
     ): Boolean {
         if (!DungeonGuideSegments.contains(eventFloor, segmentId)) return false
         return observe(eventFloor, segmentId, nowNanos, clientTick, serverPingPackets, serverTickCount)
@@ -335,34 +243,22 @@ class DungeonSplitTracker {
         if (currentFloor == null || activeFloor != null && currentFloor != activeFloor) reset()
     }
 
-    fun begin(runFloor: DungeonFloor?, nowNanos: Long, clientTick: Long) {
-        begin(runFloor, nowNanos, clientTick, 0L)
-    }
-
-    fun begin(runFloor: DungeonFloor?, nowNanos: Long, clientTick: Long, serverPingPackets: Long) {
-        begin(runFloor, nowNanos, clientTick, serverPingPackets, 0L)
-    }
-
+    @JvmOverloads
     fun begin(
         runFloor: DungeonFloor?,
         nowNanos: Long,
         clientTick: Long,
-        serverPingPackets: Long,
-        serverTickCount: Long,
+        serverPingPackets: Long = 0L,
+        serverTickCount: Long = 0L,
     ) {
         reset()
         if (runFloor == null) return
+        val now = Mark(nowNanos, clientTick, serverPingPackets, serverTickCount)
         activeFloor = runFloor
         trackerRunning = true
         currentSegmentId = "ENTRY"
-        currentStartedNanos = nowNanos
-        currentStartedTick = clientTick
-        currentStartedPingPackets = serverPingPackets
-        currentStartedServerTicks = serverTickCount
-        runStartedNanos = nowNanos
-        runStartedTick = clientTick
-        runStartedPingPackets = serverPingPackets
-        runStartedServerTicks = serverTickCount
+        currentStart = now
+        runStart = now
     }
 
     fun reset() {
@@ -370,22 +266,10 @@ class DungeonSplitTracker {
         trackerRunning = false
         trackerComplete = false
         currentSegmentId = null
-        currentStartedNanos = 0L
-        currentStartedTick = 0L
-        currentStartedPingPackets = 0L
-        currentStartedServerTicks = 0L
-        runStartedNanos = 0L
-        runStartedTick = 0L
-        runStartedPingPackets = 0L
-        runStartedServerTicks = 0L
-        campStartedNanos = 0L
-        campStartedTick = 0L
-        campStartedPingPackets = 0L
-        campStartedServerTicks = 0L
-        portalStartedNanos = 0L
-        portalStartedTick = 0L
-        portalStartedPingPackets = 0L
-        portalStartedServerTicks = 0L
+        currentStart = Mark.ZERO
+        runStart = Mark.ZERO
+        campStart = Mark.ZERO
+        portalStart = Mark.ZERO
         bloodComplete = false
         campStarted = false
         campComplete = false
@@ -399,71 +283,35 @@ class DungeonSplitTracker {
     }
 
     /** Snapshots preserve recent completions and keep all live phase and aggregate rows separate. */
-    fun snapshot(nowNanos: Long, clientTick: Long): List<Split> =
-        snapshot(nowNanos, clientTick, 0L)
-
-    fun snapshot(nowNanos: Long, clientTick: Long, serverPingPackets: Long): List<Split> =
-        snapshot(nowNanos, clientTick, serverPingPackets, 0L)
-
+    @JvmOverloads
     fun snapshot(
         nowNanos: Long,
         clientTick: Long,
-        serverPingPackets: Long,
-        serverTickCount: Long,
+        serverPingPackets: Long = 0L,
+        serverTickCount: Long = 0L,
     ): List<Split> {
         val rows = ArrayList(finished)
+        val now = Mark(nowNanos, clientTick, serverPingPackets, serverTickCount)
         val runFloor = activeFloor
         val currentId = currentSegmentId
         if (trackerRunning && currentId != null) {
             rows.add(
-                Split(
-                    currentId,
-                    intervalLabel(runFloor, currentId),
-                    maxOf(0L, nowNanos - currentStartedNanos),
-                    maxOf(0L, clientTick - currentStartedTick),
-                    maxOf(0L, serverPingPackets - currentStartedPingPackets),
-                    maxOf(0L, serverTickCount - currentStartedServerTicks),
-                    false,
-                ),
+                currentStart.split(currentId, intervalLabel(runFloor, currentId), now, false),
             )
         }
         if (trackerRunning && !trackerComplete && !bloodComplete) {
             rows.add(
-                Split(
-                    "BLOOD",
-                    "Blood",
-                    maxOf(0L, nowNanos - runStartedNanos),
-                    maxOf(0L, clientTick - runStartedTick),
-                    maxOf(0L, serverPingPackets - runStartedPingPackets),
-                    maxOf(0L, serverTickCount - runStartedServerTicks),
-                    false,
-                ),
+                runStart.split("BLOOD", "Blood", now, false),
             )
         }
         if (trackerRunning && !trackerComplete && campStarted && !campComplete) {
             rows.add(
-                Split(
-                    "CAMP",
-                    "Camp",
-                    maxOf(0L, nowNanos - campStartedNanos),
-                    maxOf(0L, clientTick - campStartedTick),
-                    maxOf(0L, serverPingPackets - campStartedPingPackets),
-                    maxOf(0L, serverTickCount - campStartedServerTicks),
-                    false,
-                ),
+                campStart.split("CAMP", "Camp", now, false),
             )
         }
         if (trackerRunning && !trackerComplete && portalStarted && !portalComplete) {
             rows.add(
-                Split(
-                    "PORTAL",
-                    "Portal",
-                    maxOf(0L, nowNanos - portalStartedNanos),
-                    maxOf(0L, clientTick - portalStartedTick),
-                    maxOf(0L, serverPingPackets - portalStartedPingPackets),
-                    maxOf(0L, serverTickCount - portalStartedServerTicks),
-                    false,
-                ),
+                portalStart.split("PORTAL", "Portal", now, false),
             )
         }
         for (reading in terminalSections.snapshot(nowNanos, clientTick, serverPingPackets, serverTickCount)) {
@@ -483,15 +331,7 @@ class DungeonSplitTracker {
         }
         if (trackerRunning && !trackerComplete) {
             rows.add(
-                Split(
-                    "RUN",
-                    "Run",
-                    maxOf(0L, nowNanos - runStartedNanos),
-                    maxOf(0L, clientTick - runStartedTick),
-                    maxOf(0L, serverPingPackets - runStartedPingPackets),
-                    maxOf(0L, serverTickCount - runStartedServerTicks),
-                    false,
-                ),
+                runStart.split("RUN", "Run", now, false),
             )
         }
         return java.util.List.copyOf(rows)

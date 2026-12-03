@@ -48,7 +48,7 @@ class LassoModule private constructor(private val s: Settings) : Module(
     }
 
     private val scheduler = ReelScheduler()
-    private val diagnostics = ModuleDiagnostics(Category.HUNTING, { name() }, 8, 100L, 480)
+    private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 100L, 480)
     private var lassoed: Entity? = null
     private var reelCells = 0
     private var percent = -1
@@ -129,7 +129,7 @@ class LassoModule private constructor(private val s: Settings) : Module(
             val name = stand.customName ?: continue
             val plain = name.string
             if (LassoLogic.isBar(plain, name.siblings.size)) {
-                percent = LassoLogic.percent(name.siblings[0].string.length, reelCells)
+                if (reelCells > 0) percent = LassoLogic.percent(name.siblings[0].string.length, reelCells)
             } else if (LassoLogic.isReelPrompt(plain) && horizontal(stand, target) <= 2.0) {
                 ready = true
             }
@@ -162,6 +162,7 @@ class LassoModule private constructor(private val s: Settings) : Module(
         lassoed = null
         percent = -1
         reelReady = false
+        reelCells = 0
     }
 
     private fun releaseIfHeld(mc: Minecraft) {

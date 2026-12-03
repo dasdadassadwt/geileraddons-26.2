@@ -1,5 +1,6 @@
 package geiler.addons.client.chat
 
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Optional
 import java.util.regex.Pattern
 
@@ -24,7 +25,7 @@ object ChatActionTemplateRules {
         if (placeholder < 2 || value[placeholder - 1] != ' '
             || afterPlaceholder < value.length && value[afterPlaceholder] != ' '
             || value.indexOf(PLACEHOLDER, afterPlaceholder) >= 0) return false
-        if (ChatStringSemantics.isBlank(value.substring(1, placeholder))) return false
+        if (JavaStringSemantics.isBlank(value.substring(1, placeholder))) return false
         val withoutPlaceholder = value.substring(0, placeholder) +
             value.substring(placeholder + PLACEHOLDER.length)
         if (withoutPlaceholder.indexOf('{') >= 0 || withoutPlaceholder.indexOf('}') >= 0) return false
@@ -36,7 +37,7 @@ object ChatActionTemplateRules {
                 return false
             if (index > 0 && current == '/') return false
         }
-        return !ChatStringSemantics.isBlank(value.substring(1))
+        return !JavaStringSemantics.isBlank(value.substring(1))
     }
 
     /** Returns the slashless command expected by ClientPacketListener.sendCommand. */
@@ -49,10 +50,12 @@ object ChatActionTemplateRules {
             if (Character.isISOControl(current) || type == Character.LINE_SEPARATOR.toInt()
                 || type == Character.PARAGRAPH_SEPARATOR.toInt() || current == '\u00a7') return Optional.empty()
         }
-        val args = arguments.trim { it <= ' ' }.replace(Regex(" +"), " ")
+        val args = arguments.trim { it <= ' ' }.replace(SPACE_RUN, " ")
         if (!isValid(value) || args.isEmpty() || args.length > MAX_ARGUMENT_LENGTH
             || !ARGUMENTS.matcher(args).matches()) return Optional.empty()
         val command = value.substring(1).replace(PLACEHOLDER, args)
         return if (command.length <= 256) Optional.of(command) else Optional.empty()
     }
 }
+
+private val SPACE_RUN = Regex(" +")

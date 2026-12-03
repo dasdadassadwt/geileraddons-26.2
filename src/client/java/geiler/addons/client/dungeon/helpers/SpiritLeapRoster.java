@@ -47,11 +47,6 @@ public final class SpiritLeapRoster {
 		return SpiritLeapRosterLogic.classColorCode(dungeonClass);
 	}
 
-	/** Packed ARGB palette used by Odin's leap menu and shared party highlights. */
-	public static int classColorArgb(String dungeonClass) {
-		return SpiritLeapRosterLogic.classColorArgb(dungeonClass);
-	}
-
 	public enum Sort { ODIN, CLASS, NAME, HEALTH, CUSTOM }
 
 	public record Member(String name, String dungeonClass, int healthPercent, boolean online, boolean dead) {

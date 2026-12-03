@@ -290,15 +290,11 @@ public final class TreeTrackerChecks {
 
 	private static void checkDiagnosticsLifecycleAndBounds() throws Exception {
 		TreeTrackerModule module = newModuleFixture();
-		setPrivateField(module, "diagnosticTick", 7L);
-		setPrivateField(module, "lastStatusTick", 1L);
+		Object diagnostics = privateField(module, "diagnostics");
 		setPrivateField(module, "acceptedGifts", 9);
 		setPrivateField(module, "duplicateGiftLines", 8);
 		setPrivateField(module, "unmatchedChatLines", 7);
 		setPrivateField(module, "liveRenderCalls", 6);
-		setPrivateField(module, "suppressedEvents", 5);
-		setPrivateField(module, "eventBudgetTick", 6L);
-		setPrivateField(module, "eventsThisTick", 4);
 		setPrivateField(module, "lastRenderX", 3);
 		setPrivateField(module, "lastRenderY", 2);
 		setPrivateField(module, "lastRenderWidth", 1);
@@ -307,34 +303,29 @@ public final class TreeTrackerChecks {
 
 		module.setEnabled(true);
 		try {
-			assertEquals(7L, numberField(module, "lastStatusTick").longValue(),
-				"enable starts the diagnostics status interval at the current tick");
 			assertEquals(0, numberField(module, "acceptedGifts").intValue(), "enable clears gift diagnostics");
 			assertEquals(0, numberField(module, "duplicateGiftLines").intValue(), "enable clears repeat diagnostics");
 			assertEquals(0, numberField(module, "unmatchedChatLines").intValue(), "enable clears unmatched diagnostics");
 			assertEquals(0, numberField(module, "liveRenderCalls").intValue(), "enable clears render diagnostics");
-			assertEquals(0, numberField(module, "suppressedEvents").intValue(), "enable clears suppression diagnostics");
-			assertEquals(Long.MIN_VALUE, numberField(module, "eventBudgetTick").longValue(),
-				"enable resets the per-tick event budget");
-			assertEquals(0, numberField(module, "eventsThisTick").intValue(), "enable clears event usage");
 			assertEquals("none", privateField(module, "lastRenderLines"), "enable clears saved render text");
+			assertEquals(1, ((Number) invokePrivate(diagnostics, "getEventsThisTick", new Class<?>[0])).intValue(),
+				"enable writes only the FEATURE ENABLED bookend");
 
-			for (int i = 0; i < 99; i++) invokePrivate(module, "clientTick", new Class<?>[0]);
-			assertEquals(7L, numberField(module, "lastStatusTick").longValue(),
-				"the periodic diagnostic status does not fire before 100 enabled ticks");
-			setPrivateField(module, "acceptedGifts", 3);
-			setPrivateField(module, "duplicateGiftLines", 4);
-			setPrivateField(module, "unmatchedChatLines", 5);
-			setPrivateField(module, "liveRenderCalls", 6);
-			setPrivateField(module, "suppressedEvents", 7);
 			invokePrivate(module, "clientTick", new Class<?>[0]);
-			assertEquals(107L, numberField(module, "lastStatusTick").longValue(),
-				"the periodic status fires on the 100th enabled tick");
+			for (int i = 0; i < 99; i++) {
+				setPrivateField(module, "acceptedGifts", 3);
+				setPrivateField(module, "duplicateGiftLines", 4);
+				setPrivateField(module, "unmatchedChatLines", 5);
+				setPrivateField(module, "liveRenderCalls", 6);
+				invokePrivate(module, "clientTick", new Class<?>[0]);
+			}
+			assertEquals(3, numberField(module, "acceptedGifts").intValue(),
+				"the periodic diagnostic status does not fire before 100 ticks after the last one");
+			invokePrivate(module, "clientTick", new Class<?>[0]);
 			assertEquals(0, numberField(module, "acceptedGifts").intValue(), "status starts a fresh gift window");
 			assertEquals(0, numberField(module, "duplicateGiftLines").intValue(), "status starts a fresh repeat window");
 			assertEquals(0, numberField(module, "unmatchedChatLines").intValue(), "status starts a fresh unmatched window");
 			assertEquals(0, numberField(module, "liveRenderCalls").intValue(), "status starts a fresh render window");
-			assertEquals(0, numberField(module, "suppressedEvents").intValue(), "status reports then clears suppression count");
 
 			String[] longLines = {
 				"a".repeat(20) + "\r\n" + "b".repeat(120),
@@ -349,31 +340,24 @@ public final class TreeTrackerChecks {
 				throw new AssertionError("diagnostic render text flattens line breaks");
 			}
 
+			invokePrivate(diagnostics, "advance", new Class<?>[0]);
 			for (int i = 0; i < 17; i++) {
 				invokePrivate(module, "diagnosticEvent", new Class<?>[]{String.class}, "CHECK_EVENT");
 			}
-			assertEquals(16, numberField(module, "eventsThisTick").intValue(),
+			assertEquals(16, ((Number) invokePrivate(diagnostics, "getEventsThisTick", new Class<?>[0])).intValue(),
 				"diagnostic event output stops at 16 entries per tick");
-			assertEquals(1, numberField(module, "suppressedEvents").intValue(),
-				"events beyond the per-tick cap are counted as suppressed");
 			assertEquals(1_000_000, ((Number) invokePrivate(module, "saturatedIncrement",
 				new Class<?>[]{int.class}, 999_999)).intValue(), "diagnostic counters saturate at one million");
 			assertEquals(1_000_000, ((Number) invokePrivate(module, "saturatedIncrement",
 				new Class<?>[]{int.class}, 1_000_000)).intValue(), "saturated counters remain capped");
-
-			for (int i = 0; i < 100; i++) invokePrivate(module, "clientTick", new Class<?>[0]);
-			assertEquals(207L, numberField(module, "lastStatusTick").longValue(),
-				"the next status follows another 100 enabled ticks");
-			assertEquals(0, numberField(module, "suppressedEvents").intValue(),
-				"the next status window clears previously suppressed events");
 		} finally {
 			module.setEnabled(false);
 		}
 		if (module.isEnabled()) throw new AssertionError("diagnostics fixture must finish disabled");
-		long lastStatusTick = numberField(module, "lastStatusTick").longValue();
+		long tick = ((Number) invokePrivate(diagnostics, "getTick", new Class<?>[0])).longValue();
 		for (int i = 0; i < 100; i++) invokePrivate(module, "clientTick", new Class<?>[0]);
-		assertEquals(lastStatusTick, numberField(module, "lastStatusTick").longValue(),
-			"disabled modules do not emit periodic diagnostic status records");
+		assertEquals(tick, ((Number) invokePrivate(diagnostics, "getTick", new Class<?>[0])).longValue(),
+			"disabled modules do not advance or emit periodic diagnostic status records");
 	}
 
 	private static TreeTrackerModule newModuleFixture() throws Exception {

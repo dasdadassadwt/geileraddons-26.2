@@ -5,6 +5,8 @@ import geiler.addons.client.location.Island;
 import geiler.addons.client.pricing.BazaarProduct;
 import java.util.List;
 import java.util.Map;
+import geiler.addons.client.utility.CoinFormat;
+import geiler.addons.client.utility.DurationText;
 
 /** Offline checks for the Collection Tracker: sack parsing, inventory gains, rates, pricing and persistence. */
 public final class CollectionTrackerChecks {
@@ -81,8 +83,8 @@ public final class CollectionTrackerChecks {
 			"unknown items have no price rather than zero");
 		require(CollectionPricing.quote("WHEAT", CollectionTracker.PriceMode.INSTANT_SELL, null, null).getPrice() == null,
 			"missing data is not presented as a price");
-		require("1.5k".equals(CollectionPricing.coins(1_500)) && "3.40M".equals(CollectionPricing.coins(3_400_000)), "coin text is short");
-		require("1h 05m".equals(CollectionPricing.duration(3_900_000L)) && "45s".equals(CollectionPricing.duration(45_000L)),
+		require("1.5k".equals(CoinFormat.coins(1_500)) && "3.40M".equals(CoinFormat.coins(3_400_000)), "coin text is short");
+		require("1h 05m".equals(DurationText.padded(3_900_000L)) && "45s".equals(DurationText.padded(45_000L)),
 			"durations read naturally");
 	}
 
@@ -107,7 +109,7 @@ public final class CollectionTrackerChecks {
 		tracker.setFolderId(folder.id());
 		CollectionTrackerStore.Saved saved = CollectionTrackerStore.toSaved(List.of(tracker), folders);
 		String json = CollectionTrackerStore.json(saved);
-		CollectionTrackerStore.Saved reread = geiler.addons.client.dungeon.ClientJsonFile.GSON.fromJson(json, CollectionTrackerStore.Saved.class);
+		CollectionTrackerStore.Saved reread = geiler.addons.client.utility.ClientJsonFile.GSON.fromJson(json, CollectionTrackerStore.Saved.class);
 		CollectionTracker back = CollectionTrackerStore.fromSaved(reread.trackers.get(0));
 		require(back.getId() == 3 && "Crimson".equals(back.getName().value()) && folder.id().equals(back.getFolderId()),
 			"name and folder survive a save");

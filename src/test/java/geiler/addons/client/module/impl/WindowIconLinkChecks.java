@@ -45,6 +45,21 @@ public final class WindowIconLinkChecks {
 		check(Arrays.equals(WindowIconController.opaqueSquare(10, 10, new int[100]), new int[] {0, 0, 10})
 			&& Arrays.equals(WindowIconController.opaqueSquare(10, 10, new int[3]), new int[] {0, 0, 10}),
 			"an empty or malformed alpha plane keeps the whole image");
+		long retryAt = 60_000_000_000L;
+		check(WindowIconController.shouldAttempt(null, true, true, 10_000_000_000L, retryAt) == WindowIconController.Action.NONE,
+			"a failed custom-icon apply does not retry before its cooldown expires");
+		check(WindowIconController.shouldAttempt(null, true, true, retryAt, retryAt) == WindowIconController.Action.APPLY_CUSTOM,
+			"a failed custom-icon apply retries once its cooldown expires");
+		check(WindowIconController.shouldAttempt(true, false, true, 10_000_000_000L, retryAt) == WindowIconController.Action.RESTORE_DEFAULT,
+			"flipping the setting overrides the previous failure cooldown immediately");
+		check(WindowIconController.shouldAttempt(true, false, false, retryAt, retryAt) == WindowIconController.Action.RESTORE_DEFAULT,
+			"a failed restore retries once its cooldown expires");
+		check(geiler.addons.client.profileviewer.PvConstants.canRequest(null, 1_000L),
+			"PvConstants allows the first request");
+		check(!geiler.addons.client.profileviewer.PvConstants.canRequest(1_000L, 1_000L + 10_000L),
+			"PvConstants throttles retries after a failed download");
+		check(geiler.addons.client.profileviewer.PvConstants.canRequest(1_000L, 1_000L + geiler.addons.client.profileviewer.PvConstants.RETRY_COOLDOWN_MS),
+			"PvConstants retries once the cooldown elapses");
 	}
 
 	private static void checkGeneralModule() {

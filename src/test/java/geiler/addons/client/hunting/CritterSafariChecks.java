@@ -4,6 +4,8 @@ import geiler.addons.client.location.SafariBiome;
 
 import java.util.List;
 import java.util.Map;
+import geiler.addons.client.utility.CoinFormat;
+import geiler.addons.client.utility.DurationText;
 
 /** Offline checks for the Critter Safari tracker's pure logic: roster, chat parsing, run tally, value, trades, markers. */
 public final class CritterSafariChecks {
@@ -199,12 +201,12 @@ public final class CritterSafariChecks {
 		close(296.25, ShardValue.value(shards, prices, true), "sell offer with tax");
 		eq(0.0, ShardValue.perHour(1_000.0, 59_000L), "no extrapolating under a minute");
 		close(6_000.0, ShardValue.perHour(1_000.0, 600_000L), "coins per hour");
-		eq("1.50M", ShardValue.coins(1_500_000.0), "millions");
-		eq("12.3k", ShardValue.coins(12_345.0), "thousands");
-		eq("987", ShardValue.coins(987.0), "units");
-		eq("1h 02m 03s", ShardValue.duration(3_723_000L), "hours");
-		eq("12m 05s", ShardValue.duration(725_000L), "minutes");
-		eq("42s", ShardValue.duration(42_000L), "seconds");
+		eq("1.50M", CoinFormat.coins(1_500_000.0), "millions");
+		eq("12.3k", CoinFormat.coins(12_345.0), "thousands");
+		eq("987", CoinFormat.coins(987.0), "units");
+		eq("1h 02m 03s", DurationText.padded(3_723_000L, true), "hours");
+		eq("12m 05s", DurationText.padded(725_000L, true), "minutes");
+		eq("42s", DurationText.padded(42_000L, true), "seconds");
 	}
 
 	private static void checkTrades() {

@@ -41,38 +41,59 @@ object FishingBaitRules {
         fun chat(): String = chat
     }
 
-    /** The change / no-bait state machine. Bait is compared by its identity string, not its count. */
+    /**
+     * The change / no-bait state machine. Only known bait readings update state; unknown slots (such as the SkyBlock
+     * Menu, where no `Bait Remaining` line is present) are ignored instead of treated as zero bait.
+     */
     class Warnings {
         private var lastBait: String? = null
-        private var wasUsingBait = true
+        private var outOfBait = false
 
         fun reset() {
             lastBait = null
-            wasUsingBait = true
+            outOfBait = false
         }
 
-        /** One bait update: the held-rod flag and the current bait identity, or null for none. */
-        fun onUpdate(holdingRod: Boolean, bait: String?): Warning? {
+        /**
+         * One bait update: the held-rod flag, the current bait identity, and its known remaining count (`null` when
+         * the slot has no `Bait Remaining` line).
+         */
+        fun onUpdate(holdingRod: Boolean, bait: String?, amount: Int?): Warning? {
             if (!holdingRod) {
-                wasUsingBait = false
                 lastBait = null
+                outOfBait = false
+                return null
+            }
+            if (amount == null) {
                 return null
             }
             val before = lastBait
-            val changed = before != null && before != bait
-            wasUsingBait = bait != null
+            if (amount <= 0) {
+                outOfBait = true
+                lastBait = null
+                if (before == null) return null
+                return Warning(
+                    Kind.CHANGED,
+                    "§eBait changed!",
+                    "Fishing Bait changed: $before §e-> None",
+                )
+            }
+            if (bait == null) {
+                return null
+            }
+            outOfBait = false
             lastBait = bait
-            if (!changed) return null
+            if (before == null || before == bait) return null
             return Warning(
                 Kind.CHANGED,
                 "§eBait changed!",
-                "Fishing Bait changed: ${before ?: "None"} §e-> ${bait ?: "None"}",
+                "Fishing Bait changed: $before §e-> $bait",
             )
         }
 
-        /** A bobber was cast; warns when the last update said no bait was in use. */
+        /** A bobber was cast; warns only when bait is known to have reached zero. */
         fun onCast(): Warning? =
-            if (wasUsingBait) null
+            if (!outOfBait) null
             else Warning(Kind.NO_BAIT, "§cNo bait is used!", "You're not using any fishing baits!")
     }
 }

@@ -56,7 +56,7 @@ object DungeonDoorAdjacency {
         return java.util.Set.copyOf(cells)
     }
 
-    private fun validDoorEdge(first: Int, second: Int): Boolean {
+    internal fun validDoorEdge(first: Int, second: Int): Boolean {
         if (first < 0 || first >= GRID_SIZE * GRID_SIZE || second < 0 || second >= GRID_SIZE * GRID_SIZE) return false
         val firstX = first % GRID_SIZE
         val firstZ = first / GRID_SIZE
@@ -65,7 +65,7 @@ object DungeonDoorAdjacency {
         return kotlin.math.abs(firstX - secondX) + kotlin.math.abs(firstZ - secondZ) == 1
     }
 
-    private fun connected(cells: Set<Int>): Boolean {
+    internal fun connected(cells: Set<Int>): Boolean {
         val first = cells.iterator().next()
         val visited = HashSet<Int>()
         val pending = ArrayDeque<Int>()

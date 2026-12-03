@@ -201,65 +201,42 @@ class DungeonDoorBlockReplacementRules private constructor() {
     @JvmRecord
     data class Toggles(val start: Boolean, val wither: Boolean, val blood: Boolean)
 
-    /** Immutable Java-callable value type that normalizes and snapshots its collection components. */
-    class StartDoorDepthSlice private constructor(
+    /** Immutable value type; [of] snapshots its collection components (null becomes empty). */
+    @ConsistentCopyVisibility
+    data class StartDoorDepthSlice private constructor(
         private val depthOffsetValue: Int,
         private val loadedCountValue: Int,
         private val materialCountsValue: Map<String, Int>,
         private val sourcePositionsValue: List<BlockPos>,
-        @Suppress("unused") private val normalizationMarker: Unit,
     ) {
-        constructor(
-            depthOffset: Int,
-            loadedCount: Int,
-            materialCounts: Map<String, Int>?,
-            sourcePositions: List<BlockPos>?,
-        ) : this(
-            depthOffset,
-            loadedCount,
-            Collections.unmodifiableMap(TreeMap(materialCounts ?: emptyMap())),
-            java.util.List.copyOf(sourcePositions ?: emptyList()),
-            Unit,
-        )
-
         fun depthOffset(): Int = depthOffsetValue
         fun loadedCount(): Int = loadedCountValue
         fun materialCounts(): Map<String, Int> = materialCountsValue
         fun sourcePositions(): List<BlockPos> = sourcePositionsValue
 
-        override fun equals(other: Any?): Boolean = other is StartDoorDepthSlice &&
-            depthOffsetValue == other.depthOffsetValue && loadedCountValue == other.loadedCountValue &&
-            materialCountsValue == other.materialCountsValue && sourcePositionsValue == other.sourcePositionsValue
-
-        override fun hashCode(): Int = java.util.Objects.hash(
-            depthOffsetValue, loadedCountValue, materialCountsValue, sourcePositionsValue,
-        )
-
-        override fun toString(): String =
-            "StartDoorDepthSlice[depthOffset=$depthOffsetValue, loadedCount=$loadedCountValue, " +
-                "materialCounts=$materialCountsValue, sourcePositions=$sourcePositionsValue]"
+        companion object {
+            @JvmStatic
+            fun of(
+                depthOffset: Int,
+                loadedCount: Int,
+                materialCounts: Map<String, Int>?,
+                sourcePositions: List<BlockPos>?,
+            ): StartDoorDepthSlice = StartDoorDepthSlice(
+                depthOffset,
+                loadedCount,
+                Collections.unmodifiableMap(TreeMap(materialCounts ?: emptyMap())),
+                java.util.List.copyOf(sourcePositions ?: emptyList()),
+            )
+        }
     }
 
-    class StartDoorVolumeScan private constructor(
+    @ConsistentCopyVisibility
+    data class StartDoorVolumeScan private constructor(
         private val completeValue: Boolean,
         private val loadedCountValue: Int,
         private val sourcePositionsValue: List<BlockPos>,
         private val depthSlicesValue: List<StartDoorDepthSlice>,
-        @Suppress("unused") private val normalizationMarker: Unit,
     ) {
-        constructor(
-            complete: Boolean,
-            loadedCount: Int,
-            sourcePositions: List<BlockPos>?,
-            depthSlices: List<StartDoorDepthSlice>?,
-        ) : this(
-            complete,
-            loadedCount,
-            java.util.List.copyOf(sourcePositions ?: emptyList()),
-            java.util.List.copyOf(depthSlices ?: emptyList()),
-            Unit,
-        )
-
         fun complete(): Boolean = completeValue
         fun loadedCount(): Int = loadedCountValue
         fun sourcePositions(): List<BlockPos> = sourcePositionsValue
@@ -270,42 +247,30 @@ class DungeonDoorBlockReplacementRules private constructor() {
                 "depth${slice.depthOffset()}{loaded=${slice.loadedCount()}/16 materials=${slice.materialCounts()}}"
             } + " selectedChiseled=" + sourcePositionsValue.map { it.toShortString() }
 
-        override fun equals(other: Any?): Boolean = other is StartDoorVolumeScan &&
-            completeValue == other.completeValue && loadedCountValue == other.loadedCountValue &&
-            sourcePositionsValue == other.sourcePositionsValue && depthSlicesValue == other.depthSlicesValue
-
-        override fun hashCode(): Int = java.util.Objects.hash(
-            completeValue, loadedCountValue, sourcePositionsValue, depthSlicesValue,
-        )
-
-        override fun toString(): String =
-            "StartDoorVolumeScan[complete=$completeValue, loadedCount=$loadedCountValue, " +
-                "sourcePositions=$sourcePositionsValue, depthSlices=$depthSlicesValue]"
+        companion object {
+            @JvmStatic
+            fun of(
+                complete: Boolean,
+                loadedCount: Int,
+                sourcePositions: List<BlockPos>?,
+                depthSlices: List<StartDoorDepthSlice>?,
+            ): StartDoorVolumeScan = StartDoorVolumeScan(
+                complete,
+                loadedCount,
+                java.util.List.copyOf(sourcePositions ?: emptyList()),
+                java.util.List.copyOf(depthSlices ?: emptyList()),
+            )
+        }
     }
 
-    class SpawnStartDoorVolumeScan private constructor(
+    @ConsistentCopyVisibility
+    data class SpawnStartDoorVolumeScan private constructor(
         private val completeValue: Boolean,
         private val loadedCountValue: Int,
         private val sourcePositionsValue: List<BlockPos>,
         private val candidatePanelsValue: List<List<BlockPos>>,
         private val depthSlicesValue: List<StartDoorDepthSlice>,
-        @Suppress("unused") private val normalizationMarker: Unit,
     ) {
-        constructor(
-            complete: Boolean,
-            loadedCount: Int,
-            sourcePositions: List<BlockPos>?,
-            candidatePanels: List<List<BlockPos>>?,
-            depthSlices: List<StartDoorDepthSlice>?,
-        ) : this(
-            complete,
-            loadedCount,
-            java.util.List.copyOf(sourcePositions ?: emptyList()),
-            java.util.List.copyOf((candidatePanels ?: emptyList()).map { java.util.List.copyOf(it) }),
-            java.util.List.copyOf(depthSlices ?: emptyList()),
-            Unit,
-        )
-
         fun complete(): Boolean = completeValue
         fun loadedCount(): Int = loadedCountValue
         fun sourcePositions(): List<BlockPos> = sourcePositionsValue
@@ -334,88 +299,64 @@ class DungeonDoorBlockReplacementRules private constructor() {
                     ""
                 }
 
-        override fun equals(other: Any?): Boolean = other is SpawnStartDoorVolumeScan &&
-            completeValue == other.completeValue && loadedCountValue == other.loadedCountValue &&
-            sourcePositionsValue == other.sourcePositionsValue && candidatePanelsValue == other.candidatePanelsValue &&
-            depthSlicesValue == other.depthSlicesValue
-
-        override fun hashCode(): Int = java.util.Objects.hash(
-            completeValue, loadedCountValue, sourcePositionsValue, candidatePanelsValue, depthSlicesValue,
-        )
-
-        override fun toString(): String =
-            "SpawnStartDoorVolumeScan[complete=$completeValue, loadedCount=$loadedCountValue, " +
-                "sourcePositions=$sourcePositionsValue, candidatePanels=$candidatePanelsValue, " +
-                "depthSlices=$depthSlicesValue]"
+        companion object {
+            @JvmStatic
+            fun of(
+                complete: Boolean,
+                loadedCount: Int,
+                sourcePositions: List<BlockPos>?,
+                candidatePanels: List<List<BlockPos>>?,
+                depthSlices: List<StartDoorDepthSlice>?,
+            ): SpawnStartDoorVolumeScan = SpawnStartDoorVolumeScan(
+                complete,
+                loadedCount,
+                java.util.List.copyOf(sourcePositions ?: emptyList()),
+                java.util.List.copyOf((candidatePanels ?: emptyList()).map { java.util.List.copyOf(it) }),
+                java.util.List.copyOf(depthSlices ?: emptyList()),
+            )
+        }
     }
 
-    class DoorDepthSlice private constructor(
+    @ConsistentCopyVisibility
+    data class DoorDepthSlice private constructor(
         private val depthOffsetValue: Int,
         private val loadedCountValue: Int,
         private val materialCountsValue: Map<String, Int>,
         private val coalPositionsValue: List<BlockPos>,
         private val redTerracottaPositionsValue: List<BlockPos>,
-        @Suppress("unused") private val normalizationMarker: Unit,
     ) {
-        constructor(
-            depthOffset: Int,
-            loadedCount: Int,
-            materialCounts: Map<String, Int>?,
-            coalPositions: List<BlockPos>?,
-            redTerracottaPositions: List<BlockPos>?,
-        ) : this(
-            depthOffset,
-            loadedCount,
-            Collections.unmodifiableMap(TreeMap(materialCounts ?: emptyMap())),
-            java.util.List.copyOf(coalPositions ?: emptyList()),
-            java.util.List.copyOf(redTerracottaPositions ?: emptyList()),
-            Unit,
-        )
-
         fun depthOffset(): Int = depthOffsetValue
         fun loadedCount(): Int = loadedCountValue
         fun materialCounts(): Map<String, Int> = materialCountsValue
         fun coalPositions(): List<BlockPos> = coalPositionsValue
         fun redTerracottaPositions(): List<BlockPos> = redTerracottaPositionsValue
 
-        override fun equals(other: Any?): Boolean = other is DoorDepthSlice &&
-            depthOffsetValue == other.depthOffsetValue && loadedCountValue == other.loadedCountValue &&
-            materialCountsValue == other.materialCountsValue && coalPositionsValue == other.coalPositionsValue &&
-            redTerracottaPositionsValue == other.redTerracottaPositionsValue
-
-        override fun hashCode(): Int = java.util.Objects.hash(
-            depthOffsetValue, loadedCountValue, materialCountsValue, coalPositionsValue, redTerracottaPositionsValue,
-        )
-
-        override fun toString(): String =
-            "DoorDepthSlice[depthOffset=$depthOffsetValue, loadedCount=$loadedCountValue, " +
-                "materialCounts=$materialCountsValue, coalPositions=$coalPositionsValue, " +
-                "redTerracottaPositions=$redTerracottaPositionsValue]"
+        companion object {
+            @JvmStatic
+            fun of(
+                depthOffset: Int,
+                loadedCount: Int,
+                materialCounts: Map<String, Int>?,
+                coalPositions: List<BlockPos>?,
+                redTerracottaPositions: List<BlockPos>?,
+            ): DoorDepthSlice = DoorDepthSlice(
+                depthOffset,
+                loadedCount,
+                Collections.unmodifiableMap(TreeMap(materialCounts ?: emptyMap())),
+                java.util.List.copyOf(coalPositions ?: emptyList()),
+                java.util.List.copyOf(redTerracottaPositions ?: emptyList()),
+            )
+        }
     }
 
-    class DoorSourceVolumeScan private constructor(
+    @ConsistentCopyVisibility
+    data class DoorSourceVolumeScan private constructor(
         private val completeValue: Boolean,
         private val loadedCountValue: Int,
         private val coalPositionsValue: List<BlockPos>,
         private val redTerracottaPositionsValue: List<BlockPos>,
         private val depthSlicesValue: List<DoorDepthSlice>,
-        @Suppress("unused") private val normalizationMarker: Unit,
     ) {
-        constructor(
-            complete: Boolean,
-            loadedCount: Int,
-            coalPositions: List<BlockPos>?,
-            redTerracottaPositions: List<BlockPos>?,
-            depthSlices: List<DoorDepthSlice>?,
-        ) : this(
-            complete,
-            loadedCount,
-            java.util.List.copyOf(coalPositions ?: emptyList()),
-            java.util.List.copyOf(redTerracottaPositions ?: emptyList()),
-            java.util.List.copyOf(depthSlices ?: emptyList()),
-            Unit,
-        )
-
         fun complete(): Boolean = completeValue
         fun loadedCount(): Int = loadedCountValue
         fun coalPositions(): List<BlockPos> = coalPositionsValue
@@ -428,19 +369,22 @@ class DungeonDoorBlockReplacementRules private constructor() {
             } + " selectedCoal=" + coalPositionsValue.map { it.toShortString() } +
                 " selectedRedTerracotta=" + redTerracottaPositionsValue.map { it.toShortString() }
 
-        override fun equals(other: Any?): Boolean = other is DoorSourceVolumeScan &&
-            completeValue == other.completeValue && loadedCountValue == other.loadedCountValue &&
-            coalPositionsValue == other.coalPositionsValue &&
-            redTerracottaPositionsValue == other.redTerracottaPositionsValue && depthSlicesValue == other.depthSlicesValue
-
-        override fun hashCode(): Int = java.util.Objects.hash(
-            completeValue, loadedCountValue, coalPositionsValue, redTerracottaPositionsValue, depthSlicesValue,
-        )
-
-        override fun toString(): String =
-            "DoorSourceVolumeScan[complete=$completeValue, loadedCount=$loadedCountValue, " +
-                "coalPositions=$coalPositionsValue, redTerracottaPositions=$redTerracottaPositionsValue, " +
-                "depthSlices=$depthSlicesValue]"
+        companion object {
+            @JvmStatic
+            fun of(
+                complete: Boolean,
+                loadedCount: Int,
+                coalPositions: List<BlockPos>?,
+                redTerracottaPositions: List<BlockPos>?,
+                depthSlices: List<DoorDepthSlice>?,
+            ): DoorSourceVolumeScan = DoorSourceVolumeScan(
+                complete,
+                loadedCount,
+                java.util.List.copyOf(coalPositions ?: emptyList()),
+                java.util.List.copyOf(redTerracottaPositions ?: emptyList()),
+                java.util.List.copyOf(depthSlices ?: emptyList()),
+            )
+        }
     }
 }
 
@@ -553,67 +497,67 @@ object DungeonDoorBlockReplacementRulesLogic {
     fun uniqueEntranceStartEdge(scanComplete: Boolean, matchingEdges: List<Int>?): Int =
         if (scanComplete && matchingEdges != null && matchingEdges.size == 1) matchingEdges[0] else -1
 
+    /** The block at [depth] along the door's normal, [side] along its tangent and [height] above the plane centre. */
+    private fun doorPosition(planeCenter: BlockPos, alongX: Boolean, depth: Int, side: Int, height: Int): BlockPos =
+        if (alongX) {
+            BlockPos(planeCenter.getX() + depth, planeCenter.getY() + height, planeCenter.getZ() + side)
+        } else {
+            BlockPos(planeCenter.getX() + side, planeCenter.getY() + height, planeCenter.getZ() + depth)
+        }
+
+    /** Every position of a volume three blocks deep, four high and spanning [sides] along the tangent. */
+    private fun volumePositions(planeCenter: BlockPos, alongX: Boolean, sides: IntRange, capacity: Int): List<BlockPos> {
+        val positions = ArrayList<BlockPos>(capacity)
+        for (depth in -1..1) {
+            for (side in sides) {
+                for (height in 0..3) positions.add(doorPosition(planeCenter, alongX, depth, side, height))
+            }
+        }
+        return java.util.List.copyOf(positions)
+    }
+
+    /** What one depth slice of a volume held: the material counts and how many of its positions were loaded. */
+    private class SliceRead(val counts: TreeMap<String, Int>, val loadedCount: Int)
+
+    /** Reads one depth slice, calling [visit] with every loaded position and its material. */
+    private inline fun readSlice(
+        planeCenter: BlockPos,
+        alongX: Boolean,
+        depth: Int,
+        sides: IntRange,
+        loaded: Set<Long>,
+        materials: Map<Long, String>,
+        visit: (BlockPos, String) -> Unit,
+    ): SliceRead {
+        val counts = TreeMap<String, Int>()
+        var loadedCount = 0
+        for (side in sides) {
+            for (height in 0..3) {
+                val position = doorPosition(planeCenter, alongX, depth, side, height)
+                if (!loaded.contains(position.asLong())) continue
+                loadedCount++
+                val material = materials.getOrDefault(position.asLong(), "minecraft:air")
+                counts[material] = (counts[material] ?: 0) + 1
+                visit(position, material)
+            }
+        }
+        return SliceRead(counts, loadedCount)
+    }
+
     /**
      * Returns the 48-block Start candidate volume around an edge. It preserves the existing
      * three-block tangent span at offsets -1..1 and extends that span one block at its positive end
      * (-1..2); depth remains three blocks and height remains y=69..72.
      */
     @JvmStatic
-    fun startDoorVolumePositions(planeCenter: BlockPos?, alongX: Boolean): List<BlockPos> {
-        if (planeCenter == null) return java.util.List.of()
-        val positions = ArrayList<BlockPos>(48)
-        for (depth in -1..1) {
-            for (side in -1..2) {
-                for (height in 0..3) {
-                    positions.add(
-                        if (alongX) {
-                            BlockPos(
-                                planeCenter.getX() + depth,
-                                planeCenter.getY() + height,
-                                planeCenter.getZ() + side,
-                            )
-                        } else {
-                            BlockPos(
-                                planeCenter.getX() + side,
-                                planeCenter.getY() + height,
-                                planeCenter.getZ() + depth,
-                            )
-                        },
-                    )
-                }
-            }
-        }
-        return java.util.List.copyOf(positions)
-    }
+    fun startDoorVolumePositions(planeCenter: BlockPos?, alongX: Boolean): List<BlockPos> =
+        if (planeCenter == null) java.util.List.of() else volumePositions(planeCenter, alongX, -1..2, 48)
+
 
     /** Returns the approximate 5×4×3 spawn-front candidate volume, without loading chunks. */
     @JvmStatic
-    fun spawnStartDoorVolumePositions(planeCenter: BlockPos?, alongX: Boolean): List<BlockPos> {
-        if (planeCenter == null) return java.util.List.of()
-        val positions = ArrayList<BlockPos>(60)
-        for (depth in -1..1) {
-            for (side in -2..2) {
-                for (height in 0..3) {
-                    positions.add(
-                        if (alongX) {
-                            BlockPos(
-                                planeCenter.getX() + depth,
-                                planeCenter.getY() + height,
-                                planeCenter.getZ() + side,
-                            )
-                        } else {
-                            BlockPos(
-                                planeCenter.getX() + side,
-                                planeCenter.getY() + height,
-                                planeCenter.getZ() + depth,
-                            )
-                        },
-                    )
-                }
-            }
-        }
-        return java.util.List.copyOf(positions)
-    }
+    fun spawnStartDoorVolumePositions(planeCenter: BlockPos?, alongX: Boolean): List<BlockPos> =
+        if (planeCenter == null) java.util.List.of() else volumePositions(planeCenter, alongX, -2..2, 60)
 
     /** Reads the full spawn-front volume and groups touching supported sources across all three dimensions. */
     @JvmStatic
@@ -624,7 +568,7 @@ object DungeonDoorBlockReplacementRulesLogic {
         materialIds: Map<Long, String>?,
     ): SpawnStartDoorVolumeScan {
         if (planeCenter == null) {
-            return SpawnStartDoorVolumeScan(false, 0, java.util.List.of(), java.util.List.of(), java.util.List.of())
+            return SpawnStartDoorVolumeScan.of(false, 0, java.util.List.of(), java.util.List.of(), java.util.List.of())
         }
         val loaded = loadedPositions ?: emptySet()
         val materials = materialIds ?: emptyMap()
@@ -633,38 +577,16 @@ object DungeonDoorBlockReplacementRulesLogic {
         val panels = ArrayList<List<BlockPos>>()
         var loadedCount = 0
         for (depth in -1..1) {
-            val counts = TreeMap<String, Int>()
             val sliceSources = ArrayList<BlockPos>()
-            var sliceLoaded = 0
-            for (side in -2..2) {
-                for (height in 0..3) {
-                    val position =
-                        if (alongX) {
-                            BlockPos(
-                                planeCenter.getX() + depth,
-                                planeCenter.getY() + height,
-                                planeCenter.getZ() + side,
-                            )
-                        } else {
-                            BlockPos(
-                                planeCenter.getX() + side,
-                                planeCenter.getY() + height,
-                                planeCenter.getZ() + depth,
-                            )
-                        }
-                    if (!loaded.contains(position.asLong())) continue
-                    sliceLoaded++
-                    loadedCount++
-                    val material = materials.getOrDefault(position.asLong(), "minecraft:air")
-                    counts[material] = (counts[material] ?: 0) + 1
-                    if (isChiseledStartBlock(material)) sliceSources.add(position.immutable())
-                }
+            val read = readSlice(planeCenter, alongX, depth, -2..2, loaded, materials) { position, material ->
+                if (isChiseledStartBlock(material)) sliceSources.add(position.immutable())
             }
+            loadedCount += read.loadedCount
             sources.addAll(sliceSources)
-            slices.add(StartDoorDepthSlice(depth, sliceLoaded, counts, sliceSources))
+            slices.add(StartDoorDepthSlice.of(depth, read.loadedCount, read.counts, sliceSources))
         }
         panels.addAll(connectedStartSourceComponents(sources))
-        return SpawnStartDoorVolumeScan(
+        return SpawnStartDoorVolumeScan.of(
             loadedCount == 60,
             loadedCount,
             java.util.List.copyOf(sources),
@@ -729,45 +651,23 @@ object DungeonDoorBlockReplacementRulesLogic {
         loadedPositions: Set<Long>?,
         materialIds: Map<Long, String>?,
     ): StartDoorVolumeScan {
-        if (planeCenter == null) return StartDoorVolumeScan(false, 0, java.util.List.of(), java.util.List.of())
+        if (planeCenter == null) return StartDoorVolumeScan.of(false, 0, java.util.List.of(), java.util.List.of())
         val loaded = loadedPositions ?: emptySet()
         val materials = materialIds ?: emptyMap()
         val slices = ArrayList<StartDoorDepthSlice>(3)
         val sources = ArrayList<BlockPos>()
         var loadedCount = 0
         for (depth in -1..1) {
-            val counts = TreeMap<String, Int>()
             val sliceSources = ArrayList<BlockPos>()
-            var sliceLoaded = 0
-            for (side in -1..2) {
-                for (height in 0..3) {
-                    val position =
-                        if (alongX) {
-                            BlockPos(
-                                planeCenter.getX() + depth,
-                                planeCenter.getY() + height,
-                                planeCenter.getZ() + side,
-                            )
-                        } else {
-                            BlockPos(
-                                planeCenter.getX() + side,
-                                planeCenter.getY() + height,
-                                planeCenter.getZ() + depth,
-                            )
-                        }
-                    if (!loaded.contains(position.asLong())) continue
-                    sliceLoaded++
-                    loadedCount++
-                    val material = materials.getOrDefault(position.asLong(), "minecraft:air")
-                    counts[material] = (counts[material] ?: 0) + 1
-                    if (isChiseledStartBlock(material)) sliceSources.add(position.immutable())
-                }
+            val read = readSlice(planeCenter, alongX, depth, -1..2, loaded, materials) { position, material ->
+                if (isChiseledStartBlock(material)) sliceSources.add(position.immutable())
             }
+            loadedCount += read.loadedCount
             sources.addAll(sliceSources)
-            slices.add(StartDoorDepthSlice(depth, sliceLoaded, counts, sliceSources))
+            slices.add(StartDoorDepthSlice.of(depth, read.loadedCount, read.counts, sliceSources))
         }
         val complete = loadedCount == 48
-        return StartDoorVolumeScan(complete, loadedCount, java.util.List.copyOf(sources), java.util.List.copyOf(slices))
+        return StartDoorVolumeScan.of(complete, loadedCount, java.util.List.copyOf(sources), java.util.List.copyOf(slices))
     }
 
     private fun isChiseledStartBlock(material: String?): Boolean {
@@ -780,32 +680,8 @@ object DungeonDoorBlockReplacementRulesLogic {
 
     /** All 36 positions in the existing 3×4×3 doorway bounds around the detected door plane. */
     @JvmStatic
-    fun doorSourceVolumePositions(planeCenter: BlockPos?, alongX: Boolean): List<BlockPos> {
-        if (planeCenter == null) return java.util.List.of()
-        val positions = ArrayList<BlockPos>(36)
-        for (depth in -1..1) {
-            for (side in -1..1) {
-                for (height in 0..3) {
-                    positions.add(
-                        if (alongX) {
-                            BlockPos(
-                                planeCenter.getX() + depth,
-                                planeCenter.getY() + height,
-                                planeCenter.getZ() + side,
-                            )
-                        } else {
-                            BlockPos(
-                                planeCenter.getX() + side,
-                                planeCenter.getY() + height,
-                                planeCenter.getZ() + depth,
-                            )
-                        },
-                    )
-                }
-            }
-        }
-        return java.util.List.copyOf(positions)
-    }
+    fun doorSourceVolumePositions(planeCenter: BlockPos?, alongX: Boolean): List<BlockPos> =
+        if (planeCenter == null) java.util.List.of() else volumePositions(planeCenter, alongX, -1..1, 36)
 
     /**
      * Summarizes loaded authoritative materials in all three depth slices. An incomplete volume
@@ -819,7 +695,7 @@ object DungeonDoorBlockReplacementRulesLogic {
         materialIds: Map<Long, String>?,
     ): DoorSourceVolumeScan {
         if (planeCenter == null) {
-            return DoorSourceVolumeScan(
+            return DoorSourceVolumeScan.of(
                 false,
                 0,
                 java.util.List.of(),
@@ -834,49 +710,27 @@ object DungeonDoorBlockReplacementRulesLogic {
         val redTerracotta = ArrayList<BlockPos>()
         var loadedCount = 0
         for (depth in -1..1) {
-            val counts = TreeMap<String, Int>()
             val sliceCoal = ArrayList<BlockPos>()
             val sliceRed = ArrayList<BlockPos>()
-            var sliceLoaded = 0
-            for (side in -1..1) {
-                for (height in 0..3) {
-                    val position =
-                        if (alongX) {
-                            BlockPos(
-                                planeCenter.getX() + depth,
-                                planeCenter.getY() + height,
-                                planeCenter.getZ() + side,
-                            )
-                        } else {
-                            BlockPos(
-                                planeCenter.getX() + side,
-                                planeCenter.getY() + height,
-                                planeCenter.getZ() + depth,
-                            )
-                        }
-                    if (!loaded.contains(position.asLong())) continue
-                    sliceLoaded++
-                    loadedCount++
-                    val material = materials.getOrDefault(position.asLong(), "minecraft:air")
-                    counts[material] = (counts[material] ?: 0) + 1
-                    if (material == "minecraft:coal_block") sliceCoal.add(position.immutable())
-                    else if (material == "minecraft:red_terracotta") sliceRed.add(position.immutable())
-                }
+            val read = readSlice(planeCenter, alongX, depth, -1..1, loaded, materials) { position, material ->
+                if (material == "minecraft:coal_block") sliceCoal.add(position.immutable())
+                else if (material == "minecraft:red_terracotta") sliceRed.add(position.immutable())
             }
+            loadedCount += read.loadedCount
             coal.addAll(sliceCoal)
             redTerracotta.addAll(sliceRed)
             slices.add(
-                DoorDepthSlice(
+                DoorDepthSlice.of(
                     depth,
-                    sliceLoaded,
-                    java.util.Map.copyOf(counts),
+                    read.loadedCount,
+                    java.util.Map.copyOf(read.counts),
                     java.util.List.copyOf(sliceCoal),
                     java.util.List.copyOf(sliceRed),
                 ),
             )
         }
         val complete = loadedCount == 36
-        return DoorSourceVolumeScan(
+        return DoorSourceVolumeScan.of(
             complete,
             loadedCount,
             if (complete) java.util.List.copyOf(coal) else java.util.List.of(),

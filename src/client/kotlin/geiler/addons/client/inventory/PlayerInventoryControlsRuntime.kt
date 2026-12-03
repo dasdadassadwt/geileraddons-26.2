@@ -4,8 +4,10 @@ import com.mojang.blaze3d.platform.InputConstants
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.module.ClientKeyMappingRegistrar
 import geiler.addons.client.module.impl.PlayerInventoryControlsModule
+import geiler.addons.client.module.impl.StorageOverlayModule
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.world.entity.player.Inventory
@@ -188,7 +190,7 @@ object PlayerInventoryControlsRuntime {
             val locked = slot.container === inventory && isProtectedInventorySlot(slot.getContainerSlot())
             val maxStackSize = slot.getMaxStackSize(if (empty) moving else existing)
             ordered.add(
-                PlayerSlotLockRules.QuickMoveDestination(
+                PlayerSlotLockRules.QuickMoveDestination.of(
                     locked,
                     empty,
                     sameItem,
@@ -252,12 +254,6 @@ object PlayerInventoryControlsRuntime {
             protectsBoundSlots() && (current.hasLinkAt(selected) || current.hasLinkAt(40))
     }
 
-    /** Runs before a vanilla hotbar mapping can interpret the same press as a slot swap. */
-    fun handleKeyEvent(minecraft: Minecraft?, action: Int, event: KeyEvent?): Boolean {
-        // This raw hook has no hovered slot; the screen hook resolves the same-key gesture.
-        return false
-    }
-
     /** Called by the inventory-screen mixin before the ordinary key handling path. */
     fun handleScreenKeyPressed(
         screen: AbstractContainerScreen<*>?,
@@ -267,6 +263,8 @@ object PlayerInventoryControlsRuntime {
         val minecraft = Minecraft.getInstance()
         if (!isEnabled() || minecraft.player == null || event == null) return false
         if (!bindInventorySlotsKeyMapping.matches(event)) return false
+        // Typing into a search or text box must keep its letters.
+        if (screen?.focused is EditBox || geiler.addons.client.module.impl.ItemListModule.INSTANCE.panel.searchFocused) return false
         if (pendingGesture != null) return true
         val source = playerInventorySlot(minecraft, hoveredSlot)
         if (source < 0) return false
@@ -294,6 +292,10 @@ object PlayerInventoryControlsRuntime {
             (System.nanoTime() - gesture.startedAtNanos).coerceAtLeast(0L),
             currentSettings().hasLinkAt(gesture.inventorySlot),
         )
+        if (bindingSuspended() && !PlayerInventorySlotGesture.allowedWhileBindingSuspended(resolution.action)) {
+            recordBindingSkipped("gesture=${resolution.action}")
+            return true
+        }
         when (resolution.action) {
             PlayerInventorySlotGesture.Action.TOGGLE_LOCK -> toggleSlotLock(resolution.inventorySlot)
             PlayerInventorySlotGesture.Action.BIND -> setData(
@@ -320,6 +322,10 @@ object PlayerInventoryControlsRuntime {
         if (!isEnabled() || minecraft == null) return false
         val player = minecraft.player ?: return false
         if (menu == null || clicked == null || clicked.container !== player.getInventory()) return false
+        if (bindingSuspended()) {
+            if (currentSettings().hasLinkAt(clicked.getContainerSlot())) recordBindingSkipped("linkedShiftClick slot=${clicked.getContainerSlot()}")
+            return false
+        }
         val current = currentSettings()
         val clickedPlayerSlot = clicked.getContainerSlot()
         val selected: PlayerInventoryControlsData.SlotLink
@@ -332,7 +338,7 @@ object PlayerInventoryControlsRuntime {
             swapHotbarSlot = partners[0]
             swapSourceScreenSlot = slotId
             inventoryEndpoint = true
-            selected = PlayerInventoryControlsData.SlotLink(clickedPlayerSlot, swapHotbarSlot)
+            selected = PlayerInventoryControlsData.SlotLink.of(clickedPlayerSlot, swapHotbarSlot)
         } else {
             val partners = current.inventoryPartners(clickedPlayerSlot)
             if (partners.isEmpty()) return false
@@ -343,7 +349,7 @@ object PlayerInventoryControlsRuntime {
             swapSourceScreenSlot = menu.slots.indexOf(source)
             swapHotbarSlot = clickedPlayerSlot
             inventoryEndpoint = false
-            selected = PlayerInventoryControlsData.SlotLink(inventorySlot, clickedPlayerSlot)
+            selected = PlayerInventoryControlsData.SlotLink.of(inventorySlot, clickedPlayerSlot)
         }
         if (swapSourceScreenSlot < 0) return false
         // The linked operation bypasses bound-slot protection, but explicit slot locks always win.
@@ -364,7 +370,26 @@ object PlayerInventoryControlsRuntime {
 
     private fun isEnabled(): Boolean = PlayerInventoryControlsModule.INSTANCE.isEnabled()
 
-    private fun protectsBoundSlots(): Boolean = PlayerInventoryControlsModule.INSTANCE.protectBoundSlots()
+    private fun protectsBoundSlots(): Boolean = PlayerInventoryControlsModule.INSTANCE.protectBoundSlots() && !bindingSuspended()
+
+    /** Slot binding (linked shift-click, bound-slot protection, binding gestures) is off while the Storage Overlay owns the screen. */
+    private fun bindingSuspended(): Boolean {
+        // Nullable on purpose: the offline checks run without a client instance.
+        val minecraft: Minecraft? = Minecraft.getInstance()
+        return StorageOverlayModule.INSTANCE.ownsScreen(minecraft?.gui?.screen() as? AbstractContainerScreen<*>)
+    }
+
+    private var bindingSkippedEvents = 0
+
+    private fun recordBindingSkipped(what: String) {
+        if (bindingSkippedEvents >= MAX_BINDING_SKIPPED_EVENTS) return
+        bindingSkippedEvents++
+        PlayerInventoryControlsModule.INSTANCE.recordDiagnostic(
+            "BINDING_SKIPPED storage overlay $what count=$bindingSkippedEvents/$MAX_BINDING_SKIPPED_EVENTS",
+        )
+    }
+
+    private const val MAX_BINDING_SKIPPED_EVENTS = 50
 
     private fun hasProtectedSlots(): Boolean {
         val current = currentSettings()

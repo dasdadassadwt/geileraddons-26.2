@@ -2,7 +2,6 @@ package geiler.addons.client.inventory
 
 import geiler.addons.client.utility.SkyblockItems
 import com.google.gson.JsonParser
-import net.minecraft.core.component.DataComponents
 import net.minecraft.world.item.ItemStack
 import java.util.WeakHashMap
 import java.util.regex.Pattern
@@ -143,7 +142,7 @@ object ItemBackgrounds {
         if (stack.isEmpty) return EMPTY
         cache[stack]?.let { return it }
         if (cache.size >= MAX_CACHE) cache.clear()
-        val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()
+        val tag = SkyblockItems.readTag(stack)
         val id = tag?.let(SkyblockItems::skyBlockId) ?: ""
         val lore = SkyblockItems.loreLines(stack)
         val computed = rememberRarity(id, lore.isNotEmpty(), compute(tag, id, lore))

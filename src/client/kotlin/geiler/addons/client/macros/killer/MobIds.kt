@@ -42,7 +42,7 @@ object MobIds {
     fun label(id: String): String {
         val path = if (id.contains(":")) id.substring(id.indexOf(':') + 1) else id
         val label = StringBuilder()
-        for (word in path.split(Regex("[_ ]"))) {
+        for (word in path.split('_', ' ')) {
             if (word.isEmpty()) continue
             if (label.isNotEmpty()) label.append(' ')
             label.append(Character.toUpperCase(word[0])).append(word.substring(1))

@@ -1,5 +1,6 @@
 package geiler.addons.client.mining
 
+import geiler.addons.client.tree.ChatText
 import java.util.Locale
 
 /**
@@ -46,7 +47,7 @@ object CrystalHollowsRules {
     /** The structure a chat line talks about, matched by whole words, or null. */
     @JvmStatic
     fun structureIn(message: String): Structure? {
-        val words = normalise(message).split(Regex("[^a-z]+")).filter { it.isNotEmpty() }.toSet()
+        val words = normalise(message).split(NON_LETTER_RUN).filter { it.isNotEmpty() }.toSet()
         return Structure.entries.firstOrNull { structure -> structure.keywords.any { it in words } }
     }
 
@@ -72,7 +73,7 @@ object CrystalHollowsRules {
     @JvmStatic
     fun npcStructure(name: String?): Structure? {
         if (name == null) return null
-        val plain = normalise(name.replace(Regex("§."), "")).trim()
+        val plain = normalise(ChatText.stripSection(name)).trim()
         return when (plain) {
             "king yolkar" -> Structure.KING
             "odawa" -> Structure.ODAWA
@@ -82,7 +83,10 @@ object CrystalHollowsRules {
 
     /** The map pixel (0 until [size]) of a world x or z coordinate; points outside the Hollows sit on the edge. */
     @JvmStatic
-    fun mapPixel(world: Int, size: Int): Int = ((world - 202) * size / 622).coerceIn(0, size - 1)
+    fun mapPixel(world: Int, size: Int): Int {
+        val side = maxOf(1, size)
+        return ((world - 202) * side / 622).coerceIn(0, side - 1)
+    }
 
     /** Screen rotation of an arrow drawn pointing up (north, -z) so it faces where a player with this [yaw] looks. */
     @JvmStatic
@@ -96,3 +100,5 @@ object CrystalHollowsRules {
         return dx * dx + dy * dy + dz * dz < SAME_SPOT_SQ
     }
 }
+
+private val NON_LETTER_RUN = Regex("[^a-z]+")

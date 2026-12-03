@@ -15,10 +15,18 @@ class ClientEntitySnapshot private constructor() {
         private const val MAX_CACHED_QUERIES = 4
         private val CACHE = Cache<Entity>(MAX_CACHED_QUERIES)
 
+        /** Drops the cached queries and the level they came from (the world ended). */
+        @JvmStatic
+        fun clear() = CACHE.clear()
+
         /** Returns live client-side entities, reusing the query for the same level tick and scan area. */
         @JvmStatic
         fun nearby(level: ClientLevel?, player: LocalPlayer?, range: Double): List<Entity> {
-            if (level == null || player == null || !range.isFinite() || range <= 0.0) return java.util.List.of()
+            if (level == null || player == null) {
+                CACHE.clear() // out of the world: never keep the old level and its entities alive
+                return java.util.List.of()
+            }
+            if (!range.isFinite() || range <= 0.0) return java.util.List.of()
 
             val x = player.x
             val y = player.y
@@ -43,6 +51,13 @@ class ClientEntitySnapshot private constructor() {
 
         constructor(capacity: Int) {
             this.capacity = maxOf(1, capacity)
+        }
+
+        /** Drops every cached list and the level they came from. */
+        fun clear() {
+            entries.clear()
+            level = null
+            primed = false
         }
 
         fun get(requested: Key, loader: Supplier<List<T>>): List<T> {

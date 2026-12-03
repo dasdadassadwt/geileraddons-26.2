@@ -101,7 +101,7 @@ class WitherDragonsModule private constructor(private val s: Settings) : Module(
     private val tickPump = ServerTickPump()
     private var labelsDrawn = 0
     private var statuesDrawn = 0L
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 12, 100L, 320)
+    private val diagnostics = moduleDiagnostics(Category.F7, 12, 100L, 320)
 
     init {
         group(
@@ -160,7 +160,11 @@ class WitherDragonsModule private constructor(private val s: Settings) : Module(
         val level = Minecraft.getInstance().level ?: return
         val dragon = level.getEntity(packet.id()) as? EnderDragon ?: return
         val value = packet.packedItems().firstOrNull { it.id() == HEALTH_DATA_ID }?.value() as? Float ?: return
-        health[dragon.id] = value
+        if (value <= 0f) {
+            health.remove(dragon.id)
+        } else {
+            health[dragon.id] = value
+        }
         idByUuid[dragon.uuid] = dragon.id
         tracker.onHealth(dragon.uuid, value)
     }
@@ -194,13 +198,15 @@ class WitherDragonsModule private constructor(private val s: Settings) : Module(
             resetState()
             diagnostics.event("WORLD_CHANGED dragonsReset=true")
         }
-        val now = ServerTickClock.count()
-        val wasTicks = tickPump.last()
-        val delta = tickPump.pump(now)
-        if (tickPump.restarted) {
-            diagnostics.event("TICK_CLOCK_RESTARTED was=$wasTicks now=$now tick=${tracker.currentTick}")
+        if (active()) {
+            val now = ServerTickClock.count()
+            val wasTicks = tickPump.last()
+            val delta = tickPump.pump(now)
+            if (tickPump.restarted) {
+                diagnostics.event("TICK_CLOCK_RESTARTED was=$wasTicks now=$now tick=${tracker.currentTick}")
+            }
+            for (i in 0 until delta) tracker.onServerTick()
         }
-        for (i in 0 until delta) tracker.onServerTick()
         diagnostics.status {
             "phase5=${F7Support.inPhase5()} inDungeon=${DungeonContextTracker.inDungeon()} " +
                 "floor=${DungeonContextTracker.currentFloor()?.displayName() ?: "unknown"} " +

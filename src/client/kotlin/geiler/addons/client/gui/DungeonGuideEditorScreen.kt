@@ -1,9 +1,7 @@
 package geiler.addons.client.gui
 
-import geiler.addons.client.chat.ChatStringSemantics
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.DungeonFloor
-import geiler.addons.client.dungeon.DungeonGuideCustomSegment
 import geiler.addons.client.dungeon.DungeonGuideNode
 import geiler.addons.client.dungeon.DungeonGuidePhaseTracker
 import geiler.addons.client.dungeon.DungeonGuideSegments
@@ -12,12 +10,12 @@ import geiler.addons.client.module.impl.DungeonHelperModule
 import geiler.addons.client.module.impl.MacrosModule
 import geiler.addons.client.module.impl.VisualModule
 import geiler.addons.client.macro.MacroDefinition
+import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.Screen
-import net.minecraft.client.input.CharacterEvent
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.core.BlockPos
@@ -25,7 +23,6 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import java.util.ArrayList
-import java.util.Comparator
 import java.util.EnumSet
 import java.util.Locale
 import java.util.function.Consumer
@@ -304,7 +301,7 @@ class DungeonGuideEditorScreen(private val parent: Screen?) : Screen(Component.l
         renderStepList(graphics, layout, mouseX, mouseY)
         renderInspector(graphics, layout, mouseX, mouseY)
         renderFooter(graphics, layout, mouseX, mouseY)
-        if (!ChatStringSemantics.isBlank(notice)) graphics.text(font, fit(notice, layout.width - 24), layout.x + 12,
+        if (!JavaStringSemantics.isBlank(notice)) graphics.text(font, fit(notice, layout.width - 24), layout.x + 12,
             layout.y + layout.height - 11, GuiTheme.TEXT_MUTED)
         super.extractRenderState(graphics, mouseX, mouseY, partialTick)
     }
@@ -374,12 +371,6 @@ class DungeonGuideEditorScreen(private val parent: Screen?) : Screen(Component.l
         y += row // chat match mode
         drawButton(graphics, GuiRect(x, y, width, 19), "Chat: ${chatMatchLabel(node.chatMatch)}", mouseX, mouseY)
         y += row
-        if (node.hasCondition(DungeonGuideNode.Condition.ENTER_RADIUS) || node.hasCondition(DungeonGuideNode.Condition.AFTER_SECONDS)) {
-            // Parameter fields at this row are self-labeled by their placeholders.
-        }
-        if (node.hasCondition(DungeonGuideNode.Condition.CHAT_EVENT)) {
-            // The chat phrase input is available on the following row.
-        }
         drawButton(graphics, GuiRect(x, y, width, 19), if (advancedOpen) "Appearance and macro ▾" else "Appearance and macro ▸", mouseX, mouseY)
         if (advancedOpen) {
             val half = maxOf(1, (width - 4) / 2)
@@ -512,8 +503,10 @@ class DungeonGuideEditorScreen(private val parent: Screen?) : Screen(Component.l
                     return true
                 }
             }
+            // A click outside the open picker only closes it; it must not reach the widgets underneath.
             shapePickerOpen = false
             rebuildEditorWidgets()
+            return true
         }
         if (super.mouseClicked(event, doubleClick)) return true
         if (event.button() != 0) return false
@@ -546,7 +539,8 @@ class DungeonGuideEditorScreen(private val parent: Screen?) : Screen(Component.l
             return true
         }
         val node = selected()
-        if (node != null) {
+        // Inspector rows scroll under the body scissor; only clicks inside the visible body may hit them.
+        if (node != null && event.y() >= layout.bodyTop && event.y() < layout.footerTop) {
             val x = layout.rightX + 8
             val width = maxOf(1, layout.rightWidth - 16)
             var y = layout.bodyTop - detailScroll + 2 * 28
@@ -750,7 +744,7 @@ class DungeonGuideEditorScreen(private val parent: Screen?) : Screen(Component.l
         cachedRowsSearch = searchText
         cachedRowsSimulation = simulatedPhase
         val floor = editingFloor ?: run { cachedRows = emptyList(); return cachedRows }
-        val needle = ChatStringSemantics.trim(searchText).lowercase(Locale.ROOT)
+        val needle = JavaStringSemantics.trim(searchText).lowercase(Locale.ROOT)
         val nodes = DungeonGuideStore.all()
             .filter { it.floor == floor.displayName() }
             .filter { simulatedPhase == null || simulatedPhase == it.phase }
@@ -780,7 +774,7 @@ class DungeonGuideEditorScreen(private val parent: Screen?) : Screen(Component.l
     }
 
     private fun filteredMacros(): List<MacroDefinition> {
-        val needle = ChatStringSemantics.trim(macroSearchText).lowercase(Locale.ROOT)
+        val needle = JavaStringSemantics.trim(macroSearchText).lowercase(Locale.ROOT)
         return MacrosModule.INSTANCE.macros().filter {
             needle.isEmpty() || it.name().lowercase(Locale.ROOT).contains(needle)
         }.sortedBy { it.name().lowercase(Locale.ROOT) }
@@ -854,13 +848,13 @@ class DungeonGuideEditorScreen(private val parent: Screen?) : Screen(Component.l
     private fun selected(): DungeonGuideNode? = DungeonGuideStore.all().firstOrNull { it.id == selectedId }
 
     private fun parseInt(value: String, fallback: Int): Int = try {
-        ChatStringSemantics.trim(value).toInt()
+        JavaStringSemantics.trim(value).toInt()
     } catch (_: NumberFormatException) {
         fallback
     }
 
     private fun parseFloat(value: String, fallback: Float): Float = try {
-        ChatStringSemantics.trim(value).toFloat().let { if (it.isFinite()) it else fallback }
+        JavaStringSemantics.trim(value).toFloat().let { if (it.isFinite()) it else fallback }
     } catch (_: NumberFormatException) {
         fallback
     }
@@ -939,8 +933,6 @@ class DungeonGuideEditorScreen(private val parent: Screen?) : Screen(Component.l
         }
         return super.keyPressed(event)
     }
-
-    override fun charTyped(event: CharacterEvent): Boolean = super.charTyped(event)
 
     override fun onClose() {
         minecraft?.gui?.setScreen(parent)

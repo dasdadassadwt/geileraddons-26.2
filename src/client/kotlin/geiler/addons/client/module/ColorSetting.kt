@@ -4,6 +4,7 @@ import net.minecraft.util.ARGB
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import java.util.Locale
 
 class ColorSetting private constructor(
     private val settingName: String,
@@ -128,9 +129,9 @@ class ColorSetting private constructor(
 
     /** RRGGBBAA for editable-alpha values, otherwise RRGGBB. */
     fun hex(): String = if (alphaEditable) {
-        String.format("%02X%02X%02X%02X", currentRed, currentGreen, currentBlue, currentAlpha)
+        String.format(Locale.ROOT, "%02X%02X%02X%02X", currentRed, currentGreen, currentBlue, currentAlpha)
     } else {
-        String.format("%02X%02X%02X", currentRed, currentGreen, currentBlue)
+        String.format(Locale.ROOT, "%02X%02X%02X", currentRed, currentGreen, currentBlue)
     }
 
     /** Returns false when the text is malformed, leaving the colour untouched. */

@@ -2,7 +2,6 @@ package geiler.addons.client.cosmetics
 
 import org.joml.Matrix4f
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -110,7 +109,7 @@ object CosmeticRigB {
         if (speed <= 0f) return 0f
         val period = 10f / speed.coerceAtMost(3f)
         val local = seconds + ((seed * 37) and 0xFF) / 255f * period - gem * period / count
-        val t = local - floor(local / period) * period
+        val t = RigMath.periodicTime(local, period)
         val length = 0.6f
         if (t > length) return 0f
         val s = sin(t / length * PI.toFloat())
@@ -208,14 +207,9 @@ object CosmeticRigB {
      */
     @JvmStatic
     fun twitch(seconds: Float, seed: Int, ear: Int, speed: Float): Float {
-        if (speed <= 0f) return 0f
-        val period = 2.6f / speed
-        val local = seconds + ((seed * 31 + ear * 17) and 0xFF) / 255f * period
-        val cycle = floor(local / period).toInt()
-        if (((cycle * 1103515245 + seed + ear) ushr 7) % 3 == 0) return 0f
-        val t = local - cycle * period
+        val t = CosmeticRig.twitchTime(seconds, seed, ear, speed)
         val length = 0.45f
-        if (t > length) return 0f
+        if (t < 0f || t > length) return 0f
         val u = t / length
         return sin(u * TAU) * sin(u * PI.toFloat())
     }
@@ -230,7 +224,7 @@ object CosmeticRigB {
         if (speed <= 0f) return 0f
         val period = 12f / speed.coerceAtMost(3f)
         val local = seconds + ((seed * 71 + 29) and 0xFF) / 255f * period
-        val t = local - floor(local / period) * period
+        val t = RigMath.periodicTime(local, period)
         val length = 1.4f
         if (t > length) return 0f
         val u = t / length
@@ -263,7 +257,7 @@ object CosmeticRigB {
         if (speed <= 0f) return 0f
         val period = 9f / speed.coerceAtMost(3f)
         val local = seconds + ((seed * 53) and 0xFF) / 255f * period
-        val t = local - floor(local / period) * period
+        val t = RigMath.periodicTime(local, period)
         if (t > 1.5f) return 0f
         val s = sin(t / 1.5f * PI.toFloat())
         return s * s

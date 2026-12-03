@@ -94,14 +94,14 @@ public final class DungeonRoomPlayerProjectionChecks {
 
 	private static void pairsOrderedMapDecorationsOnlyWithACompleteRoster() {
 		var layout = new DungeonMapGrid.Layout(true, 16, 20, 22, 22, null);
-		var frame = new DungeonMapRoomDetector.SavedMapDecoration(0, 0, 0, true);
-		var firstIcon = new DungeonMapRoomDetector.SavedMapDecoration(-34, 16, 4, false);
-		var secondIcon = new DungeonMapRoomDetector.SavedMapDecoration(80, 52, 8, false);
+		var frame = DungeonMapRoomDetector.SavedMapDecoration.of(0, 0, 0, true);
+		var firstIcon = DungeonMapRoomDetector.SavedMapDecoration.of(-34, 16, 4, false);
+		var secondIcon = DungeonMapRoomDetector.SavedMapDecoration.of(80, 52, 8, false);
 		var roster = List.of(
 			new DungeonPlayerMap.TabPlayer("Alice", "Mage", false),
 			new DungeonPlayerMap.TabPlayer("Downed", "", true),
 			new DungeonPlayerMap.TabPlayer("Bob", "Tank", false));
-		var local = new DungeonRoomOverlayGeometry.PlayerMarker(5, 5, "Local", true,
+		var local = DungeonRoomOverlayGeometry.PlayerMarker.of(5, 5, "Local", true,
 			0.5, 0.5, "Healer", 25.0f);
 
 		var projection = DungeonPlayerMap.projectWithDiagnostics(layout, roster,
@@ -131,11 +131,11 @@ public final class DungeonRoomPlayerProjectionChecks {
 		var roster = List.of(
 			new DungeonPlayerMap.TabPlayer("Alice", "Mage", false),
 			new DungeonPlayerMap.TabPlayer("Bob", "Archer", false));
-		var alice = new DungeonRoomOverlayGeometry.PlayerMarker(1, 2, "Alice", false,
+		var alice = DungeonRoomOverlayGeometry.PlayerMarker.of(1, 2, "Alice", false,
 			0.25, 0.75, "Mage", 15.0f);
-		var local = new DungeonRoomOverlayGeometry.PlayerMarker(5, 5, "Local", true,
+		var local = DungeonRoomOverlayGeometry.PlayerMarker.of(5, 5, "Local", true,
 			0.5, 0.5, "Healer", 25.0f);
-		var mismatchedIcon = new DungeonMapRoomDetector.SavedMapDecoration(80, 52, 8, false);
+		var mismatchedIcon = DungeonMapRoomDetector.SavedMapDecoration.of(80, 52, 8, false);
 
 		var projection = DungeonPlayerMap.projectWithDiagnostics(layout, roster,
 			List.of(mismatchedIcon), List.of(alice, local), "Local");

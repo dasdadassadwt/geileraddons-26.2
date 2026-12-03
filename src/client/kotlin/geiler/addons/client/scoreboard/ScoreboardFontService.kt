@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.mojang.serialization.JsonOps
+import geiler.addons.client.utility.ModPaths
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.SharedConstants
 import net.minecraft.client.Minecraft
@@ -37,8 +38,7 @@ object ScoreboardFontService {
     private const val FONT_TREE_OWNER = "GeilerAddons generated scoreboard font namespace v1"
     private const val NAMESPACE = "geileraddons_user_fonts"
     private const val MAX_FONT_BYTES = 20L * 1024L * 1024L
-    private val USER_FONT_DIRECTORY: Path = FabricLoader.getInstance().configDir
-        .resolve("geileraddons")
+    private val USER_FONT_DIRECTORY: Path = ModPaths.dir()
         .resolve("scoreboard")
         .resolve("fonts")
     private val IO: ExecutorService = Executors.newSingleThreadExecutor { task ->
@@ -314,9 +314,6 @@ object ScoreboardFontService {
         provider.addProperty("file", fileId)
         provider.addProperty("size", 11.0f)
         provider.addProperty("oversample", 2.0f)
-        val shift = JsonArray()
-        shift.add(0)
-        shift.add(0)
         val providers = JsonArray()
         providers.add(provider)
         val fallback = JsonObject()
@@ -371,9 +368,9 @@ object ScoreboardFontService {
 
     private fun fileId(path: Path): String {
         var base = stripExtension(path.fileName.toString()).lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9_]"), "_")
-            .replace(Regex("_+"), "_")
-            .replace(Regex("^_+|_+$"), "")
+            .replace(NON_ID_CHAR, "_")
+            .replace(UNDERSCORE_RUN, "_")
+            .replace(EDGE_UNDERSCORES, "")
         if (base.isBlank()) base = "imported_font"
         return if (base.length > 48) base.substring(0, 48) else base
     }
@@ -383,3 +380,7 @@ object ScoreboardFontService {
         return if (dot <= 0) name else name.substring(0, dot)
     }
 }
+
+private val NON_ID_CHAR = Regex("[^a-z0-9_]")
+private val UNDERSCORE_RUN = Regex("_+")
+private val EDGE_UNDERSCORES = Regex("^_+|_+$")

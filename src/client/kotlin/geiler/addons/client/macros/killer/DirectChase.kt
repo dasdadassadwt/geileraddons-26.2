@@ -82,13 +82,14 @@ class DirectChase {
         // speed. Stopping at the wanted distance would put them that much too close.
         val motion = player.deltaMovement
         val coast = sqrt(motion.x * motion.x + motion.z * motion.z) * COAST_TICKS
+        if (!player.hasLineOfSight(target)) return Result.BLOCKED
         val near = gap <= stopDistance + coast || close && gap <= stopDistance + RESUME_MARGIN
         close = near
         if (near) {
             input.stand(player.isInWater)
             return Result.CLOSE
         }
-        if (gap > maxRange || !player.hasLineOfSight(target)) return Result.BLOCKED
+        if (gap > maxRange) return Result.BLOCKED
         if (target.onGround() && abs(target.y - player.y) > LEVEL_TOLERANCE) return Result.BLOCKED
 
         val dx = target.x - player.x

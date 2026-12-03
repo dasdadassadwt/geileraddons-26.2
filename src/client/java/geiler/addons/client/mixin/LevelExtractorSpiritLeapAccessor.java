@@ -9,8 +9,8 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 @Mixin(LevelExtractor.class)
 public interface LevelExtractorSpiritLeapAccessor {
 	@Accessor("levelRenderer")
-	LevelRenderer geiler$getLevelRenderer();
+	LevelRenderer geileraddons$getLevelRenderer();
 
 	@org.spongepowered.asm.mixin.gen.Invoker("setSectionDirty")
-	void geiler$setSectionDirty(int x, int y, int z, boolean fromPlayer);
+	void geileraddons$setSectionDirty(int x, int y, int z, boolean fromPlayer);
 }

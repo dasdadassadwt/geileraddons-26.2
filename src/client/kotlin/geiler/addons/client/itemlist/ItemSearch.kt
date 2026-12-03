@@ -2,6 +2,7 @@ package geiler.addons.client.itemlist
 
 import java.util.regex.Pattern
 import java.util.regex.PatternSyntaxException
+import java.util.Locale
 
 /**
  * Item search over precomputed lowercase text. Terms are ANDed. Syntax: plain words, `"phrase"`, `/regex/` (a bad regex
@@ -26,7 +27,7 @@ class ItemSearch(
 
     private val rows: List<Row> = entries.map { e ->
         val loreLines = e.lore.map { ItemListData.plain(it) }
-        val name = e.plainName.lowercase()
+        val name = e.plainName.lowercase(Locale.ROOT)
         val flags = HashSet<String>()
         if (e.category == ItemListData.CAT_PET) flags.add("pet")
         if (e.category == ItemListData.CAT_MOB) flags.add("mob")
@@ -37,7 +38,7 @@ class ItemSearch(
         if (recipes.any { it.type == ItemListData.CRAFTING }) flags.add("craftable")
         if (recipes.any { it.type == ItemListData.FORGE }) flags.add("forgeable")
         if (recipes.any { it.type == ItemListData.NPC_SHOP }) flags.add("npc")
-        Row(e, name, e.id.lowercase().replace('_', ' '), loreLines.joinToString("\n").lowercase(), stats(loreLines), flags, acronym(name))
+        Row(e, name, e.id.lowercase(Locale.ROOT).replace('_', ' '), loreLines.joinToString("\n").lowercase(Locale.ROOT), stats(loreLines), flags, acronym(name))
     }
 
     private val byAlias: Map<String, List<Row>> = HashMap<String, MutableList<Row>>().also { map ->
@@ -80,12 +81,12 @@ class ItemSearch(
 
     /** The full name to suggest for a plain [query] (ghost text), or an empty string. */
     fun suggest(query: String): String {
-        val q = query.trim().lowercase()
+        val q = query.trim().lowercase(Locale.ROOT)
         if (q.isEmpty() || q.any { it in "\":%/<>=" }) return ""
         val byName = rows.filter { it.name.startsWith(q) && it.name != q }.minByOrNull { it.name.length }
         if (byName != null) return byName.entry.plainName
         val target = aliases[q]?.let { id -> rows.firstOrNull { it.entry.id == id } } ?: byAlias[q]?.firstOrNull()
-        return target?.entry?.plainName?.takeIf { it.lowercase() != q } ?: ""
+        return target?.entry?.plainName?.takeIf { it.lowercase(Locale.ROOT) != q } ?: ""
     }
 
     private fun match(term: Term, row: Row): Int = when (term) {
@@ -93,9 +94,9 @@ class ItemSearch(
         is Term.Phrase -> if (row.name.contains(term.text)) 0 else if (row.lore.contains(term.text)) 3 else -1
         is Term.Regex -> if (term.pattern.matcher(row.name).find() || term.pattern.matcher(row.entry.id).find()) 0
         else if (term.pattern.matcher(row.lore).find()) 3 else -1
-        is Term.Rarity -> if (row.entry.rarity.lowercase().startsWith(term.value)) 0 else -1
-        is Term.Type -> if (row.entry.type.lowercase().contains(term.value)) 0 else -1
-        is Term.Category -> if (row.entry.category.lowercase().startsWith(term.value)) 0 else -1
+        is Term.Rarity -> if (row.entry.rarity.lowercase(Locale.ROOT).startsWith(term.value)) 0 else -1
+        is Term.Type -> if (row.entry.type.lowercase(Locale.ROOT).contains(term.value)) 0 else -1
+        is Term.Category -> if (row.entry.category.lowercase(Locale.ROOT).startsWith(term.value)) 0 else -1
         is Term.Flag -> if (term.value in row.flags || (term.value == "bazaar" && inBazaar(row.entry.id))) 0 else -1
         is Term.Stat -> row.stats.entries.firstOrNull { it.key.startsWith(term.key) }?.let { if (compare(it.value, term.op, term.number)) 0 else -1 } ?: -1
     }
@@ -129,7 +130,7 @@ class ItemSearch(
             }
             if (q[i] == '"') {
                 val end = q.indexOf('"', i + 1).let { if (it < 0) q.length else it }
-                val phrase = q.substring(i + 1, end).trim().lowercase()
+                val phrase = q.substring(i + 1, end).trim().lowercase(Locale.ROOT)
                 if (phrase.isNotEmpty()) terms.add(Term.Phrase(phrase))
                 i = end + 1
                 continue
@@ -148,7 +149,7 @@ class ItemSearch(
             }
             var end = q.indexOf(' ', i)
             if (end < 0) end = q.length
-            token(q.substring(i, end).lowercase())?.let { terms.add(it) }
+            token(q.substring(i, end).lowercase(Locale.ROOT))?.let { terms.add(it) }
             i = end
         }
         return terms
@@ -202,7 +203,7 @@ class ItemSearch(
         /** First letters of each word of [name]: "aspect of the end" gives "aote". */
         @JvmStatic
         fun acronym(name: String): String =
-            name.lowercase().split(' ', '-', '\'').filter { it.isNotEmpty() && it[0].isLetterOrDigit() }.map { it[0] }.joinToString("")
+            name.lowercase(Locale.ROOT).split(' ', '-', '\'').filter { it.isNotEmpty() && it[0].isLetterOrDigit() }.map { it[0] }.joinToString("")
 
         /** "Damage: +260 (+30)" style lore lines as lowercase name to number. */
         @JvmStatic
@@ -211,7 +212,7 @@ class ItemSearch(
             for (line in lore) {
                 val m = STAT_LINE.find(line) ?: continue
                 val value = m.groupValues[2].replace(",", "").toDoubleOrNull() ?: continue
-                map.putIfAbsent(m.groupValues[1].lowercase(), value)
+                map.putIfAbsent(m.groupValues[1].lowercase(Locale.ROOT), value)
             }
             return map
         }

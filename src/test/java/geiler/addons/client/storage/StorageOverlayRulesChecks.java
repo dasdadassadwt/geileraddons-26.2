@@ -27,6 +27,12 @@ public final class StorageOverlayRulesChecks {
 			"store file is named after the player id");
 		String hostile = StorageOverlayRules.storeFileName("../..\\x");
 		require(!hostile.contains("/") && !hostile.contains("\\") && !hostile.contains(".."), "a hostile id cannot leave the store folder");
+		require(!StorageOverlayRules.liveSaveDue(false, 10_000L, 0L), "nothing changed, nothing saved");
+		require(StorageOverlayRules.liveSaveDue(true, 10_000L, 0L), "a captured page is saved live, even with the storage open");
+		require(!StorageOverlayRules.liveSaveDue(true, 10_500L, 10_000L), "live saves are at most one per interval");
+		require(StorageOverlayRules.liveSaveDue(true, 11_000L, 10_000L), "the next change saves once the interval passed");
+		require(StorageOverlayRules.saveCount(0) == 1 && StorageOverlayRules.saveCount(64) == 64
+			&& StorageOverlayRules.saveCount(500) == 99, "a fallback copy keeps a count the item codec accepts");
 	}
 
 	private static void titles() {

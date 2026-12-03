@@ -6,7 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import geiler.addons.client.FabricCheckEnvironment;
-import geiler.addons.client.config.ConfigTransferServiceCore;
+import geiler.addons.client.config.ConfigTransferService;
 import net.fabricmc.loader.api.FabricLoader;
 
 import java.io.IOException;
@@ -294,9 +294,9 @@ public final class DungeonGuidePersistenceChecks {
 	}
 
 	private static Object invokeCore(String name, Class<?>[] parameters, Object... arguments) throws Exception {
-		Method method = ConfigTransferServiceCore.class.getDeclaredMethod(name, parameters);
+		Method method = ConfigTransferService.class.getDeclaredMethod(name, parameters);
 		method.setAccessible(true);
-		return method.invoke(ConfigTransferServiceCore.INSTANCE, arguments);
+		return method.invoke(ConfigTransferService.INSTANCE, arguments);
 	}
 
 	private static void clearStoreAndFixture(Path guideRoot, Path legacyCatalog) throws Exception {

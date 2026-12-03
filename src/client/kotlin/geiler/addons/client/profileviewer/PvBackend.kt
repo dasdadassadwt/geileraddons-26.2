@@ -12,6 +12,8 @@ import java.time.Duration
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.Locale
+import geiler.addons.client.net.BoundedHttpBodyReader
 
 /**
  * Garden and Museum for the Profile Viewer, from the SkyBlockPV backend (it proxies those Hypixel endpoints without a
@@ -46,7 +48,7 @@ object PvBackend {
     }
 
     @JvmStatic
-    fun compact(id: String): String = id.replace("-", "").lowercase()
+    fun compact(id: String): String = id.replace("-", "").lowercase(Locale.ROOT)
 
     @JvmStatic
     fun allowedPath(path: String): Boolean = PATH.matches(path)
@@ -79,7 +81,8 @@ object PvBackend {
         val auth = token() ?: return Result(null, "sign-in failed")
         val request = HttpRequest.newBuilder(URI.create(BASE + path)).timeout(Duration.ofSeconds(20))
             .header("User-Agent", GeilerAddons.MOD_ID).header("Authorization", auth).header("X-Intent", "profile viewer").GET().build()
-        val response = client.send(request, HttpResponse.BodyHandlers.ofByteArray())
+        // the cap is enforced while reading, so an oversized answer is never buffered whole
+        val response = BoundedHttpBodyReader.send(client, request, MAX_BYTES, Duration.ofSeconds(30))
         return when (response.statusCode()) {
             200 -> {
                 if (response.body().size > MAX_BYTES) return Result(null, "answer too large")

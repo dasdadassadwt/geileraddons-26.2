@@ -19,7 +19,7 @@ class ProfileViewerModule private constructor(
     gardenAndMuseum,
 ) {
     // Logs counts and outcomes only: no player names and no profile numbers.
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 200)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 200)
     private var lookups = 0
     private var failures = 0
 

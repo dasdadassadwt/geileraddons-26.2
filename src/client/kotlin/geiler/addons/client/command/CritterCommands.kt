@@ -11,6 +11,7 @@ import geiler.addons.client.module.impl.CritterMarkersModule
 import geiler.addons.client.module.impl.CritterSafari
 import geiler.addons.client.module.impl.CritterSafariWorld
 import geiler.addons.client.module.impl.CritterTrackerModule
+import geiler.addons.client.utility.CoinFormat
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
@@ -74,7 +75,7 @@ object CritterCommands {
         val (offers, _) = tracker.value(run, true)
         if (!have) return "Shards: no prices yet (try /critters prices)"
         val rate = ShardValue.perHour(if (tracker.priceMode() == PriceMode.SELL_OFFER) offers else instant, run.elapsedMillis(now))
-        return "Shards: ${ShardValue.coins(instant)} instant / ${ShardValue.coins(offers)} offers | ${ShardValue.coins(rate)}/h"
+        return "Shards: ${CoinFormat.coins(instant)} instant / ${CoinFormat.coins(offers)} offers | ${CoinFormat.coins(rate)}/h"
     }
 
     private fun missing(): Int {

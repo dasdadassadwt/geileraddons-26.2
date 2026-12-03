@@ -39,6 +39,13 @@ public final class MetalDetectorChecks {
 		require(found.contains(spot), "the real spot is a candidate at its own distance");
 		require(MetalDetectorRules.candidates(base, offsets, null, 0.5, px, py, pz).isEmpty(), "no spot is half a block away");
 		require(!MetalDetectorRules.candidates(base, offsets, spot, distance, px, py, pz).contains(spot), "an ignored spot is skipped");
+		// Regression H-07: an ignored offset earlier in the list must not abort scanning later matching offsets.
+		MetalDetectorRules.Pos laterSpot = new MetalDetectorRules.Pos(
+			100 - offsets.get(1).getX(), 60 - offsets.get(1).getY(), 200 - offsets.get(1).getZ());
+		double laterDist = MetalDetectorRules.round1(Math.sqrt(
+			Math.pow(laterSpot.getX() - px, 2) + Math.pow(laterSpot.getY() + 1 - py, 2) + Math.pow(laterSpot.getZ() - pz, 2)));
+		List<MetalDetectorRules.Pos> afterIgnored = MetalDetectorRules.candidates(base, offsets, spot, laterDist, px, py, pz);
+		require(afterIgnored.contains(laterSpot), "matching chest offsets after an ignored spot must still be returned");
 
 		// A synthetic world: quartz stairs with a barrier 13 above, and a barrier column stepping +x and +z.
 		Set<String> stairs = Set.of("10,20,10");

@@ -13,13 +13,13 @@ public final class DungeonRoomOverlaySnapshotRetentionChecks {
 	public static void run() {
 		checkJavaCallSurface();
 
-		var oldCell = new DungeonRoomOverlayGeometry.Cell(1, 1, DungeonMapGeometry.RoomType.TRAP, "cells:7",
+		var oldCell = DungeonRoomOverlayGeometry.Cell.of(1, 1, DungeonMapGeometry.RoomType.TRAP, "cells:7",
 			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
-		var oldRoom = new DungeonRoomOverlayGeometry.Room("cells:7", "Trap Room",
+		var oldRoom = DungeonRoomOverlayGeometry.Room.of("cells:7", "Trap Room",
 			DungeonMapGeometry.RoomType.TRAP, List.of(oldCell), List.of(), false, true,
 			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, 6, 2, "GREEN");
-		var oldPlayer = new DungeonRoomOverlayGeometry.PlayerMarker(1, 1, "OldTeammate", false);
-		var previous = new DungeonRoomOverlayGeometry.Snapshot(true, List.of(oldCell), List.of(oldRoom), null,
+		var oldPlayer = DungeonRoomOverlayGeometry.PlayerMarker.of(1, 1, "OldTeammate", false);
+		var previous = DungeonRoomOverlayGeometry.Snapshot.of(true, List.of(oldCell), List.of(oldRoom), null,
 			List.of(oldPlayer), "valid map evidence");
 		var unavailable = DungeonRoomOverlayGeometry.Snapshot.unavailable("temporary map gap");
 		var retainedAfterGap = DungeonRoomOverlaySnapshotRetention.merge(unavailable, previous);
@@ -32,13 +32,13 @@ public final class DungeonRoomOverlaySnapshotRetentionChecks {
 			&& DungeonRoomOverlaySnapshotRetention.merge(null, unavailable) == unavailable,
 			"null and unavailable fast paths preserve the exact returned snapshot reference");
 
-		var currentCell = new DungeonRoomOverlayGeometry.Cell(1, 1, DungeonMapGeometry.RoomType.TRAP, "cells:7",
+		var currentCell = DungeonRoomOverlayGeometry.Cell.of(1, 1, DungeonMapGeometry.RoomType.TRAP, "cells:7",
 			DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED);
-		var currentRoom = new DungeonRoomOverlayGeometry.Room("cells:7", "Unknown", DungeonMapGeometry.RoomType.TRAP,
+		var currentRoom = DungeonRoomOverlayGeometry.Room.of("cells:7", "Unknown", DungeonMapGeometry.RoomType.TRAP,
 			List.of(currentCell), List.of(), false, true, DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED,
 			6, -1, "UNDISCOVERED");
-		var currentPlayer = new DungeonRoomOverlayGeometry.PlayerMarker(2, 1, "CurrentTeammate", false);
-		var current = new DungeonRoomOverlayGeometry.Snapshot(true, List.of(currentCell), List.of(currentRoom), null,
+		var currentPlayer = DungeonRoomOverlayGeometry.PlayerMarker.of(2, 1, "CurrentTeammate", false);
+		var current = DungeonRoomOverlayGeometry.Snapshot.of(true, List.of(currentCell), List.of(currentRoom), null,
 			List.of(currentPlayer), "map refreshed");
 		require(DungeonRoomOverlaySnapshotRetention.merge(current, null) == current,
 			"a valid current snapshot is returned by identity when prior evidence is absent");
@@ -52,12 +52,12 @@ public final class DungeonRoomOverlaySnapshotRetentionChecks {
 
 		checkMergedOrdering();
 
-		var coreCell = new DungeonRoomOverlayGeometry.Cell(1, 1, DungeonMapGeometry.RoomType.TRAP, "loaded-core:7",
+		var coreCell = DungeonRoomOverlayGeometry.Cell.of(1, 1, DungeonMapGeometry.RoomType.TRAP, "loaded-core:7",
 			DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED);
-		var coreRoom = new DungeonRoomOverlayGeometry.Room("loaded-core:7", "Trap Room",
+		var coreRoom = DungeonRoomOverlayGeometry.Room.of("loaded-core:7", "Trap Room",
 			DungeonMapGeometry.RoomType.TRAP, List.of(coreCell), List.of(), false, true,
 			DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED, 6, -1, "UNDISCOVERED");
-		var coreFallback = new DungeonRoomOverlayGeometry.Snapshot(true, List.of(coreCell), List.of(coreRoom), null,
+		var coreFallback = DungeonRoomOverlayGeometry.Snapshot.of(true, List.of(coreCell), List.of(coreRoom), null,
 			"loaded core fallback");
 		var retainedCore = DungeonRoomOverlaySnapshotRetention.merge(coreFallback, previous);
 		require(retainedCore.rooms().size() == 1 && retainedCore.rooms().getFirst().id().equals("loaded-core:7")
@@ -65,24 +65,24 @@ public final class DungeonRoomOverlaySnapshotRetentionChecks {
 			&& retainedCore.rooms().getFirst().foundSecrets() == 2 && retainedCore.players().isEmpty(),
 			"same complete footprint carries room progress across IDs without retaining absent player markers");
 
-		var conflictingCell = new DungeonRoomOverlayGeometry.Cell(1, 1, DungeonMapGeometry.RoomType.PUZZLE, "cells:7",
+		var conflictingCell = DungeonRoomOverlayGeometry.Cell.of(1, 1, DungeonMapGeometry.RoomType.PUZZLE, "cells:7",
 			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
-		var conflict = new DungeonRoomOverlayGeometry.Snapshot(true, List.of(conflictingCell), List.of(
-			new DungeonRoomOverlayGeometry.Room("cells:7", "Puzzle", DungeonMapGeometry.RoomType.PUZZLE,
+		var conflict = DungeonRoomOverlayGeometry.Snapshot.of(true, List.of(conflictingCell), List.of(
+			DungeonRoomOverlayGeometry.Room.of("cells:7", "Puzzle", DungeonMapGeometry.RoomType.PUZZLE,
 				List.of(conflictingCell), List.of(), false, true)), null, "map type changed");
 		var conflictResult = DungeonRoomOverlaySnapshotRetention.merge(conflict, previous);
 		require(conflictResult.cells().getFirst().type() == DungeonMapGeometry.RoomType.PUZZLE
 			&& conflictResult.rooms().getFirst().name().equals("Puzzle"),
 			"a new distinct map type overrides a stale retained catalog identity");
 
-		var partialCell = new DungeonRoomOverlayGeometry.Cell(1, 1, DungeonMapGeometry.RoomType.UNKNOWN,
+		var partialCell = DungeonRoomOverlayGeometry.Cell.of(1, 1, DungeonMapGeometry.RoomType.UNKNOWN,
 			"partial-core:7", DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED);
-		var partialExit = new DungeonRoomOverlayGeometry.ObservedExit(partialCell,
+		var partialExit = DungeonRoomOverlayGeometry.ObservedExit.of(partialCell,
 			DungeonRoomOverlayGeometry.Direction.EAST);
-		var partialRoom = new DungeonRoomOverlayGeometry.Room("partial-core:7", "Unknown",
+		var partialRoom = DungeonRoomOverlayGeometry.Room.of("partial-core:7", "Unknown",
 			DungeonMapGeometry.RoomType.UNKNOWN, List.of(partialCell), List.of(partialExit), false, false,
 			DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED, 0, -1, "UNDISCOVERED");
-		var partialFallback = new DungeonRoomOverlayGeometry.Snapshot(true, List.of(partialCell),
+		var partialFallback = DungeonRoomOverlayGeometry.Snapshot.of(true, List.of(partialCell),
 			List.of(partialRoom), null, "partial loaded core");
 		var mergedMapAndPartial = DungeonRoomOverlaySnapshotRetention.merge(previous, partialFallback);
 		var mergedMapRoom = mergedMapAndPartial.rooms().getFirst();
@@ -92,7 +92,7 @@ public final class DungeonRoomOverlaySnapshotRetentionChecks {
 			&& mergedMapRoom.exits().equals(List.of(partialExit)),
 			"map-confirmed room identity stays authoritative while a core-only tracker door attaches to its visible room");
 
-		var emptyMap = new DungeonRoomOverlayGeometry.Snapshot(true, List.of(), List.of(), null, "map cells pending");
+		var emptyMap = DungeonRoomOverlayGeometry.Snapshot.of(true, List.of(), List.of(), null, "map cells pending");
 		var partialOnly = DungeonRoomOverlaySnapshotRetention.merge(emptyMap, partialFallback);
 		var partialPlan = DungeonRoomOverlayGeometry.renderPlan(partialOnly, true);
 		require(partialOnly.rooms().size() == 1 && partialPlan.visibleCells().size() == 1
@@ -117,20 +117,20 @@ public final class DungeonRoomOverlaySnapshotRetentionChecks {
 	}
 
 	private static void checkMergedOrdering() {
-		var cellZ1 = new DungeonRoomOverlayGeometry.Cell(0, 1, DungeonMapGeometry.RoomType.TRAP, "retained",
+		var cellZ1 = DungeonRoomOverlayGeometry.Cell.of(0, 1, DungeonMapGeometry.RoomType.TRAP, "retained",
 			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
-		var cellZ0 = new DungeonRoomOverlayGeometry.Cell(1, 0, DungeonMapGeometry.RoomType.TRAP, "retained",
+		var cellZ0 = DungeonRoomOverlayGeometry.Cell.of(1, 0, DungeonMapGeometry.RoomType.TRAP, "retained",
 			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
-		var retainedRoom = new DungeonRoomOverlayGeometry.Room("retained", "Retained",
+		var retainedRoom = DungeonRoomOverlayGeometry.Room.of("retained", "Retained",
 			DungeonMapGeometry.RoomType.TRAP, List.of(cellZ1, cellZ0), List.of(), false, true,
 			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, 0, 0, "UNDISCOVERED");
-		var currentFirst = new DungeonRoomOverlayGeometry.Room("current-first", "First",
+		var currentFirst = DungeonRoomOverlayGeometry.Room.of("current-first", "First",
 			DungeonMapGeometry.RoomType.UNKNOWN, List.of(), List.of(), false, false);
-		var currentSecond = new DungeonRoomOverlayGeometry.Room("current-second", "Second",
+		var currentSecond = DungeonRoomOverlayGeometry.Room.of("current-second", "Second",
 			DungeonMapGeometry.RoomType.UNKNOWN, List.of(), List.of(), false, false);
-		var current = new DungeonRoomOverlayGeometry.Snapshot(true, List.of(), List.of(currentFirst, currentSecond),
+		var current = DungeonRoomOverlayGeometry.Snapshot.of(true, List.of(), List.of(currentFirst, currentSecond),
 			null, "current order");
-		var previous = new DungeonRoomOverlayGeometry.Snapshot(true, List.of(cellZ1, cellZ0), List.of(retainedRoom),
+		var previous = DungeonRoomOverlayGeometry.Snapshot.of(true, List.of(cellZ1, cellZ0), List.of(retainedRoom),
 			null, "previous order");
 		var merged = DungeonRoomOverlaySnapshotRetention.merge(current, previous);
 		require(merged.cells().equals(List.of(cellZ0, cellZ1)), "merged cells remain ordered by z then x");

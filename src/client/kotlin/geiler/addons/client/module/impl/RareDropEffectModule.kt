@@ -33,7 +33,7 @@ class RareDropEffectModule private constructor() : Module(
     private var startedAtMs = -1L
     private var shown = 0
     private val iconCache = HashMap<String, ItemStack>()
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 200)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 200)
 
     override fun onEnable() {
         startedAtMs = -1L
@@ -42,6 +42,7 @@ class RareDropEffectModule private constructor() : Module(
 
     override fun onDisable() {
         startedAtMs = -1L
+        iconCache.clear()
         diagnostics.event("DISABLE shown=$shown")
         diagnostics.disable()
     }
@@ -52,9 +53,17 @@ class RareDropEffectModule private constructor() : Module(
         diagnostics.status { "shown=$shown active=${startedAtMs >= 0} itemList=${ItemListRepository.compiled != null} suppressedEvents=$it" }
     }
 
+    private var cachedDropsRaw: String? = null
+    private var cachedDropsList: List<String> = emptyList()
+
     fun onChatMessage(plain: String) {
         if (!isEnabled()) return
-        val item = RareDropEffectRules.match(plain, RareDropEffectRules.parseList(drops.value())) ?: return
+        val raw = drops.value()
+        if (raw != cachedDropsRaw) {
+            cachedDropsRaw = raw
+            cachedDropsList = RareDropEffectRules.parseList(raw)
+        }
+        val item = RareDropEffectRules.match(plain, cachedDropsList) ?: return
         show(item)
     }
 
@@ -73,7 +82,7 @@ class RareDropEffectModule private constructor() : Module(
         val compiled = ItemListRepository.compiled ?: return FALLBACK
         val wanted = item.removePrefix("Shiny ").trim()
         val entry = compiled.entries.firstOrNull { it.plainName.equals(wanted, ignoreCase = true) }
-        val found = entry?.let { compiled.stacks.get(it) }?.takeIf { !it.isEmpty } ?: FALLBACK
+        val found = entry?.let { compiled.stacks.get(it) }?.takeIf { !it.isEmpty } ?: return FALLBACK
         iconCache[item] = found
         return found
     }

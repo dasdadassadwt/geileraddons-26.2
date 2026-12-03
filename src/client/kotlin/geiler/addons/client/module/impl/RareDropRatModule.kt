@@ -37,7 +37,7 @@ class RareDropRatModule private constructor() : Module(
     private val seenOnScreen = HashSet<String>()
     private var shown = 0
     private var missingLogged = false
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 200)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 200)
 
     override fun onEnable() {
         startedAtMs = -1L
@@ -80,14 +80,14 @@ class RareDropRatModule private constructor() : Module(
         for (slot in all.subList(0, (all.size - PLAYER_SLOTS).coerceAtLeast(0))) {
             val stack = slot.item
             if (stack.isEmpty) continue
-            val lines = ArrayList<String>()
-            lines.add(stack.hoverName.string)
-            stack.get(DataComponents.LORE)?.lines()?.forEach { lines.add(it.string) }
-            for (line in lines) {
-                val drop = RareDropRatRules.drop(line) ?: continue
-                if (seenOnScreen.add("${slot.index}:$drop")) show(drop, "chest title=$title slot=${slot.index}")
-            }
+            showChestLine(stack.hoverName.string, slot.index, title)
+            stack.get(DataComponents.LORE)?.lines()?.forEach { showChestLine(it.string, slot.index, title) }
         }
+    }
+
+    private fun showChestLine(line: String, slotIndex: Int, title: String) {
+        val drop = RareDropRatRules.drop(line) ?: return
+        if (seenOnScreen.add("$slotIndex:$drop")) show(drop, "chest title=$title slot=$slotIndex")
     }
 
     /** The HUD layer: only while no screen is open (an open screen draws the rat itself, above its contents). */

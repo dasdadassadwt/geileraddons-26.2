@@ -4,11 +4,10 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.mojang.blaze3d.platform.InputConstants
-import geiler.addons.client.location.Island
-import geiler.addons.client.macro.MacroJavaStrings
 import geiler.addons.client.macro.MacroScript
 import geiler.addons.client.macro.MacroWorldRegion
 import geiler.addons.client.module.ModuleKeybind
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Locale
 
 /** Bounded codec for macro event stacks, workspace positions, and world trigger settings. */
@@ -49,9 +48,9 @@ object MacroScriptConfigCodec {
             val objectValue = entry.asJsonObject
             val script = MacroScript(string(objectValue, "id", ""), trigger(string(objectValue, "trigger", "KEY_PRESS")))
             val key = string(objectValue, "key", "")
-            if (!MacroJavaStrings.isBlank(key)) {
+            if (!JavaStringSemantics.isBlank(key)) {
                 try {
-                    script.setKeybind(ModuleKeybind(InputConstants.getKey(key), integer(objectValue, "modifiers", 0)))
+                    script.setKeybind(ModuleKeybind.of(InputConstants.getKey(key), integer(objectValue, "modifiers", 0)))
                 } catch (_: RuntimeException) {
                     script.setKeybind(ModuleKeybind.NONE)
                 }

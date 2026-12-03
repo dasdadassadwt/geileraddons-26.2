@@ -2,6 +2,7 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.hud.HudElement
+import geiler.addons.client.hud.HudFrameMemo
 import geiler.addons.client.kuudra.KuudraData
 import geiler.addons.client.kuudra.KuudraPhase
 import geiler.addons.client.kuudra.KuudraRules
@@ -12,6 +13,7 @@ import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.tree.ChatText
 import geiler.addons.client.utility.PlayerAlerts
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
@@ -34,7 +36,8 @@ private fun healthArgb(health: Int): Int = when (KuudraRules.healthColor(health)
     else -> 0xFFAA0000.toInt()
 }
 
-private fun stripColor(text: String): String = text.replace(Regex("§."), "").replace("❤", "")
+
+private fun stripColor(text: String): String = ChatText.stripSection(text).replace("❤", "")
 
 /** Boxes Kuudra, writes his health over him and on the HUD, after Odin's Kuudra Info. */
 class KuudraInfoModule private constructor() : Module(
@@ -49,7 +52,7 @@ class KuudraInfoModule private constructor() : Module(
     private val showHealth = spec.toggle("kuudraHp")
     private val size = spec.slider("healthSize")
     private val scaled = spec.toggle("useScaled")
-    private val diagnostics = ModuleDiagnostics(Category.KUUDRA, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.KUUDRA, 8, 100L, 300)
     private var seen = false
 
     override fun id(): String = "kuudra_health"
@@ -140,15 +143,19 @@ class PearlWaypointsModule private constructor() : Module(
     *spec.settings.toTypedArray(),
 ) {
     private val labels = spec.toggle("showLabels")
-    private val diagnostics = ModuleDiagnostics(Category.KUUDRA, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.KUUDRA, 8, 100L, 300)
     private var drawn = 0
     private var lastArea: String? = null
 
     override fun onEnable() {
+        lastArea = null
+        drawn = 0
         diagnostics.enable("labels=${labels.value()} areas=${KuudraData.pearlAreas().size}")
     }
 
     override fun onDisable() {
+        lastArea = null
+        drawn = 0
         diagnostics.event("DISABLE")
         diagnostics.disable()
     }
@@ -156,7 +163,7 @@ class PearlWaypointsModule private constructor() : Module(
     fun tick() {
         if (!isEnabled()) return
         diagnostics.advance()
-        diagnostics.status { "enabled=true phase=${KuudraState.phase.displayName} area=$lastArea drawn=$drawn suppressedEvents=$it" }
+        diagnostics.status { "enabled=true phase=${KuudraState.phase.displayName} area=$lastArea missingPre=${KuudraState.missingPre} drawn=$drawn suppressedEvents=$it" }
     }
 
     fun render(context: LevelRenderContext) {
@@ -170,7 +177,9 @@ class PearlWaypointsModule private constructor() : Module(
         }
         area ?: return
         val buffers = WorldRenderBuffer.current()
+        val missing = KuudraState.missingPre
         for (spot in area.spots) {
+            if (!KuudraRules.pearlSpotShown(spot.pre, spot.hideForPre, missing)) continue
             boxAt(context, buffers, spot.x, spot.y - spot.size / 2, spot.z, spot.size, spot.argb, true)
             if (labels.value() && spot.text.isNotEmpty()) labelAt(context, buffers, spot.x, spot.y + spot.size + 0.4, spot.z, spot.text, spot.argb, 0.6f)
             drawn++
@@ -198,7 +207,7 @@ class SupplyHelperModule private constructor() : Module(
     private val pileMarks = spec.toggle("pileWaypoints")
     private val color = spec.color("supplyColor")
     private val sendTime = spec.toggle("sendSupplyTime")
-    private val diagnostics = ModuleDiagnostics(Category.KUUDRA, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.KUUDRA, 8, 100L, 300)
     private var drawn = 0
     private var collected = 0
 
@@ -270,15 +279,19 @@ class KuudraWaypointsModule private constructor() : Module(
 ) {
     private val safe = spec.toggle("safeSpots")
     private val custom = spec.toggle("dpsSkipSpots")
-    private val diagnostics = ModuleDiagnostics(Category.KUUDRA, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.KUUDRA, 8, 100L, 300)
     private var drawn = 0
     private var lastPhase = KuudraPhase.NONE
 
     override fun onEnable() {
+        lastPhase = KuudraPhase.NONE
+        drawn = 0
         diagnostics.enable("safe=${safe.value()} custom=${custom.value()} safeWaypoints=${KuudraData.safeSpots().size} customWaypoints=${KuudraData.customWaypoints().size}")
     }
 
     override fun onDisable() {
+        lastPhase = KuudraPhase.NONE
+        drawn = 0
         diagnostics.event("DISABLE")
         diagnostics.disable()
     }
@@ -299,11 +312,17 @@ class KuudraWaypointsModule private constructor() : Module(
         if (!isEnabled() || !KuudraState.inKuudra() || !phase.isInRun()) return
         val player = Minecraft.getInstance().player ?: return
         val buffers = WorldRenderBuffer.current()
-        val lists = buildList {
-            if (safe.value()) add(KuudraData.safeSpots())
-            if (custom.value()) add(KuudraData.customWaypoints())
-        }
-        for (waypoint in lists.flatten()) {
+        // Walk the two lists in place: this runs every frame, and building and flattening a list of lists allocated each time (S27-22).
+        if (safe.value()) drawWaypoints(context, buffers, player, phase, KuudraData.safeSpots())
+        if (custom.value()) drawWaypoints(context, buffers, player, phase, KuudraData.customWaypoints())
+        GeilerAddonsRenderTypes.endBatches(buffers)
+    }
+
+    private fun drawWaypoints(
+        context: LevelRenderContext, buffers: WorldRenderBuffer.BufferSource, player: net.minecraft.client.player.LocalPlayer,
+        phase: KuudraPhase, waypoints: List<KuudraData.Waypoint>,
+    ) {
+        for (waypoint in waypoints) {
             if (phase !in waypoint.showIn || phase in waypoint.hideIn) continue
             for (at in waypoint.positions) {
                 if (at.size < 3) continue
@@ -313,7 +332,6 @@ class KuudraWaypointsModule private constructor() : Module(
                 drawn++
             }
         }
-        GeilerAddonsRenderTypes.endBatches(buffers)
     }
 
     companion object {
@@ -334,13 +352,18 @@ class BuildHelperModule private constructor() : Module(
 ), HudElement {
     private val unfinished = spec.toggle("unfinishedWaypoints")
     private val stunPercent = spec.slider("stunPercent")
-    private val diagnostics = ModuleDiagnostics(Category.KUUDRA, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.KUUDRA, 8, 100L, 300)
     private var stunned = false
     private var drawn = 0
 
     override fun id(): String = "kuudra_build"
     override fun displayName(): String = "Kuudra Build"
-    private fun lines(): List<String> {
+    /** `width`, `height` and `render` each need the lines; build them once per draw pass (S27-22). */
+    private val frameLines = HudFrameMemo { buildLines() }
+
+    private fun lines(): List<String> = frameLines.get()
+
+    private fun buildLines(): List<String> {
         val live = KuudraState.inKuudra() && KuudraState.phase == KuudraPhase.BUILD
         val builders = if (live) KuudraState.builders else 3
         val percent = if (live) KuudraState.buildPercent else 67
@@ -410,17 +433,21 @@ class DangerZoneAlertModule private constructor() : Module(
     false,
     *spec.settings.toTypedArray(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.KUUDRA, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.KUUDRA, 8, 100L, 300)
     private var cooldown = 0
     private var alerts = 0
     private var lastLevel = -1
 
     override fun onEnable() {
         alerts = 0
+        cooldown = 0
+        lastLevel = -1
         diagnostics.enable("combatPhasesOnly=true")
     }
 
     override fun onDisable() {
+        cooldown = 0
+        lastLevel = -1
         diagnostics.event("DISABLE alerts=$alerts")
         diagnostics.disable()
     }

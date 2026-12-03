@@ -1,5 +1,6 @@
 package geiler.addons.client.macros.sim
 
+import geiler.addons.client.utility.CoinFormat
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
@@ -8,7 +9,6 @@ import net.minecraft.sounds.SoundEvents
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.entity.PositionMoveRotation
 import net.minecraft.world.entity.Relative
-import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.BubbleColumnBlock
 import net.minecraft.world.level.block.ButtonBlock
 import net.minecraft.world.level.block.ComparatorBlock
@@ -33,21 +33,6 @@ import java.util.EnumSet
 object EtherwarpSim {
     /** What one use did, for the module's diagnostics. */
     class Outcome(@JvmField val line: String, @JvmField val teleported: Boolean)
-
-    /** Whether the held item is the etherwarp item of the sim: a diamond shovel, which is what the Aspect of the Void is. */
-    @JvmStatic
-    fun holdsItem(player: LocalPlayer): Boolean = player.mainHandItem.`is`(Items.DIAMOND_SHOVEL)
-
-    /** Traces from the sneaking eye along the look direction; client thread. */
-    @JvmStatic
-    fun trace(player: LocalPlayer, level: ClientLevel, tuners: Int): EtherwarpMath.Result {
-        val look = player.lookAngle
-        val position = EtherwarpMath.Probe(Probes(level)::flags)
-        return EtherwarpMath.trace(
-            position, player.x, player.y + EtherwarpMath.SNEAK_EYE_HEIGHT, player.z,
-            look.x, look.y, look.z, EtherwarpMath.range(tuners),
-        )
-    }
 
     /** Traces from a given foot position and eye height: the Etherwarp module's preview and click use it. */
     @JvmStatic
@@ -85,8 +70,8 @@ object EtherwarpSim {
             if (serverSound) target.level().playSound(null, x, y, z, SoundEvents.ENDER_DRAGON_HURT, SoundSource.PLAYERS, 1.0f, SOUND_PITCH)
         }
         return Outcome(
-            "warp from=${fmt(player.x)},${fmt(player.y)},${fmt(player.z)} to=${fmt(x)},${fmt(y)},${fmt(z)} " +
-                "block=${result.blockX},${result.blockY},${result.blockZ} distance=${fmt(result.distance)}",
+            "warp from=${CoinFormat.fixed(player.x)},${CoinFormat.fixed(player.y)},${CoinFormat.fixed(player.z)} to=${CoinFormat.fixed(x)},${CoinFormat.fixed(y)},${CoinFormat.fixed(z)} " +
+                "block=${result.blockX},${result.blockY},${result.blockZ} distance=${CoinFormat.fixed(result.distance)}",
             true,
         )
     }
@@ -101,7 +86,7 @@ object EtherwarpSim {
         val result = InstantTransmission.trace(
             EtherwarpMath.Probe(Probes(level)::flags), player.x, player.y, player.z, look.x, look.y, look.z, InstantTransmission.distance(tuners),
         )
-        if (!result.moved) return Outcome("instant skipped reason='${result.reason}' from=${fmt(player.x)},${fmt(player.y)},${fmt(player.z)}", false)
+        if (!result.moved) return Outcome("instant skipped reason='${result.reason}' from=${CoinFormat.fixed(player.x)},${CoinFormat.fixed(player.y)},${CoinFormat.fixed(player.z)}", false)
         val server = client.singleplayerServer ?: return Outcome("skipped reason=no_integrated_server", false)
         val uuid = player.uuid
         val x = result.x
@@ -114,13 +99,11 @@ object EtherwarpSim {
             target.level().playSound(null, x, y, z, SoundEvents.ENDERMAN_TELEPORT, SoundSource.PLAYERS, 1.0f, 1.0f)
         }
         return Outcome(
-            "instant from=${fmt(player.x)},${fmt(player.y)},${fmt(player.z)} to=${fmt(x)},${fmt(y)},${fmt(z)} " +
-                "distance=${fmt(result.distance)} range=${fmt(InstantTransmission.distance(tuners))}",
+            "instant from=${CoinFormat.fixed(player.x)},${CoinFormat.fixed(player.y)},${CoinFormat.fixed(player.z)} to=${CoinFormat.fixed(x)},${CoinFormat.fixed(y)},${CoinFormat.fixed(z)} " +
+                "distance=${CoinFormat.fixed(result.distance)} range=${CoinFormat.fixed(InstantTransmission.distance(tuners))}",
             true,
         )
     }
-
-    private fun fmt(value: Double): String = String.format(java.util.Locale.ROOT, "%.2f", value)
 
     /** Reads cells of a level into [EtherwarpMath] flags. */
     private class Probes(private val level: ClientLevel) {

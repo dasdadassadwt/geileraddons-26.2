@@ -1,7 +1,9 @@
 package geiler.addons.client.inventory
 
 import geiler.addons.GeilerAddons
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ClientJsonFile
+import geiler.addons.client.utility.AtomicFiles
+import geiler.addons.client.utility.ModPaths
 import net.minecraft.core.HolderLookup
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.NbtAccounter
@@ -10,11 +12,10 @@ import net.minecraft.nbt.NbtOps
 import net.minecraft.resources.RegistryOps
 import net.minecraft.world.item.ItemStack
 import java.io.IOException
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -25,12 +26,13 @@ object EquipmentStore {
     private const val VERSION = 1
     private const val MAX_BYTES = 1_048_576L
 
+    private val loadFailedAccounts = ConcurrentHashMap.newKeySet<UUID>()
     private val writer = Executors.newSingleThreadExecutor { task ->
         Thread(task, "GeilerAddons equipment").apply { isDaemon = true }
     }
 
     private fun file(account: UUID): Path? = try {
-        FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("equipment").resolve("$account.nbt")
+        ModPaths.dir().resolve("equipment").resolve("$account.nbt")
     } catch (_: NullPointerException) {
         // A bare offline harness can reach module singletons before Fabric installs its config path.
         null
@@ -40,15 +42,34 @@ object EquipmentStore {
     fun load(account: UUID): CompoundTag {
         val path = file(account) ?: return CompoundTag()
         try {
-            if (!Files.isRegularFile(path) || Files.size(path) > MAX_BYTES) return CompoundTag()
+            if (!Files.isRegularFile(path)) {
+                loadFailedAccounts.remove(account)
+                return CompoundTag()
+            }
+            if (Files.size(path) > MAX_BYTES) {
+                markFailed(account, path)
+                return CompoundTag()
+            }
             val root = NbtIo.readCompressed(path, NbtAccounter.create(MAX_BYTES * 8))
-            return if (root.getIntOr("version", 0) == VERSION) root else CompoundTag()
+            return if (root.getIntOr("version", 0) == VERSION) {
+                loadFailedAccounts.remove(account)
+                root
+            } else {
+                markFailed(account, path)
+                CompoundTag()
+            }
         } catch (error: IOException) {
             GeilerAddons.LOGGER.warn("Could not read the equipment file {}", path, error)
+            markFailed(account, path)
         } catch (error: RuntimeException) {
             GeilerAddons.LOGGER.warn("Could not read the equipment file {}", path, error)
+            markFailed(account, path)
         }
         return CompoundTag()
+    }
+
+    private fun markFailed(account: UUID, path: Path) {
+        if (loadFailedAccounts.add(account)) ClientJsonFile.backupCorruptFile(path)
     }
 
     /** Puts [items] under [key] in [root]. */
@@ -80,26 +101,14 @@ object EquipmentStore {
 
     /** Writes a copy of [root] through a temp file, so a crash never leaves a half-written file. */
     fun save(account: UUID, root: CompoundTag) {
+        if (account in loadFailedAccounts) return
         val path = file(account) ?: return
         val copy = root.copy()
         writer.execute {
-            var temp: Path? = null
             try {
-                Files.createDirectories(path.parent)
-                temp = Files.createTempFile(path.parent, "equipment-", ".tmp")
-                NbtIo.writeCompressed(copy, temp)
-                if (Files.size(temp) <= MAX_BYTES) {
-                    try {
-                        Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-                    } catch (_: AtomicMoveNotSupportedException) {
-                        Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING)
-                    }
-                    temp = null
-                }
+                AtomicFiles.writeNbt(path, copy, MAX_BYTES)
             } catch (error: IOException) {
                 GeilerAddons.LOGGER.warn("Could not save the equipment file {}", path, error)
-            } finally {
-                temp?.let { runCatching { Files.deleteIfExists(it) } }
             }
         }
     }

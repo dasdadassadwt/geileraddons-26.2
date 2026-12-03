@@ -158,6 +158,7 @@ public abstract class AbstractContainerScreenMixin {
 					.geileraddons$invokeSlotClicked(slot, slotId, button, input);
 			})) {
 			cir.setReturnValue(true);
+			return;
 		}
 		if (!ExperimentSolverModule.INSTANCE.ownsScreen(screen)
 			&& DungeonAssistModule.INSTANCE.handleSpiritLeapMouseClick(screen, event.x(), event.y(),

@@ -44,6 +44,12 @@ interface HudElement {
     /** Draw before the vanilla hotbar and bars, so vanilla HUD pieces land on top of this element. */
     fun rendersBehindVanillaHud(): Boolean = false
 
+    /**
+     * While a container screen is open, draw in the screen's foreground pass after the mod's container overlays (Item
+     * List), and take clicks before them, instead of under the screen.
+     */
+    fun drawsOverScreens(): Boolean = false
+
     /** Whether active content belongs on the live HUD; false is useful for editor-only previews. */
     fun renderOnHud(): Boolean = true
 

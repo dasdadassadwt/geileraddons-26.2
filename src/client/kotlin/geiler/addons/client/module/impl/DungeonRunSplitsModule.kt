@@ -3,10 +3,10 @@ package geiler.addons.client.module.impl
 import geiler.addons.client.location.Island
 import geiler.addons.client.dungeon.DungeonFloor
 import geiler.addons.client.dungeon.DungeonGuideSegments
-import geiler.addons.client.dungeon.DungeonSplitPersonalBestBook
 import geiler.addons.client.dungeon.DungeonSplitPersonalBestStore
 import geiler.addons.client.dungeon.helpers.DungeonSplitTracker
 import geiler.addons.client.hud.HudElement
+import geiler.addons.client.hud.HudFrameMemo
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.ChoiceSetting
@@ -49,7 +49,7 @@ class DungeonRunSplitsModule private constructor() : Module(
     @Volatile
     private var displayedFloor: DungeonFloor? = null
 
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, MAX_ENTRY_START_EVENTS_PER_TICK, 100L, 1024)
+    private val diagnostics = moduleDiagnostics(Category.F7, MAX_ENTRY_START_EVENTS_PER_TICK, 100L, 1024)
 
     init {
         group(
@@ -62,16 +62,6 @@ class DungeonRunSplitsModule private constructor() : Module(
     fun publishSplitRows(floor: DungeonFloor?, rows: List<DungeonSplitTracker.Split?>?) {
         displayedFloor = floor
         splitRows = immutableCopy(rows ?: emptyList())
-    }
-
-    fun publishSplitRows(
-        floor: DungeonFloor?,
-        rows: List<DungeonSplitTracker.Split?>?,
-        clientTick: Long,
-        trackerRunning: Boolean,
-        activeSplitId: String?,
-    ) {
-        publishSplitRows(floor, rows, clientTick, trackerRunning, activeSplitId, 0L)
     }
 
     fun publishSplitRows(
@@ -125,17 +115,17 @@ class DungeonRunSplitsModule private constructor() : Module(
 
     override fun displayName(): String = "Run Splits"
 
-    override fun previewMode(): String = if (buildRows(false).isEmpty()) "sample" else "live"
+    override fun previewMode(): String = if (liveRows().isEmpty()) "sample" else "live"
 
-    override fun visible(): Boolean = isEnabled() && buildRows(false).isNotEmpty()
+    override fun visible(): Boolean = isEnabled() && liveRows().isNotEmpty()
 
     override fun width(font: Font?): Int =
-        measureWidth(font!!, buildRows(false).ifEmpty { buildRows(true) })
+        measureWidth(font!!, liveRows().ifEmpty { buildRows(true) })
 
     override fun previewWidth(font: Font?): Int = measureWidth(font!!, previewRows())
 
     override fun height(font: Font?): Int {
-        val rows = buildRows(false).ifEmpty { buildRows(true) }
+        val rows = liveRows().ifEmpty { buildRows(true) }
         return maxOf(1, rows.size * (font!!.lineHeight + ROW_GAP))
     }
 
@@ -143,15 +133,20 @@ class DungeonRunSplitsModule private constructor() : Module(
         maxOf(1, previewRows().size * (font!!.lineHeight + ROW_GAP))
 
     override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
-        drawRows(graphics, font, x, y, buildRows(false))
+        drawRows(graphics, font, x, y, liveRows())
     }
 
     override fun renderPreview(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
         drawRows(graphics, font, x, y, previewRows())
     }
 
+    /** `visible`, `width`, `height` and `render` each need the rows; build them once per draw pass (S25-12). */
+    private val frameRows = HudFrameMemo { buildRows(false) }
+
+    private fun liveRows(): List<DisplayRow> = frameRows.get()
+
     private fun previewRows(): List<DisplayRow> {
-        val current = buildRows(false)
+        val current = liveRows()
         return if (current.isEmpty()) buildRows(true) else current
     }
 
@@ -456,21 +451,24 @@ class DungeonRunSplitsModule private constructor() : Module(
             if (split != null) target.add(split)
         }
 
-        private fun splitLabel(id: String?, floor: DungeonFloor?): String? = when (val nonNullId = id!!) {
-            "BLOOD" -> "Blood"
-            "CAMP" -> "Camp"
-            "PORTAL" -> "Portal"
-            "RUN", "COMPLETE" -> "Run"
-            "SCARF_MINIONS" -> "Minions"
-            "SADAN_GIANTS" -> "Giants"
-            "PROFESSOR" -> "Professor"
-            "S1", "S2", "S3", "S4" -> nonNullId
-            else -> if (DungeonGuideSegments.contains(floor, nonNullId)) {
-                DungeonGuideSegments.label(floor, nonNullId)
-            } else null
+        private fun splitLabel(id: String?, floor: DungeonFloor?): String? {
+            val nonNullId = id ?: return null
+            return when (nonNullId) {
+                "BLOOD" -> "Blood"
+                "CAMP" -> "Camp"
+                "PORTAL" -> "Portal"
+                "RUN", "COMPLETE" -> "Run"
+                "SCARF_MINIONS" -> "Minions"
+                "SADAN_GIANTS" -> "Giants"
+                "PROFESSOR" -> "Professor"
+                "S1", "S2", "S3", "S4" -> nonNullId
+                else -> if (DungeonGuideSegments.contains(floor, nonNullId)) {
+                    DungeonGuideSegments.label(floor, nonNullId)
+                } else null
+            }
         }
 
-        private fun labelColor(id: String?): Int = when (val nonNullId = id!!) {
+        private fun labelColor(id: String?): Int = when (val nonNullId = id ?: return LABEL_ORANGE) {
             "BLOOD", "NECRON" -> LABEL_RED
             "CAMP" -> LABEL_LIGHT_RED
             "PORTAL" -> LABEL_PINK

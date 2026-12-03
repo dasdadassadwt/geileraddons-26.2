@@ -6,7 +6,6 @@ import geiler.addons.client.macros.sim.SimRuntime
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.NumberSetting
-import geiler.addons.client.module.impl.ModuleDiagnostics
 
 /** The real Jump Boost effect, at the selected level, with no time limit, in singleplayer only. */
 class JumpBoostModule private constructor(private val level: NumberSetting) : Module(
@@ -17,7 +16,7 @@ class JumpBoostModule private constructor(private val level: NumberSetting) : Mo
     false,
     level,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.SIM, { name() })
+    private val diagnostics = moduleDiagnostics(Category.SIM)
 
     /** The level the player sees, 1 to 255; the effect's own amplifier is one lower. */
     fun level(): Int = level.intValue()

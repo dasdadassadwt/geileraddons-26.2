@@ -24,6 +24,7 @@ public final class AutoCroesusChecks {
 		checkFloors();
 		checkClaimFlow();
 		checkSkipAndKismet();
+		checkReopen();
 	}
 
 	private static void checkMenu() {
@@ -47,7 +48,13 @@ public final class AutoCroesusChecks {
 		require("M7".equals(AutoCroesusRules.floorCode("Master Catacombs - Floor VII")), "master floor 7");
 		require("F3".equals(AutoCroesusRules.floorCode("Catacombs - Floor III")), "floor 3");
 		require("E".equals(AutoCroesusRules.floorCode("Catacombs - Entrance")), "the entrance");
+		require("M7".equals(AutoCroesusRules.floorCode("Master Catacombs - F7")), "short master title");
+		require("F5".equals(AutoCroesusRules.floorCode("Catacombs - F5")), "short floor title");
+		require(AutoCroesusRules.floorCode("Catacombs - Boss") == null, "an unknown part is no floor");
+		require(CroesusRules.isChestPreview("Catacombs - Entrance") && CroesusRules.isChestPreview("Master Catacombs - Floor VII"),
+			"the Entrance preview is a preview too");
 		require(AutoCroesusRules.floorAllowed("M7", "m6, M7"), "a listed floor is allowed, any case");
+		require(!AutoCroesusRules.floorAllowed(null, "M7"), "an unparsed title is never rerolled when floors are listed");
 		require(!AutoCroesusRules.floorAllowed("F7", "M7"), "an unlisted floor is not");
 		require(AutoCroesusRules.floorAllowed("F1", " "), "an empty list allows every floor");
 	}
@@ -59,9 +66,11 @@ public final class AutoCroesusChecks {
 		AutoCroesusRules.Settings s = settings(0, true, false, "");
 		AutoCroesusRules.Decision d = AutoCroesusRules.preview(chests, run, s, "M7", 49);
 		require(d.getAction() == AutoCroesusRules.Action.CHEST && d.getSlot() == 15, "the best chest is opened first");
+		require(run.getGoal() == AutoCroesusRules.Goal.NONE, "deciding alone never changes the run (M-35)");
+		AutoCroesusRules.afterClick(run, d);
 
 		d = AutoCroesusRules.chest(run, 15, 31, 50, true, 49);
-		require(d.getAction() == AutoCroesusRules.Action.CLAIM && d.getSlot() == 31, "the chest is claimed");
+		require(d.getAction() == AutoCroesusRules.Action.CLAIM && d.getSlot() == 31 && !run.claimed(), "the chest is claimed, once sent");
 		AutoCroesusRules.afterClick(run, d);
 		require(run.getClaimedSlot() == 15 && run.getGoal() == AutoCroesusRules.Goal.NONE, "the claim is remembered");
 		d = AutoCroesusRules.chest(run, 15, 31, 50, true, 49);
@@ -69,6 +78,7 @@ public final class AutoCroesusChecks {
 
 		d = AutoCroesusRules.preview(chests, run, s, "M7", 49);
 		require(d.getAction() == AutoCroesusRules.Action.CHEST && d.getSlot() == 14, "the key chest is the next best above the key minimum");
+		AutoCroesusRules.afterClick(run, d);
 		d = AutoCroesusRules.chest(run, 14, 31, 50, true, 49);
 		AutoCroesusRules.afterClick(run, d);
 		require(run.getKeyed() && run.getClaimedSlot() == 15, "the key chest does not replace the claimed chest");
@@ -94,22 +104,40 @@ public final class AutoCroesusChecks {
 		AutoCroesusRules.Run run = new AutoCroesusRules.Run();
 		AutoCroesusRules.Settings s = settings(0, false, true, "M7");
 		d = AutoCroesusRules.preview(chests, run, s, "F7", 49);
-		require(d.getSlot() == 15 && run.getGoal() == AutoCroesusRules.Goal.CLAIM, "no kismet on a floor that is not listed");
+		require(d.getSlot() == 15 && d.getGoal() == AutoCroesusRules.Goal.CLAIM, "no kismet on a floor that is not listed");
+		require(d.getReason().contains("floor=F7") && d.getReason().contains("kismetFloor=false"),
+			"the claim reason names the floor and why it was not rerolled");
+		for (String floor : new String[] {"F1", "F4", "F6", "M1", "M6", "E"}) {
+			run = new AutoCroesusRules.Run();
+			require(AutoCroesusRules.preview(chests, run, s, floor, 49).getGoal() != AutoCroesusRules.Goal.KISMET, "no kismet on unlisted floor " + floor);
+		}
 
 		run = new AutoCroesusRules.Run();
 		d = AutoCroesusRules.preview(chests, run, s, "M7", 49);
-		require(run.getGoal() == AutoCroesusRules.Goal.KISMET && d.getSlot() == 15, "a poor bedrock on a listed floor is rerolled");
+		require(d.getGoal() == AutoCroesusRules.Goal.KISMET && d.getSlot() == 15, "a poor bedrock on a listed floor is rerolled");
+		AutoCroesusRules.afterClick(run, d);
 		d = AutoCroesusRules.chest(run, 15, 31, 50, true, 49);
 		require(d.getAction() == AutoCroesusRules.Action.KISMET && d.getSlot() == 50, "the kismet button is clicked");
 		AutoCroesusRules.afterClick(run, d);
 		require(run.getKismetted(), "one reroll per run");
 		d = AutoCroesusRules.preview(chests, run, s, "M7", 49);
-		require(run.getGoal() == AutoCroesusRules.Goal.CLAIM, "after the reroll the best chest is claimed");
+		require(d.getGoal() == AutoCroesusRules.Goal.CLAIM, "after the reroll the best chest is claimed");
 
 		run = new AutoCroesusRules.Run();
-		AutoCroesusRules.preview(chests, run, s, "M7", 49);
+		AutoCroesusRules.afterClick(run, AutoCroesusRules.preview(chests, run, s, "M7", 49));
 		d = AutoCroesusRules.chest(run, 15, 31, 50, false, 49);
-		require(d.getAction() == AutoCroesusRules.Action.BACK && run.getKismetted(), "without a feather it goes back and claims instead");
+		require(d.getAction() == AutoCroesusRules.Action.BACK && !run.getKismetted(), "a feather slot not loaded yet does not latch the run (M-35)");
+		AutoCroesusRules.afterClick(run, d);
+		require(run.getKismetted(), "without a feather it goes back and claims instead");
+	}
+
+	private static void checkReopen() {
+		require(AutoCroesusRules.reopen(0, true) == null, "a closed menu is reopened when Croesus is under the crosshair");
+		require(AutoCroesusRules.reopen(AutoCroesusRules.MAX_REOPENS - 1, true) == null, "up to the attempt limit");
+		require(AutoCroesusRules.reopen(AutoCroesusRules.MAX_REOPENS, true) != null, "then it stops instead of clicking forever");
+		require(AutoCroesusRules.reopen(0, false) != null, "never clicks when Croesus is not under the crosshair");
+		require(AutoCroesusRules.isCroesusName("§dCroesus") && AutoCroesusRules.isCroesusName(" Croesus ")
+			&& !AutoCroesusRules.isCroesusName("CLICK") && !AutoCroesusRules.isCroesusName("Croesus Shop"), "the Croesus NPC name");
 	}
 
 	private static void require(boolean condition, String message) {

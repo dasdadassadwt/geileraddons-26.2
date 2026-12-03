@@ -1,6 +1,6 @@
 package geiler.addons.client.module.impl
 
-import geiler.addons.client.dungeon.ClientJsonFile
+import geiler.addons.client.utility.ClientJsonFile
 import geiler.addons.client.gui.HuntingMethodsScreen
 import geiler.addons.client.hunting.HuntingMethods
 import geiler.addons.client.hunting.ShardPriceFeed
@@ -11,7 +11,7 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.SettingGroup
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import java.nio.file.Files
@@ -34,7 +34,7 @@ class HuntingMethodsModule private constructor(
     false,
     fortune, priceMode, show, reload,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.HUNTING, { name() }, 8, 200L, 400)
+    private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 200L, 400)
     private var methods: List<HuntingMethods.Method>? = null
     private var groups: List<HuntingMethods.Group> = emptyList()
     private var history: ShardPriceHistory? = null
@@ -50,7 +50,7 @@ class HuntingMethodsModule private constructor(
     }
 
     override fun onDisable() {
-        PriceDisplayModule.INSTANCE.setHuntingDemand(false)
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.HUNTING, false)
         diagnostics.disable()
     }
 
@@ -60,7 +60,7 @@ class HuntingMethodsModule private constructor(
         val now = System.currentTimeMillis()
         ShardPriceFeed.extraWanted(methods().map { it.shardId })
         ShardPriceFeed.tick(now, true)
-        PriceDisplayModule.INSTANCE.setHuntingDemand(true)
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.HUNTING, true)
         val prices = ShardPriceFeed.prices()
         if (prices.isNotEmpty() && prices !== lastRecordedFetch) {
             lastRecordedFetch = prices
@@ -158,11 +158,14 @@ class HuntingMethodsModule private constructor(
         @JvmField var group: String? = null
     }
 
+    private var loadFailed = false
+
     private fun methods(): List<HuntingMethods.Method> = methods ?: loadMethods().also { methods = it }
 
     /** Reads the data file; writes the default table there first when it does not exist yet. */
     private fun loadMethods(): List<HuntingMethods.Method> {
         groups = emptyList()
+        loadFailed = false
         val path = dataPath() ?: return HuntingMethods.defaults()
         if (!Files.exists(path)) {
             val defaults = HuntingMethods.defaults()
@@ -171,7 +174,12 @@ class HuntingMethodsModule private constructor(
             return defaults
         }
         val read = ClientJsonFile.readResult(path, SavedMethods::class.java)
-        if (read.valid() && (read.value?.version ?: 0) < DATA_VERSION) {
+        if (!read.valid()) {
+            loadFailed = true
+            diagnostics.event("DATA_FILE loaded=false entries=0 groups=0 error=${read.error} savesBlocked=true")
+            return emptyList()
+        }
+        if ((read.value?.version ?: 0) < DATA_VERSION) {
             // The old default table (every critter shard) is dropped once; shards are added from the picker now.
             saveMethods(emptyList())
             diagnostics.event("DATA_FILE migrated=true dropped=${read.value?.methods?.size ?: 0}")
@@ -189,6 +197,7 @@ class HuntingMethodsModule private constructor(
 
     /** Writes the table with null rates kept, so empty `killsPerHour` fields stay visible for editing. */
     private fun saveMethods(list: List<HuntingMethods.Method>) {
+        if (loadFailed) return
         val path = dataPath() ?: return
         val saved = SavedMethods()
         saved.version = DATA_VERSION
@@ -225,8 +234,16 @@ class HuntingMethodsModule private constructor(
         if (members.size < 2) return
         val id = "g" + System.currentTimeMillis().toString(36)
         val name = members.joinToString(" + ") { (it.mob.ifBlank { it.name }).removeSuffix(" Shard") }
-        groups = groups + HuntingMethods.Group(id, name.take(64), null)
+        groups = groups + HuntingMethods.Group(id, name.take(MAX_GROUP_NAME), null)
         commit(methods().map { if (it.shardId in shardIds) it.copy(group = id) else it }, "GROUP members=${members.size}")
+    }
+
+    /** Renames group [groupId] (the Hunting Profit Tracker shows this name); a blank name keeps the old one. */
+    fun renameGroup(groupId: String, name: String) {
+        val clean = name.trim().take(MAX_GROUP_NAME).takeIf { it.isNotEmpty() } ?: return
+        if (groups.none { it.id == groupId && it.name != clean }) return
+        groups = groups.map { if (it.id == groupId) it.copy(name = clean) else it }
+        commit(methods(), "GROUP_RENAME length=${clean.length}")
     }
 
     /** Dissolves group [groupId]; its members keep their own rates. */
@@ -264,18 +281,12 @@ class HuntingMethodsModule private constructor(
         ClientJsonFile.writeAsync(path, ClientJsonFile.GSON.toJson(history()))
     }
 
-    private fun configDir(): Path? = try {
-        FabricLoader.getInstance().configDir?.resolve("geileraddons")
-    } catch (_: NullPointerException) {
-        null
-    }
-
-    private fun dataPath(): Path? = configDir()?.resolve("hunting-methods.json")
-    private fun historyPath(): Path? = configDir()?.resolve("shard-price-history.json")
+    private fun dataPath(): Path? = ModPaths.fileOrNull("hunting-methods.json")
+    private fun historyPath(): Path? = ModPaths.fileOrNull("shard-price-history.json")
 
     companion object {
-        private const val MAX_ROWS = 15
         private const val MAX_METHODS = 400
+        const val MAX_GROUP_NAME = 64
         private const val DATA_VERSION = 2
 
         @JvmField

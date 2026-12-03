@@ -11,7 +11,7 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.InventoryScreen
@@ -192,7 +192,7 @@ class InventoryButtonsModule private constructor(private val editLayout: ModuleA
     }
 
     fun iconDirectory(): Path =
-        FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("inventory-button-icons")
+        ModPaths.dir().resolve("inventory-button-icons")
 
     override fun groups(): List<SettingGroup> {
         val groups = ArrayList<SettingGroup>(placements.size + 1)

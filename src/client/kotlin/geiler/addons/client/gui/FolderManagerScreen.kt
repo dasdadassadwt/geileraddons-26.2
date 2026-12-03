@@ -2,8 +2,8 @@ package geiler.addons.client.gui
 
 import com.mojang.blaze3d.platform.InputConstants
 import geiler.addons.client.collections.FolderTree
-import geiler.addons.client.macro.MacroJavaStrings
 import geiler.addons.client.module.impl.VisualModule
+import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
@@ -11,7 +11,6 @@ import net.minecraft.client.input.CharacterEvent
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.network.chat.Component
-import org.lwjgl.glfw.GLFW
 import java.util.ArrayList
 import java.util.function.BiConsumer
 import java.util.function.Supplier
@@ -64,9 +63,10 @@ class FolderManagerScreen(
         for (root in tree.childrenOf(null)) appendFolderRows(root, 0, rows)
         val top = pane.y + 39
         val view = GuiRect(pane.x + 4, top, pane.w - 8, maxOf(10, pane.h - 44))
-        folderScroll = clamp(folderScroll, 0, maxOf(0, rows.size * ROW_HEIGHT - view.h))
+        // Root is row 0 and scrolls with the folders, matching the click mapping in mouseClicked.
+        folderScroll = clamp(folderScroll, 0, maxOf(0, (rows.size + 1) * ROW_HEIGHT - view.h))
         graphics.enableScissor(view.x, view.y, view.x + view.w, view.y + view.h)
-        row(graphics, mouseX, mouseY, Row(null, "Root", 0), view, 0, selectedFolder == null)
+        row(graphics, mouseX, mouseY, Row(null, "Root", 0), view, -folderScroll, selectedFolder == null)
         for (index in rows.indices) {
             val current = rows[index]
             row(graphics, mouseX, mouseY, current, view, (index + 1) * ROW_HEIGHT - folderScroll,
@@ -191,7 +191,7 @@ class FolderManagerScreen(
             GuiTheme.TEXT_PRIMARY, GuiTheme.SLIDER_FILL, true)
         val save = GuiRect(box.x + 12, box.y + 62, (box.w - 30) / 2, 19)
         val cancel = GuiRect(save.x + save.w + 6, save.y, save.w, save.h)
-        button(graphics, "Save", save, mouseX, mouseY, !MacroJavaStrings.isBlank(dialogText))
+        button(graphics, "Save", save, mouseX, mouseY, !JavaStringSemantics.isBlank(dialogText))
         button(graphics, "Cancel", cancel, mouseX, mouseY, true)
     }
 
@@ -226,7 +226,7 @@ class FolderManagerScreen(
             GuiRect(x + (w - 220) / 2, y + (h - 92) / 2, 220, 92))
     }
 
-    private fun actionWidths(currentLayout: Layout = layout!!): IntArray {
+    private fun actionWidths(currentLayout: Layout = layout ?: layout()): IntArray {
         val available = currentLayout.panel.w - 20 - 5 * 4
         val each = available / 6
         return intArrayOf(each, each, each, each, each, available - each * 5)
@@ -265,7 +265,7 @@ class FolderManagerScreen(
 
     private fun saveDialog() {
         val mode = dialog ?: return
-        if (MacroJavaStrings.isBlank(dialogText)) return
+        if (JavaStringSemantics.isBlank(dialogText)) return
         if (mode == Dialog.CREATE) tree.create(dialogText, selectedFolder) else tree.rename(selectedFolder, dialogText)
         dialog = null
         changed.run()
@@ -293,9 +293,10 @@ class FolderManagerScreen(
         if (event.button() != 0) return true
         val x = event.x().toInt()
         val y = event.y().toInt()
+        val currentLayout = layout ?: layout()
         val activeDialog = dialog
         if (activeDialog != null) {
-            val box = layout!!.dialog
+            val box = currentLayout.dialog
             val save = GuiRect(box.x + 12, box.y + 62, (box.w - 30) / 2, 19)
             val cancel = GuiRect(save.x + save.w + 6, save.y, save.w, save.h)
             val input = GuiRect(box.x + 12, box.y + 34, box.w - 24, 20)
@@ -308,9 +309,10 @@ class FolderManagerScreen(
         }
         val activePopup = popup
         if (activePopup != null) {
-            val bounds = activePopup.bounds(layout!!)
+            val bounds = activePopup.bounds(currentLayout)
             val view = GuiRect(bounds.x + 4, bounds.y + 4, bounds.w - 8, bounds.h - 8)
             if (!bounds.contains(x, y)) { popup = null; return true }
+            if (!view.contains(x, y)) return true
             val row = (y - view.y) / ROW_HEIGHT + activePopup.scroll
             if (row < 0 || row >= activePopup.targets.size) return true
             val target = activePopup.targets[row]
@@ -320,7 +322,6 @@ class FolderManagerScreen(
             changed.run()
             return true
         }
-        val currentLayout = layout!!
         val buttons = GuiRect(currentLayout.panel.x + 10, currentLayout.panel.y + currentLayout.panel.h - 29,
             currentLayout.panel.w - 20, 20)
         if (buttons.contains(x, y)) {
@@ -374,9 +375,9 @@ class FolderManagerScreen(
         }
         val currentLayout = layout
         if (currentLayout != null && currentLayout.folders.contains(mouseX.toInt(), mouseY.toInt())) {
-            folderScroll = maxOf(0, folderScroll - sign(scrollY).toInt() * 2)
+            folderScroll = maxOf(0, folderScroll - sign(scrollY).toInt() * ROW_HEIGHT)
         } else if (currentLayout != null && currentLayout.entries.contains(mouseX.toInt(), mouseY.toInt())) {
-            entryScroll = maxOf(0, entryScroll - sign(scrollY).toInt() * 2)
+            entryScroll = maxOf(0, entryScroll - sign(scrollY).toInt() * ROW_HEIGHT)
         }
         return true
     }

@@ -6,7 +6,6 @@ import geiler.addons.client.macros.sim.SimGuard
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.NumberSetting
-import geiler.addons.client.module.impl.ModuleDiagnostics
 
 /**
  * Makes a diamond shovel the etherwarp item of singleplayer, like the Aspect of the Void on Hypixel SkyBlock: range 57
@@ -22,7 +21,7 @@ class EtherwarpSimModule private constructor(private val tuners: NumberSetting) 
     false,
     tuners,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.SIM, { name() })
+    private val diagnostics = moduleDiagnostics(Category.SIM)
 
     fun tuners(): Int = tuners.intValue()
 

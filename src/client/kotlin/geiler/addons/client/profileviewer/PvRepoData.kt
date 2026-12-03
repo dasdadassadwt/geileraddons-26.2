@@ -1,7 +1,10 @@
 package geiler.addons.client.profileviewer
 
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.int
+import geiler.addons.client.utility.obj
+import geiler.addons.client.utility.str
 import java.util.Locale
 
 /*
@@ -10,15 +13,10 @@ import java.util.Locale
  * viewer (behavior only). All pure and bounded.
  */
 
-private fun JsonElement.obj(): JsonObject? = if (isJsonObject) asJsonObject else null
-private fun JsonObject.obj(key: String): JsonObject? = get(key)?.obj()
-private fun JsonObject.str(key: String): String? = get(key)?.takeIf { it.isJsonPrimitive }?.asString
-private fun JsonObject.int(key: String): Int? = try { get(key)?.takeIf { it.isJsonPrimitive }?.asInt } catch (_: RuntimeException) { null }
 private fun JsonObject.ints(key: String): List<Int> =
     get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { try { it.asInt } catch (_: RuntimeException) { null } } ?: emptyList()
 private fun JsonObject.strings(key: String): List<String> =
     get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { if (it.isJsonPrimitive) it.asString else null } ?: emptyList()
-private val CODES = Regex("§.")
 
 /** Bestiary tiers: a mob's tier is how many of its bracket's kill steps its kills (up to the cap) reach. */
 class PvBestiary private constructor(val islands: List<Island>) {
@@ -40,22 +38,33 @@ class PvBestiary private constructor(val islands: List<Island>) {
             val brackets = constants.obj("brackets")
             val islands = ArrayList<Island>()
             var count = 0
-            fun mobs(group: JsonObject): List<Mob> = group.get("mobs")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { element ->
-                val mob = element.obj() ?: return@mapNotNull null
-                if (++count > MAX_MOBS) return@mapNotNull null
-                val steps = brackets?.ints(mob.int("bracket")?.toString() ?: "") ?: emptyList()
-                val cap = mob.int("cap")?.toLong() ?: steps.lastOrNull()?.toLong() ?: 0L
-                val total = mob.strings("mobs").sumOf { kills[it] ?: 0L }
-                val counted = minOf(total, cap)
-                Mob((mob.str("name") ?: "?").replace(CODES, ""), total, steps.count { counted >= it }, steps.count { cap >= it })
-            } ?: emptyList()
+            fun mobs(group: JsonObject): List<Mob> {
+                if (count >= MAX_MOBS) return emptyList()
+                val arr = group.get("mobs")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
+                val out = ArrayList<Mob>(minOf(arr.size(), MAX_MOBS - count))
+                for (element in arr) {
+                    if (count >= MAX_MOBS) break
+                    val mob = element.obj() ?: continue
+                    count++
+                    val steps = brackets?.ints(mob.int("bracket")?.toString() ?: "") ?: emptyList()
+                    val cap = mob.int("cap")?.toLong() ?: steps.lastOrNull()?.toLong() ?: 0L
+                    val total = mob.strings("mobs").sumOf { kills[it] ?: 0L }
+                    val counted = minOf(total, cap)
+                    out.add(Mob(ChatText.stripSection(mob.str("name") ?: "?"), total, steps.count { counted >= it }, steps.count { cap >= it }))
+                }
+                return out
+            }
             for ((key, value) in constants.entrySet()) {
+                if (count >= MAX_MOBS) break
                 if (key == "brackets" || key == "bracketSets") continue
                 val group = value.obj() ?: continue
                 val name = group.str("name") ?: key
                 val list = ArrayList(mobs(group))
-                if (group.get("hasSubcategories")?.asBoolean == true) {
-                    for ((_, sub) in group.entrySet()) sub.obj()?.takeIf { it.has("mobs") }?.let { list.addAll(mobs(it)) }
+                if (count < MAX_MOBS && group.get("hasSubcategories")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean == true) {
+                    for ((_, sub) in group.entrySet()) {
+                        if (count >= MAX_MOBS) break
+                        sub.obj()?.takeIf { it.has("mobs") }?.let { list.addAll(mobs(it)) }
+                    }
                 }
                 if (list.isNotEmpty()) islands.add(Island(name, list))
             }
@@ -75,7 +84,7 @@ object PvMinions {
         val best = HashMap<String, Int>()
         for (c in crafted) {
             val m = CRAFT.matchEntire(c) ?: continue
-            best.merge(m.groupValues[1], m.groupValues[2].toInt(), ::maxOf)
+            best.merge(m.groupValues[1], m.groupValues[2].toIntOrNull() ?: continue, ::maxOf)
         }
         return misc.obj("minions")?.entrySet()?.map { (key, value) ->
             val id = key.removeSuffix("_GENERATOR")

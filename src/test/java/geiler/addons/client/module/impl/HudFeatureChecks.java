@@ -8,11 +8,8 @@ import geiler.addons.client.farming.SlayerHourlyStats;
 import geiler.addons.client.hud.TitleAlertStackChecks;
 import geiler.addons.client.module.BooleanSetting;
 import geiler.addons.client.module.Category;
-import geiler.addons.client.module.ChoiceSetting;
-import geiler.addons.client.module.NumberSetting;
 import geiler.addons.client.module.Setting;
 import geiler.addons.client.module.SettingGroup;
-import geiler.addons.client.module.TextSetting;
 import java.util.List;
 
 /** Focused offline checks for HUD row construction, countdowns, and feature state boundaries. */

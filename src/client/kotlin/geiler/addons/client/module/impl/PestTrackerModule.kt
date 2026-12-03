@@ -1,6 +1,7 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.hud.TitleAlertStack
+import geiler.addons.client.utility.ClientThread
 import geiler.addons.client.utility.DurationText
 import geiler.addons.client.hud.TextLinesPanel
 import geiler.addons.client.scoreboard.ScoreboardSnapshotCapture
@@ -18,7 +19,6 @@ import geiler.addons.client.farming.PestSpawnChatParser
 import geiler.addons.client.farming.PestToolFilter
 import geiler.addons.client.farming.PestWidgetReader
 import geiler.addons.client.farming.PersistentHourlyStatsStore
-import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.hud.HudElement
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.module.BooleanSetting
@@ -32,7 +32,6 @@ import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.macro.MacroRunner
 import geiler.addons.client.macro.MacroScript
-import geiler.addons.client.tree.ChatText
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
@@ -115,6 +114,8 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
     init {
         val saved = PersistentHourlyStatsStore.loadPests()
         stats.restoreTotal(saved.kills, saved.activeNanos)
+        lastSavedTotalKills = stats.totalKills()
+        lastSavedTotalNanos = stats.totalGardenNanos()
         group(
             SettingGroup("Rates", settings.totalMode, settings.resetSessionAction),
             SettingGroup(
@@ -156,6 +157,7 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
     override fun onDisable() {
         diagnosticEvent("FEATURE_DISABLED", allowDisabled = true)
         persistFinalTotalsSnapshot()
+        resetTransientState()
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.FARMING, name(), false)
     }
 
@@ -168,10 +170,6 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
     /** Client END tick hook. The Garden context, widget, and timer all advance from real client ticks. */
     fun tick() {
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         if (diagnosticTick < Long.MAX_VALUE) diagnosticTick++
         val now = System.nanoTime()
         settings.warpKey.sync()
@@ -260,10 +258,7 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
     fun onChatMessage(rawMessage: String?) {
         if (rawMessage == null) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { onChatMessage(rawMessage) }
-            return
-        }
+        if (!ClientThread.here { onChatMessage(rawMessage) }) return
         if (!isEnabled() || mc.level == null || mc.player == null || !HypixelModApi.onGarden()) return
         val now = System.nanoTime()
         val spawn = PestSpawnChatParser.parseSpawn(rawMessage)
@@ -300,16 +295,13 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
     /** Hook this from accepted crop-block interactions so long idle gaps can be excluded from averages. */
     fun onCropAction() {
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { onCropAction() }
-            return
-        }
+        if (!ClientThread.here { onCropAction() }) return
         if (!isEnabled() || mc.level == null || mc.player == null || !HypixelModApi.onGarden()) return
         spawnAverage.onCropAction(System.nanoTime())
         cropActions = saturatedIncrement(cropActions)
     }
 
-    fun onDisconnect() {
+    override fun onDisconnect() {
         lastLevel = null
         resetTransientState()
         infestedPlots.onDisconnect()
@@ -353,10 +345,7 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
     /** Captures the current Garden elapsed time and enqueues the durable totals snapshot. */
     fun persistFinalTotalsSnapshot() {
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { persistFinalTotalsSnapshot() }
-            return
-        }
+        if (!ClientThread.here { persistFinalTotalsSnapshot() }) return
         val garden = isEnabled() && mc.level != null && mc.player != null && HypixelModApi.onGarden()
         stats.tick(garden, System.nanoTime())
         persistTotalsNow()

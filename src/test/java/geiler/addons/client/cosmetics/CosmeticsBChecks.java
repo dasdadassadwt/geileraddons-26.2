@@ -1,7 +1,6 @@
 package geiler.addons.client.cosmetics;
 
 import geiler.addons.client.module.impl.CosmeticsModule;
-import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;

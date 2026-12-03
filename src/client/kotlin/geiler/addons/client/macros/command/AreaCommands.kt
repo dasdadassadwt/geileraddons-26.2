@@ -96,11 +96,9 @@ object AreaCommands {
                     context.source.sendError(Component.literal("There is no area '${StringArgumentType.getString(context, "name")}'."))
                     return@executes 0
                 }
-                val counts = Paint.entries.joinToString(", ") { type ->
-                    var n = 0
-                    area.forEachNear(0.0, 0.0, 1.0E9, Int.MAX_VALUE) { _, _, _, t, _ -> if (t == type) n++ }
-                    "${type.label} $n"
-                }
+                val buckets = IntArray(Paint.entries.size)
+                area.forEachNear(0.0, 0.0, 1.0E9, Int.MAX_VALUE) { _, _, _, t, _ -> buckets[t.ordinal]++ }
+                val counts = Paint.entries.joinToString(", ") { type -> "${type.label} ${buckets[type.ordinal]}" }
                 reply(context, "Area '${area.name}': ${area.size()} cells ($counts); ${if (area.restrictive()) "limits the macro to the painted ground" else "only shuts what is forbidden or walled"}.")
                 1
             }),

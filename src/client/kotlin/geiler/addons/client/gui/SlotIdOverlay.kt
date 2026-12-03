@@ -11,7 +11,10 @@ import java.util.function.ToIntFunction
 /** Draws the runtime menu slot id directly on the corresponding slot. */
 class SlotIdOverlay private constructor() {
     companion object {
-        private var cachedMenu: AbstractContainerMenu? = null
+        /** Weak: the overlay must not keep a closed menu (and its stacks) alive. */
+        private var cachedMenu = java.lang.ref.WeakReference<AbstractContainerMenu>(null)
+        /** Positions and active flags of the slots the badges were laid out for; a module moving a slot invalidates it. */
+        private var cachedSlotSignature = 0L
         private var cachedLeftPos = 0
         private var cachedTopPos = 0
         private var cachedFont: Font? = null
@@ -48,12 +51,19 @@ class SlotIdOverlay private constructor() {
             topPos: Int,
             font: Font,
         ): List<SlotIdBadgeLayout.Badge> {
-            if (menu === cachedMenu && leftPos == cachedLeftPos && topPos == cachedTopPos && font === cachedFont) {
+            var signature = menu.slots.size.toLong()
+            for (slot in menu.slots) {
+                signature = signature * 31 + (if (slot.isActive) slot.x * 65_537L + slot.y else -1L)
+            }
+            if (menu === cachedMenu.get() && signature == cachedSlotSignature && leftPos == cachedLeftPos &&
+                topPos == cachedTopPos && font === cachedFont
+            ) {
                 return cachedBadges
             }
 
             val positions = ArrayList<SlotIdBadgeLayout.SlotPosition>(menu.slots.size)
             for (slot in menu.slots) {
+                if (!slot.isActive) continue // hidden slots get no badge
                 positions.add(SlotIdBadgeLayout.SlotPosition(slot.index, slot.x, slot.y))
             }
             val result = SlotIdBadgeLayout.layout(
@@ -62,7 +72,8 @@ class SlotIdOverlay private constructor() {
                 topPos,
                 ToIntFunction<String> { label -> font.width(label) },
             )
-            cachedMenu = menu
+            cachedMenu = java.lang.ref.WeakReference(menu)
+            cachedSlotSignature = signature
             cachedLeftPos = leftPos
             cachedTopPos = topPos
             cachedFont = font

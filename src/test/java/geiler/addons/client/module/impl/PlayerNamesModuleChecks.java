@@ -115,7 +115,6 @@ public final class PlayerNamesModuleChecks {
 		checkPublicMethod("hasEnabledNameStyle", String.class);
 		checkPublicMethod("chatLayoutPresentationRevision");
 		checkPublicMethod("chatComponentPresentationRevision");
-		checkPublicMethod("chatAnimationFrameRevision");
 		checkPublicMethod("chatMessagePresentationRevision", Component.class);
 		checkPublicMethod("fontPresentationRevision");
 		checkPublicMethod("shouldTransformFontInput", int.class);

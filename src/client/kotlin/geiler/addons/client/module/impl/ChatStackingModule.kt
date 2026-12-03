@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.chat.ChatChannelsBackend
 import geiler.addons.client.mixin.ChatComponentPresentationAccessor
 import geiler.addons.client.mixin.GuiMessagePresentationAccessor
 import geiler.addons.client.module.Category
@@ -16,7 +17,7 @@ class ChatStackingModule private constructor() : Module(
     false,
 ) {
     private val logic = ChatStackLogic(WINDOW_MILLIS, MAX_TRACKED)
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 240)
     private var stacked = 0L
     private var missedOld = 0L
 
@@ -53,7 +54,9 @@ class ChatStackingModule private constructor() : Module(
         if (!removed) missedOld++
         stacked++
         diagnostics.event("STACK count=$count removedOld=$removed length=${plain.length}")
-        return component.copy().append(Component.literal(" (x$count)").withStyle(ChatFormatting.GRAY))
+        val stackedLine = component.copy().append(Component.literal(" (x$count)").withStyle(ChatFormatting.GRAY))
+        ChatChannelsBackend.carryLocalRoute(component, stackedLine)
+        return stackedLine
     }
 
     /** Takes the newest message showing [shown] out of the history and the visible lines. */

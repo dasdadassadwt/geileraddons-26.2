@@ -5,6 +5,8 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import geiler.addons.client.utility.obj
+import geiler.addons.client.utility.str
 import java.io.ByteArrayOutputStream
 import java.nio.charset.StandardCharsets
 import java.time.Instant
@@ -78,9 +80,7 @@ object DiscordCore {
         null
     }
 
-    private fun JsonObject.str(key: String): String? = get(key)?.takeIf { it.isJsonPrimitive }?.asString
     private fun JsonObject.num(key: String): Long = get(key)?.takeIf { it.isJsonPrimitive }?.asString?.toLongOrNull() ?: 0L
-    private fun JsonObject.obj(key: String): JsonObject? = get(key)?.takeIf { it.isJsonObject }?.asJsonObject
     private fun JsonObject.arr(key: String): JsonArray = get(key)?.takeIf { it.isJsonArray }?.asJsonArray ?: JsonArray()
     private fun JsonArray.objects(): List<JsonObject> = mapNotNull { it.takeIf { e -> e.isJsonObject }?.asJsonObject }
     private fun array(json: String?): List<JsonObject> = parse(json)?.takeIf { it.isJsonArray }?.asJsonArray?.objects() ?: emptyList()
@@ -219,7 +219,7 @@ object DiscordCore {
                     ?: DiscordSeg(DiscordSeg.Kind.MENTION, "@unknown-user", ref = g[1])
                 g[2].isNotEmpty() -> DiscordSeg(DiscordSeg.Kind.MENTION, "@" + (roles[g[2]] ?: "unknown-role"))
                 g[3].isNotEmpty() -> DiscordSeg(DiscordSeg.Kind.MENTION, "#" + (channels[g[3]] ?: "unknown"))
-                g[5].isNotEmpty() -> DiscordSeg(DiscordSeg.Kind.EMOJI, ":${g[4]}:", "https://cdn.discordapp.com/emojis/${g[5]}.png?size=32")
+                g[5].isNotEmpty() -> DiscordSeg(DiscordSeg.Kind.EMOJI, ":${g[4]}:", customEmojiUrl(g[5]))
                 g[6].isNotEmpty() -> DiscordSeg(DiscordSeg.Kind.MENTION,
                     DATE.format(Instant.ofEpochSecond(g[6].toLong()).atZone(ZoneId.systemDefault())))
                 else -> DiscordSeg(DiscordSeg.Kind.MENTION, m.value)
@@ -287,6 +287,10 @@ object DiscordCore {
         if (plain.isNotEmpty()) out.add(DiscordSeg(DiscordSeg.Kind.TEXT, plain.toString()))
     }
 
+    /** CDN image of a custom server emoji by its numeric id. */
+    @JvmStatic
+    fun customEmojiUrl(id: String): String = "https://cdn.discordapp.com/emojis/$id.png?size=32"
+
     /** Twemoji file for an emoji: code points in hex joined by `-`; U+FE0F is dropped unless the emoji has a ZWJ. */
     @JvmStatic
     fun twemojiUrl(emoji: String): String {
@@ -323,7 +327,7 @@ object DiscordCore {
                     val paragraphs = seg.text.split('\n')
                     for ((pi, paragraph) in paragraphs.withIndex()) {
                         if (pi > 0) breakLine()
-                        for (token in Regex(" +|[^ ]+").findAll(paragraph).map { it.value }) {
+                        for (token in SPACE_OR_WORD.findAll(paragraph).map { it.value }) {
                             var rest = token
                             while (rest.isNotEmpty()) {
                                 val w = widthOf(rest)
@@ -352,8 +356,8 @@ object DiscordCore {
     /** Discord refuses webhook names containing "discord" or "clyde" and a few symbols; Minecraft names rarely hit this. */
     @JvmStatic
     fun webhookName(name: String): String {
-        val cleaned = name.replace(Regex("(?i)discord"), "dscrd").replace(Regex("(?i)clyde"), "clyd3")
-            .replace(Regex("[@#:`]"), "").trim().take(80)
+        val cleaned = name.replace(DISCORD_WORD, "dscrd").replace(CLYDE_WORD, "clyd3")
+            .replace(WEBHOOK_SYMBOLS, "").trim().take(80)
         return cleaned.ifEmpty { "Player" }
     }
 
@@ -380,7 +384,7 @@ object DiscordCore {
     }
 
     @JvmStatic
-    fun safeFileName(name: String): String = name.replace(Regex("[^A-Za-z0-9._-]+"), "_").take(100).ifEmpty { "file" }
+    fun safeFileName(name: String): String = name.replace(UNSAFE_FILE_CHARS, "_").take(100).ifEmpty { "file" }
 
     /** Why these uploads cannot be sent, or null when they can. */
     @JvmStatic
@@ -428,6 +432,20 @@ object DiscordCore {
 
     @JvmStatic
     fun maskToken(token: String): String = if (token.length > 12) token.take(4) + "****" + token.takeLast(4) else "****"
+
+    /** Unified per-channel history cap shared by live polling and older-message pagination. */
+    const val MAX_HISTORY = 600
+
+    @JvmStatic
+    fun canLoadOlder(currentCount: Int, hasOlder: Boolean): Boolean = hasOlder && currentCount in 1 until MAX_HISTORY
+
+    @JvmStatic
+    fun mergeNewer(existing: List<DiscordMessage>, incoming: List<DiscordMessage>): List<DiscordMessage> =
+        (existing + incoming).distinctBy { it.id }.takeLast(MAX_HISTORY)
+
+    @JvmStatic
+    fun mergeOlder(existing: List<DiscordMessage>, incoming: List<DiscordMessage>): List<DiscordMessage> =
+        (incoming + existing).distinctBy { it.id }.takeLast(MAX_HISTORY)
 }
 
 /**
@@ -456,3 +474,9 @@ class DiscordRateLimiter {
         until = maxOf(until, now + (seconds * 1000).toLong())
     }
 }
+
+private val SPACE_OR_WORD = Regex(" +|[^ ]+")
+private val DISCORD_WORD = Regex("(?i)discord")
+private val CLYDE_WORD = Regex("(?i)clyde")
+private val WEBHOOK_SYMBOLS = Regex("[@#:`]")
+private val UNSAFE_FILE_CHARS = Regex("[^A-Za-z0-9._-]+")

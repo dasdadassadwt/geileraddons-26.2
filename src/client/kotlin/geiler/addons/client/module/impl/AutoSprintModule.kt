@@ -10,7 +10,7 @@ class AutoSprintModule private constructor() : Module(
     Category.MISCELLANEOUS,
     false,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 160)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 160)
     private var forcedInputs = 0L
     private var lastForced = false
 

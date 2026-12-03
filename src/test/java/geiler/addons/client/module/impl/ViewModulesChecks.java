@@ -1,7 +1,6 @@
 package geiler.addons.client.module.impl;
 
 import geiler.addons.client.module.Category;
-import net.minecraft.world.level.material.FogType;
 
 /** Offline checks for Auto Sprint, Fullbright and Block Overlay rules and defaults. */
 public final class ViewModulesChecks {

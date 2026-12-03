@@ -1,7 +1,6 @@
 package geiler.addons.client.mining;
 
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 /** Offline checks for the Fossil Excavator solver. */

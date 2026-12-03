@@ -27,7 +27,7 @@ class AliasesModule private constructor(private val ui: Settings) : Module(
     ui.addAlias,
     ui.builtIn,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() })
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS)
     private val rows = LinkedHashMap<String, AliasRow>()
     private val rowDelete = HashMap<String, ModuleAction>()
     private var sending = false
@@ -151,14 +151,19 @@ class AliasesModule private constructor(private val ui: Settings) : Module(
         }
     }
 
+    private var lastAliasVersion = -1L
+    private var lastBuiltIn = false
+
     fun tick() {
         if (!isEnabled()) return
         diagnostics.advance()
         syncRows()
-        val state = "${ui.builtIn.value()}|" + AliasStore.instance().entries().joinToString(",") { "${it.alias()}=${it.enabled()}" }
-        if (state != suggestionState) {
-            if (suggestionState.isNotEmpty()) refreshSuggestions()
-            suggestionState = state
+        val version = AliasStore.instance().version()
+        val builtIn = ui.builtIn.value()
+        if (version != lastAliasVersion || builtIn != lastBuiltIn) {
+            if (lastAliasVersion >= 0L) refreshSuggestions()
+            lastAliasVersion = version
+            lastBuiltIn = builtIn
         }
         diagnostics.status { suppressed -> "aliases=${AliasStore.instance().entries().size} usedSinceLastStatus=$used suppressedEvents=$suppressed".also { used = 0 } }
     }

@@ -5,7 +5,7 @@ import geiler.addons.client.macros.killer.TargetScanner
 import geiler.addons.client.macros.rotation.FrameRotations
 import geiler.addons.client.macros.rotation.FrameSteered
 import geiler.addons.client.macros.rotation.SmoothRotation
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.registries.BuiltInRegistries
@@ -64,9 +64,6 @@ object HumanRecorder : FrameSteered {
 
     fun isRecording(): Boolean = store != null
 
-    /** The newest recording's first segment, kept after it stops so the command can say where it is. */
-    fun lastFile(): Path? = file
-
     fun status(): String =
         if (store == null) {
             "not recording" + (file?.let { "; last: ${it.parent}" } ?: "")
@@ -80,7 +77,7 @@ object HumanRecorder : FrameSteered {
         val player = client.player ?: return null
         stop("restarted")
         val id = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
-        val dir = FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("recordings")
+        val dir = ModPaths.dir().resolve("recordings")
         val mobs = MacroRuntime.config.mobs
         return try {
             val header = RecordLines.event(0L, "meta", "session=$id format=1 mobs=${mobs.joinToString(",")} player=${player.name.string.length}chars")
@@ -125,6 +122,11 @@ object HumanRecorder : FrameSteered {
         try {
             open.append(line)
         } catch (e: IOException) {
+            try {
+                open.close()
+            } catch (_: IOException) {
+                // Ignore secondary close failure after write failure.
+            }
             store = null
             watched.clear()
             diagnostics("recording stopped: write failed: ${e.message}")

@@ -36,10 +36,6 @@ public final class ClickGuiMotionChecks {
 		check(ClickGuiMotion.elapsedMillis(1_000_000L, 5_999_999L) == 4
 			&& ClickGuiMotion.elapsedMillis(5_000_000L, 1_000_000L) == 0,
 			"elapsed animation time remains floored to milliseconds and nonnegative");
-		check(ClickGuiMotion.smoothToggle(-1.0f) == 0.0f
-			&& ClickGuiMotion.smoothToggle(0.5f) == 0.5f
-			&& ClickGuiMotion.smoothToggle(2.0f) == 1.0f,
-			"toggle animation keeps its clamped smoothstep curve");
 
 		double reducedExpected = 100.0 * (1.0 - Math.exp(-60.0 / 60.0));
 		double expressiveExpected = 100.0 * (1.0 - Math.exp(-60.0 / 95.0));
@@ -63,15 +59,9 @@ public final class ClickGuiMotionChecks {
 			"missing or unknown config values keep the safe Expressive fallback");
 		check(!ClickGuiMotion.NONE.animated() && ClickGuiMotion.REDUCED.animated()
 			&& ClickGuiMotion.EXPRESSIVE.animated(), "only None disables animation");
-		check(ClickGuiMotion.NONE.cardStaggerMillis() == 0 && ClickGuiMotion.NONE.hoverMillis() == 0
-			&& ClickGuiMotion.NONE.hoverAmplitude() == 0.0f
-			&& ClickGuiMotion.REDUCED.cardStaggerMillis() == 0
-			&& ClickGuiMotion.REDUCED.hoverMillis() == 180
-			&& ClickGuiMotion.REDUCED.hoverAmplitude() == 0.65f
-			&& ClickGuiMotion.EXPRESSIVE.cardStaggerMillis() == 28
-			&& ClickGuiMotion.EXPRESSIVE.hoverMillis() == 280
-			&& ClickGuiMotion.EXPRESSIVE.hoverAmplitude() == 1.35f,
-			"card stagger and hover settings retain all profile-specific values");
+		check(ClickGuiMotion.NONE.cardStaggerMillis() == 0 && ClickGuiMotion.REDUCED.cardStaggerMillis() == 0
+			&& ClickGuiMotion.EXPRESSIVE.cardStaggerMillis() == 28,
+			"card stagger retains all profile-specific values");
 	}
 
 	private static void checkOpeningCurves() {

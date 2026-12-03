@@ -21,25 +21,18 @@ class DungeonRoomPlayerMarkerRetention {
 
     fun clear() = logic.clear()
 
-    class Result(
-        players: List<DungeonRoomOverlayGeometry.PlayerMarker>?,
-        confirmedRemote: Int,
-        retainedRemote: Int,
-        appendedRemote: Int,
-        maximumRetainedAgeTicks: Int,
-        expiredRemote: Int,
-        deadRemoved: Int,
-        staleRosterRemoved: Int,
+    /** Merge outcome; [of] snapshots the player list and bounds every counter. */
+    @ConsistentCopyVisibility
+    data class Result private constructor(
+        private val playersValue: List<DungeonRoomOverlayGeometry.PlayerMarker>,
+        private val confirmedRemoteValue: Int,
+        private val retainedRemoteValue: Int,
+        private val appendedRemoteValue: Int,
+        private val maximumRetainedAgeTicksValue: Int,
+        private val expiredRemoteValue: Int,
+        private val deadRemovedValue: Int,
+        private val staleRosterRemovedValue: Int,
     ) {
-        private val playersValue = RetentionCore.copyPlayers(players)
-        private val confirmedRemoteValue = RetentionCore.bounded(confirmedRemote)
-        private val retainedRemoteValue = RetentionCore.bounded(retainedRemote)
-        private val appendedRemoteValue = RetentionCore.bounded(appendedRemote)
-        private val maximumRetainedAgeTicksValue = RetentionCore.boundedAge(maximumRetainedAgeTicks)
-        private val expiredRemoteValue = RetentionCore.bounded(expiredRemote)
-        private val deadRemovedValue = RetentionCore.bounded(deadRemoved)
-        private val staleRosterRemovedValue = RetentionCore.bounded(staleRosterRemoved)
-
         fun players(): List<DungeonRoomOverlayGeometry.PlayerMarker> = playersValue
         fun confirmedRemote(): Int = confirmedRemoteValue
         fun retainedRemote(): Int = retainedRemoteValue
@@ -50,30 +43,28 @@ class DungeonRoomPlayerMarkerRetention {
         fun staleRosterRemoved(): Int = staleRosterRemovedValue
         fun diagnostics(): String = RetentionCore.diagnostics(this)
 
-        override fun equals(other: Any?): Boolean = other is Result &&
-            recordEquals(
-                arrayOf(
-                    playersValue, confirmedRemoteValue, retainedRemoteValue, appendedRemoteValue,
-                    maximumRetainedAgeTicksValue, expiredRemoteValue, deadRemovedValue, staleRosterRemovedValue,
-                ),
-                arrayOf(
-                    other.playersValue, other.confirmedRemoteValue, other.retainedRemoteValue,
-                    other.appendedRemoteValue, other.maximumRetainedAgeTicksValue, other.expiredRemoteValue,
-                    other.deadRemovedValue, other.staleRosterRemovedValue,
-                ),
+        companion object {
+            @JvmStatic
+            fun of(
+                players: List<DungeonRoomOverlayGeometry.PlayerMarker>?,
+                confirmedRemote: Int,
+                retainedRemote: Int,
+                appendedRemote: Int,
+                maximumRetainedAgeTicks: Int,
+                expiredRemote: Int,
+                deadRemoved: Int,
+                staleRosterRemoved: Int,
+            ): Result = Result(
+                RetentionCore.copyPlayers(players),
+                RetentionCore.bounded(confirmedRemote),
+                RetentionCore.bounded(retainedRemote),
+                RetentionCore.bounded(appendedRemote),
+                RetentionCore.boundedAge(maximumRetainedAgeTicks),
+                RetentionCore.bounded(expiredRemote),
+                RetentionCore.bounded(deadRemoved),
+                RetentionCore.bounded(staleRosterRemoved),
             )
-
-        override fun hashCode(): Int = recordHash(
-            playersValue, confirmedRemoteValue, retainedRemoteValue, appendedRemoteValue,
-            maximumRetainedAgeTicksValue, expiredRemoteValue, deadRemovedValue, staleRosterRemovedValue,
-        )
-
-        override fun toString(): String = recordToString(
-            "Result", "players" to playersValue, "confirmedRemote" to confirmedRemoteValue,
-            "retainedRemote" to retainedRemoteValue, "appendedRemote" to appendedRemoteValue,
-            "maximumRetainedAgeTicks" to maximumRetainedAgeTicksValue, "expiredRemote" to expiredRemoteValue,
-            "deadRemoved" to deadRemovedValue, "staleRosterRemoved" to staleRosterRemovedValue,
-        )
+        }
     }
 
 private class RetentionCore {
@@ -145,7 +136,7 @@ private class RetentionCore {
             appended++
             maximumRetainedAge = maxOf(maximumRetainedAge, age)
         }
-        return DungeonRoomPlayerMarkerRetention.Result(
+        return DungeonRoomPlayerMarkerRetention.Result.of(
             java.util.List.copyOf(merged.values), confirmedRemote, markers.size, appended,
             maximumRetainedAge, expired, deadRemoved, staleRosterRemoved,
         )
@@ -205,10 +196,3 @@ private class RetentionCore {
 
 }
 }
-
-private fun recordEquals(first: Array<out Any?>, second: Array<out Any?>): Boolean = first.contentEquals(second)
-private fun recordHash(vararg values: Any?): Int =
-    values.fold(0) { hash, value -> 31 * hash + (value?.hashCode() ?: 0) }
-private fun recordToString(type: String, vararg components: Pair<String, Any?>): String =
-    components.joinToString(prefix = "$type[", postfix = "]") { (name, value) -> "$name=$value" }
-

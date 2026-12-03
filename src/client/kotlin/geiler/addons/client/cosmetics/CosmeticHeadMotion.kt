@@ -31,8 +31,8 @@ object CosmeticHeadMotion {
     @JvmField
     val REST = Sway()
 
-    private val states = HashMap<Int, State>()
-    private var lastPrune = 0f
+    private val states = EntityStateStore<State>(PRUNE_NANOS)
+    private const val PRUNE_NANOS = 30_000_000_000L
     private const val OMEGA = 15f
     private const val ZETA = 0.3f
     private const val BOB_OMEGA = 18f
@@ -41,10 +41,10 @@ object CosmeticHeadMotion {
     private const val DEG = (PI / 180.0).toFloat()
 
     @JvmStatic
-    fun sway(id: Int): Sway = states[id]?.sway ?: REST
+    fun sway(id: Int): Sway = states.get(id)?.sway ?: REST
 
     @JvmStatic
-    fun size(): Int = states.size
+    fun size(): Int = states.size()
 
     /**
      * @param headYaw world head yaw in degrees (body yaw + head turn), [headPitch] degrees
@@ -91,18 +91,7 @@ object CosmeticHeadMotion {
         w.twist = w.twist.coerceIn(-0.8f, 0.8f)
         w.fore = w.fore.coerceIn(-0.8f, 0.8f)
         w.bob = w.bob.coerceIn(-1.5f, 1.5f)
-        if (seconds - lastPrune > 30f || seconds < lastPrune) prune(seconds)
     }
 
-    private fun prune(now: Float) {
-        lastPrune = now
-        states.values.removeIf { now - it.seconds > 30f || it.seconds - now > 30f }
-    }
-
-    private fun wrapDegrees(angle: Float): Float {
-        var a = angle % 360f
-        if (a > 180f) a -= 360f
-        if (a < -180f) a += 360f
-        return a
-    }
+    private fun wrapDegrees(angle: Float): Float = geiler.addons.client.utility.ClientMath.wrapDegrees(angle)
 }

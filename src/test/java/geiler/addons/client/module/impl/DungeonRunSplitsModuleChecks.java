@@ -91,8 +91,6 @@ public final class DungeonRunSplitsModuleChecks {
 			}
 			DungeonRunSplitsModule.class.getMethod("publishSplitRows", DungeonFloor.class, List.class);
 			DungeonRunSplitsModule.class.getMethod(
-				"publishSplitRows", DungeonFloor.class, List.class, long.class, boolean.class, String.class);
-			DungeonRunSplitsModule.class.getMethod(
 				"publishSplitRows", DungeonFloor.class, List.class, long.class, boolean.class, String.class, long.class);
 			DungeonRunSplitsModule.class.getMethod(
 				"recordEntryStart", long.class, DungeonFloor.class, String.class, String.class);
@@ -128,7 +126,7 @@ public final class DungeonRunSplitsModuleChecks {
 					&& Modifier.isPublic(maxEntries.getModifiers()) && Modifier.isStatic(maxEntries.getModifiers())
 					&& Modifier.isFinal(maxEntries.getModifiers()) && maxEntries.getInt(null) == 256
 					&& Modifier.isPublic(maxJsonBytes.getModifiers()) && Modifier.isStatic(maxJsonBytes.getModifiers())
-					&& Modifier.isFinal(maxJsonBytes.getModifiers()) && maxJsonBytes.getInt(null) == 64 * 1024,
+					&& Modifier.isFinal(maxJsonBytes.getModifiers()) && maxJsonBytes.getInt(null) == 192 * 1024,
 				"PB version and storage limits keep their Java-visible constant fields");
 			requireStatic(DungeonSplitPersonalBestBook.class.getMethod("empty"), "PB empty factory stays static");
 			requireStatic(DungeonSplitPersonalBestBook.class.getMethod("decode", String.class),

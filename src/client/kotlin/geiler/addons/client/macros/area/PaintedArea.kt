@@ -1,9 +1,7 @@
 package geiler.addons.client.macros.area
 
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap
-import it.unimi.dsi.fastutil.longs.LongArrayList
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet
-import java.util.Locale
 
 /** What a painted cell is. */
 enum class Paint(val code: Char, val label: String) {
@@ -33,8 +31,6 @@ enum class Paint(val code: Char, val label: String) {
         @JvmStatic
         fun ofCode(code: Char): Paint? = entries.firstOrNull { it.code == code }
 
-        @JvmStatic
-        fun ofLabel(label: String): Paint? = entries.firstOrNull { it.label == label.lowercase(Locale.ROOT) }
     }
 }
 
@@ -150,11 +146,17 @@ class PaintedArea(val name: String) {
             val z = unpackZ(key)
             walls.remove(column(x, z))
             // Another wall in the same column, at another height, keeps it shut.
-            val stillShut = LongArrayList()
-            for (other in cells.keys) {
-                if (other != key && decode(cells.get(other)) == Paint.WALL && unpackX(other) == x && unpackZ(other) == z) stillShut.add(other)
+            var stillShut = false
+            val it = cells.long2ByteEntrySet().fastIterator()
+            while (it.hasNext()) {
+                val entry = it.next()
+                val other = entry.longKey
+                if (other != key && decode(entry.byteValue) == Paint.WALL && unpackX(other) == x && unpackZ(other) == z) {
+                    stillShut = true
+                    break
+                }
             }
-            if (!stillShut.isEmpty()) walls.add(column(x, z))
+            if (stillShut) walls.add(column(x, z))
         }
     }
 

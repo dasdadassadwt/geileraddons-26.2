@@ -432,20 +432,6 @@ class PlayerNamesModule private constructor(settings: Settings) : Module(
     private fun saturatingAdd(value: Long, amount: Long): Long =
         if (value > Long.MAX_VALUE - amount) Long.MAX_VALUE else value + amount
 
-    private fun clearTransformCache() {
-        transformedComponents.clear()
-        transformedStrings.clear()
-        lastCacheRevision = Long.MIN_VALUE
-        transformCalls.fill(0L)
-        matchedInputs.fill(0L)
-        noMatchInputs.fill(0L)
-        cacheHits.fill(0L)
-        timingSamples.fill(0L)
-        sampledNanos.fill(0L)
-        maxSampledNanos.fill(0L)
-        timingOrdinals.fill(0L)
-    }
-
     private data class CachedComponent(val revision: Long, val playerName: String?, val value: Component?)
 
     private data class CachedString(val revision: Long, val value: String?)
@@ -459,8 +445,6 @@ class PlayerNamesModule private constructor(settings: Settings) : Module(
     fun chatLayoutPresentationRevision(): Long = presentationRevision(0L)
 
     fun chatComponentPresentationRevision(): Long = presentationRevision(0L)
-
-    fun chatAnimationFrameRevision(): Long = 0L
 
     fun chatMessagePresentationRevision(message: Component?): Long = presentationRevision(0L)
 
@@ -530,20 +514,23 @@ class PlayerNamesModule private constructor(settings: Settings) : Module(
         val resolved = HashMap<String, PlayerPresentationProfiles.Entry>(profiles.entries().size + 1)
         val presentationNames = HashSet<String>()
         val aliasNames = HashSet<String>()
+        fun note(key: String, entry: PlayerPresentationProfiles.Entry?) {
+            if (isVisible(entry)) {
+                cachedVisibleNames = true
+                presentationNames.add(key)
+            }
+            if (replaceNames.value() && entry?.alias() != null) {
+                cachedVisibleAliases = true
+                aliasNames.add(key)
+            }
+        }
         for (candidate in profiles.entries().values) {
             val playerName = requireNotNull(candidate.playerName()) { "Parsed player profile entry has no player name" }
             // Null only for your own name while the module is off.
             val entry = resolveProfile(playerName, candidate, ownName) ?: continue
             val key = normalizeName(playerName)
             resolved[key] = entry
-            if (isVisible(entry)) {
-                cachedVisibleNames = true
-                presentationNames.add(key)
-            }
-            if (replaceNames.value() && entry != null && entry.alias() != null) {
-                cachedVisibleAliases = true
-                aliasNames.add(key)
-            }
+            note(key, entry)
         }
         if (ownName != null) {
             val key = normalizeName(ownName)
@@ -552,14 +539,7 @@ class PlayerNamesModule private constructor(settings: Settings) : Module(
                 own = resolveProfile(ownName, null, ownName)
                 if (own != null) resolved[key] = own
             }
-            if (isVisible(own)) {
-                cachedVisibleNames = true
-                presentationNames.add(key)
-            }
-            if (replaceNames.value() && own != null && own.alias() != null) {
-                cachedVisibleAliases = true
-                aliasNames.add(key)
-            }
+            note(key, own)
         }
         profileSnapshot = java.util.Map.copyOf(resolved)
         presentationNameKeys = java.util.Set.copyOf(presentationNames)
@@ -821,7 +801,7 @@ class PlayerNamesModule private constructor(settings: Settings) : Module(
         private fun parseGradientStops(raw: String?, fallbackStart: Int, fallbackEnd: Int): List<Int> {
             if (raw == null || isBlank(raw)) return listOf(fallbackStart, fallbackEnd)
             val colors = ArrayList<Int>(8)
-            for (token in raw.split(Regex(","), limit = 9)) {
+            for (token in raw.split(",", limit = 9)) {
                 var value = token.trim { it.code <= 0x20 }
                 if (value.startsWith("#")) value = value.substring(1)
                 if (value.length != 6) continue

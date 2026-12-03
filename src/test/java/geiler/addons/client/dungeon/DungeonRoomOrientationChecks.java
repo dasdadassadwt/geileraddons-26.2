@@ -85,9 +85,8 @@ public final class DungeonRoomOrientationChecks {
 		isEmpty(DungeonRoomOrientationRules.candidates(List.of(oneByOne), "1x1", 256), "marker above build height fails closed");
 		isEmpty(DungeonRoomOrientationRules.candidates(java.util.Collections.singletonList(null), "1x1", 80),
 			"a lone null cell fails closed after sorting");
-		throwsType(NullPointerException.class,
-			() -> DungeonRoomOrientationRules.candidates(java.util.Arrays.asList(null, oneByOne), "1x1", 80),
-			"sorting a multi-cell list containing null preserves its exception");
+		isEmpty(DungeonRoomOrientationRules.candidates(java.util.Arrays.asList(null, oneByOne), "1x1", 80),
+			"a multi-cell list containing null fails closed instead of throwing while sorting (L-16)");
 		isEmpty(DungeonRoomOrientationRules.candidates(List.of(new DungeonGridRules.Cell(1, 0, -200, -200)), "1x1", 80),
 			"component coordinates must match the room origin");
 		isEmpty(DungeonRoomOrientationRules.candidates(List.of(new DungeonGridRules.Cell(0, 0, -201, -200)), "1x1", 80),

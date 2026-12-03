@@ -28,21 +28,27 @@ object ComponentWidthLimiter {
         val ellipsis = Component.literal(ELLIPSIS).withStyle(emptyPrefixStyle)
         if (measureWidth.applyAsInt(ellipsis) > maximumWidth) return Component.empty()
 
-        val prefix = ArrayList<StyledText>()
+        val codePointRuns = ArrayList<Pair<String, Style>>()
         for (run in runs) {
             var offset = 0
             while (offset < run.text.length) {
                 val next = offset + Character.charCount(Character.codePointAt(run.text, offset))
-                addStyled(prefix, run.text.substring(offset, next), run.style)
-                val ellipsisStyle = prefix.last().style
-                if (measureWidth.applyAsInt(build(prefix, ellipsisStyle)) > maximumWidth) {
-                    removeLastCodePoint(prefix)
-                    return build(prefix, if (prefix.isEmpty()) emptyPrefixStyle else prefix.last().style)
-                }
+                codePointRuns.add(run.text.substring(offset, next) to run.style)
                 offset = next
             }
         }
-        return build(prefix, if (prefix.isEmpty()) emptyPrefixStyle else prefix.last().style)
+        fun buildPrefix(count: Int): Component {
+            val prefix = ArrayList<StyledText>()
+            for (i in 0 until count) addStyled(prefix, codePointRuns[i].first, codePointRuns[i].second)
+            return build(prefix, if (prefix.isEmpty()) emptyPrefixStyle else prefix.last().style)
+        }
+        var low = 0
+        var high = codePointRuns.size
+        while (low < high) {
+            val mid = (low + high + 1) ushr 1
+            if (measureWidth.applyAsInt(buildPrefix(mid)) <= maximumWidth) low = mid else high = mid - 1
+        }
+        return buildPrefix(low)
     }
 
     private fun build(prefix: List<StyledText>, ellipsisStyle: Style): Component {
@@ -60,15 +66,6 @@ object ComponentWidthLimiter {
         } else {
             output.add(StyledText(text, style))
         }
-    }
-
-    private fun removeLastCodePoint(output: MutableList<StyledText>) {
-        val last = output.lastIndex
-        if (last < 0) return
-        val previous = output[last]
-        val end = previous.text.offsetByCodePoints(previous.text.length, -1)
-        if (end == 0) output.removeAt(last)
-        else output[last] = StyledText(previous.text.substring(0, end), previous.style)
     }
 
     private data class StyledText(val text: String, val style: Style)

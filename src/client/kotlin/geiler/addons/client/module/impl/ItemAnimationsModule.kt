@@ -64,7 +64,8 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
     private val pullOutStyle = settings.pullOutStyle
     private val pullOutSpeed = settings.pullOutSpeed
 
-    private var lastHeldKey: String? = null
+    private var lastHeldSlot = -1
+    private var lastHeldItem: net.minecraft.world.item.Item? = null
     private var pullOutStartNanos = Long.MIN_VALUE
     private var pullOutsSinceStatus = 0
 
@@ -75,8 +76,7 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
     private var attackAnimation = 0.0f
     private var previousAttackAnimation = 0.0f
 
-    private val diagnostics = ModuleDiagnostics(
-        Category.VISUAL, { name() }, MAX_DIAGNOSTIC_EVENTS_PER_TICK, STATUS_HEARTBEAT_TICKS, MAX_DIAGNOSTIC_LINE_LENGTH,
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, MAX_DIAGNOSTIC_EVENTS_PER_TICK, STATUS_HEARTBEAT_TICKS, MAX_DIAGNOSTIC_LINE_LENGTH,
     )
     private var transformCallsSinceStatus = 0
     private var transformsAppliedSinceStatus = 0
@@ -119,11 +119,17 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
     override fun configName(): String = "Item Animations"
 
     override fun onEnable() {
+        lastHeldSlot = -1
+        lastHeldItem = null
+        pullOutStartNanos = Long.MIN_VALUE
         resetDiagnosticCounters()
         diagnostics.enable(diagnosticSettings())
     }
 
     override fun onDisable() {
+        lastHeldSlot = -1
+        lastHeldItem = null
+        pullOutStartNanos = Long.MIN_VALUE
         diagnostics.disable()
     }
 
@@ -197,13 +203,15 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
     private fun trackHeldItem(client: Minecraft) {
         val player = client.player ?: return
         val stack = player.mainHandItem
-        val key = "${player.inventory.selectedSlot}:${if (stack.isEmpty) "empty" else stack.item.toString()}"
-        if (lastHeldKey != null && key != lastHeldKey && customPullOut()) {
+        val slot = player.inventory.selectedSlot
+        val item = if (stack.isEmpty) null else stack.item
+        if (lastHeldSlot >= 0 && (slot != lastHeldSlot || item !== lastHeldItem) && customPullOut()) {
             pullOutStartNanos = System.nanoTime()
             pullOutsSinceStatus = incrementCount(pullOutsSinceStatus)
             diagnostics.event("PULL_OUT style=${pullOutStyle.value()} speed=${pullOutSpeed.value()} slot=${player.inventory.selectedSlot}")
         }
-        lastHeldKey = key
+        lastHeldSlot = slot
+        lastHeldItem = item
     }
 
     /** Marks the synchronous vanilla held-item submission so scaling can follow its model transform. */
@@ -221,16 +229,12 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
     fun endItemScale() {
         val scopes = itemScaleScopes.get()
         if (scopes.isNotEmpty()) scopes.pop()
-        if (scopes.isEmpty()) itemScaleScopes.remove()
     }
 
     /** Called after vanilla's model/display transform, so size changes stay centered on the item model. */
     fun applyDeferredItemScale(pose: PoseStack?) {
         val scopes = itemScaleScopes.get()
-        if (scopes.isEmpty()) {
-            itemScaleScopes.remove()
-            return
-        }
+        if (scopes.isEmpty()) return
         if (isEnabled()) {
             if (pose != null && scopes.peek() == true) {
                 deferredScalesAppliedSinceStatus = incrementCount(deferredScalesAppliedSinceStatus)
@@ -370,7 +374,6 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
                 val signature = statusSignature(levelPresent, playerPresent)
                 val scopeStack = itemScaleScopes.get()
                 val scopeDepth = scopeStack.size
-                if (scopeStack.isEmpty()) itemScaleScopes.remove()
                 val line = "$signature;scopeDepth=$scopeDepth;" +
                     "calls{transform=$transformCallsSinceStatus/$transformsAppliedSinceStatus;" +
                     "scaleScope=$scaleScopesSinceStatus/$eligibleScaleScopesSinceStatus;" +

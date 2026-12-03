@@ -96,7 +96,7 @@ object CrystalHollowsScan {
         !signature.multiple || (abs((ax shr 4) - (bx shr 4)) <= GROTTO_CHUNKS && abs((az shr 4) - (bz shr 4)) <= GROTTO_CHUNKS)
 
     @JvmStatic
-    fun chunkKey(cx: Int, cz: Int): Long = (cx.toLong() shl 32) xor (cz.toLong() and 0xFFFFFFFFL)
+    fun chunkKey(cx: Int, cz: Int): Long = (cx.toLong() shl 32) or (cz.toLong() and 0xFFFFFFFFL)
 
     /** Chunks that overlap the Hollows' x/z bounds. */
     @JvmStatic

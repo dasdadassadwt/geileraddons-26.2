@@ -8,6 +8,7 @@ import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.slayer.SlayerBossTracker
+import geiler.addons.client.slayer.SlayerMinibossMemory
 import geiler.addons.client.slayer.SlayerRules
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
@@ -26,8 +27,8 @@ class SlayerAlertsModule private constructor(private val s: Settings) : Module(
     false,
     *s.spec.settings.toTypedArray(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.SLAYER, { name() }, 8, 100L, 300)
-    private val seenMinibosses = HashSet<Int>()
+    private val diagnostics = moduleDiagnostics(Category.SLAYER, 8, 100L, 300)
+    private val seenMinibosses = SlayerMinibossMemory(MINIBOSS_GRACE_TICKS)
     private var minibossesPrimed = false
     private var bossAlerted = false
     private var pendingSinceTick = -1L
@@ -98,11 +99,17 @@ class SlayerAlertsModule private constructor(private val s: Settings) : Module(
             if (!minibossesPrimed) {
                 // Minibosses already standing there when the quest became active were not spawned by this quest.
                 minibossesPrimed = true
-                near.forEach { seenMinibosses.add(it.body.id) }
+                near.forEach { seenMinibosses.isNew(it.label.id, it.body.id, now) }
             } else {
-                for (mini in near) if (seenMinibosses.add(mini.body.id)) alertMiniboss(mini.name)
+                for (mini in near) {
+                    if (seenMinibosses.isNew(mini.label.id, mini.body.id, now)) alertMiniboss(mini.name, mini.label.id, mini.body.id)
+                }
             }
-            seenMinibosses.retainAll(snapshot.minibosses.map { it.body.id }.toSet())
+            for (mini in snapshot.minibosses) {
+                seenMinibosses.refresh(mini.label.id, now)
+                seenMinibosses.refresh(mini.body.id, now)
+            }
+            seenMinibosses.prune(now)
         } else if (!snapshot.questActive) {
             seenMinibosses.clear()
             minibossesPrimed = false
@@ -111,7 +118,7 @@ class SlayerAlertsModule private constructor(private val s: Settings) : Module(
         diagnostics.statusOnChangeBy(20L, { "${snapshot.bossActive}/${snapshot.questActive}/$bossAlerted" }) {
             "bossActive=${snapshot.bossActive} questActive=${snapshot.questActive} bossAlerted=$bossAlerted " +
                 "bossAlerts=$bossAlerts minibossAlerts=$minibossAlerts filtered=$filtered " +
-                "minibossesSeen=${seenMinibosses.size} scans=${SlayerBossTracker.scans}"
+                "minibossesSeen=${seenMinibosses.size()} scans=${SlayerBossTracker.scans}"
         }
     }
 
@@ -132,10 +139,10 @@ class SlayerAlertsModule private constructor(private val s: Settings) : Module(
         ))
     }
 
-    private fun alertMiniboss(label: String) {
+    private fun alertMiniboss(label: String, labelId: Int, bodyId: Int) {
         val name = SlayerRules.minibossName(label) ?: "Slayer miniboss"
         minibossAlerts++
-        diagnostics.event("MINIBOSS_ALERT name=$name")
+        diagnostics.event("MINIBOSS_ALERT name=$name label=$labelId body=$bodyId")
         emit(SlayerAlertRules.presentation(
             s.chat.value(), s.title.value(), s.sound.value(), s.titleTicks.intValue(), s.minibossText.value(),
             null, null, name,
@@ -171,6 +178,8 @@ class SlayerAlertsModule private constructor(private val s: Settings) : Module(
     companion object {
         private const val MINIBOSS_RADIUS = 24.0
         private const val LABEL_WAIT_TICKS = 40L
+        /** A miniboss missing this long (10 s) counts as gone; shorter gaps are scan or pairing blips. */
+        private const val MINIBOSS_GRACE_TICKS = 200L
         private const val WHITE = 0xFFFFFFFF.toInt()
 
         @JvmField

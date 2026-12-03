@@ -48,9 +48,10 @@ object HotmText {
         val out = ArrayList<String>(4)
         val unit = currency ?: perk.powder
         val color = powderColor(unit)
+        val needTotals = options.spent || (!reading.maxed() && options.toMax)
+        val spent = if (needTotals) HotmPerks.totalCost(perk, reading.level) else 0L
+        val total = if (needTotals) HotmPerks.totalCost(perk, perk.maxLevel) else 0L
         if (options.spent) {
-            val spent = HotmPerks.totalCost(perk, reading.level)
-            val total = HotmPerks.totalCost(perk, perk.maxLevel)
             val share = if (total == 0L) 0.0 else spent * 100.0 / total
             out.add("§7$unit spent: §e${MiningHudFormat.count(spent)}§7/§e${MiningHudFormat.count(total)} §7(§e${"%.1f".format(java.util.Locale.ROOT, share)}%§7)")
         }
@@ -60,7 +61,7 @@ object HotmText {
             val noun = if (upgrade.levels == 1) "level" else "levels"
             out.add("§7$unit for ${upgrade.levels} $noun: $color${MiningHudFormat.count(upgrade.cost)}")
         }
-        if (options.toMax) out.add("§7$unit to max: $color${MiningHudFormat.count(HotmPerks.toMax(perk, reading.level))}")
+        if (options.toMax) out.add("§7$unit to max: $color${MiningHudFormat.count(maxOf(0L, total - spent))}")
         val held = if (currency != null) currency else "${perk.powder} Powder"
         if (options.have && holding != null) out.add("§7You have $color${MiningHudFormat.count(holding)} $held")
         return out

@@ -1,10 +1,8 @@
 package geiler.addons.client
 
-import geiler.addons.client.render.WorldTracer
 import geiler.addons.GeilerAddons
 import geiler.addons.client.chat.ChatChannelsLocalStore
 import geiler.addons.client.chat.ChatCommandReplyBackend
-import geiler.addons.client.chat.ChatHelper
 import geiler.addons.client.command.CritterCommands
 import geiler.addons.client.command.GeilerAddonsCommand
 import geiler.addons.client.macros.MacroRuntime
@@ -23,7 +21,7 @@ import geiler.addons.client.config.ConfigTransferService
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.config.ModConfig
 import geiler.addons.client.config.SpikeWatch
-import geiler.addons.client.dungeon.ClientJsonFile
+import geiler.addons.client.utility.ClientJsonFile
 import geiler.addons.client.dungeon.DungeonClass
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.DungeonDoorTracker
@@ -41,9 +39,7 @@ import geiler.addons.client.hud.HudManager
 import geiler.addons.client.hud.MacroTitleOverlay
 import geiler.addons.client.inventory.PlayerInventoryControls
 import geiler.addons.client.location.HypixelModApi
-import geiler.addons.client.location.Island
 import geiler.addons.client.location.SafariBiome
-import geiler.addons.client.location.TorrhusPresence
 import geiler.addons.client.macro.MacroRunner
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
@@ -66,6 +62,8 @@ import geiler.addons.client.module.impl.DungeonKeyPickupModule
 import geiler.addons.client.module.impl.DungeonLividSolverModule
 import geiler.addons.client.module.impl.DungeonBossEspModule
 import geiler.addons.client.module.impl.AliasesModule
+import geiler.addons.client.utility.ChatNotice
+import geiler.addons.client.utility.ClientThread
 import geiler.addons.client.window.WindowIconController
 import geiler.addons.client.module.impl.DungeonClassEspModule
 import geiler.addons.client.module.impl.InstanceRequeueModule
@@ -107,6 +105,7 @@ import geiler.addons.client.module.impl.DoubleUseFixModule
 import geiler.addons.client.module.impl.GyroWandModule
 import geiler.addons.client.module.impl.ItemCooldownsModule
 import geiler.addons.client.module.impl.LoadoutKeybindsModule
+import geiler.addons.client.module.impl.FusionKeybindsModule
 import geiler.addons.client.module.impl.PetKeybindsModule
 import geiler.addons.client.module.impl.MimicAnnouncerModule
 import geiler.addons.client.waypoint.ChatWaypointsModule
@@ -235,7 +234,7 @@ import geiler.addons.client.cosmetics.CosmeticsRenderLayer
 import geiler.addons.client.module.impl.SafariFloorDropsModule
 import geiler.addons.client.module.impl.ScoreboardModule
 import geiler.addons.client.module.impl.SecretClickedModule
-import geiler.addons.client.module.impl.SecretWaypointsModule
+import geiler.addons.client.module.impl.SecretRoutesModule
 import geiler.addons.client.module.impl.SlayerTrackerModule
 import geiler.addons.client.module.impl.SlayerAlertsModule
 import geiler.addons.client.module.impl.SlayerHudModule
@@ -262,9 +261,6 @@ import geiler.addons.client.module.impl.TreeTrackerModule
 import geiler.addons.client.module.impl.UtilityTimerModule
 import geiler.addons.client.module.impl.VisualModule
 import geiler.addons.client.party.PartyListBackend
-import geiler.addons.client.party.PartyMember
-import geiler.addons.client.render.EspRenderer
-import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
 import geiler.addons.client.scoreboard.ScoreboardBackend
@@ -278,24 +274,33 @@ import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry
+import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements
-import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
-import net.minecraft.core.BlockPos
-import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.network.chat.Component
-import net.minecraft.world.effect.MobEffects
-import net.minecraft.world.entity.LivingEntity
-import net.minecraft.world.item.DyeColor
-import net.minecraft.world.level.block.Blocks
-import net.minecraft.world.level.block.state.BlockState
-import net.minecraft.world.phys.Vec3
 
 class GeilerAddonsClient : ClientModInitializer {
     private var reportedLogFailure: String? = null
     private var clientTick: Long = 0L
+    private var lastClientLevel: net.minecraft.client.multiplayer.ClientLevel? = null
+    private val hookFailures = HashMap<String, Int>()
+
+    /** Runs one module's hook so an exception in it cannot skip the other modules' hooks (or crash the client) this tick. */
+    private inline fun guarded(source: String, hook: () -> Unit) {
+        try {
+            hook()
+        } catch (error: Exception) {
+            reportHookFailure(source, error)
+        }
+    }
+
+    private fun reportHookFailure(source: String, error: Exception) {
+        val count = (hookFailures[source] ?: 0) + 1
+        hookFailures[source] = count
+        // The first few failures carry the stack; after that one line per thousand keeps a broken module from flooding the log.
+        if (count <= 3 || count % 1000 == 0) GeilerAddons.LOGGER.error("{} hook failed (failure #{})", source, count, error)
+    }
 
     override fun onInitializeClient() {
         SpikeWatch.start(Thread.currentThread())
@@ -353,12 +358,26 @@ class GeilerAddonsClient : ClientModInitializer {
         HudManager.register(CarnivalModule.INSTANCE.lampHud, 0.02f, 0.25f)
         HudManager.register(CarnivalModule.INSTANCE.tokenShopHud, 0.02f, 0.4f)
         HudManager.register(geiler.addons.client.module.impl.HuntingProfitTrackerModule.INSTANCE.hud, 0.02f, 0.55f)
+        HudManager.register(geiler.addons.client.module.impl.SlayerProfitTrackerModule.INSTANCE.hud, 0.02f, 0.70f)
+        HudManager.register(geiler.addons.client.module.impl.BazaarModule.INSTANCE.hud, 0.02f, 0.40f)
+        HudManager.register(geiler.addons.client.module.impl.ShardFusionModule.INSTANCE.hud, 0.78f, 0.45f)
         HudManager.register(SpotifyModule.INSTANCE, 0.98f, 0.02f)
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents.ENTITY_LOAD.register { entity, _ ->
             DojoHelperModule.INSTANCE.onEntityLoad(entity)
         }
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents.ENTITY_UNLOAD.register { entity, _ ->
             DojoHelperModule.INSTANCE.onEntityUnload(entity)
+            geiler.addons.client.dungeon.SecretClickedFeedback.onEntityUnload(entity)
+        }
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register { _, level, hand, hit ->
+            if (level is net.minecraft.client.multiplayer.ClientLevel) {
+                geiler.addons.client.dungeon.SecretClickedFeedback.onBlockInteract(level, hit.blockPos)
+                SecretRoutesModule.INSTANCE.onBlockInteract(level, hand, hit.blockPos)
+            }
+            net.minecraft.world.InteractionResult.PASS
+        }
+        net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.AFTER.register { level, player, pos, state, _ ->
+            if (level.isClientSide) SecretRoutesModule.INSTANCE.onBlockBreak(level, player, pos, state)
         }
         net.fabricmc.fabric.api.event.player.AttackEntityCallback.EVENT.register { _, level, _, entity, _ ->
             if (level.isClientSide) {
@@ -392,9 +411,15 @@ class GeilerAddonsClient : ClientModInitializer {
         HudManager.register(RelicTimerModule.INSTANCE, 0.46f, 0.40f)
         HudManager.register(WitherDragonsModule.INSTANCE.timerHudElement, Category.F7, 0.60f, 0.40f)
         HudManager.register(DragonStackAimerModule.INSTANCE.hudElement, Category.F7, 0.48f, 0.47f)
+        HudManager.register(SecretRoutesModule.INSTANCE.hudPanel, Category.F7, 0.02f, 0.34f)
         // Must come after registration: this restores saved settings, HUD positions and gift counts.
         ModConfig.load()
         DungeonSplitPersonalBestStore.initialize()
+        geiler.addons.client.dungeon.secretroutes.SecretRoutePersonalBestStore.initialize()
+        geiler.addons.client.dungeon.secretroutes.SecretRoutePreferencesStore.initialize()
+        geiler.addons.client.dungeon.secretroutes.SecretRouteDataSync.initializeAndSyncAsync { outcome ->
+            SecretRoutesModule.INSTANCE.onDataSyncFinished(outcome)
+        }
         // Feature-local stores load after module config restores their enable/settings state.
         ChatChannelsLocalStore.instance()
         ChatModule.INSTANCE.initializeAfterConfig()
@@ -417,60 +442,58 @@ class GeilerAddonsClient : ClientModInitializer {
         }
         ClientSendMessageEvents.ALLOW_COMMAND.register { command -> !AliasesModule.INSTANCE.intercept(command, true) }
         ClientSendMessageEvents.COMMAND.register(ChatCommandReplyBackend::onOutgoingCommand)
-        // Swallow a matching trigger before vanilla logs or renders it. Public player chat uses a
-        // different chat-type key, so this path can only match a /msg decoration.
-        ClientReceiveMessageEvents.ALLOW_CHAT.register { message, _, _, _, _ ->
-            !ChatHelper.interceptPlayerChat(message)
-        }
         ClientReceiveMessageEvents.ALLOW_GAME.register { message, overlay ->
-            // Before every observer: a matching message must leave no chat line, no history, and no
-            // feature diagnostic behind.
-            if (ChatHelper.interceptSystemChat(message, overlay)) return@register false
             val content = ChatText.plain(message.string).trim()
-            DungeonContextTracker.onChatMessage(content)
-            DungeonBloodCampModule.INSTANCE.onChatMessage(content, System.nanoTime(), clientTick)
-            DungeonRoomOverlayModule.INSTANCE.onDungeonChatMessage(content)
-            DungeonRoomOverlayModule.INSTANCE.onActionbar(content, overlay)
-            PartyListBackend.onChatMessage(content)
-            ChatCommandReplyBackend.onIncoming(content, overlay, clientTick)
-            GardenPlotBordersModule.INSTANCE.onChatMessage(content)
-            PartyFinderStatsModule.INSTANCE.onChatMessage(content)
-            if (!overlay) CritterSafari.onChat(content)
-            val guideFloor = DungeonContextTracker.currentFloor()
-            DungeonGuideChatDispatch.dispatch(
-                guideFloor,
-                DungeonQueueFloorTracker.currentFloor(),
-                content,
-                { eventFloor, event -> DungeonHelperModule.INSTANCE.observePhaseOutput(eventFloor, event) },
-                DungeonHelperModule.INSTANCE::onChatMessage,
-            )
-            BoxDoorsModule.INSTANCE.onChatMessage(content)
-            DungeonKeyPickupModule.INSTANCE.onChatMessage(content)
-            SecretWaypointsModule.INSTANCE.onChatMessage(content)
-            PestTrackerModule.INSTANCE.onChatMessage(content)
-            SlayerTrackerModule.INSTANCE.onChatMessage(content)
-            if (!overlay) CarnivalModule.INSTANCE.onChatMessage(content)
-            if (!overlay) DojoHelperModule.INSTANCE.onChatMessage(content)
-            if (!overlay) CollectionTrackerModule.INSTANCE.onChat(message)
-            CropFeverTimerModule.INSTANCE.onChatMessage(content)
-            TickTimersModule.INSTANCE.onChatMessage(content)
-            SimonSaysModule.INSTANCE.onChatMessage(content)
-            AutoMaskModule.INSTANCE.onChatMessage(content)
-            RareDropRatModule.INSTANCE.onChatMessage(content)
-            if (!overlay) geiler.addons.client.module.impl.RareDropEffectModule.INSTANCE.onChatMessage(content)
-            if (!overlay) geiler.addons.client.module.impl.HuntingProfitTrackerModule.INSTANCE.onChatMessage(content)
-            KuudraState.onChat(content)
-            SupplyHelperModule.INSTANCE.onChatMessage(content)
-            RareCropTitleModule.INSTANCE.onChatMessage(content)
-            RelicTimerModule.INSTANCE.onChatMessage(content)
-            FireFreezeTimerModule.INSTANCE.onChatMessage(content)
-            WitherDragonsModule.INSTANCE.onChatMessage(content)
-            DragonStackAimerModule.INSTANCE.onChatMessage(content)
-            TerminalSolverModule.INSTANCE.onChatMessage(content)
-            StorageOverlayModule.INSTANCE.onChatMessage(content)
-            TerminalEspModule.INSTANCE.onChatMessage(content)
-            if (!overlay) SeaCreatureAlertModule.INSTANCE.onChatMessage(content)
-            MetalDetectorModule.INSTANCE.onMessage(content, overlay)
+            guarded("DungeonContextTracker") { DungeonContextTracker.onChatMessage(content) }
+            guarded("DungeonBloodCampModule") { DungeonBloodCampModule.INSTANCE.onChatMessage(content, System.nanoTime(), clientTick) }
+            guarded("DungeonRoomOverlayModule") { DungeonRoomOverlayModule.INSTANCE.onDungeonChatMessage(content) }
+            guarded("DungeonRoomOverlayModule") { DungeonRoomOverlayModule.INSTANCE.onActionbar(content, overlay) }
+            guarded("PartyListBackend") { PartyListBackend.onChatMessage(content) }
+            guarded("ChatCommandReplyBackend") { ChatCommandReplyBackend.onIncoming(content, overlay, clientTick) }
+            guarded("GardenPlotBordersModule") { GardenPlotBordersModule.INSTANCE.onChatMessage(content) }
+            guarded("PartyFinderStatsModule") { PartyFinderStatsModule.INSTANCE.onChatMessage(content) }
+            if (!overlay) guarded("FriendsAutofill") { geiler.addons.client.friends.FriendsAutofill.onChatMessage(message.string) }
+            if (!overlay) guarded("CritterSafari") { CritterSafari.onChat(content) }
+            guarded("DungeonGuideChatDispatch") {
+                DungeonGuideChatDispatch.dispatch(
+                    DungeonContextTracker.currentFloor(),
+                    DungeonQueueFloorTracker.currentFloor(),
+                    content,
+                    { eventFloor, event -> DungeonHelperModule.INSTANCE.observePhaseOutput(eventFloor, event) },
+                    DungeonHelperModule.INSTANCE::onChatMessage,
+                )
+            }
+            guarded("BoxDoorsModule") { BoxDoorsModule.INSTANCE.onChatMessage(content) }
+            guarded("DungeonKeyPickupModule") { DungeonKeyPickupModule.INSTANCE.onChatMessage(content) }
+            guarded("SecretRoutesModule") { SecretRoutesModule.INSTANCE.onChatMessage(content, overlay) }
+            guarded("SecretClickedFeedback") { geiler.addons.client.dungeon.SecretClickedFeedback.onChat(content) }
+            guarded("PestTrackerModule") { PestTrackerModule.INSTANCE.onChatMessage(content) }
+            guarded("SlayerTrackerModule") { SlayerTrackerModule.INSTANCE.onChatMessage(content) }
+            if (!overlay) guarded("CarnivalModule") { CarnivalModule.INSTANCE.onChatMessage(content) }
+            if (!overlay) guarded("DojoHelperModule") { DojoHelperModule.INSTANCE.onChatMessage(content) }
+            if (!overlay) guarded("CollectionTrackerModule") { CollectionTrackerModule.INSTANCE.onChat(message) }
+            if (!overlay) guarded("SlayerProfitTrackerModule") { geiler.addons.client.module.impl.SlayerProfitTrackerModule.INSTANCE.onChat(message) }
+            guarded("CropFeverTimerModule") { CropFeverTimerModule.INSTANCE.onChatMessage(content) }
+            guarded("TickTimersModule") { TickTimersModule.INSTANCE.onChatMessage(content) }
+            guarded("SimonSaysModule") { SimonSaysModule.INSTANCE.onChatMessage(content) }
+            guarded("AutoMaskModule") { AutoMaskModule.INSTANCE.onChatMessage(content) }
+            guarded("RareDropRatModule") { RareDropRatModule.INSTANCE.onChatMessage(content) }
+            if (!overlay) guarded("RareDropEffectModule") { geiler.addons.client.module.impl.RareDropEffectModule.INSTANCE.onChatMessage(content) }
+            if (!overlay) guarded("RareMobHighlighterModule") { RareMobHighlighterModule.INSTANCE.onChatMessage(content) }
+            if (!overlay) guarded("HuntingProfitTrackerModule") { geiler.addons.client.module.impl.HuntingProfitTrackerModule.INSTANCE.onChatMessage(content) }
+            if (!overlay) guarded("BazaarModule") { geiler.addons.client.module.impl.BazaarModule.INSTANCE.onChatMessage(content) }
+            guarded("KuudraState") { KuudraState.onChat(content) }
+            guarded("SupplyHelperModule") { SupplyHelperModule.INSTANCE.onChatMessage(content) }
+            guarded("RareCropTitleModule") { RareCropTitleModule.INSTANCE.onChatMessage(content) }
+            guarded("RelicTimerModule") { RelicTimerModule.INSTANCE.onChatMessage(content) }
+            guarded("FireFreezeTimerModule") { FireFreezeTimerModule.INSTANCE.onChatMessage(content) }
+            guarded("WitherDragonsModule") { WitherDragonsModule.INSTANCE.onChatMessage(content) }
+            guarded("DragonStackAimerModule") { DragonStackAimerModule.INSTANCE.onChatMessage(content) }
+            guarded("TerminalSolverModule") { TerminalSolverModule.INSTANCE.onChatMessage(content) }
+            guarded("StorageOverlayModule") { StorageOverlayModule.INSTANCE.onChatMessage(content) }
+            guarded("TerminalEspModule") { TerminalEspModule.INSTANCE.onChatMessage(content) }
+            if (!overlay) guarded("SeaCreatureAlertModule") { SeaCreatureAlertModule.INSTANCE.onChatMessage(content) }
+            guarded("MetalDetectorModule") { MetalDetectorModule.INSTANCE.onMessage(content, overlay) }
             if (!overlay) {
                 GoblinHighlighterModule.INSTANCE.onChatMessage(content)
                 EquipmentInInventoryModule.INSTANCE.onChatMessage(content)
@@ -479,7 +502,7 @@ class GeilerAddonsClient : ClientModInitializer {
                 MiningSolversModule.INSTANCE.onChatMessage(content)
             }
             val odin = DungeonAssistModule.INSTANCE
-            odin.onChat(content, System.nanoTime(), clientTick)
+            guarded("odin") { odin.onChat(content, System.nanoTime(), clientTick) }
             val proc = odin.takeProcAlert()
             if (proc != null) DungeonInvincibilityTimerModule.INSTANCE.onProc(proc)
             if (odin.takeLeapSound()) odin.playLeapSound()
@@ -488,7 +511,7 @@ class GeilerAddonsClient : ClientModInitializer {
             if (!partyAnnouncement.isNullOrBlank() && player != null) {
                 player.connection.sendCommand(partyAnnouncement)
             }
-            InstanceRequeueModule.INSTANCE.onChatMessage(content)
+            guarded("InstanceRequeueModule") { InstanceRequeueModule.INSTANCE.onChatMessage(content) }
             if (overlay) ItemCooldownsModule.INSTANCE.onActionBar(content)
             else {
                 MimicAnnouncerModule.INSTANCE.onChatMessage(content)
@@ -497,10 +520,10 @@ class GeilerAddonsClient : ClientModInitializer {
                 RagnarockModule.INSTANCE.onChatMessage(content)
                 ItemCooldownsModule.INSTANCE.onChatMessage(content)
             }
-            I4HelperModule.INSTANCE.onChatMessage(content)
-            TikiHelperModule.INSTANCE.onChatMessage(content)
-            TreeTrackerModule.INSTANCE.onChatMessage(content)
-            MacroRunner.onChatMessage(content)
+            guarded("I4HelperModule") { I4HelperModule.INSTANCE.onChatMessage(content) }
+            guarded("TikiHelperModule") { TikiHelperModule.INSTANCE.onChatMessage(content) }
+            guarded("TreeTrackerModule") { TreeTrackerModule.INSTANCE.onChatMessage(content) }
+            guarded("MacroRunner") { MacroRunner.onChatMessage(content) }
             // Observers receive normalized lines even for overlays; vanilla still owns overlay rendering.
             val suppress = TreeNotifierModule.INSTANCE.onChatMessage(content, message)
             val hideVisitor = VisitorMessageHiderModule.INSTANCE.shouldHide(content)
@@ -514,16 +537,20 @@ class GeilerAddonsClient : ClientModInitializer {
                 return@register
             }
             clientTick++
-            SpikeWatch.beat(clientTick)
-            ChatModule.INSTANCE.tick(clientTick)
-            ThirdPersonCameraModule.INSTANCE.tick(clientTick)
-            ZoomModule.INSTANCE.tick()
-            BorderlessFullscreenModule.INSTANCE.tick()
+            if (client.level !== lastClientLevel) {
+                lastClientLevel = client.level
+                ModuleManager.dispatchWorldChanged()
+            }
+            guarded("SpikeWatch") { SpikeWatch.beat(clientTick) }
+            guarded("ChatModule") { ChatModule.INSTANCE.tick(clientTick) }
+            guarded("ThirdPersonCameraModule") { ThirdPersonCameraModule.INSTANCE.tick(clientTick) }
+            guarded("ZoomModule") { ZoomModule.INSTANCE.tick() }
+            guarded("BorderlessFullscreenModule") { BorderlessFullscreenModule.INSTANCE.tick() }
             val dungeonMobEspEnabled = DungeonMobEspModule.INSTANCE.isEnabled()
                 || DungeonBossEspModule.INSTANCE.isEnabled()
                 || DungeonClassEspModule.INSTANCE.isEnabled()
             val puzzleGeometryConsumerEnabled = DungeonPuzzleSolversModule.INSTANCE.hasEnabledSolvers()
-            val secretConsumerEnabled = SecretWaypointsModule.INSTANCE.isEnabled()
+            val secretConsumerEnabled = SecretRoutesModule.INSTANCE.isEnabled()
                 || SecretClickedModule.INSTANCE.isEnabled()
             val mapGeometryConsumerEnabled = dungeonMobEspEnabled
                 || BoxDoorsModule.INSTANCE.isEnabled()
@@ -534,89 +561,89 @@ class GeilerAddonsClient : ClientModInitializer {
                 || DungeonHelperModule.INSTANCE.isEnabled()
                 || puzzleGeometryConsumerEnabled
             val mapEntryScanEnabled = dungeonMobEspEnabled
-            DungeonContextTracker.tick(client, mapGeometryConsumerEnabled, mapEntryScanEnabled)
+            guarded("DungeonContextTracker") { DungeonContextTracker.tick(client, mapGeometryConsumerEnabled, mapEntryScanEnabled) }
             // Keep dungeon door observations through feature toggles and chunk transitions.
-            DungeonDoorTracker.tick(client)
-            DungeonDoorBlockReplacementModule.INSTANCE.tick()
+            guarded("DungeonDoorTracker") { DungeonDoorTracker.tick(client) }
+            guarded("DungeonDoorBlockReplacementModule") { DungeonDoorBlockReplacementModule.INSTANCE.tick() }
             val logFailure = GeilerAddonsLog.failure()
             if (logFailure == null) reportedLogFailure = null
             if (logFailure != null && logFailure != reportedLogFailure && client.gui != null) {
                 reportedLogFailure = logFailure
-                client.gui.hud.chat.addClientSystemMessage(
-                    Component.literal("[GeilerAddons] Diagnostic logging stopped: $logFailure"),
-                )
+                ChatNotice.send("Diagnostic logging stopped: $logFailure")
             }
-            PartyListBackend.tick()
-            PartyCommandsModule.INSTANCE.tickDiagnostics()
-            ChatCommandReplyBackend.tick(client, clientTick)
-            AutoKickModule.INSTANCE.tick()
-            PartyFinderStatsModule.INSTANCE.tick()
-            DungeonRoomTracker.tick(client, mapGeometryConsumerEnabled)
-            DungeonHelperModule.INSTANCE.tick()
-            BoxDoorsModule.INSTANCE.tick(false)
-            geiler.addons.client.dungeon.helpers.ServerTickClock.onClientTick()
-            DungeonAssistModule.INSTANCE.tick(clientTick, System.nanoTime())
-            TickTimersModule.INSTANCE.tick()
-            RelicTimerModule.INSTANCE.tick()
-            FireFreezeTimerModule.INSTANCE.tick()
-            SpiritBearModule.INSTANCE.tick()
-            WitherDragonsModule.INSTANCE.tick()
-            KingRelicModule.INSTANCE.tick()
-            DragonStackAimerModule.INSTANCE.tick()
-            TerminalSolverModule.INSTANCE.tick()
-            AutoTermsModule.INSTANCE.tick()
-            CursorTrackerModule.INSTANCE.tick()
-            StorageOverlayModule.INSTANCE.tick()
-            LeverAimAssistModule.INSTANCE.tick()
-            AutoSimonSaysModule.INSTANCE.tick()
-            AutoI4Module.INSTANCE.tick()
-            AutoMaskModule.INSTANCE.tick()
-            RareDropRatModule.INSTANCE.tick()
-            geiler.addons.client.module.impl.RareDropEffectModule.INSTANCE.tick()
-            AutoCroesusModule.INSTANCE.tick()
-            PriceDisplayModule.INSTANCE.tick()
-            ItemListModule.INSTANCE.tick()
-            DungeonBloodCampModule.INSTANCE.tick(client, clientTick, System.nanoTime())
-            updateOdinClientObservations(client)
-            DungeonRoomOverlayModule.INSTANCE.tick()
-            DungeonRoomAlertModule.INSTANCE.tick()
-            DungeonKeyPickupModule.INSTANCE.tick()
-            SecretWaypointsModule.INSTANCE.tickAutomaticDiagnostics(clientTick)
-            if (SecretWaypointsModule.INSTANCE.hasRuntimeConsumer()) SecretWaypointsModule.INSTANCE.tick()
-            SafariBiome.tick()
-            TorrhusPresence.tick()
-            UpdateChecker.tick()
-            I4HelperModule.INSTANCE.tick()
-            ExperimentSolverModule.INSTANCE.tick()
-            AutoExperimentsModule.INSTANCE.tick()
-            EnchantColorsModule.INSTANCE.tick()
-            MissingEnchantsModule.INSTANCE.tick()
-            InventoryHudModule.INSTANCE.tick()
-            TikiHelperModule.INSTANCE.tick()
-            SafariFloorDropsModule.INSTANCE.tick()
-            HideyhoFinderModule.INSTANCE.tick()
-            ForagingHighlightsModule.INSTANCE.tick()
-            TemplePuzzlesModule.INSTANCE.tick()
-            TunerSolverModule.INSTANCE.tick()
-            SweepOverlayModule.INSTANCE.tick()
-            SparklingCritterModule.INSTANCE.tick()
-            CritterSafari.tick()
-            CritterTrackerModule.INSTANCE.diagnose()
-            CritterMarkersModule.INSTANCE.tick()
-            CritterMarkersModule.INSTANCE.diagnose()
-            CritterAlertsModule.INSTANCE.diagnose()
-            QueenAntAlertModule.INSTANCE.tick()
-            BlueJayEspModule.INSTANCE.tick()
-            LassoModule.INSTANCE.tick()
-            PestHighlighterModule.INSTANCE.tick()
-            GardenPlotBordersModule.INSTANCE.tick()
-            PestTrackerModule.INSTANCE.tick()
-            SlayerTrackerModule.INSTANCE.tick()
-            CarnivalModule.INSTANCE.tick()
-            CollectionTrackerModule.INSTANCE.tick()
-            SpotifyModule.INSTANCE.tick()
-            geiler.addons.client.module.impl.DiscordChatModule.INSTANCE.tick()
-            DojoHelperModule.INSTANCE.tick()
+            guarded("PartyListBackend") { PartyListBackend.tick() }
+            guarded("PartyCommandsModule") { PartyCommandsModule.INSTANCE.tickDiagnostics() }
+            guarded("ChatCommandReplyBackend") { ChatCommandReplyBackend.tick(client, clientTick) }
+            guarded("AutoKickModule") { AutoKickModule.INSTANCE.tick() }
+            guarded("PartyFinderStatsModule") { PartyFinderStatsModule.INSTANCE.tick() }
+            guarded("DungeonRoomTracker") { DungeonRoomTracker.tick(client, mapGeometryConsumerEnabled) }
+            guarded("DungeonHelperModule") { DungeonHelperModule.INSTANCE.tick() }
+            guarded("BoxDoorsModule") { BoxDoorsModule.INSTANCE.tick(false) }
+            guarded("ServerTickClock") { geiler.addons.client.dungeon.helpers.ServerTickClock.onClientTick() }
+            guarded("DungeonAssistModule") { DungeonAssistModule.INSTANCE.tick(clientTick, System.nanoTime()) }
+            guarded("TickTimersModule") { TickTimersModule.INSTANCE.tick() }
+            guarded("RelicTimerModule") { RelicTimerModule.INSTANCE.tick() }
+            guarded("FireFreezeTimerModule") { FireFreezeTimerModule.INSTANCE.tick() }
+            guarded("SpiritBearModule") { SpiritBearModule.INSTANCE.tick() }
+            guarded("WitherDragonsModule") { WitherDragonsModule.INSTANCE.tick() }
+            guarded("KingRelicModule") { KingRelicModule.INSTANCE.tick() }
+            guarded("DragonStackAimerModule") { DragonStackAimerModule.INSTANCE.tick() }
+            guarded("TerminalSolverModule") { TerminalSolverModule.INSTANCE.tick() }
+            guarded("AutoTermsModule") { AutoTermsModule.INSTANCE.tick() }
+            guarded("CursorTrackerModule") { CursorTrackerModule.INSTANCE.tick() }
+            guarded("StorageOverlayModule") { StorageOverlayModule.INSTANCE.tick() }
+            guarded("LeverAimAssistModule") { LeverAimAssistModule.INSTANCE.tick() }
+            guarded("AutoSimonSaysModule") { AutoSimonSaysModule.INSTANCE.tick() }
+            guarded("AutoI4Module") { AutoI4Module.INSTANCE.tick() }
+            guarded("AutoMaskModule") { AutoMaskModule.INSTANCE.tick() }
+            guarded("RareDropRatModule") { RareDropRatModule.INSTANCE.tick() }
+            guarded("RareDropEffectModule") { geiler.addons.client.module.impl.RareDropEffectModule.INSTANCE.tick() }
+            guarded("AutoCroesusModule") { AutoCroesusModule.INSTANCE.tick() }
+            guarded("PriceDisplayModule") { PriceDisplayModule.INSTANCE.tick() }
+            guarded("ItemListModule") { ItemListModule.INSTANCE.tick() }
+            guarded("DungeonBloodCampModule") { DungeonBloodCampModule.INSTANCE.tick(client, clientTick, System.nanoTime()) }
+            guarded("updateOdinClientObservations") { updateOdinClientObservations(client) }
+            guarded("DungeonRoomOverlayModule") { DungeonRoomOverlayModule.INSTANCE.tick() }
+            guarded("DungeonRoomAlertModule") { DungeonRoomAlertModule.INSTANCE.tick() }
+            guarded("DungeonKeyPickupModule") { DungeonKeyPickupModule.INSTANCE.tick() }
+            guarded("SecretRoutesModule") { SecretRoutesModule.INSTANCE.tick(client) }
+            guarded("SecretClickedFeedback") { geiler.addons.client.dungeon.SecretClickedFeedback.tick(client) }
+            guarded("SafariBiome") { SafariBiome.tick() }
+            guarded("UpdateChecker") { UpdateChecker.tick() }
+            guarded("I4HelperModule") { I4HelperModule.INSTANCE.tick() }
+            guarded("ExperimentSolverModule") { ExperimentSolverModule.INSTANCE.tick() }
+            guarded("AutoExperimentsModule") { AutoExperimentsModule.INSTANCE.tick() }
+            guarded("EnchantColorsModule") { EnchantColorsModule.INSTANCE.tick() }
+            guarded("MissingEnchantsModule") { MissingEnchantsModule.INSTANCE.tick() }
+            guarded("InventoryHudModule") { InventoryHudModule.INSTANCE.tick() }
+            guarded("TikiHelperModule") { TikiHelperModule.INSTANCE.tick() }
+            guarded("SafariFloorDropsModule") { SafariFloorDropsModule.INSTANCE.tick() }
+            guarded("HideyhoFinderModule") { HideyhoFinderModule.INSTANCE.tick() }
+            guarded("ForagingHighlightsModule") { ForagingHighlightsModule.INSTANCE.tick() }
+            guarded("TemplePuzzlesModule") { TemplePuzzlesModule.INSTANCE.tick() }
+            guarded("TunerSolverModule") { TunerSolverModule.INSTANCE.tick() }
+            guarded("SweepOverlayModule") { SweepOverlayModule.INSTANCE.tick() }
+            guarded("SparklingCritterModule") { SparklingCritterModule.INSTANCE.tick() }
+            guarded("CritterSafari") { CritterSafari.tick() }
+            guarded("CritterTrackerModule") { CritterTrackerModule.INSTANCE.diagnose() }
+            guarded("CritterMarkersModule") { CritterMarkersModule.INSTANCE.tick() }
+            guarded("CritterMarkersModule") { CritterMarkersModule.INSTANCE.diagnose() }
+            guarded("CritterAlertsModule") { CritterAlertsModule.INSTANCE.diagnose() }
+            guarded("QueenAntAlertModule") { QueenAntAlertModule.INSTANCE.tick() }
+            guarded("BlueJayEspModule") { BlueJayEspModule.INSTANCE.tick() }
+            guarded("LassoModule") { LassoModule.INSTANCE.tick() }
+            guarded("PestHighlighterModule") { PestHighlighterModule.INSTANCE.tick() }
+            guarded("GardenPlotBordersModule") { GardenPlotBordersModule.INSTANCE.tick() }
+            guarded("PestTrackerModule") { PestTrackerModule.INSTANCE.tick() }
+            guarded("SlayerTrackerModule") { SlayerTrackerModule.INSTANCE.tick() }
+            guarded("CarnivalModule") { CarnivalModule.INSTANCE.tick() }
+            guarded("CollectionTrackerModule") { CollectionTrackerModule.INSTANCE.tick() }
+            guarded("SlayerProfitTrackerModule") { geiler.addons.client.module.impl.SlayerProfitTrackerModule.INSTANCE.tick() }
+            guarded("SpotifyModule") { SpotifyModule.INSTANCE.tick() }
+            guarded("DiscordChatModule") { geiler.addons.client.module.impl.DiscordChatModule.INSTANCE.tick() }
+            guarded("ConfigSyncModule") { geiler.addons.client.module.impl.ConfigSyncModule.INSTANCE.tick() }
+            guarded("FriendsAutofill") { geiler.addons.client.friends.FriendsAutofill.tick() }
+            guarded("DojoHelperModule") { DojoHelperModule.INSTANCE.tick() }
             if (SlayerBossHighlightModule.INSTANCE.isEnabled() || EndermanSlayerModule.INSTANCE.isEnabled() ||
                 BlazeSlayerModule.INSTANCE.isEnabled() || VampireSlayerModule.INSTANCE.isEnabled() ||
                 SlayerAlertsModule.INSTANCE.isEnabled() || SlayerHudModule.INSTANCE.isEnabled()
@@ -625,142 +652,152 @@ class GeilerAddonsClient : ClientModInitializer {
                     if (SlayerBossHighlightModule.INSTANCE.isEnabled()) SlayerBossHighlightModule.INSTANCE.trackerRange() else 48.0,
                 )
             }
-            SlayerBossHighlightModule.INSTANCE.tick()
-            EndermanSlayerModule.INSTANCE.tick()
-            BlazeSlayerModule.INSTANCE.tick()
-            VampireSlayerModule.INSTANCE.tick()
-            SlayerAlertsModule.INSTANCE.tick()
-            SlayerHudModule.INSTANCE.tick()
-            CropFeverTimerModule.INSTANCE.tick()
-            HideAllParticlesModule.INSTANCE.tick(clientTick)
-            HidePlayersModule.INSTANCE.tick()
-            HideF7BossSoundsModule.INSTANCE.tick()
-            MuteEndermanSoundsModule.INSTANCE.tick()
-            BiggerSecretHitboxesModule.INSTANCE.tick()
-            HuntingMethodsModule.INSTANCE.tick()
-            DungeonAutoSplitModule.INSTANCE.tick()
-            BazaarBuyPresetsModule.INSTANCE.tick()
-            HideSpamModule.INSTANCE.tick()
-            geiler.addons.client.module.impl.ChatStackingModule.INSTANCE.tick()
-            geiler.addons.client.module.impl.ScreenshotCopyModule.INSTANCE.tick()
-            geiler.addons.client.module.impl.AttributeMenuHelperModule.INSTANCE.tick()
-            geiler.addons.client.module.impl.HuntingProfitTrackerModule.INSTANCE.tick()
-            geiler.addons.client.module.impl.AutoClickerModule.INSTANCE.tick()
-            geiler.addons.client.module.impl.TriggerBotModule.INSTANCE.tick()
-            BossBarPercentModule.INSTANCE.tick()
-            SnapTapModule.INSTANCE.tick(clientTick)
-            AutoSprintModule.INSTANCE.tick()
-            FullbrightModule.INSTANCE.tick()
-            CustomMainMenuModule.INSTANCE.tick()
-            BlockOverlayModule.INSTANCE.tick()
-            ScrollableTooltipModule.INSTANCE.tick()
-            FreecamModule.INSTANCE.tick()
-            NoRenderModule.INSTANCE.tick()
-            ArmorTransparencyModule.INSTANCE.tick()
-            LegacyTexturesModule.INSTANCE.tick()
-            AnimationFixModule.INSTANCE.tick()
-            DoubleUseFixModule.INSTANCE.tick()
-            DisconnectFixModule.INSTANCE.tick()
-            ItemCooldownsModule.INSTANCE.tick()
-            GyroWandModule.INSTANCE.tick()
-            MimicAnnouncerModule.INSTANCE.tick()
-            WaypointsModule.INSTANCE.tick()
-            ChatWaypointsModule.INSTANCE.tick()
-            BlessingDisplayModule.INSTANCE.tick()
-            TerminalEspModule.INSTANCE.tick()
-            MelodyMessageModule.INSTANCE.tick()
-            TrappedChestEspModule.INSTANCE.tick()
-            ArrowAlignModule.INSTANCE.tick()
-            SimonSaysModule.INSTANCE.tick()
-            CroesusModule.INSTANCE.tick()
-            ChestRollModule.INSTANCE.tick()
-            SpeedDisplayModule.INSTANCE.tick()
-            QuiverDisplayModule.INSTANCE.tick()
-            InventoryCaptureModule.INSTANCE.tick()
-            KuudraState.tick()
-            KuudraInfoModule.INSTANCE.tick()
-            PearlWaypointsModule.INSTANCE.tick()
-            KuudraWaypointsModule.INSTANCE.tick()
-            DangerZoneAlertModule.INSTANCE.tick()
-            SupplyHelperModule.INSTANCE.tick()
-            BuildHelperModule.INSTANCE.tick()
-            CommandKeybindsModule.INSTANCE.tick()
-            GardenCommandKeybindsModule.INSTANCE.tick()
-            MouseLockModule.INSTANCE.tick()
-            RareCropTitleModule.INSTANCE.tick()
-            ComposterDisplayModule.INSTANCE.tick()
-            GardenKeybindsModule.INSTANCE.tick()
-            VisitorShoppingListModule.INSTANCE.tick()
-            GreenhouseHelperModule.INSTANCE.tick()
-            VisitorMessageHiderModule.INSTANCE.tick()
-            GardenPlotsOverlayModule.INSTANCE.tick()
-            FishingBobberTimerModule.INSTANCE.tick()
-            FishingHookDisplayModule.INSTANCE.tick()
-            FishingBaitModule.INSTANCE.tick()
-            SeaCreatureAlertModule.INSTANCE.tick()
-            SeaCreatureCapModule.INSTANCE.tick()
-            GeyserFishingModule.INSTANCE.tick()
-            HotspotRadarModule.INSTANCE.tick()
-            MiningCommissionsModule.INSTANCE.tick()
-            TabWidgetModule.INSTANCE.tick()
-            MiningPowderModule.INSTANCE.tick()
-            ForagingPowderModule.INSTANCE.tick()
-            HotmTreeHelperModule.INSTANCE.tick()
-            HotfTreeHelperModule.INSTANCE.tick()
-            PartyFinderListingsModule.INSTANCE.tick()
-            PowderChestModule.INSTANCE.tick()
-            MineshaftTimerModule.INSTANCE.tick()
-            MetalDetectorModule.INSTANCE.tick()
-            GlaciteGuideModule.INSTANCE.tick()
-            HeatAndColdModule.INSTANCE.tick()
-            CrystalHollowsHelperModule.INSTANCE.tick()
-            GoblinHighlighterModule.INSTANCE.tick()
-            RareMobHighlighterModule.INSTANCE.tick()
-            LegionDisplayModule.INSTANCE.tick()
-            LootshareRangeModule.INSTANCE.tick()
-            EquipmentInInventoryModule.INSTANCE.tick()
-            geiler.addons.client.sim.DeviceSimService.tick()
-            MiningEventsModule.INSTANCE.tick()
-            MiningSolversModule.INSTANCE.tick()
-            CorpseFinderModule.INSTANCE.tick()
-            LavaReplacementModule.INSTANCE.tick()
-            GhostVisionModule.INSTANCE.tick()
-            TerracottaTimerModule.INSTANCE.tick()
-            WardrobeKeybindsModule.INSTANCE.tick()
-            LoadoutKeybindsModule.INSTANCE.tick()
-            PetKeybindsModule.INSTANCE.tick()
-            SpringBootsModule.INSTANCE.tick()
-            RagnarockModule.INSTANCE.tick()
-            SimModules.tick()
-            EtherwarpModule.INSTANCE.tick()
-            RotationEngineModule.INSTANCE.tick()
-            HumanRecorderModule.INSTANCE.tick()
-            MacroRuntime.tick()
-            LobbyTargetWatchModule.INSTANCE.tick()
-            UtilityTimerModule.INSTANCE.tick()
-            PlayerNamesModule.INSTANCE.tick()
-            PlayerSizeModule.INSTANCE.tick()
-            CosmeticsModule.INSTANCE.tick()
-            ScoreboardBackend.tick(client)
-            MobHighlightModule.INSTANCE.tick()
-            DungeonMobEspModule.INSTANCE.tick()
-            DungeonBossEspModule.INSTANCE.tick()
-            DungeonClassEspModule.INSTANCE.tick()
-            ItemRarityBackgroundsModule.INSTANCE.tick()
-            geiler.addons.client.module.impl.AnyRenameModule.INSTANCE.tick()
-            NoCursorResetModule.INSTANCE.tick()
-            WindowIconController.sync(GeneralModule.INSTANCE.customWindowIcon().value())
-            AliasesModule.INSTANCE.tick()
-            InstanceRequeueModule.INSTANCE.tick()
-            TrailModule.INSTANCE.tick()
-            NoLoadingScreenModule.INSTANCE.tick()
-            BlockEspModule.INSTANCE.tick()
-            InventoryButtonsModule.INSTANCE.tick()
+            guarded("SlayerBossHighlightModule") { SlayerBossHighlightModule.INSTANCE.tick() }
+            guarded("EndermanSlayerModule") { EndermanSlayerModule.INSTANCE.tick() }
+            guarded("BlazeSlayerModule") { BlazeSlayerModule.INSTANCE.tick() }
+            guarded("VampireSlayerModule") { VampireSlayerModule.INSTANCE.tick() }
+            guarded("SlayerAlertsModule") { SlayerAlertsModule.INSTANCE.tick() }
+            guarded("SlayerHudModule") { SlayerHudModule.INSTANCE.tick() }
+            guarded("CropFeverTimerModule") { CropFeverTimerModule.INSTANCE.tick() }
+            guarded("HideAllParticlesModule") { HideAllParticlesModule.INSTANCE.tick() }
+            guarded("HidePlayersModule") { HidePlayersModule.INSTANCE.tick() }
+            guarded("HideF7BossSoundsModule") { HideF7BossSoundsModule.INSTANCE.tick() }
+            guarded("MuteEndermanSoundsModule") { MuteEndermanSoundsModule.INSTANCE.tick() }
+            guarded("BiggerSecretHitboxesModule") { BiggerSecretHitboxesModule.INSTANCE.tick() }
+            guarded("HuntingMethodsModule") { HuntingMethodsModule.INSTANCE.tick() }
+            guarded("ShardFusionModule") { geiler.addons.client.module.impl.ShardFusionModule.INSTANCE.tick() }
+            guarded("DungeonAutoSplitModule") { DungeonAutoSplitModule.INSTANCE.tick() }
+            guarded("BazaarBuyPresetsModule") { BazaarBuyPresetsModule.INSTANCE.tick() }
+            guarded("HideSpamModule") { HideSpamModule.INSTANCE.tick() }
+            guarded("ChatStackingModule") { geiler.addons.client.module.impl.ChatStackingModule.INSTANCE.tick() }
+            guarded("ScreenshotCopyModule") { geiler.addons.client.module.impl.ScreenshotCopyModule.INSTANCE.tick() }
+            guarded("AttributeMenuHelperModule") { geiler.addons.client.module.impl.AttributeMenuHelperModule.INSTANCE.tick() }
+            guarded("HuntingBoxValueModule") { geiler.addons.client.module.impl.HuntingBoxValueModule.INSTANCE.tick() }
+            guarded("HuntingProfitTrackerModule") { geiler.addons.client.module.impl.HuntingProfitTrackerModule.INSTANCE.tick() }
+            guarded("BazaarModule") { geiler.addons.client.module.impl.BazaarModule.INSTANCE.tick() }
+            guarded("BazaarVolumeModule") { geiler.addons.client.module.impl.BazaarVolumeModule.INSTANCE.tick() }
+            guarded("AutoClickerModule") { geiler.addons.client.module.impl.AutoClickerModule.INSTANCE.tick() }
+            guarded("TriggerBotModule") { geiler.addons.client.module.impl.TriggerBotModule.INSTANCE.tick() }
+            guarded("BossBarPercentModule") { BossBarPercentModule.INSTANCE.tick() }
+            guarded("SnapTapModule") { SnapTapModule.INSTANCE.tick(clientTick) }
+            guarded("AutoSprintModule") { AutoSprintModule.INSTANCE.tick() }
+            guarded("FullbrightModule") { FullbrightModule.INSTANCE.tick() }
+            guarded("CustomMainMenuModule") { CustomMainMenuModule.INSTANCE.tick() }
+            guarded("BlockOverlayModule") { BlockOverlayModule.INSTANCE.tick() }
+            guarded("ScrollableTooltipModule") { ScrollableTooltipModule.INSTANCE.tick() }
+            guarded("FreecamModule") { FreecamModule.INSTANCE.tick() }
+            guarded("NoRenderModule") { NoRenderModule.INSTANCE.tick() }
+            guarded("ArmorTransparencyModule") { ArmorTransparencyModule.INSTANCE.tick() }
+            guarded("LegacyTexturesModule") { LegacyTexturesModule.INSTANCE.tick() }
+            guarded("AnimationFixModule") { AnimationFixModule.INSTANCE.tick() }
+            guarded("DoubleUseFixModule") { DoubleUseFixModule.INSTANCE.tick() }
+            guarded("DisconnectFixModule") { DisconnectFixModule.INSTANCE.tick() }
+            guarded("ItemCooldownsModule") { ItemCooldownsModule.INSTANCE.tick() }
+            guarded("GyroWandModule") { GyroWandModule.INSTANCE.tick() }
+            guarded("MimicAnnouncerModule") { MimicAnnouncerModule.INSTANCE.tick() }
+            guarded("WaypointsModule") { WaypointsModule.INSTANCE.tick() }
+            guarded("ChatWaypointsModule") { ChatWaypointsModule.INSTANCE.tick() }
+            guarded("BlessingDisplayModule") { BlessingDisplayModule.INSTANCE.tick() }
+            guarded("TerminalEspModule") { TerminalEspModule.INSTANCE.tick() }
+            guarded("MelodyMessageModule") { MelodyMessageModule.INSTANCE.tick() }
+            guarded("TrappedChestEspModule") { TrappedChestEspModule.INSTANCE.tick() }
+            guarded("ArrowAlignModule") { ArrowAlignModule.INSTANCE.tick() }
+            guarded("SimonSaysModule") { SimonSaysModule.INSTANCE.tick() }
+            guarded("CroesusModule") { CroesusModule.INSTANCE.tick() }
+            guarded("ChestRollModule") { ChestRollModule.INSTANCE.tick() }
+            guarded("SpeedDisplayModule") { SpeedDisplayModule.INSTANCE.tick() }
+            guarded("QuiverDisplayModule") { QuiverDisplayModule.INSTANCE.tick() }
+            guarded("InventoryCaptureModule") { InventoryCaptureModule.INSTANCE.tick() }
+            guarded("KuudraState") { KuudraState.tick() }
+            guarded("KuudraInfoModule") { KuudraInfoModule.INSTANCE.tick() }
+            guarded("PearlWaypointsModule") { PearlWaypointsModule.INSTANCE.tick() }
+            guarded("KuudraWaypointsModule") { KuudraWaypointsModule.INSTANCE.tick() }
+            guarded("DangerZoneAlertModule") { DangerZoneAlertModule.INSTANCE.tick() }
+            guarded("SupplyHelperModule") { SupplyHelperModule.INSTANCE.tick() }
+            guarded("BuildHelperModule") { BuildHelperModule.INSTANCE.tick() }
+            guarded("CommandKeybindsModule") { CommandKeybindsModule.INSTANCE.tick() }
+            guarded("GardenCommandKeybindsModule") { GardenCommandKeybindsModule.INSTANCE.tick() }
+            guarded("MouseLockModule") { MouseLockModule.INSTANCE.tick() }
+            guarded("RareCropTitleModule") { RareCropTitleModule.INSTANCE.tick() }
+            guarded("ComposterDisplayModule") { ComposterDisplayModule.INSTANCE.tick() }
+            guarded("GardenKeybindsModule") { GardenKeybindsModule.INSTANCE.tick() }
+            guarded("VisitorShoppingListModule") { VisitorShoppingListModule.INSTANCE.tick() }
+            guarded("GreenhouseHelperModule") { GreenhouseHelperModule.INSTANCE.tick() }
+            guarded("VisitorMessageHiderModule") { VisitorMessageHiderModule.INSTANCE.tick() }
+            guarded("GardenPlotsOverlayModule") { GardenPlotsOverlayModule.INSTANCE.tick() }
+            guarded("FishingBobberTimerModule") { FishingBobberTimerModule.INSTANCE.tick() }
+            guarded("FishingHookDisplayModule") { FishingHookDisplayModule.INSTANCE.tick() }
+            guarded("FishingBaitModule") { FishingBaitModule.INSTANCE.tick() }
+            guarded("SeaCreatureAlertModule") { SeaCreatureAlertModule.INSTANCE.tick() }
+            guarded("SeaCreatureCapModule") { SeaCreatureCapModule.INSTANCE.tick() }
+            guarded("GeyserFishingModule") { GeyserFishingModule.INSTANCE.tick() }
+            guarded("HotspotRadarModule") { HotspotRadarModule.INSTANCE.tick() }
+            guarded("MiningCommissionsModule") { MiningCommissionsModule.INSTANCE.tick() }
+            guarded("TabWidgetModule") { TabWidgetModule.INSTANCE.tick() }
+            guarded("MiningPowderModule") { MiningPowderModule.INSTANCE.tick() }
+            guarded("ForagingPowderModule") { ForagingPowderModule.INSTANCE.tick() }
+            guarded("HotmTreeHelperModule") { HotmTreeHelperModule.INSTANCE.tick() }
+            guarded("HotfTreeHelperModule") { HotfTreeHelperModule.INSTANCE.tick() }
+            guarded("PartyFinderListingsModule") { PartyFinderListingsModule.INSTANCE.tick() }
+            guarded("PowderChestModule") { PowderChestModule.INSTANCE.tick() }
+            guarded("MineshaftTimerModule") { MineshaftTimerModule.INSTANCE.tick() }
+            guarded("MetalDetectorModule") { MetalDetectorModule.INSTANCE.tick() }
+            guarded("GlaciteGuideModule") { GlaciteGuideModule.INSTANCE.tick() }
+            guarded("HeatAndColdModule") { HeatAndColdModule.INSTANCE.tick() }
+            guarded("CrystalHollowsHelperModule") { CrystalHollowsHelperModule.INSTANCE.tick() }
+            guarded("GoblinHighlighterModule") { GoblinHighlighterModule.INSTANCE.tick() }
+            guarded("RareMobHighlighterModule") { RareMobHighlighterModule.INSTANCE.tick() }
+            guarded("LegionDisplayModule") { LegionDisplayModule.INSTANCE.tick() }
+            guarded("LootshareRangeModule") { LootshareRangeModule.INSTANCE.tick() }
+            guarded("EquipmentInInventoryModule") { EquipmentInInventoryModule.INSTANCE.tick() }
+            guarded("DeviceSimService") { geiler.addons.client.sim.DeviceSimService.tick() }
+            guarded("MiningEventsModule") { MiningEventsModule.INSTANCE.tick() }
+            guarded("MiningSolversModule") { MiningSolversModule.INSTANCE.tick() }
+            guarded("CorpseFinderModule") { CorpseFinderModule.INSTANCE.tick() }
+            guarded("LavaReplacementModule") { LavaReplacementModule.INSTANCE.tick() }
+            guarded("GhostVisionModule") { GhostVisionModule.INSTANCE.tick() }
+            guarded("TerracottaTimerModule") { TerracottaTimerModule.INSTANCE.tick() }
+            guarded("WardrobeKeybindsModule") { WardrobeKeybindsModule.INSTANCE.tick() }
+            guarded("LoadoutKeybindsModule") { LoadoutKeybindsModule.INSTANCE.tick() }
+            guarded("FusionKeybindsModule") { FusionKeybindsModule.INSTANCE.tick() }
+            guarded("PetKeybindsModule") { PetKeybindsModule.INSTANCE.tick() }
+            guarded("SpringBootsModule") { SpringBootsModule.INSTANCE.tick() }
+            guarded("RagnarockModule") { RagnarockModule.INSTANCE.tick() }
+            guarded("SimModules") { SimModules.tick() }
+            guarded("EtherwarpModule") { EtherwarpModule.INSTANCE.tick() }
+            guarded("RotationEngineModule") { RotationEngineModule.INSTANCE.tick() }
+            guarded("HumanRecorderModule") { HumanRecorderModule.INSTANCE.tick() }
+            guarded("MacroRuntime") { MacroRuntime.tick() }
+            guarded("LobbyTargetWatchModule") { LobbyTargetWatchModule.INSTANCE.tick() }
+            guarded("UtilityTimerModule") { UtilityTimerModule.INSTANCE.tick() }
+            guarded("PlayerNamesModule") { PlayerNamesModule.INSTANCE.tick() }
+            guarded("PlayerSizeModule") { PlayerSizeModule.INSTANCE.tick() }
+            guarded("CosmeticsModule") { CosmeticsModule.INSTANCE.tick() }
+            guarded("ScoreboardBackend") { ScoreboardBackend.tick(client) }
+            guarded("MobHighlightModule") { MobHighlightModule.INSTANCE.tick() }
+            guarded("DungeonMobEspModule") { DungeonMobEspModule.INSTANCE.tick() }
+            guarded("DungeonBossEspModule") { DungeonBossEspModule.INSTANCE.tick() }
+            guarded("DungeonClassEspModule") { DungeonClassEspModule.INSTANCE.tick() }
+            guarded("ItemRarityBackgroundsModule") { ItemRarityBackgroundsModule.INSTANCE.tick() }
+            guarded("AnyRenameModule") { geiler.addons.client.module.impl.AnyRenameModule.INSTANCE.tick() }
+            guarded("NoCursorResetModule") { NoCursorResetModule.INSTANCE.tick() }
+            guarded("WindowIconController") { WindowIconController.sync(GeneralModule.INSTANCE.customWindowIcon().value()) }
+            guarded("AliasesModule") { AliasesModule.INSTANCE.tick() }
+            guarded("InstanceRequeueModule") { InstanceRequeueModule.INSTANCE.tick() }
+            guarded("TrailModule") { TrailModule.INSTANCE.tick() }
+            guarded("NoLoadingScreenModule") { NoLoadingScreenModule.INSTANCE.tick() }
+            guarded("BlockEspModule") { BlockEspModule.INSTANCE.tick() }
+            guarded("InventoryButtonsModule") { InventoryButtonsModule.INSTANCE.tick() }
             // Release a chat line held while deciding whether it opened a gift block.
-            TreeNotifierModule.INSTANCE.tick()
-            MacrosModule.INSTANCE.tick()
-            DungeonGuideStore.tick()
-            ModConfig.flushIfDirty()
+            guarded("TreeNotifierModule") { TreeNotifierModule.INSTANCE.tick() }
+            guarded("MacrosModule") { MacrosModule.INSTANCE.tick() }
+            guarded("DungeonGuideStore") { DungeonGuideStore.tick() }
+            guarded("ScoreboardModule") { ScoreboardModule.INSTANCE.tick(client) }
+            guarded("PlayerInventoryControlsModule") { PlayerInventoryControlsModule.INSTANCE.tickDiagnostics() }
+            guarded("ContestTimerHudModule") { ContestTimerHudModule.INSTANCE.tick() }
+            guarded("PerformanceHudModule") { PerformanceHudModule.INSTANCE.tick() }
+            guarded("ModuleManager") { ModuleManager.endClientTick() }
+            guarded("ModConfig") { ModConfig.flushIfDirty() }
         }
 
         ClientLifecycleEvents.CLIENT_STOPPING.register { _ ->
@@ -774,31 +811,30 @@ class GeilerAddonsClient : ClientModInitializer {
             PestTrackerModule.INSTANCE.persistFinalTotalsSnapshot()
             SlayerTrackerModule.INSTANCE.persistFinalTotalsSnapshot()
             CollectionTrackerModule.INSTANCE.persistNow()
+            geiler.addons.client.module.impl.SlayerProfitTrackerModule.INSTANCE.persistNow()
             SpotifyModule.INSTANCE.shutdown()
             // Drain queued writes from feature-local stores and caches.
             ClientJsonFile.flush()
+            // After every store is on disk, so the upload carries the final state.
+            geiler.addons.client.config.ConfigSync.pushOnClose()
             GeilerAddonsLog.close()
         }
 
         ClientPlayConnectionEvents.DISCONNECT.register { handler, client ->
+            client.execute { MacroRunner.cancel("disconnected") }
             ChatCommandReplyBackend.clear()
             StorageOverlayModule.INSTANCE.onDisconnect(handler.registryAccess())
             client.execute { geiler.addons.client.sim.DeviceSimService.stop("disconnected") }
-            DungeonRoomOverlayModule.INSTANCE.onDisconnect()
-            DungeonHelperModule.INSTANCE.onDisconnect()
             DungeonLividHighlight.clear(null)
             DungeonMobEspModule.INSTANCE.clearDungeonMinibossProfiles()
             DungeonAssistModule.INSTANCE.resetAfterDisconnect(handler, client)
-            GardenPlotBordersModule.INSTANCE.onWorldChanged()
-            PestTrackerModule.INSTANCE.onDisconnect()
-            SlayerTrackerModule.INSTANCE.onWorldChanged()
-            CarnivalModule.INSTANCE.onWorldChanged()
-            CollectionTrackerModule.INSTANCE.onWorldChanged()
-            DojoHelperModule.INSTANCE.onWorldChanged()
             SlayerBossTracker.reset()
-            CropFeverTimerModule.INSTANCE.onWorldChanged()
-            LobbyTargetWatchModule.INSTANCE.onWorldChanged()
             ScoreboardBackend.tick(null)
+            val finishDisconnect = Runnable {
+                lastClientLevel = null
+                ModuleManager.dispatchDisconnect()
+            }
+            ClientThread.run(finishDisconnect)
         }
 
         LevelRenderEvents.COLLECT_SUBMITS.register { context ->
@@ -846,7 +882,8 @@ class GeilerAddonsClient : ClientModInitializer {
                 BuildHelperModule.INSTANCE.render(context)
                 SimonSaysModule.INSTANCE.render(context)
                 GhostVisionModule.INSTANCE.render(context)
-                if (SecretWaypointsModule.INSTANCE.hasRuntimeConsumer()) SecretWaypointsModule.INSTANCE.render(context)
+                SecretRoutesModule.INSTANCE.renderWorld(context)
+                geiler.addons.client.dungeon.SecretClickedFeedback.render(context)
                 DungeonLividHighlight.render(context)
                 MobHighlightModule.INSTANCE.render(context)
                 DungeonMobEspModule.INSTANCE.render(context)
@@ -874,109 +911,57 @@ class GeilerAddonsClient : ClientModInitializer {
             ProjectedLabelRenderer.beginFrame()
         }
         // Projected solver labels use the HUD because 26.2 has no applicable in-world text stage.
-        HudElementRegistry.addLast(GeilerAddons.id("chest_roll_test")) { graphics, _ ->
-            ChestRollModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("wither_dragon_labels")) { graphics, _ ->
-            WitherDragonsModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("tiki_labels")) { graphics, _ ->
-            TikiHelperModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("rare_drop_rat")) { graphics, _ ->
-            RareDropRatModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("rare_drop_effect")) { graphics, _ ->
-            geiler.addons.client.module.impl.RareDropEffectModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("terracotta_labels")) { graphics, _ ->
-            TerracottaTimerModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("blood_camp_labels")) { graphics, _ ->
-            DungeonBloodCampModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("livid_timer_labels")) { graphics, _ ->
-            DungeonAssistModule.INSTANCE.renderLividHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("water_board_labels")) { graphics, _ ->
-            DungeonAssistModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("mob_highlight_labels")) { graphics, _ ->
-            MobHighlightModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("rare_mob_labels")) { graphics, _ ->
-            RareMobHighlighterModule.INSTANCE.renderHud(graphics)
-            LootshareRangeModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("dungeon_mob_esp")) { graphics, _ ->
-            DungeonMobEspModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("carnival_labels")) { graphics, _ ->
-            CarnivalModule.INSTANCE.renderHud(graphics)
-            DojoHelperModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("enderman_slayer_labels")) { graphics, _ ->
-            EndermanSlayerModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("dungeon_class_esp_titles")) { graphics, _ ->
-            DungeonClassEspModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("block_esp_labels")) { graphics, _ ->
-            BlockEspModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("foraging_highlight_labels")) { graphics, _ ->
-            ForagingHighlightsModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("temple_puzzle_labels")) { graphics, _ ->
-            TemplePuzzlesModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("sparkling_labels")) { graphics, _ ->
-            SparklingCritterModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("hunting_target_labels")) { graphics, _ ->
-            QueenAntAlertModule.INSTANCE.renderHud(graphics)
-            BlueJayEspModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("critter_marker_labels")) { graphics, _ ->
-            CritterMarkersModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("hotspot_radar_labels")) { graphics, _ ->
-            HotspotRadarModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("powder_chest_labels")) { graphics, _ ->
-            PowderChestModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("corpse_finder_labels")) { graphics, _ ->
-            CorpseFinderModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("metal_detector_labels")) { graphics, _ ->
-            MetalDetectorModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("glacite_guide_labels")) { graphics, _ ->
-            GlaciteGuideModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("mining_solver_labels")) { graphics, _ ->
-            MiningSolversModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("crystal_hollows_labels")) { graphics, _ ->
-            CrystalHollowsHelperModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("heat_and_cold_overlay")) { graphics, _ ->
-            HeatAndColdModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("pest_highlighter_labels")) { graphics, _ ->
-            PestHighlighterModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("garden_plot_borders")) { graphics, _ ->
-            GardenPlotBordersModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("secret_waypoint_labels")) { graphics, _ ->
-            SecretWaypointsModule.INSTANCE.renderHud(graphics)
-        }
-        HudElementRegistry.addLast(GeilerAddons.id("waypoint_labels")) { graphics, _ ->
-            WaypointsModule.INSTANCE.renderHud(graphics)
-            ChatWaypointsModule.INSTANCE.renderHud(graphics)
-            ArrowAlignModule.INSTANCE.renderHud(graphics)
+        val hudLabelLayers: List<Pair<String, (GuiGraphicsExtractor) -> Unit>> = listOf(
+            "chest_roll_test" to { graphics -> ChestRollModule.INSTANCE.renderHud(graphics) },
+            "wither_dragon_labels" to { graphics -> WitherDragonsModule.INSTANCE.renderHud(graphics) },
+            "tiki_labels" to { graphics -> TikiHelperModule.INSTANCE.renderHud(graphics) },
+            "rare_drop_rat" to { graphics -> RareDropRatModule.INSTANCE.renderHud(graphics) },
+            "rare_drop_effect" to { graphics -> geiler.addons.client.module.impl.RareDropEffectModule.INSTANCE.renderHud(graphics) },
+            "terracotta_labels" to { graphics -> TerracottaTimerModule.INSTANCE.renderHud(graphics) },
+            "blood_camp_labels" to { graphics -> DungeonBloodCampModule.INSTANCE.renderHud(graphics) },
+            "livid_timer_labels" to { graphics -> DungeonAssistModule.INSTANCE.renderLividHud(graphics) },
+            "water_board_labels" to { graphics -> DungeonAssistModule.INSTANCE.renderHud(graphics) },
+            "dungeon_guide_labels" to { graphics -> DungeonHelperModule.INSTANCE.renderHud(graphics) },
+            "mob_highlight_labels" to { graphics -> MobHighlightModule.INSTANCE.renderHud(graphics) },
+            "rare_mob_labels" to { graphics ->
+                RareMobHighlighterModule.INSTANCE.renderHud(graphics)
+                LootshareRangeModule.INSTANCE.renderHud(graphics)
+            },
+            "dungeon_mob_esp" to { graphics -> DungeonMobEspModule.INSTANCE.renderHud(graphics) },
+            "carnival_labels" to { graphics ->
+                CarnivalModule.INSTANCE.renderHud(graphics)
+                DojoHelperModule.INSTANCE.renderHud(graphics)
+            },
+            "enderman_slayer_labels" to { graphics -> EndermanSlayerModule.INSTANCE.renderHud(graphics) },
+            "dungeon_class_esp_titles" to { graphics -> DungeonClassEspModule.INSTANCE.renderHud(graphics) },
+            "block_esp_labels" to { graphics -> BlockEspModule.INSTANCE.renderHud(graphics) },
+            "foraging_highlight_labels" to { graphics -> ForagingHighlightsModule.INSTANCE.renderHud(graphics) },
+            "temple_puzzle_labels" to { graphics -> TemplePuzzlesModule.INSTANCE.renderHud(graphics) },
+            "sparkling_labels" to { graphics -> SparklingCritterModule.INSTANCE.renderHud(graphics) },
+            "hunting_target_labels" to { graphics ->
+                QueenAntAlertModule.INSTANCE.renderHud(graphics)
+                BlueJayEspModule.INSTANCE.renderHud(graphics)
+            },
+            "critter_marker_labels" to { graphics -> CritterMarkersModule.INSTANCE.renderHud(graphics) },
+            "hotspot_radar_labels" to { graphics -> HotspotRadarModule.INSTANCE.renderHud(graphics) },
+            "powder_chest_labels" to { graphics -> PowderChestModule.INSTANCE.renderHud(graphics) },
+            "corpse_finder_labels" to { graphics -> CorpseFinderModule.INSTANCE.renderHud(graphics) },
+            "metal_detector_labels" to { graphics -> MetalDetectorModule.INSTANCE.renderHud(graphics) },
+            "glacite_guide_labels" to { graphics -> GlaciteGuideModule.INSTANCE.renderHud(graphics) },
+            "mining_solver_labels" to { graphics -> MiningSolversModule.INSTANCE.renderHud(graphics) },
+            "crystal_hollows_labels" to { graphics -> CrystalHollowsHelperModule.INSTANCE.renderHud(graphics) },
+            "heat_and_cold_overlay" to { graphics -> HeatAndColdModule.INSTANCE.renderHud(graphics) },
+            "pest_highlighter_labels" to { graphics -> PestHighlighterModule.INSTANCE.renderHud(graphics) },
+            "garden_plot_borders" to { graphics -> GardenPlotBordersModule.INSTANCE.renderHud(graphics) },
+            "secret_route_labels" to { graphics -> SecretRoutesModule.INSTANCE.renderLabels(graphics) },
+            "waypoint_labels" to { graphics ->
+                WaypointsModule.INSTANCE.renderHud(graphics)
+                ChatWaypointsModule.INSTANCE.renderHud(graphics)
+                ArrowAlignModule.INSTANCE.renderHud(graphics)
+            },
+        )
+        for ((layerId, draw) in hudLabelLayers) {
+            HudElementRegistry.addLast(GeilerAddons.id(layerId)) { graphics, _ -> draw(graphics) }
         }
         HudElementRegistry.attachElementBefore(VanillaHudElements.HOTBAR, GeilerAddons.id("hud_elements_behind")) { graphics, _ ->
             HudManager.renderBehindVanilla(graphics)
@@ -1040,6 +1025,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(DungeonTerminalStatsModule.INSTANCE)
             registerModule(DungeonTerminalTitlesModule.INSTANCE)
             registerModule(SecretClickedModule.INSTANCE)
+            registerModule(SecretRoutesModule.INSTANCE)
             registerModule(TikiHelperModule.INSTANCE)
             registerModule(SafariFloorDropsModule.INSTANCE)
             registerModule(HideyhoFinderModule.INSTANCE)
@@ -1075,7 +1061,11 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(geiler.addons.client.module.impl.ChatStackingModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.ScreenshotCopyModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.AttributeMenuHelperModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.HuntingBoxValueModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.HuntingProfitTrackerModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.SlayerProfitTrackerModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.BazaarModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.BazaarVolumeModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.AutoClickerModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.TriggerBotModule.INSTANCE)
             registerModule(BossBarPercentModule.INSTANCE)
@@ -1115,6 +1105,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(AutoSprintModule.INSTANCE)
             registerModule(FullbrightModule.INSTANCE)
             registerModule(CustomMainMenuModule.INSTANCE)
+            CustomMainMenuModule.INSTANCE.register()
             registerModule(BlockOverlayModule.INSTANCE)
             registerModule(ScrollableTooltipModule.INSTANCE)
             registerModule(FreecamModule.INSTANCE)
@@ -1145,6 +1136,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(TerracottaTimerModule.INSTANCE)
             registerModule(WardrobeKeybindsModule.INSTANCE)
             registerModule(LoadoutKeybindsModule.INSTANCE)
+            registerModule(FusionKeybindsModule.INSTANCE)
             registerModule(PetKeybindsModule.INSTANCE)
             registerModule(SpringBootsModule.INSTANCE)
             registerModule(RagnarockModule.INSTANCE)
@@ -1177,6 +1169,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(PriceDisplayModule.INSTANCE)
             registerModule(ItemListModule.INSTANCE)
             ItemListModule.INSTANCE.registerScreenEvents()
+            HudManager.registerScreenEvents()
             geiler.addons.client.module.impl.DiscordChatModule.INSTANCE.registerScreenEvents()
             registerModule(TerminalSimulatorModule.INSTANCE)
             registerModule(DeviceSimulatorModule.INSTANCE)
@@ -1213,9 +1206,11 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(CollectionTrackerModule.INSTANCE)
             registerModule(SpotifyModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.DiscordChatModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.ConfigSyncModule.INSTANCE)
             registerModule(DojoHelperModule.INSTANCE)
             registerModule(BiggerSecretHitboxesModule.INSTANCE)
             registerModule(HuntingMethodsModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.ShardFusionModule.INSTANCE)
             registerModule(DungeonAutoSplitModule.INSTANCE)
             // The Macros workspace: its modules live in their own categories and their own config file.
             registerModule(SpeedSimModule.INSTANCE)
@@ -1227,6 +1222,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(HumanRecorderModule.INSTANCE)
             registerModule(PathfinderModule.INSTANCE)
             registerModule(AreaKillerModule.INSTANCE)
+            registerModule(geiler.addons.client.macros.module.DojoMacroModule.INSTANCE)
         }
 
         private fun registerModule(module: Module) {
@@ -1263,11 +1259,12 @@ class GeilerAddonsClient : ClientModInitializer {
                 }
             }
             if (party.inParty()) {
+                // One name lookup for the tick instead of a scan of every player per party member.
+                val onlineByName = HashMap<String, net.minecraft.world.entity.player.Player>()
+                for (candidate in level.players()) onlineByName.putIfAbsent(candidate.name.string.lowercase(java.util.Locale.ROOT), candidate)
                 for (member in party.members()) {
                     val memberName = member.name() ?: continue
-                    val online = level.players().firstOrNull {
-                        it.name.string.equals(memberName, ignoreCase = true)
-                    }
+                    val online = onlineByName[memberName.lowercase(java.util.Locale.ROOT)]
                     val tabPlayer = tabPlayersByName[memberName.lowercase(java.util.Locale.ROOT)]
                     val tabClass = tabPlayer?.dungeonClass()
                     val parsedTabClass = DungeonClass.parse(tabClass)

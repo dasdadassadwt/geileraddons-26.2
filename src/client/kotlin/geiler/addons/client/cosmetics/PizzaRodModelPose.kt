@@ -12,6 +12,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
+import java.util.Locale
 
 /**
  * Poses a player wearing Pizza on a Stick: arms flail forward at the slice, the torso leans toward it while walking,
@@ -101,7 +102,7 @@ object PizzaRodModelPose {
     @JvmStatic
     fun drainSummary(): String {
         if (posedFrames == 0) return ""
-        val text = " pizza[frames=$posedFrames busyArms=$busyArms maxSwing=${"%.2f".format(maxSwing)}" +
+        val text = " pizza[frames=$posedFrames busyArms=$busyArms maxSwing=${"%.2f".format(Locale.ROOT, maxSwing)}" +
             " states=${PizzaRodMotion.size()} new=$newIds]"
         posedFrames = 0
         busyArms = 0

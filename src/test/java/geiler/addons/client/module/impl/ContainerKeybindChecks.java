@@ -39,6 +39,11 @@ public final class ContainerKeybindChecks {
 			"with Disable Unequip, the equipped set's key shows a message and passes through");
 		check(!ContainerKeybindRules.wardrobe(title, "key.keyboard.4", NEXT, PREVIOUS, "", SET_KEYS, 38, true, slot -> true).getHandled(),
 			"with Disable Unequip, an empty target slot is ignored");
+		check(!ContainerKeybindRules.wardrobe(title, "key.keyboard.u", NEXT, PREVIOUS, "key.keyboard.u", SET_KEYS, 40, true, slot -> false).getHandled(),
+			"with Disable Unequip, the Unequip key does nothing, as in the pets menu (Q-11)");
+		check(ContainerKeybindRules.wardrobe(title, NEXT, NEXT, PREVIOUS, "", SET_KEYS, 38, true, slot -> true).getSlot() == 53
+			&& ContainerKeybindRules.wardrobe(title, PREVIOUS, NEXT, PREVIOUS, "", SET_KEYS, 38, true, slot -> true).getSlot() == 45,
+			"with Disable Unequip, Next/Previous still work while their arrow slots are empty (Q-11)");
 		check(!ContainerKeybindRules.wardrobe(title, "", NEXT, PREVIOUS, "", SET_KEYS, null, false, slot -> false).getHandled(),
 			"an empty pressed key never matches an unbound setting");
 
@@ -57,6 +62,7 @@ public final class ContainerKeybindChecks {
 
 		checkPets();
 		checkCommandKeybinds();
+		checkFusion();
 
 		WardrobeKeybindsModule wardrobe = WardrobeKeybindsModule.INSTANCE;
 		check(!wardrobe.defaultEnabled() && wardrobe.textSettings().size() == 12 && wardrobe.booleanSettings().size() == 1
@@ -83,6 +89,30 @@ public final class ContainerKeybindChecks {
 		CommandKeybindsModule module = CommandKeybindsModule.INSTANCE;
 		check(!module.defaultEnabled() && module.textSettings().size() == 8 && module.textSettings().stream().allMatch(setting -> setting.keybindCapture() && setting.value().isEmpty()),
 			"Command Keybinds declares eight unbound key-capture settings");
+	}
+
+	private static void checkFusion() {
+		String repeat = "key.keyboard.r";
+		String confirm = "key.keyboard.c";
+		check(ContainerKeybindRules.fusion("Fusion Box", repeat, repeat, confirm).getSlot() == 47
+			&& ContainerKeybindRules.fusion("(10/13) Fusion Box", repeat, repeat, confirm).getSlot() == 47,
+			"Repeat Fusion clicks slot 47 in every Fusion Box page");
+		check(ContainerKeybindRules.fusion("Confirm Fusion", confirm, repeat, confirm).getSlot() == 33,
+			"Confirm Fusion clicks slot 33 in the Confirm Fusion menu");
+		check(!ContainerKeybindRules.fusion("Confirm Fusion", repeat, repeat, confirm).getHandled()
+			&& !ContainerKeybindRules.fusion("Fusion Box", confirm, repeat, confirm).getHandled()
+			&& !ContainerKeybindRules.fusion("Shard Fusion", repeat, repeat, confirm).getHandled()
+			&& !ContainerKeybindRules.fusion("Chest", repeat, repeat, confirm).getHandled(),
+			"each fusion key works only in its own menu");
+		check(!ContainerKeybindRules.fusion("Fusion Box", repeat, repeat, repeat).getHandled()
+			&& !ContainerKeybindRules.fusion("Fusion Box", "", "", confirm).getHandled(),
+			"the same key for both, or an empty key, does nothing");
+		check(ContainerKeybindRules.fusion("Fusion Box", repeat, repeat, confirm).getMiddle(),
+			"fusion keys middle-click");
+		FusionKeybindsModule module = FusionKeybindsModule.INSTANCE;
+		check(!module.defaultEnabled() && module.textSettings().size() == 2
+			&& module.textSettings().stream().allMatch(setting -> setting.keybindCapture() && setting.value().isEmpty()),
+			"Fusion Keybinds declares two unbound key-capture settings");
 	}
 
 	private static void checkPets() {

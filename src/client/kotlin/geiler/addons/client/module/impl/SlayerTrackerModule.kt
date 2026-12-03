@@ -8,7 +8,6 @@ import geiler.addons.client.farming.SlayerChatParser
 import geiler.addons.client.farming.SlayerHourlyStats
 import geiler.addons.client.farming.SlayerQuestSidebarLifecycle
 import geiler.addons.client.farming.SlayerScoreboardParser
-import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.hud.HudElement
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
@@ -18,6 +17,7 @@ import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.slayer.SlayerSidebar
+import geiler.addons.client.utility.ClientThread
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -87,24 +87,14 @@ class SlayerTrackerModule private constructor(settings: Settings) : Module(
     /** Client END tick hook. Scoreboard reads and entity scans are deliberately throttled. */
     fun tick() {
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         if (diagnosticTick < Long.MAX_VALUE) diagnosticTick++
         val now = System.nanoTime()
         val level = mc.level
         if (level !== lastLevel) {
             val previousLevelPresent = lastLevel != null
             lastLevel = level
-            questActive = false
-            bossActive = false
-            sidebarLifecycle.reset()
-            bossCountedForQuest = false
-            bossSeenForQuest = false
+            resetTrackingState(clearActivity = false)
             stats.stop()
-            scoreboardPollTicks = 0
-            lastObservedBoardState = null
             diagnosticEvent("WORLD_CHANGED previousWorldPresent=$previousLevelPresent currentWorldPresent=${level != null}")
         }
         if (!isEnabled() || level == null || mc.player == null) {
@@ -168,10 +158,7 @@ class SlayerTrackerModule private constructor(settings: Settings) : Module(
     fun onChatMessage(rawMessage: String?) {
         if (rawMessage == null) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { onChatMessage(rawMessage) }
-            return
-        }
+        if (!ClientThread.here { onChatMessage(rawMessage) }) return
         if (!isEnabled() || mc.level == null || mc.player == null) return
         val now = System.nanoTime()
         when (SlayerChatParser.parse(rawMessage)) {
@@ -203,32 +190,32 @@ class SlayerTrackerModule private constructor(settings: Settings) : Module(
         }
     }
 
-    fun onWorldChanged() {
-        val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { onWorldChanged() }
-            return
-        }
-        lastLevel = null
+    private fun resetTrackingState(clearActivity: Boolean) {
         questActive = false
         bossActive = false
+        lastProgress = null
         sidebarLifecycle.reset()
         bossCountedForQuest = false
         bossSeenForQuest = false
+        scoreboardPollTicks = 0
+        lastObservedBoardState = null
+        cachedLines = null
+        cachedSecond = -1L
+        if (clearActivity) lastActivityNanos = 0L
+    }
+
+    override fun onWorldChanged() {
+        val mc = Minecraft.getInstance()
+        if (!ClientThread.here { onWorldChanged() }) return
+        lastLevel = null
+        resetTrackingState(clearActivity = false)
         stats.stop()
         diagnosticEvent("WORLD_CHANGE_HOOK")
     }
 
     override fun onEnable() {
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.SLAYER, name(), true)
-        val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute {
-                if (isEnabled()) beginDiagnosticsOnClientThread()
-            }
-            return
-        }
-        beginDiagnosticsOnClientThread()
+        ClientThread.run { beginDiagnosticsOnClientThread() }
     }
 
     private fun beginDiagnosticsOnClientThread() {
@@ -254,19 +241,13 @@ class SlayerTrackerModule private constructor(settings: Settings) : Module(
 
     override fun onDisable() {
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { disableAndPersistOnClientThread() }
-            return
-        }
+        if (!ClientThread.here { disableAndPersistOnClientThread() }) return
         disableAndPersistOnClientThread()
     }
 
     private fun disableAndPersistOnClientThread() {
         diagnosticEvent("FEATURE_DISABLED ${diagnosticState(System.nanoTime())}", allowDisabled = true)
-        questActive = false
-        sidebarLifecycle.reset()
-        bossCountedForQuest = false
-        bossSeenForQuest = false
+        resetTrackingState(clearActivity = true)
         stats.tick(false, System.nanoTime())
         persistTotalsNow()
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.SLAYER, name(), false)
@@ -275,10 +256,7 @@ class SlayerTrackerModule private constructor(settings: Settings) : Module(
     /** Captures the current Slayer elapsed time and enqueues the durable totals snapshot. */
     fun persistFinalTotalsSnapshot() {
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { persistFinalTotalsSnapshot() }
-            return
-        }
+        if (!ClientThread.here { persistFinalTotalsSnapshot() }) return
         val activeQuest = isEnabled() && mc.level != null && mc.player != null && questActive
         stats.tick(activeQuest, System.nanoTime())
         persistTotalsNow()
@@ -506,11 +484,10 @@ class SlayerTrackerModule private constructor(settings: Settings) : Module(
 
     private fun resetSessionStats() {
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { resetSessionStats() }
-            return
-        }
+        if (!ClientThread.here { resetSessionStats() }) return
         stats.resetSession(System.nanoTime())
+        cachedLines = null
+        cachedSecond = -1L
         persistTotalsNow()
         if (isEnabled()) diagnosticEvent("SESSION_RESET")
     }

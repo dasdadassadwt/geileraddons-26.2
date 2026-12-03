@@ -51,7 +51,7 @@ class NoRenderModule private constructor(private val settings: Settings) : Modul
 
     private val hits = LongArray(Flag.values().size)
     private var lastFogType: FogType? = null
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 400)
 
     init {
         group(*settings.spec.groups.toTypedArray())
@@ -88,16 +88,8 @@ class NoRenderModule private constructor(private val settings: Settings) : Modul
 
     /** True when the module is on and [flag] is switched on; counts the hit for diagnostics. */
     fun active(flag: Flag): Boolean {
-        if (!isEnabled() || !settings.byFlag.getValue(flag).value()) return false
-        val index = flag.ordinal
-        if (hits[index] < Long.MAX_VALUE) hits[index]++
-        return true
-    }
-
-    /** True when the fog of [type] must be pushed out to the render distance (the old No Fog module). */
-    fun shouldClearFog(type: FogType): Boolean {
-        if (!isEnabled()) return false
-        return shouldClearFog(type, on(Flag.UNDERWATER_FOG), on(Flag.LAVA_FOG), on(Flag.AIR_FOG))
+        if (!isEnabled() || !on(flag)) return false
+        return hit(flag)
     }
 
     /** Pushes the enabled fog parts of one frame out of sight, after vanilla has filled [data] in. */
@@ -141,16 +133,14 @@ class NoRenderModule private constructor(private val settings: Settings) : Modul
         if (on(Flag.EXP_ORBS) && entity is ExperienceOrb) return hit(Flag.EXP_ORBS)
         if (on(Flag.SOULWEAVER_SKULLS) && entity is ArmorStand && DungeonContextTracker.inDungeon()) {
             val head = entity.getItemBySlot(EquipmentSlot.HEAD)
-            if (head.`is`(Items.PLAYER_HEAD) && NoRenderRules.isSoulWeaverTexture(headTexture(head))) return hit(Flag.SOULWEAVER_SKULLS)
+            if (head.`is`(Items.PLAYER_HEAD) && NoRenderRules.isSoulWeaverTexture(geiler.addons.client.utility.SkullTextures.headTexture(head))) return hit(Flag.SOULWEAVER_SKULLS)
         }
         if (on(Flag.GUIDED_SHEEP) && entity is Sheep && NoRenderRules.isGuidedSheepHealth(entity.health) &&
             DungeonContextTracker.inDungeon()
         ) return hit(Flag.GUIDED_SHEEP)
-        if (on(Flag.BONE_PLATING) && entity is ItemEntity) {
+        if (on(Flag.BONE_PLATING) && entity is ItemEntity && DungeonContextTracker.inDungeon()) {
             val stack = entity.item
-            if (NoRenderRules.isBonePlatingDrop(stack.`is`(Items.BONE_MEAL), stack.hoverName.string) &&
-                DungeonContextTracker.inDungeon()
-            ) return hit(Flag.BONE_PLATING)
+            if (NoRenderRules.isBonePlatingDrop(stack.`is`(Items.BONE_MEAL), stack.hoverName.string)) return hit(Flag.BONE_PLATING)
         }
         return false
     }
@@ -184,14 +174,6 @@ class NoRenderModule private constructor(private val settings: Settings) : Modul
         if (!on(Flag.DEAD_ENTITIES) || !NoRenderRules.isDeadNameTag(plainName)) return
         entity.isCustomNameVisible = false
         hit(Flag.DEAD_ENTITIES)
-    }
-
-    /** The base64 `textures` property of a player head, or an empty string. */
-    private fun headTexture(stack: net.minecraft.world.item.ItemStack): String {
-        val profile = stack.get(net.minecraft.core.component.DataComponents.PROFILE) ?: return ""
-        return profile.partialProfile().properties().get("textures").asSequence()
-            .mapNotNull { it?.value() }
-            .firstOrNull() ?: ""
     }
 
     private fun on(flag: Flag): Boolean = settings.byFlag.getValue(flag).value()

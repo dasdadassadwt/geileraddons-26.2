@@ -4,57 +4,35 @@ import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 
 /** Immutable, client-thread snapshot consumed by both the HUD and its preview. */
-class ScoreboardSnapshot(active: Boolean, title: Component?, entries: List<Entry>?) {
-    private val activeValue = active
-    private val titleValue = title ?: Component.empty()
-    private val entriesValue: List<Entry> = entries?.let { java.util.List.copyOf(it) } ?: java.util.List.of()
-
+@ConsistentCopyVisibility
+data class ScoreboardSnapshot private constructor(
+    private val activeValue: Boolean,
+    private val titleValue: Component,
+    private val entriesValue: List<Entry>,
+) {
     fun active(): Boolean = activeValue
-
     fun title(): Component = titleValue
-
     fun entries(): List<Entry> = entriesValue
 
-    override fun equals(other: Any?): Boolean =
-        this === other || other is ScoreboardSnapshot && activeValue == other.activeValue
-            && titleValue == other.titleValue && entriesValue == other.entriesValue
-
-    override fun hashCode(): Int {
-        var result = activeValue.hashCode()
-        result = 31 * result + titleValue.hashCode()
-        result = 31 * result + entriesValue.hashCode()
-        return result
-    }
-
-    override fun toString(): String =
-        "ScoreboardSnapshot[active=$activeValue, title=$titleValue, entries=$entriesValue]"
-
     /** Java-callable value with the same constructor and accessor names as the frozen record. */
-    class Entry(owner: String?, label: Component?, value: Component?) {
-        @get:kotlin.jvm.JvmName("owner")
-        val ownerValue: String? = owner
-
-        @get:kotlin.jvm.JvmName("label")
-        val labelValue: Component? = label
-
-        @get:kotlin.jvm.JvmName("value")
-        val valueValue: Component? = value
-
-        override fun equals(other: Any?): Boolean =
-            this === other || other is Entry && ownerValue == other.ownerValue
-                && labelValue == other.labelValue && valueValue == other.valueValue
-
-        override fun hashCode(): Int {
-            var result = ownerValue.hashCodeOrZero()
-            result = 31 * result + labelValue.hashCodeOrZero()
-            result = 31 * result + valueValue.hashCodeOrZero()
-            return result
-        }
-
-        override fun toString(): String = "Entry[owner=$ownerValue, label=$labelValue, value=$valueValue]"
-    }
+    data class Entry(
+        @get:kotlin.jvm.JvmName("owner") val ownerValue: String?,
+        @get:kotlin.jvm.JvmName("label") val labelValue: Component?,
+        @get:kotlin.jvm.JvmName("value") val valueValue: Component?,
+    )
 
     companion object {
+        @JvmStatic
+        fun of(
+            active: Boolean,
+            title: Component?,
+            entries: List<Entry>?,
+        ): ScoreboardSnapshot = ScoreboardSnapshot(
+            active,
+            title ?: Component.empty(),
+            entries?.let { java.util.List.copyOf(it) } ?: java.util.List.of(),
+        )
+
         private val EMPTY = ScoreboardSnapshot(false, Component.empty(), java.util.List.of())
         private val PREVIEW = ScoreboardSnapshot(
             true,
@@ -77,8 +55,6 @@ class ScoreboardSnapshot(active: Boolean, title: Component?, entries: List<Entry
         fun capture(minecraft: Minecraft?): ScoreboardSnapshot = ScoreboardSnapshotCapture.capture(minecraft)
     }
 }
-
-private fun Any?.hashCodeOrZero(): Int = this?.hashCode() ?: 0
 
 // Captured scoreboard rows always have values; these preserve non-null Kotlin call sites while the
 // Java-facing property accessors retain the frozen record's ability to carry null components.

@@ -1,43 +1,20 @@
 package geiler.addons.client.macro
 
+import geiler.addons.client.utility.JavaStringSemantics
+
 /** A typed literal, inventory value, or reference to a local or globally shared macro variable. */
-class MacroValue(
-    type: Type?,
-    variableReference: Boolean,
-    value: String?,
-    scope: Scope?,
-    skyblockItemId: String?,
-    vanillaItemId: String?,
+@ConsistentCopyVisibility
+data class MacroValue private constructor(
+    private val typeValue: Type,
+    private val variableReferenceValue: Boolean,
+    private val valueValue: String,
+    private val scopeValue: Scope,
+    private val skyblockItemIdValue: String,
+    private val vanillaItemIdValue: String,
 ) {
     enum class Type { NUMBER, TEXT, BOOLEAN, ITEM_COUNT }
+
     enum class Scope { NONE, LOCAL, GLOBAL }
-
-    private val typeValue = MacroValueSupport.normalizeType(type)
-    private val variableReferenceValue = variableReference
-    private val valueValue = MacroValueSupport.normalizeValue(value)
-    private val scopeValue = MacroValueSupport.normalizeScope(variableReference, scope)
-    private val skyblockItemIdValue = MacroValueSupport.cleanItemId(skyblockItemId)
-    private val vanillaItemIdValue = MacroValueSupport.cleanItemId(vanillaItemId)
-
-    /** Keeps the pre-global-variable constructor source and config format compatible. */
-    constructor(type: Type?, variableReference: Boolean, value: String?) : this(
-        type,
-        variableReference,
-        value,
-        if (variableReference) Scope.LOCAL else Scope.NONE,
-        "",
-        "",
-    )
-
-    /** Keeps existing four-argument callers source compatible. */
-    constructor(type: Type?, variableReference: Boolean, value: String?, scope: Scope?) : this(
-        type,
-        variableReference,
-        value,
-        scope,
-        "",
-        "",
-    )
 
     fun type(): Type = typeValue
     fun variableReference(): Boolean = variableReferenceValue
@@ -45,54 +22,105 @@ class MacroValue(
     fun scope(): Scope = scopeValue
     fun skyblockItemId(): String = skyblockItemIdValue
     fun vanillaItemId(): String = vanillaItemIdValue
-
-    fun resolve(variables: Map<String, Any?>?): Any = MacroValueSupport.resolve(this, variables, null)
+    fun resolve(variables: Map<String, Any?>?): Any = resolve(this, variables, null)
 
     fun resolve(variables: Map<String, Any?>?, globals: MacroVariableStore?): Any =
-        MacroValueSupport.resolve(this, variables, globals)
-
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other !is MacroValue) return false
-        return typeValue == other.typeValue
-            && variableReferenceValue == other.variableReferenceValue
-            && valueValue == other.valueValue
-            && scopeValue == other.scopeValue
-            && skyblockItemIdValue == other.skyblockItemIdValue
-            && vanillaItemIdValue == other.vanillaItemIdValue
-    }
-
-    override fun hashCode(): Int {
-        var result = typeValue.hashCode()
-        result = 31 * result + (if (variableReferenceValue) 1231 else 1237)
-        result = 31 * result + valueValue.hashCode()
-        result = 31 * result + scopeValue.hashCode()
-        result = 31 * result + skyblockItemIdValue.hashCode()
-        result = 31 * result + vanillaItemIdValue.hashCode()
-        return result
-    }
-
-    override fun toString(): String =
-        "MacroValue[type=$typeValue, variableReference=$variableReferenceValue, value=$valueValue, " +
-            "scope=$scopeValue, skyblockItemId=$skyblockItemIdValue, vanillaItemId=$vanillaItemIdValue]"
+        resolve(this, variables, globals)
 
     companion object {
         @JvmStatic
-        fun literal(type: Type?, value: String?): MacroValue = MacroValueSupport.literal(type, value)
+        fun of(
+            type: Type?,
+            variableReference: Boolean,
+            value: String?,
+            scope: Scope?,
+            skyblockItemId: String?,
+            vanillaItemId: String?,
+        ): MacroValue = MacroValue(
+            normalizeType(type),
+            variableReference,
+            normalizeValue(value),
+            normalizeScope(variableReference, scope),
+            cleanItemId(skyblockItemId),
+            cleanItemId(vanillaItemId),
+        )
 
         @JvmStatic
-        fun variable(type: Type?, name: String?): MacroValue = MacroValueSupport.variable(type, name)
+        fun of(type: Type?, variableReference: Boolean, value: String?): MacroValue =
+            of(type, variableReference, value, if (variableReference) Scope.LOCAL else Scope.NONE, "", "")
+
+        @JvmStatic
+        fun of(type: Type?, variableReference: Boolean, value: String?, scope: Scope?): MacroValue =
+            of(type, variableReference, value, scope, "", "")
+
+        @JvmStatic
+        fun normalizeType(type: MacroValue.Type?): MacroValue.Type = type ?: MacroValue.Type.TEXT
+
+        @JvmStatic
+        fun normalizeValue(value: String?): String = value?.substring(0, minOf(256, value.length)) ?: ""
+
+        @JvmStatic
+        fun normalizeScope(variableReference: Boolean, scope: MacroValue.Scope?): MacroValue.Scope = when {
+            !variableReference -> MacroValue.Scope.NONE
+            scope == null || scope == MacroValue.Scope.NONE -> MacroValue.Scope.LOCAL
+            else -> scope
+        }
+
+        @JvmStatic
+        fun cleanItemId(value: String?): String {
+            val clean = JavaStringSemantics.stripOrNull(value) ?: return ""
+            return clean.substring(0, minOf(128, clean.length))
+        }
+
+        @JvmStatic
+        fun literal(type: MacroValue.Type?, value: String?): MacroValue = MacroValue.of(type, false, value)
+
+        @JvmStatic
+        fun variable(type: MacroValue.Type?, name: String?): MacroValue = MacroValue.of(type, true, name)
 
         /** References a global variable by stable id, so renaming it cannot break saved blocks. */
         @JvmStatic
-        fun globalVariable(type: Type?, id: String?): MacroValue = MacroValueSupport.globalVariable(type, id)
+        fun globalVariable(type: MacroValue.Type?, id: String?): MacroValue =
+            MacroValue.of(type, true, id, MacroValue.Scope.GLOBAL)
 
         /** A live count of the matching item in the carried player inventory. */
         @JvmStatic
         fun itemCount(skyblockItemId: String?, vanillaItemId: String?): MacroValue =
-            MacroValueSupport.itemCount(skyblockItemId, vanillaItemId)
+            MacroValue.of(MacroValue.Type.ITEM_COUNT, false, "", MacroValue.Scope.NONE, skyblockItemId, vanillaItemId)
 
         @JvmStatic
-        fun defaultValue(type: Type?): Any = MacroValueSupport.defaultValue(type)
+        fun defaultValue(type: MacroValue.Type?): Any = when (normalizeType(type)) {
+            MacroValue.Type.NUMBER -> 0.0
+            MacroValue.Type.BOOLEAN -> false
+            MacroValue.Type.TEXT -> ""
+            MacroValue.Type.ITEM_COUNT -> 0.0
+        }
+
+        @JvmStatic
+        fun resolve(value: MacroValue, variables: Map<String, Any?>?, globals: MacroVariableStore?): Any {
+            var raw = value.value()
+            if (value.variableReference()) {
+                val found = if (value.scope() == MacroValue.Scope.GLOBAL) globals?.value(raw)
+                else variables?.get(raw)
+                if (found == null) return defaultValue(value.type())
+                raw = found.toString()
+        }
+        return when (value.type()) {
+            MacroValue.Type.NUMBER -> parseNumber(raw)
+            MacroValue.Type.BOOLEAN -> raw.toBoolean()
+            MacroValue.Type.TEXT -> raw
+            // The runtime resolves literal ITEM_COUNT values against the current carried inventory.
+            MacroValue.Type.ITEM_COUNT -> if (value.variableReference()) parseNumber(raw) else 0.0
+        }
+        }
+
+        private fun parseNumber(value: String?): Double {
+            return try {
+                val parsed = java.lang.Double.parseDouble(JavaStringSemantics.trimOrNull(value) ?: "")
+                if (parsed.isFinite()) parsed else 0.0
+            } catch (_: NumberFormatException) {
+                0.0
+        }
+        }
     }
 }

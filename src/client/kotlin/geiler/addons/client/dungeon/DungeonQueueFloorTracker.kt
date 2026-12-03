@@ -1,7 +1,7 @@
 package geiler.addons.client.dungeon
 
 import geiler.addons.client.tree.ChatText
-import geiler.addons.client.chat.ChatStringSemantics
+import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.entity.player.Inventory
@@ -24,9 +24,9 @@ object DungeonQueueFloorTracker {
     )
 
     private var candidate: DungeonFloor? = null
-    private var candidateCapturedAt = 0L
+    private var candidateCapturedAt = UNSET
     private var joinedListingCandidate: DungeonFloor? = null
-    private var joinedListingCapturedAt = 0L
+    private var joinedListingCapturedAt = UNSET
     private var current: DungeonFloor? = null
     private var trackedLevel: Any? = null
 
@@ -171,7 +171,10 @@ object DungeonQueueFloorTracker {
     /** Package-level regression seam for the 15-second monotonic candidate boundary. */
     @JvmStatic
     fun isFreshCandidate(capturedAt: Long, now: Long, maximumAge: Long): Boolean =
-        capturedAt > 0L && now >= capturedAt && now - capturedAt <= maximumAge
+        capturedAt != UNSET && now - capturedAt in 0L..maximumAge
+
+    /** "Nothing captured": nanoTime has an arbitrary origin and can be 0 or negative, so 0L cannot mean unset. */
+    const val UNSET = Long.MIN_VALUE
 
     private fun result(
         attempted: Boolean,
@@ -212,7 +215,7 @@ object DungeonQueueFloorTracker {
             if (!entry.name.equals(itemName, ignoreCase = true)) continue
             for (line in entry.tooltip) {
                 val matcher = currentlySelected.matcher(line)
-                if (matcher.matches()) return ChatStringSemantics.trim(matcher.group(1))
+                if (matcher.matches()) return JavaStringSemantics.trim(matcher.group(1))
             }
         }
         return null
@@ -270,16 +273,16 @@ object DungeonQueueFloorTracker {
 
     private fun clearCandidate() {
         candidate = null
-        candidateCapturedAt = 0L
+        candidateCapturedAt = UNSET
     }
 
     private fun clearJoinedListingCandidate() {
         joinedListingCandidate = null
-        joinedListingCapturedAt = 0L
+        joinedListingCapturedAt = UNSET
     }
 
 
-    private fun clean(value: String?) = ChatStringSemantics.trim(ChatText.plain(value ?: ""))
+    private fun clean(value: String?) = JavaStringSemantics.trim(ChatText.plain(value ?: ""))
 
     private data class MenuEntry(
         val slot: Int,

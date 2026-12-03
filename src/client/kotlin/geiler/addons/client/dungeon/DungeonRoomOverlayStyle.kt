@@ -63,15 +63,17 @@ class DungeonRoomOverlayStyle private constructor() {
     enum class IconStyle { ILLEGAL_MAP, NEU, VANILLA_NEW, VANILLA_OLD }
     enum class TextShadow { NONE, DROP, OUTLINE }
 
-    class Anchor(x: Double, z: Double) {
-        private val xValue = if (x.isFinite()) x else 0.0
-        private val zValue = if (z.isFinite()) z else 0.0
+    /** Text anchor; [of] replaces non-finite coordinates with zero. */
+    @ConsistentCopyVisibility
+    data class Anchor private constructor(private val xValue: Double, private val zValue: Double) {
         fun x(): Double = xValue
         fun z(): Double = zValue
-        override fun equals(other: Any?): Boolean = other is Anchor &&
-            recordEquals(arrayOf<Any?>(xValue, zValue), arrayOf<Any?>(other.xValue, other.zValue))
-        override fun hashCode(): Int = recordHash(xValue, zValue)
-        override fun toString(): String = recordToString("Anchor", "x" to xValue, "z" to zValue)
+
+        companion object {
+            @JvmStatic
+            fun of(x: Double, z: Double): Anchor =
+                Anchor(if (x.isFinite()) x else 0.0, if (z.isFinite()) z else 0.0)
+        }
     }
 
     @JvmRecord
@@ -97,9 +99,6 @@ class DungeonRoomOverlayStyle private constructor() {
     }
 }
 
-private fun recordEquals(first: Array<out Any?>, second: Array<out Any?>): Boolean = first.contentEquals(second)
-private fun recordHash(vararg values: Any?): Int =
-    values.fold(0) { hash, value -> 31 * hash + (value?.hashCode() ?: 0) }
 private fun recordToString(type: String, vararg components: Pair<String, Any?>): String =
     components.joinToString(prefix = "$type[", postfix = "]") { (name, value) -> "$name=$value" }
 
@@ -224,7 +223,7 @@ private object StyleCore {
         footprint: List<DungeonRoomOverlayGeometry.Cell>?,
         alignment: String?,
     ): DungeonRoomOverlayStyle.Anchor {
-        if (footprint.isNullOrEmpty()) return DungeonRoomOverlayStyle.Anchor(0.0, 0.0)
+        if (footprint.isNullOrEmpty()) return DungeonRoomOverlayStyle.Anchor.of(0.0, 0.0)
         val cells = java.util.List.copyOf(footprint)
         val mode = alignment ?: "Center"
         val primary: Comparator<DungeonRoomOverlayGeometry.Cell>? = when (mode) {
@@ -237,7 +236,7 @@ private object StyleCore {
         if (primary != null) {
             val order = primary.thenComparingInt { it.z() }.thenComparingInt { it.x() }
             val selected = cells.minWithOrNull(order) ?: cells.first()
-            return DungeonRoomOverlayStyle.Anchor(selected.x().toDouble(), selected.z().toDouble())
+            return DungeonRoomOverlayStyle.Anchor.of(selected.x().toDouble(), selected.z().toDouble())
         }
         if (cells.size == 3 && isLShape(cells)) {
             val sorted = cells.sortedWith(compareBy<DungeonRoomOverlayGeometry.Cell> { it.z() * 11 + it.x() })
@@ -251,9 +250,9 @@ private object StyleCore {
                 else -> 1
             }
             val selected = sorted[index]
-            return DungeonRoomOverlayStyle.Anchor(selected.x().toDouble(), selected.z().toDouble())
+            return DungeonRoomOverlayStyle.Anchor.of(selected.x().toDouble(), selected.z().toDouble())
         }
-        return DungeonRoomOverlayStyle.Anchor(
+        return DungeonRoomOverlayStyle.Anchor.of(
             cells.map { it.x() }.average(),
             cells.map { it.z() }.average(),
         )
@@ -272,8 +271,8 @@ private object StyleCore {
             z += cells[index].z()
             count++
         }
-        return if (count == 0) DungeonRoomOverlayStyle.Anchor(0.0, 0.0)
-        else DungeonRoomOverlayStyle.Anchor(x / count, z / count)
+        return if (count == 0) DungeonRoomOverlayStyle.Anchor.of(0.0, 0.0)
+        else DungeonRoomOverlayStyle.Anchor.of(x / count, z / count)
     }
 
     private fun isLShape(cells: List<DungeonRoomOverlayGeometry.Cell>): Boolean {

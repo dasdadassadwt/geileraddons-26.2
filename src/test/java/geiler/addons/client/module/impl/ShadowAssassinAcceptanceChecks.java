@@ -3,9 +3,6 @@ package geiler.addons.client.module.impl;
 import geiler.addons.client.dungeon.DungeonRoomTracker;
 import net.minecraft.core.BlockPos;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -23,7 +20,6 @@ public final class ShadowAssassinAcceptanceChecks {
 		checkUnstarredNameplateIdentityAndStarFilter();
 		checkBothPacketOrdersAndRejections();
 		checkCurrentRoomFiltering();
-		checkMinibossDeduplication();
 	}
 
 	private static void checkUnstarredNameplateIdentityAndStarFilter() {
@@ -56,10 +52,6 @@ public final class ShadowAssassinAcceptanceChecks {
 	}
 
 	private static void checkClassificationAndAssociation() {
-		check(DungeonMobEspSupport.isEligibleMinibossName("Shadow Assassin", true)
-			&& DungeonMobEspSupport.isEligibleMinibossName("[Lv 100] ✯ Shadow Assassin", true)
-			&& DungeonMobEspSupport.isEligibleMinibossName("✯ Shadow Assassin", true),
-			"Shadow Assassin eligibility is independent of star evidence");
 		check(DungeonMobEspSupport.isShadowAssassin("✯ Shadow Assassin 100,000❤"),
 			"formatting, star glyph, and health suffix normalize to the SA label identity");
 		check(!DungeonMobEspSupport.isShadowAssassin("Lost Adventurer"),
@@ -72,7 +64,7 @@ public final class ShadowAssassinAcceptanceChecks {
 		UUID localId = UUID.fromString("00000000-0000-2000-8000-000000000003");
 		UUID partyId = UUID.randomUUID();
 		UUID fakeNpcId = UUID.fromString("00000000-0000-2000-8000-000000000001");
-		var identities = new MinibossProfileMatchPolicy.IdentitySnapshot(localId, "LocalPlayer",
+		var identities = MinibossProfileMatchPolicy.IdentitySnapshot.of(localId, "LocalPlayer",
 			Set.of(partyId, fakeNpcId), Set.of("PartyPlayer"));
 		check(MinibossProfileMatchPolicy.allowsShadowAssassinEquipmentFallback(
 			UUID.fromString("00000000-0000-2000-8000-000000000002"), "Shadow Assassin", identities)
@@ -82,8 +74,8 @@ public final class ShadowAssassinAcceptanceChecks {
 			&& !MinibossProfileMatchPolicy.allowsShadowAssassinEquipmentFallback(partyId, "PartyPlayer", identities)
 			&& !MinibossProfileMatchPolicy.allowsShadowAssassinEquipmentFallback(fakeNpcId, "PartyPlayer", identities),
 			"equipment matching ignores UUID version and excludes local or verified party identities");
-		check(DungeonMobEspSupport.isNamedShadowAssassinArmorStandAssociation(
-			"✯ Shadow Assassin 100,000❤", 42, 41, true, false, 9.0),
+		check("associated".equals(DungeonMobEspSupport.shadowAssassinAssociationReason(
+			"✯ Shadow Assassin 100,000❤", 42, 41, true, false, 9.0)),
 			"the SA label associates to its adjacent living non-armor-stand body without a distance cap");
 		check("body-not-found".equals(DungeonMobEspSupport.shadowAssassinAssociationReason(
 			"Shadow Assassin", 42, -1, false, false, Double.NaN)),
@@ -153,7 +145,7 @@ public final class ShadowAssassinAcceptanceChecks {
 	private static void checkCurrentRoomFiltering() {
 		BlockPos inside = new BlockPos(-199, 70, -199);
 		BlockPos outside = new BlockPos(-168, 70, -199);
-		var footprint = new DungeonRoomTracker.MapRoomFootprint(null,
+		var footprint = DungeonRoomTracker.MapRoomFootprint.of(null,
 			List.of(new DungeonRoomTracker.CellKey(0, 0)));
 		check(!DungeonMobEspSupport.isAllowedByRoomFilter(true, null, inside)
 			&& "confirmed-room-footprint-unavailable".equals(
@@ -168,20 +160,6 @@ public final class ShadowAssassinAcceptanceChecks {
 		check(DungeonMobEspSupport.isAllowedByRoomFilter(false, null, null)
 			&& "room-filter-disabled".equals(DungeonMobEspSupport.roomFilterRejection(false, null, null)),
 			"disabling current-room-only leaves packet resolution independent of map occupancy");
-	}
-
-	private static void checkMinibossDeduplication() {
-		List<Object> minibosses = new ArrayList<>();
-		List<Object> shadowAssassins = new ArrayList<>();
-		Set<Object> seen = Collections.newSetFromMap(new IdentityHashMap<>());
-		Object candidate = new Object();
-		check(DungeonMobEspSupport.addShadowAssassinCandidateOnce(minibosses, shadowAssassins, seen, candidate),
-			"the first packet-resolved SA is added to both the Miniboss and SA lists");
-		check(!DungeonMobEspSupport.addShadowAssassinCandidateOnce(minibosses, shadowAssassins, seen, candidate)
-			&& minibosses.size() == 1 && shadowAssassins.size() == 1,
-			"the same entity discovered by both scanner paths is added to Miniboss only once");
-		check(!DungeonMobEspSupport.isStarredGroupTarget(false, true),
-			"an SA assigned to Miniboss is excluded from the generic Starred target group");
 	}
 
 	private static void check(boolean condition, String message) {

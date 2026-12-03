@@ -22,7 +22,7 @@ class SpiritLeapRosterCardsCacheLogic {
         }
 
         val parsedOrder = if (sort == Sort.CUSTOM) {
-            Pattern.compile(",").split(currentCustomOrder).toList()
+            COMMA.split(currentCustomOrder).toList()
         } else {
             emptyList()
         }
@@ -41,3 +41,5 @@ class SpiritLeapRosterCardsCacheLogic {
         cachedCards = null
     }
 }
+
+private val COMMA: Pattern = Pattern.compile(",")

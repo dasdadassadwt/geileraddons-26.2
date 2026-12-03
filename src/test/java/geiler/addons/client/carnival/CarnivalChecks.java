@@ -118,6 +118,29 @@ public final class CarnivalChecks {
 			"Foxy's perk activates the reminder");
 		require(CarnivalStore.perkInElection("{\"mayor\":{\"perks\":[],\"minister\":{\"perk\":{\"name\":\"Chivalrous Carnival\"}}}}"),
 			"the minister's perk counts too");
+		try {
+			java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("ga-carnival-cache-");
+			try {
+				java.nio.file.Path bad = dir.resolve("corrupt.json");
+				java.nio.file.Files.writeString(bad, "{not-json");
+				var badRead = TokenShopProgress.loadCacheChecked(bad, System.currentTimeMillis(), 86_400_000L);
+				require(badRead.getShops().isEmpty() && badRead.getUnreadable(),
+					"corrupt carnival shop cache is handled without throwing and flagged unreadable");
+				java.nio.file.Path good = dir.resolve("good.json");
+				java.nio.file.Files.writeString(good, "{\"carnivalTokenShops\":{\"Fishing_Festival\":{\"a\":{\"name\":\"Lure\",\"costs\":[10,20]}}}}");
+				long now = System.currentTimeMillis();
+				var freshRead = TokenShopProgress.loadCacheChecked(good, now, 86_400_000L);
+				require(freshRead.getShops().size() == 1 && !freshRead.getStale() && !freshRead.getUnreadable(),
+					"fresh carnival shop cache loads without staleness");
+				var staleRead = TokenShopProgress.loadCacheChecked(good, now + 100_000_000L, 86_400_000L);
+				require(staleRead.getShops().size() == 1 && staleRead.getStale(),
+					"aged carnival shop cache still returns shops while flagging stale for refresh");
+			} finally {
+				java.nio.file.Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(p -> p.toFile().delete());
+			}
+		} catch (java.io.IOException e) {
+			throw new AssertionError(e);
+		}
 		require(!CarnivalStore.perkInElection("{\"mayor\":{\"perks\":[{\"name\":\"Pathfinder\"}]}}") && !CarnivalStore.perkInElection("nope"),
 			"other mayors and broken payloads do not");
 		List<TokenShopProgress.Shop> shops = TokenShopProgress.parse(

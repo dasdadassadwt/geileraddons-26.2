@@ -3,7 +3,6 @@ package geiler.addons.client.module.impl;
 import geiler.addons.client.hud.HudElement;
 import geiler.addons.client.module.BooleanSetting;
 import geiler.addons.client.module.Category;
-import geiler.addons.client.module.Module;
 import geiler.addons.client.module.NumberSetting;
 import geiler.addons.client.module.Setting;
 import geiler.addons.client.module.SettingGroup;
@@ -53,7 +52,10 @@ public final class GeneralUtilityTimerChecks {
 		assertNames(module.booleanSettings(), List.of(
 			"Chat Triggers In Text Screens", "Check for Updates", "Auto Update", "Island Detection API",
 			"Show Availability Notices", "Supply Command Messages", "Show Timer HUD", "Completion Alert", "Chat Alert",
-			"Title Alert", "Sound Alert", "Custom Window Icon"), "boolean setting IDs");
+			"Title Alert", "Sound Alert", "Custom Window Icon", "Friends Autofill"), "boolean setting IDs");
+		check(module.friendsAutofill().value(), "Friends Autofill is on by default in General settings");
+		check(module.actions().stream().anyMatch(action -> action.label().equals("Clear Friends")),
+			"General settings has a Clear Friends button");
 		check(!module.chatTriggersInTextScreens().value() && module.checkForUpdates().value()
 			&& module.islandDetectionApi().value() && module.availabilityNotices().value()
 			&& module.showTimerHud().value() && module.timerCompletionAlert().value()
@@ -73,7 +75,7 @@ public final class GeneralUtilityTimerChecks {
 
 		List<String> groupNames = new ArrayList<>();
 		for (SettingGroup group : module.groups()) groupNames.add(group.name());
-		check(groupNames.equals(List.of("Macros", "Island Detection", "Updates", "Click GUI", "Timer Settings", "Window", "Community")),
+		check(groupNames.equals(List.of("Macros", "Island Detection", "Updates", "Click GUI", "Timer Settings", "Window", "Friends", "Community")),
 			"General keeps its ordered setting groups: " + groupNames);
 		SettingGroup timerSettings = module.groups().get(4);
 		assertNames(timerSettings.settings(), List.of("Show Timer HUD", "Completion Alert", "Chat Alert",

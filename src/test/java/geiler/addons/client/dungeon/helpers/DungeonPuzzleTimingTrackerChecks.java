@@ -1,7 +1,7 @@
 package geiler.addons.client.dungeon.helpers;
 
 import com.google.gson.JsonObject;
-import geiler.addons.client.dungeon.ClientJsonFile;
+import geiler.addons.client.utility.ClientJsonFile;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;

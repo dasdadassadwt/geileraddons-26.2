@@ -4,8 +4,6 @@ import geiler.addons.client.chat.ChatChannelsBackend;
 import geiler.addons.client.chat.ChatNativeSizeRules;
 import geiler.addons.client.module.impl.ChatModule;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.multiplayer.chat.GuiMessageSource;
 import net.minecraft.client.multiplayer.chat.GuiMessageTag;
@@ -31,7 +29,6 @@ public abstract class ChatComponentChannelsMixin {
 		at = @At("HEAD"))
 	private void geileraddons$captureChannelMessage(Component component, MessageSignature signature,
 		GuiMessageSource source, GuiMessageTag tag, CallbackInfo ci) {
-		// Keep the exact preformatted Component so the channel view preserves its text runs and styles.
 		ChatChannelsBackend.onIncoming(component, signature, source);
 	}
 
@@ -40,19 +37,6 @@ public abstract class ChatComponentChannelsMixin {
 	private void geileraddons$finishNativeMessageInsertion(Component component, MessageSignature signature,
 		GuiMessageSource source, GuiMessageTag tag, CallbackInfo ci) {
 		ChatChannelsBackend.finishNativeMessageInsertion((ChatComponent) (Object) this);
-	}
-
-	@Inject(method = "deleteMessage(Lnet/minecraft/network/chat/MessageSignature;)V", at = @At("HEAD"))
-	private void geileraddons$removeDeletedChannelMessage(MessageSignature signature, CallbackInfo ci) {
-		ChatChannelsBackend.onDelete(signature);
-	}
-
-	@Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;IIILnet/minecraft/client/gui/components/ChatComponent$DisplayMode;Z)V",
-		at = @At("HEAD"))
-	private void geileraddons$refreshNativeChannelFilter(GuiGraphicsExtractor graphics,
-		Font font, int x, int y, int width,
-		ChatComponent.DisplayMode displayMode, boolean focused, CallbackInfo ci) {
-		ChatChannelsBackend.refreshVisibleMessageFilter((ChatComponent) (Object) this);
 	}
 
 	@Inject(method = "getWidth()I", at = @At("RETURN"), cancellable = true)

@@ -38,7 +38,7 @@ object CosmeticRigE {
         }
     }
 
-    private fun fract(value: Float): Float = value - floor(value)
+    private fun fract(value: Float): Float = RigMath.fract(value)
 
     private fun hash(i: Int, salt: Float = 0f): Float = fract(sin(i * 12.9898f + salt * 78.233f) * 43758.547f)
 

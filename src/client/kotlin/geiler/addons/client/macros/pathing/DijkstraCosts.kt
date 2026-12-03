@@ -13,6 +13,8 @@ class DijkstraCosts {
     private var heapKey = FloatArray(0)
     private var size = 0
 
+    private var wanted = BooleanArray(0)
+
     fun run(first: IntArray, to: IntArray, cost: FloatArray, source: Int, targets: IntArray, limit: Float): FloatArray {
         val nodes = first.size - 1
         if (dist.size < nodes) {
@@ -27,11 +29,14 @@ class DijkstraCosts {
         }
         size = 0
         var waiting = 0
-        val wanted = BooleanArray(if (targets.isEmpty()) 0 else nodes)
-        for (t in targets) {
-            if (t in 0 until nodes && !wanted[t]) {
-                wanted[t] = true
-                waiting++
+        if (targets.isNotEmpty()) {
+            if (wanted.size < nodes) wanted = BooleanArray(nodes)
+            java.util.Arrays.fill(wanted, 0, nodes, false)
+            for (t in targets) {
+                if (t in 0 until nodes && !wanted[t]) {
+                    wanted[t] = true
+                    waiting++
+                }
             }
         }
         if (source !in 0 until nodes) return dist

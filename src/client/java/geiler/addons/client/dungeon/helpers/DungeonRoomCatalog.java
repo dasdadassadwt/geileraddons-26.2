@@ -21,6 +21,5 @@ public final class DungeonRoomCatalog {
 			reason = reason == null ? "" : reason;
 		}
 		public RoomData find(int core) { return byCore.get(core); }
-		private static CatalogResult unavailable(String reason) { return new CatalogResult(false, 0, Map.of(), reason); }
 	}
 }

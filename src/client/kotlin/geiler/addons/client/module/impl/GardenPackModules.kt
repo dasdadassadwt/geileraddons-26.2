@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.tree.ChatText
 import geiler.addons.client.utility.SkyblockItems
 import com.mojang.blaze3d.platform.InputConstants
 import geiler.addons.client.farming.GardenBazaarRules
@@ -66,7 +67,7 @@ class GardenKeybindsModule private constructor() : Module(
     )
     private val excludeBarn = spec.toggle("excludeBarn")
     private val requireTool = spec.toggle("requireTool")
-    private val diagnostics = ModuleDiagnostics(Category.FARMING, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 300)
     private var active = false
     private var plot: String? = null
     private var ticks = 0
@@ -192,7 +193,7 @@ class GardenCommandKeybindsModule private constructor() : Module(
 ) {
     private val keys = ContainerKeybindRules.GARDEN_PRESETS.map { spec.text(it.id) }
     private var sent = 0L
-    private val diagnostics = ModuleDiagnostics(Category.FARMING, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 300)
 
     init {
         group(*spec.groups.toTypedArray())
@@ -249,7 +250,7 @@ class VisitorShoppingListModule private constructor() : Module(
     showIcons,
 ), HudElement {
     private val needs = LinkedHashMap<String, Map<String, Int>>()
-    private val diagnostics = ModuleDiagnostics(Category.FARMING, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 240)
     private var ticks = 0
     private var rows: List<VisitorRules.Row> = emptyList()
     private var icons: Map<String, ItemStack> = emptyMap()
@@ -300,14 +301,14 @@ class VisitorShoppingListModule private constructor() : Module(
         searchedName = null
         read = 0
         // Prices come from the Bazaar data set, which loads on demand; icons are built from the item name.
-        PriceDisplayModule.INSTANCE.setBazaarDemand(true)
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.VISITOR_SHOPPING, true)
         diagnostics.enable("source=visitor menu lore (every tick while a menu is open) and tab list visitors, rebuilt every 10 ticks; icons=${showIcons.value()}")
     }
 
     override fun onDisable() {
         diagnostics.event("DISABLE menusRead=$read searches=$searches highlights=$highlighted")
         diagnostics.disable()
-        PriceDisplayModule.INSTANCE.setBazaarDemand(false)
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.VISITOR_SHOPPING, false)
         needs.clear()
         rows = emptyList()
         icons = emptyMap()
@@ -376,7 +377,7 @@ class VisitorShoppingListModule private constructor() : Module(
         val info = slots.getOrNull(INFO_SLOT)?.item ?: return false
         val accept = slots.getOrNull(ACCEPT_SLOT)?.item ?: return false
         if (info.isEmpty || accept.isEmpty || !VisitorRules.isVisitorInfo(loreOf(info)) || accept.hoverName.string != "Accept Offer") return false
-        val name = info.hoverName.string.replace(Regex("§."), "").trim()
+        val name = ChatText.stripSection(info.hoverName.string).trim()
         val items = VisitorRules.parseRequired(loreOf(accept))
         if (needs[name] == items) return false
         if (needs.size < MAX_VISITORS || name in needs) needs[name] = items
@@ -394,7 +395,7 @@ class VisitorShoppingListModule private constructor() : Module(
     private fun rebuild() {
         val player = Minecraft.getInstance().player ?: return
         val held = (0 until player.inventory.containerSize).map { player.inventory.getItem(it) }.filter { !it.isEmpty }
-            .map { VisitorRules.Held(geiler.addons.client.utility.SkyblockItems.realName(it).replace(Regex("§."), "").trim(), it.count) }
+            .map { VisitorRules.Held(ChatText.stripSection(geiler.addons.client.utility.SkyblockItems.realName(it)).trim(), it.count) }
         val bazaar = PriceDisplayModule.INSTANCE.prices().bazaar
         rows = VisitorRules.rows(needs, { VisitorRules.have(held, it) }, { name -> bazaar?.get(VisitorRules.bazaarId(name))?.buyPrice })
         icons = rows.mapNotNull { row ->
@@ -426,7 +427,7 @@ class VisitorShoppingListModule private constructor() : Module(
         if (!title.contains("Bazaar", ignoreCase = true) && !title.contains('➜')) return
         for (slot in slots) {
             if (slot.container is Inventory || !slot.hasItem()) continue
-            if (!slot.item.hoverName.string.replace(FORMATTING, "").trim().equals(wanted, ignoreCase = true)) continue
+            if (!ChatText.stripSection(slot.item.hoverName.string).trim().equals(wanted, ignoreCase = true)) continue
             graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, MATCH_FILL)
             graphics.outline(slot.x - 1, slot.y - 1, 18, 18, MATCH_OUTLINE)
             if (highlighted++ == 0L) diagnostics.event("BAZAAR_MATCH item=$wanted title=${title.take(40)}")
@@ -447,7 +448,6 @@ class VisitorShoppingListModule private constructor() : Module(
         private const val OWN_SCREENS = "geiler.addons.client.gui."
         private const val MATCH_FILL = 0x4055FF55
         private const val MATCH_OUTLINE = 0xFF55FF55.toInt()
-        private val FORMATTING = Regex("§.")
         private val CROP_ITEMS = mapOf(
             "MELON" to Items.MELON_SLICE, "MELON_BLOCK" to Items.MELON, "PUMPKIN" to Items.PUMPKIN, "SUGAR_CANE" to Items.SUGAR_CANE, "SUGAR" to Items.SUGAR,
             "CACTUS" to Items.CACTUS, "CACTUS_GREEN" to Items.DYE.green(), "CARROT" to Items.CARROT, "GOLDEN_CARROT" to Items.GOLDEN_CARROT,
@@ -485,7 +485,7 @@ class GreenhouseHelperModule private constructor() : Module(
     private val highlightHarvest = spec.toggle("highlightHarvestable")
     private val highlightWater = spec.toggle("highlightWater")
     private val growthTimer = spec.toggle("growthTimer")
-    private val diagnostics = ModuleDiagnostics(Category.FARMING, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 240)
     private var deadlineNanos = 0L
     private var notified = true
     private var drawn = 0L

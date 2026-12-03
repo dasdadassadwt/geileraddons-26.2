@@ -71,12 +71,14 @@ object SlayerRules {
     fun isSpawnedByLabel(plain: String?, playerName: String?): Boolean =
         !plain.isNullOrEmpty() && !playerName.isNullOrEmpty() && bossFamily(plain) == null && plain.contains(playerName)
 
+    private val ALL_MINIBOSS_NAMES: List<String> = MINIBOSS_NAMES.values.flatten()
+
     /** Whether [plain] names a miniboss of [family], or of any family when [family] is null. */
     @JvmStatic
     fun isMinibossName(plain: String?, family: Family?): Boolean {
         if (plain.isNullOrEmpty()) return false
         val lower = plain.lowercase(Locale.ROOT)
-        val names = if (family != null) MINIBOSS_NAMES[family].orEmpty() else MINIBOSS_NAMES.values.flatten()
+        val names = if (family != null) MINIBOSS_NAMES[family].orEmpty() else ALL_MINIBOSS_NAMES
         return names.any { lower.contains(it) }
     }
 
@@ -113,15 +115,8 @@ object SlayerRules {
     @JvmStatic
     fun isKillerSpringTexture(texture: String?): Boolean = textureHasHash(texture, KILLER_SPRING_HASH)
 
-    private fun textureHasHash(texture: String?, hash: String): Boolean {
-        if (texture.isNullOrEmpty()) return false
-        val decoded = try {
-            String(java.util.Base64.getDecoder().decode(texture), Charsets.UTF_8)
-        } catch (error: IllegalArgumentException) {
-            return false
-        }
-        return decoded.contains(hash)
-    }
+    private fun textureHasHash(texture: String?, hash: String): Boolean =
+        geiler.addons.client.utility.SkullTextures.textureContains(texture, hash)
 
     /**
      * The plain miniboss name inside a label such as `Voidling Devotee 12M❤`, title-cased, or null when [plain]
@@ -131,8 +126,8 @@ object SlayerRules {
     fun minibossName(plain: String?): String? {
         if (plain.isNullOrEmpty()) return null
         val lower = plain.lowercase(Locale.ROOT)
-        val match = MINIBOSS_NAMES.values.flatten().firstOrNull { lower.contains(it) } ?: return null
-        return match.split(' ').joinToString(" ") { word -> word.replaceFirstChar { it.uppercase() } }
+        val match = ALL_MINIBOSS_NAMES.firstOrNull { lower.contains(it) } ?: return null
+        return match.split(' ').joinToString(" ") { word -> word.replaceFirstChar { it.uppercase(Locale.ROOT) } }
     }
 
     /** Sven pup labels (`Sven Pup ...`). The exact live wording is unverified, so the match is by phrase only. */
@@ -193,13 +188,25 @@ class YangGlyphTracker(private val probe: BlockProbe) {
     private val stands = HashMap<Int, DoubleArray>()
     private val pending = ArrayList<Pending>()
     private val landed = ArrayList<Beacon>()
+    /** Stand ids whose beacon already landed; Hypixel can keep the stand a moment after placing the block. */
+    private val consumed = HashSet<Int>()
 
     /** [current] maps beacon-stand entity ids to positions. Returns how many ids were not seen last call. */
     fun update(current: Map<Int, DoubleArray>, tick: Long): Int {
         var fresh = 0
+        consumed.retainAll(current.keys)
         for ((id, pos) in current) {
+            if (id in consumed) continue
             if (!stands.containsKey(id)) fresh++
-            stands[id] = pos
+            // The block can appear while the stand still exists, so probe around live stands too.
+            val found = findBeacon(pos[0], pos[1], pos[2])
+            if (found != null) {
+                if (landed.size < MAX_BEACONS) landed.add(Beacon(found[0], found[1], found[2], tick))
+                stands.remove(id)
+                consumed.add(id)
+            } else {
+                stands[id] = pos
+            }
         }
         val iterator = stands.entries.iterator()
         while (iterator.hasNext()) {
@@ -211,7 +218,7 @@ class YangGlyphTracker(private val probe: BlockProbe) {
         val pendingIterator = pending.iterator()
         while (pendingIterator.hasNext()) {
             val glyph = pendingIterator.next()
-            val found = findBeacon(glyph)
+            val found = findBeacon(glyph.x, glyph.y, glyph.z)
             if (found != null) {
                 if (landed.size < MAX_BEACONS) landed.add(Beacon(found[0], found[1], found[2], tick))
                 pendingIterator.remove()
@@ -223,11 +230,12 @@ class YangGlyphTracker(private val probe: BlockProbe) {
         return fresh
     }
 
-    private fun findBeacon(glyph: Pending): IntArray? {
-        val bx = Math.floor(glyph.x).toInt()
-        val by = Math.floor(glyph.y).toInt()
-        val bz = Math.floor(glyph.z).toInt()
-        for (dx in -1..1) for (dz in -1..1) for (y in by - 2..by + 1) {
+    private fun findBeacon(sx: Double, sy: Double, sz: Double): IntArray? {
+        val bx = Math.floor(sx).toInt()
+        val by = Math.floor(sy).toInt()
+        val bz = Math.floor(sz).toInt()
+        // The beacon rides on the stand's head (about 1.5 blocks above its feet) and drifts; search the 5x5 column.
+        for (dx in -2..2) for (dz in -2..2) for (y in by - 2..by + 3) {
             val x = bx + dx
             val z = bz + dz
             if (landed.any { it.x == x && it.y == y && it.z == z }) continue
@@ -241,7 +249,11 @@ class YangGlyphTracker(private val probe: BlockProbe) {
 
     fun pendingCount(): Int = pending.size
 
+    /** Positions (stand feet) of beacon stands still in the air. */
+    fun flying(): List<DoubleArray> = java.util.List.copyOf(stands.values)
+
     fun reset() {
+        consumed.clear()
         stands.clear()
         pending.clear()
         landed.clear()

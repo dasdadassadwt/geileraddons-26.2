@@ -6,9 +6,9 @@ import com.google.gson.JsonObject
 import geiler.addons.client.location.Island
 import geiler.addons.client.macro.MacroCondition
 import geiler.addons.client.macro.MacroStep
-import geiler.addons.client.macro.MacroJavaStrings
 import geiler.addons.client.macro.MacroTreeRules
 import geiler.addons.client.macro.MacroValue
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.ArrayList
 import java.util.Locale
 
@@ -56,117 +56,120 @@ object MacroStepConfigCodec {
             result.addProperty("editorX", step.editorX())
             result.addProperty("editorY", step.editorY())
         }
-        if (step is MacroStep.Command) result.addProperty("command", step.command())
-        if (step is MacroStep.Chat) result.addProperty("message", step.message())
-        if (step is MacroStep.Title) {
-            result.addProperty("text", step.text())
-            result.addProperty("font", step.font())
-            result.addProperty("scale", step.scale())
-            result.addProperty("textColor", step.textColor())
-            result.addProperty("showBackground", step.showBackground())
-            result.addProperty("backgroundColor", step.backgroundColor())
-            result.addProperty("backgroundOpacity", step.backgroundOpacity())
-            result.addProperty("fadeInMillis", step.fadeInMillis())
-            result.addProperty("holdMillis", step.holdMillis())
-            result.addProperty("fadeOutMillis", step.fadeOutMillis())
-        }
-        if (step is MacroStep.Sound) result.addProperty("soundId", step.soundId())
-        if (step is MacroStep.Wait) {
-            result.addProperty("minMillis", step.minMillis())
-            result.addProperty("maxMillis", step.maxMillis())
-            result.addProperty("mode", step.mode().name)
-            if (step.mode() == MacroStep.Wait.Mode.CONDITION) {
+        when (step) {
+            is MacroStep.Command -> result.addProperty("command", step.command())
+            is MacroStep.Chat -> result.addProperty("message", step.message())
+            is MacroStep.Title -> {
+                result.addProperty("text", step.text())
+                result.addProperty("font", step.font())
+                result.addProperty("scale", step.scale())
+                result.addProperty("textColor", step.textColor())
+                result.addProperty("showBackground", step.showBackground())
+                result.addProperty("backgroundColor", step.backgroundColor())
+                result.addProperty("backgroundOpacity", step.backgroundOpacity())
+                result.addProperty("fadeInMillis", step.fadeInMillis())
+                result.addProperty("holdMillis", step.holdMillis())
+                result.addProperty("fadeOutMillis", step.fadeOutMillis())
+            }
+            is MacroStep.Sound -> result.addProperty("soundId", step.soundId())
+            is MacroStep.Wait -> {
+                result.addProperty("minMillis", step.minMillis())
+                result.addProperty("maxMillis", step.maxMillis())
+                result.addProperty("mode", step.mode().name)
+                if (step.mode() == MacroStep.Wait.Mode.CONDITION) {
+                    result.add("condition", writeCondition(step.condition(), depth + 1))
+                }
+            }
+            is MacroStep.Comment -> result.addProperty("text", step.text())
+            is MacroStep.Scroll -> {
+                result.addProperty("direction", step.direction().name)
+                result.addProperty("amount", step.amount())
+            }
+            is MacroStep.InventoryClick -> {
+                result.addProperty("target", step.target().name)
+                result.addProperty("slotId", step.slotId())
+                result.addProperty("name", step.name())
+                result.addProperty("contains", step.contains())
+                result.addProperty("scope", step.scope())
+                result.addProperty("occurrence", step.occurrence())
+                result.addProperty("button", step.button())
+                result.addProperty("shift", step.shift())
+            }
+            is MacroStep.UpdateVariable -> {
+                result.addProperty("operation", step.operation().name)
+                result.addProperty("name", step.name())
+                result.addProperty("amount", step.amount())
+                if (step.globalVariableId() != null) result.addProperty("globalVariableId", step.globalVariableId())
+                result.add("value", writeValue(step.value()))
+            }
+            is MacroStep.Key -> {
+                result.addProperty("key", step.key())
+                result.addProperty("inputMode", step.inputMode().name)
+                result.addProperty("mouseButton", step.mouseButton().name)
+                result.addProperty("hotbarSlot", step.hotbarSlot())
+                result.addProperty("hold", step.hold())
+                result.addProperty("holdMinMillis", step.holdMinMillis())
+                result.addProperty("holdMaxMillis", step.holdMaxMillis())
+            }
+            is MacroStep.SelectHotbarSlot -> result.addProperty("slot", step.slot())
+            is MacroStep.MouseButton -> {
+                result.addProperty("button", step.button().name)
+                result.addProperty("hold", step.hold())
+                result.addProperty("holdMillis", step.holdMillis())
+            }
+            is MacroStep.BlockPlayerInput -> result.addProperty("durationMillis", step.durationMillis())
+            is MacroStep.SetView -> {
+                result.addProperty("yaw", step.yaw())
+                result.addProperty("pitch", step.pitch())
+                result.addProperty("maxMillis", step.maxMillis())
+            }
+            is MacroStep.FunctionCall -> {
+                result.addProperty("functionId", step.functionId())
+                val arguments = JsonArray()
+                for (argument in step.arguments()) arguments.add(writeValue(argument))
+                result.add("arguments", arguments)
+            }
+            is MacroStep.MacroCall -> {
+                result.addProperty("macroId", step.macroId())
+                // An unconditional call keeps its historical shape and stays unconditional on reload.
+                if (step.condition() != null) result.add("condition", writeCondition(step.condition(), depth + 1))
+            }
+            is MacroStep.WorldSwitch -> result.addProperty("island", step.target().name)
+            is MacroStep.WaitUntil -> result.add("condition", writeCondition(step.condition(), depth + 1))
+            is MacroStep.IfElse -> {
                 result.add("condition", writeCondition(step.condition(), depth + 1))
+                result.addProperty("elseEnabled", step.elseEnabled())
+                result.add("thenSteps", writeSteps(step.thenSteps(), depth + 1))
+                result.add("elseSteps", writeSteps(step.elseSteps(), depth + 1))
             }
-        }
-        if (step is MacroStep.Comment) result.addProperty("text", step.text())
-        if (step is MacroStep.Scroll) {
-            result.addProperty("direction", step.direction().name)
-            result.addProperty("amount", step.amount())
-        }
-        if (step is MacroStep.InventoryClick) {
-            result.addProperty("target", step.target().name)
-            result.addProperty("slotId", step.slotId())
-            result.addProperty("name", step.name())
-            result.addProperty("contains", step.contains())
-            result.addProperty("scope", step.scope())
-            result.addProperty("occurrence", step.occurrence())
-            result.addProperty("button", step.button())
-            result.addProperty("shift", step.shift())
-        }
-        if (step is MacroStep.UpdateVariable) {
-            result.addProperty("operation", step.operation().name)
-            result.addProperty("name", step.name())
-            result.addProperty("amount", step.amount())
-            if (step.globalVariableId() != null) result.addProperty("globalVariableId", step.globalVariableId())
-            result.add("value", writeValue(step.value()))
-        }
-        if (step is MacroStep.Key) {
-            result.addProperty("key", step.key())
-            result.addProperty("inputMode", step.inputMode().name)
-            result.addProperty("mouseButton", step.mouseButton().name)
-            result.addProperty("hotbarSlot", step.hotbarSlot())
-            result.addProperty("hold", step.hold())
-            result.addProperty("holdMinMillis", step.holdMinMillis())
-            result.addProperty("holdMaxMillis", step.holdMaxMillis())
-        }
-        if (step is MacroStep.SelectHotbarSlot) result.addProperty("slot", step.slot())
-        if (step is MacroStep.MouseButton) {
-            result.addProperty("button", step.button().name)
-            result.addProperty("hold", step.hold())
-            result.addProperty("holdMillis", step.holdMillis())
-        }
-        if (step is MacroStep.BlockPlayerInput) result.addProperty("durationMillis", step.durationMillis())
-        if (step is MacroStep.SetView) {
-            result.addProperty("yaw", step.yaw())
-            result.addProperty("pitch", step.pitch())
-            result.addProperty("maxMillis", step.maxMillis())
-        }
-        if (step is MacroStep.FunctionCall) {
-            result.addProperty("functionId", step.functionId())
-            val arguments = JsonArray()
-            for (argument in step.arguments()) arguments.add(writeValue(argument))
-            result.add("arguments", arguments)
-        }
-        if (step is MacroStep.MacroCall) {
-            result.addProperty("macroId", step.macroId())
-            // An unconditional call keeps its historical shape and stays unconditional on reload.
-            if (step.condition() != null) result.add("condition", writeCondition(step.condition(), depth + 1))
-        }
-        if (step is MacroStep.WorldSwitch) result.addProperty("island", step.target().name)
-        if (step is MacroStep.WaitUntil) result.add("condition", writeCondition(step.condition(), depth + 1))
-        if (step is MacroStep.IfElse) {
-            result.add("condition", writeCondition(step.condition(), depth + 1))
-            result.addProperty("elseEnabled", step.elseEnabled())
-            result.add("thenSteps", writeSteps(step.thenSteps(), depth + 1))
-            result.add("elseSteps", writeSteps(step.elseSteps(), depth + 1))
-        }
-        if (step is MacroStep.Repeat) {
-            result.addProperty("mode", step.mode().name)
-            result.addProperty("forever", step.forever())
-            result.addProperty("count", step.count())
-            if (step.mode() == MacroStep.Repeat.Mode.UNTIL) {
+            is MacroStep.Repeat -> {
+                result.addProperty("mode", step.mode().name)
+                result.addProperty("forever", step.forever())
+                result.addProperty("count", step.count())
+                if (step.mode() == MacroStep.Repeat.Mode.UNTIL) {
+                    result.add("condition", writeCondition(step.condition(), depth + 1))
+                }
+                result.add("steps", writeSteps(step.steps(), depth + 1))
+            }
+            is MacroStep.RepeatUntil -> {
                 result.add("condition", writeCondition(step.condition(), depth + 1))
+                result.add("untilSteps", writeSteps(step.steps(), depth + 1))
             }
-            result.add("steps", writeSteps(step.steps(), depth + 1))
-        }
-        if (step is MacroStep.RepeatUntil) {
-            result.add("condition", writeCondition(step.condition(), depth + 1))
-            result.add("untilSteps", writeSteps(step.steps(), depth + 1))
-        }
-        if (step is MacroStep.Switch) {
-            result.addProperty("name", step.name())
-            if (step.globalVariableId() != null) result.addProperty("globalVariableId", step.globalVariableId())
-            val cases = JsonArray()
-            for (branch in step.cases()) {
-                if (cases.size() >= 16) break
-                val item = JsonObject()
-                item.addProperty("value", branch.value())
-                item.add("steps", writeSteps(branch.steps(), depth + 1))
-                cases.add(item)
+            is MacroStep.Switch -> {
+                result.addProperty("name", step.name())
+                if (step.globalVariableId() != null) result.addProperty("globalVariableId", step.globalVariableId())
+                val cases = JsonArray()
+                for (branch in step.cases()) {
+                    if (cases.size() >= 16) break
+                    val item = JsonObject()
+                    item.addProperty("value", branch.value())
+                    item.add("steps", writeSteps(branch.steps(), depth + 1))
+                    cases.add(item)
+                }
+                result.add("cases", cases)
+                result.add("defaultSteps", writeSteps(step.defaultSteps(), depth + 1))
             }
-            result.add("cases", cases)
-            result.add("defaultSteps", writeSteps(step.defaultSteps(), depth + 1))
+            else -> Unit
         }
         return result
     }
@@ -358,7 +361,7 @@ object MacroStepConfigCodec {
     private fun readRepeat(objectValue: JsonObject, depth: Int): MacroStep.Repeat {
         val result = MacroStep.Repeat(bool(objectValue, "forever", false), integer(objectValue, "count", 1))
         val savedMode = string(objectValue, "mode", "")
-        if (!MacroJavaStrings.isBlank(savedMode)) {
+        if (!JavaStringSemantics.isBlank(savedMode)) {
             result.setMode(enumValue(MacroStep.Repeat.Mode::class.java, savedMode, MacroStep.Repeat.Mode.COUNT))
         } else if (bool(objectValue, "forever", false)) {
             result.setMode(MacroStep.Repeat.Mode.FOREVER)
@@ -381,7 +384,7 @@ object MacroStepConfigCodec {
     }
 
     private fun readCommandAsMessage(objectValue: JsonObject): MacroStep.Chat {
-        var command = MacroJavaStrings.strip(string(objectValue, "command", "")) ?: ""
+        var command = JavaStringSemantics.stripOrNull(string(objectValue, "command", "")) ?: ""
         if (command.isNotEmpty() && !command.startsWith("/")) command = "/$command"
         return MacroStep.Chat(command)
     }
@@ -431,7 +434,7 @@ object MacroStepConfigCodec {
             value = MacroValue.literal(type, "")
         } else {
             val legacyType = valueType(string(objectValue, "valueType", value.type().name))
-            value = MacroValue(legacyType, value.variableReference(), value.value(), value.scope(),
+            value = MacroValue.of(legacyType, value.variableReference(), value.value(), value.scope(),
                 value.skyblockItemId(), value.vanillaItemId())
         }
         return MacroStep.UpdateVariable().apply {
@@ -579,7 +582,7 @@ object MacroStepConfigCodec {
         if (element == null || !element.isJsonObject) return MacroValue.literal(MacroValue.Type.TEXT, "")
         val objectValue = element.asJsonObject
         val variable = bool(objectValue, "variable", false)
-        return MacroValue(valueType(string(objectValue, "type", "TEXT")), variable,
+        return MacroValue.of(valueType(string(objectValue, "type", "TEXT")), variable,
             string(objectValue, "value", ""), valueScope(string(objectValue, "scope", if (variable) "LOCAL" else "NONE")),
             string(objectValue, "skyblockItemId", ""), string(objectValue, "vanillaItemId", ""))
     }
@@ -651,11 +654,11 @@ object MacroStepConfigCodec {
     private fun selectableIsland(value: String?): Island {
         if (value == null) return Island.HUB
         try {
-            val island = Island.valueOf(MacroJavaStrings.trim(value)!!.uppercase(Locale.ROOT))
+            val island = Island.valueOf(JavaStringSemantics.trimOrNull(value)!!.uppercase(Locale.ROOT))
             return if (island.selectable()) island else Island.HUB
         } catch (_: IllegalArgumentException) {
             for (island in Island.values()) {
-                if (island.selectable() && island.label().equals(MacroJavaStrings.trim(value), ignoreCase = true)) return island
+                if (island.selectable() && island.label().equals(JavaStringSemantics.trimOrNull(value), ignoreCase = true)) return island
             }
             return Island.HUB
         }
@@ -704,7 +707,7 @@ object MacroStepConfigCodec {
     private fun <E : Enum<E>> enumValue(type: Class<E>, value: String?, fallback: E): E {
         if (value == null) return fallback
         return try {
-            java.lang.Enum.valueOf(type, MacroJavaStrings.trim(value)!!.uppercase(Locale.ROOT))
+            java.lang.Enum.valueOf(type, JavaStringSemantics.trimOrNull(value)!!.uppercase(Locale.ROOT))
         } catch (_: IllegalArgumentException) {
             fallback
         }

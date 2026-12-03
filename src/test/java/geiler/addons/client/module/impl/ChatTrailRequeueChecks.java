@@ -1,6 +1,6 @@
 package geiler.addons.client.module.impl;
 
-import geiler.addons.client.dungeon.ClientJsonFile;
+import geiler.addons.client.utility.ClientJsonFile;
 import geiler.addons.client.module.BooleanSetting;
 import geiler.addons.client.module.Category;
 import geiler.addons.client.module.NumberSetting;
@@ -65,6 +65,10 @@ public final class ChatTrailRequeueChecks {
 	}
 
 	private static void checkRequeueLogic() {
+		check("ok".equals(InstanceRequeueLogic.leaderVerdict(false, null, "Me")), "solo play requeues");
+		check("ok".equals(InstanceRequeueLogic.leaderVerdict(true, "me", "Me")), "the party leader requeues (name case ignored)");
+		check("not_leader".equals(InstanceRequeueLogic.leaderVerdict(true, "Bob", "Me")), "a party member does not requeue");
+		check("unknown".equals(InstanceRequeueLogic.leaderVerdict(true, null, "Me")), "an unknown leader still requeues");
 		InstanceRequeueLogic logic = new InstanceRequeueLogic();
 		check(logic.onChat("> EXTRA STATS <", false, true) == InstanceRequeueLogic.Action.SCHEDULE_REQUEUE && logic.canFire(),
 			"the Extra Stats line schedules a requeue");

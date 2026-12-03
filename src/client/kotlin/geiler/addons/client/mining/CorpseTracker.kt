@@ -12,7 +12,7 @@ class CorpseTracker {
     }
 
     private val corpses = ArrayList<Entry>()
-    private val lastTab = HashMap<String, Boolean>()
+    private val lastTab = HashMap<String, Int>()
 
     /** Notes a corpse stand of [type] at the given spot; true when it is a corpse not seen before. */
     fun see(type: String, x: Double, y: Double, z: Double): Boolean {
@@ -21,21 +21,20 @@ class CorpseTracker {
         return true
     }
 
-    /** Applies the tab widget's per-type looted flags; returns the corpses newly marked looted. */
-    fun update(tab: Map<String, Boolean>, px: Double, py: Double, pz: Double): List<Entry> {
+    /** Applies the tab widget's per-type looted counts; returns the corpses newly marked looted. */
+    fun update(tab: Map<String, MiningTabText.CorpseRows>, px: Double, py: Double, pz: Double): List<Entry> {
         val marked = ArrayList<Entry>()
-        for ((type, looted) in tab) {
-            val before = lastTab.put(type, looted)
-            if (!looted) continue
+        for ((type, rows) in tab) {
+            val before = lastTab.put(type, rows.looted)
+            if (rows.looted == 0) continue
             val ofType = corpses.filter { it.type == type && !it.looted }
             if (before == null) {
-                val all = corpses.count { it.type == type }
-                if (all == 1) ofType.forEach { it.looted = true; marked.add(it) }
-            } else if (before == false) {
-                val nearest = ofType.minByOrNull { dist2(it.x, it.y, it.z, px, py, pz) }
-                if (nearest != null) {
-                    nearest.looted = true
-                    marked.add(nearest)
+                // credited only when every corpse of the type seen so far is looted: otherwise which one is unknown
+                if (rows.looted >= corpses.count { it.type == type }) ofType.forEach { it.looted = true; marked.add(it) }
+            } else if (rows.looted > before) {
+                ofType.sortedBy { dist2(it.x, it.y, it.z, px, py, pz) }.take(rows.looted - before).forEach {
+                    it.looted = true
+                    marked.add(it)
                 }
             }
         }

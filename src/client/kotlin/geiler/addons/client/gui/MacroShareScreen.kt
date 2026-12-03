@@ -82,7 +82,9 @@ class MacroShareScreen(private val parent: Screen?) : Screen(Component.literal("
             return true
         }
         if (copyButton(panel).contains(x, y)) {
-            status = MacrosModule.INSTANCE.copyMarkedMacros()
+            if (macros.any { MacrosModule.INSTANCE.isMarkedForShare(it.id()) }) {
+                status = MacrosModule.INSTANCE.copyMarkedMacros()
+            }
             return true
         }
         if (selectAllButton(panel).contains(x, y) && macros.isNotEmpty()) {

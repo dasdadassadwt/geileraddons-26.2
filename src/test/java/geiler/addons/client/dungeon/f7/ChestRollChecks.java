@@ -56,6 +56,9 @@ public final class ChestRollChecks {
 		require(ChestRollRules.covers(true, false, 0L), "a fresh chest of an enabled tier is covered");
 		require(!ChestRollRules.covers(false, false, 0L), "a disabled tier is never covered");
 		require(!ChestRollRules.covers(true, true, 0L), "an already rolled chest shows at once");
+		require(ChestRollRules.coversNow(true, true, false, 0L), "a fresh chest with loot is covered on its first frame");
+		require(!ChestRollRules.coversNow(true, false, false, 0L), "an empty chest screen (loot not sent yet) is not covered");
+		require(!ChestRollRules.coversNow(true, true, true, 0L), "an already rolled chest is not covered on its first frame");
 		require(ChestRollRules.covers(true, false, ChestRollRules.COVER_MAX_MS - 1), "the cover holds until the limit");
 		require(!ChestRollRules.covers(true, false, ChestRollRules.COVER_MAX_MS), "the cover gives up at the limit");
 	}

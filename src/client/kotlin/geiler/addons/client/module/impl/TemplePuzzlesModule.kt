@@ -37,7 +37,7 @@ class TemplePuzzlesModule private constructor(settings: Settings) : Module(
     private val forest = settings.forest
     private val desert = settings.desert
     private val depth = settings.depth
-    private val diagnostics = ModuleDiagnostics(Category.FORAGING, { name() }, 8, 100L, 512)
+    private val diagnostics = moduleDiagnostics(Category.FORAGING, 8, 100L, 512)
 
     private var buttonOrder: List<DyeColor> = emptyList()
     private var ticksSinceSolve = DESERT_SOLVE_TICKS
@@ -84,10 +84,6 @@ class TemplePuzzlesModule private constructor(settings: Settings) : Module(
     fun tick() {
         if (!isEnabled()) return
         val minecraft = Minecraft.getInstance()
-        if (!minecraft.isSameThread) {
-            minecraft.execute { tick() }
-            return
-        }
         diagnostics.advance()
         val level = minecraft.level
         val player = minecraft.player
@@ -195,6 +191,7 @@ class TemplePuzzlesModule private constructor(settings: Settings) : Module(
         if (nearForest(player.position(), island)) {
             val wall = wallFacings(level)
             for (index in wall.indices) {
+                if (wall[index] < 0) continue
                 val floorPos = floorBlock(index)
                 val floorState = level.getBlockState(floorPos)
                 if (!floorState.`is`(Blocks.GLAZED_TERRACOTTA.orange())) continue
@@ -232,7 +229,10 @@ class TemplePuzzlesModule private constructor(settings: Settings) : Module(
         for (x in WALL_TOP_LEFT.x downTo WALL_BOTTOM_RIGHT.x) {
             for (y in WALL_TOP_LEFT.y downTo WALL_BOTTOM_RIGHT.y) {
                 val state = level.getBlockState(BlockPos(x, y, WALL_TOP_LEFT.z))
-                if (!state.`is`(Blocks.GLAZED_TERRACOTTA.orange())) continue
+                if (!state.`is`(Blocks.GLAZED_TERRACOTTA.orange())) {
+                    facings += -1
+                    continue
+                }
                 facings += clockwiseIndex(state.getValue(BlockStateProperties.HORIZONTAL_FACING))
             }
         }

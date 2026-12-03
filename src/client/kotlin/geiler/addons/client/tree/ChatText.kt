@@ -31,6 +31,18 @@ object ChatText {
         return out.toString()
     }
 
+    /** Drops each section sign with the character after it (a trailing one stays) and keeps everything else (no `&` codes, no space changes). */
+    @JvmStatic
+    fun stripSection(value: String): String {
+        if (value.indexOf(SECTION_SIGN.toChar()) < 0) return value
+        val out = StringBuilder(value.length)
+        var index = 0
+        while (index < value.length) {
+            if (value[index].code == SECTION_SIGN && index + 1 < value.length) index += 2 else out.append(value[index++])
+        }
+        return out.toString()
+    }
+
     private val SECTION_OR_AMPERSAND_CODE = java.util.regex.Pattern.compile("(?i)[\u00a7&][0-9a-fk-or]")
 
     /** Removes section-sign and ampersand formatting codes (colours, bold, reset, ...) without touching other text. */

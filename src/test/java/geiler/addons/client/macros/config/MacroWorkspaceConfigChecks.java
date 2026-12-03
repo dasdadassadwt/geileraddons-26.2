@@ -9,7 +9,6 @@ import geiler.addons.client.module.Category;
 import geiler.addons.client.module.ChoiceSetting;
 import geiler.addons.client.module.ColorSetting;
 import geiler.addons.client.module.Module;
-import geiler.addons.client.module.ModuleKeybind;
 import geiler.addons.client.module.NumberSetting;
 import geiler.addons.client.module.TextSetting;
 import geiler.addons.client.module.Workspace;

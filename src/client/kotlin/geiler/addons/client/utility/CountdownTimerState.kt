@@ -72,7 +72,7 @@ class CountdownTimerState {
         startedAtNanos = nowNanos
         if (snapshot.running) {
             val leftMs = snapshot.endEpochMs - nowEpochMs
-            storedRemainingNanos = leftMs.coerceAtLeast(0L) * 1_000_000L
+            storedRemainingNanos = leftMs.coerceIn(0L, TimerDurationParser.MAX_SECONDS * 1_000L) * 1_000_000L
             running = leftMs > -STALE_COMPLETION_MS
             completionEmitted = !running
             if (!running) storedRemainingNanos = 0L
@@ -106,7 +106,7 @@ class CountdownTimerState {
     fun status(nowNanos: Long): String {
         if (!configured) return "No timer set"
         val state = if (running) "running" else if (isComplete()) "complete" else "paused"
-        return "Timer ${TimerDurationParser.formatSeconds(remainingSeconds(nowNanos))} ($state)"
+        return "Timer ${DurationText.words(remainingSeconds(nowNanos))} ($state)"
     }
 
     companion object {

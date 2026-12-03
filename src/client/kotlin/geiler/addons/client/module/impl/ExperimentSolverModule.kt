@@ -1,12 +1,11 @@
 package geiler.addons.client.module.impl
 
-import geiler.addons.client.chat.ChatStringSemantics
 import geiler.addons.client.enchanting.ChronomatronEvent
 import geiler.addons.client.enchanting.ExperimentBoardGeometry
 import geiler.addons.client.enchanting.ExperimentCell
 import geiler.addons.client.enchanting.ExperimentPhase
 import geiler.addons.client.enchanting.ExperimentSnapshot
-import geiler.addons.client.enchanting.ExperimentSnapshotLogic
+import geiler.addons.client.enchanting.ExperimentValueSemantics
 import geiler.addons.client.enchanting.ExperimentSolverEngine
 import geiler.addons.client.enchanting.ExperimentTier
 import geiler.addons.client.enchanting.SuperpairsClicks
@@ -14,7 +13,9 @@ import geiler.addons.client.enchanting.ExperimentType
 import geiler.addons.client.enchanting.SequenceStep
 import geiler.addons.client.enchanting.SolverView
 import geiler.addons.client.enchanting.SuperpairsBoard
-import geiler.addons.client.enchanting.SuperpairsPairColors
+import geiler.addons.client.enchanting.SuperpairsCardLook
+import geiler.addons.client.enchanting.SuperpairsClickQueue
+import geiler.addons.client.access.AbstractContainerScreenAccess
 import geiler.addons.client.enchanting.UltrasequencerSequenceExecutor
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.gui.GuiTheme
@@ -27,6 +28,7 @@ import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
 import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -73,6 +75,9 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
     private val superpairs = settings.superpairs
     private val hideTextAboveBoard = settings.hideTextAboveBoard
     private val showSuperpairsClicksRemaining = settings.showSuperpairsClicksRemaining
+    private val queueSuperpairsClicks = settings.queueSuperpairsClicks
+    private val queueClickRetryDelay = settings.queueClickRetryDelay
+    private val superpairsQueue = SuperpairsClickQueue()
     private val chronomatronFutureClicks = settings.chronomatronFutureClicks
     private val ultrasequencerFutureClicks = settings.ultrasequencerFutureClicks
     private val preventMisclicks = settings.preventMisclicks
@@ -109,7 +114,10 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
             SettingGroup("Experiments", settings.chronomatron, settings.ultrasequencer, settings.superpairs),
             SettingGroup("Display", settings.hideTextAboveBoard, settings.showSuperpairsClicksRemaining),
             SettingGroup("Preview", settings.chronomatronFutureClicks, settings.ultrasequencerFutureClicks),
-            SettingGroup("Protection", settings.preventMisclicks, settings.serumsConsumed),
+            SettingGroup(
+                "Protection", settings.preventMisclicks, settings.serumsConsumed,
+                settings.queueSuperpairsClicks, settings.queueClickRetryDelay,
+            ),
             SettingGroup("Appearance", settings.size, settings.roundness, settings.slotGap),
             SettingGroup(
                 "Sounds", settings.completeSounds, settings.maxClickAlert, settings.completeSound,
@@ -139,7 +147,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
     private fun session(): Session? = ExperimentController.INSTANCE.session()
 
     fun configuration(): ExperimentSolverEngine.Configuration =
-        ExperimentSolverEngine.Configuration(serumsConsumed.intValue())
+        ExperimentSolverEngine.Configuration.of(serumsConsumed.intValue())
 
     fun chronomatron(): BooleanSetting = chronomatron
 
@@ -156,6 +164,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         if (setting === nextColor) return maximumFutureClicks >= 1
         if (setting === nextNextColor) return maximumFutureClicks >= 2
         if (setting === nextNextNextColor) return maximumFutureClicks >= 3
+        if (setting === queueClickRetryDelay) return queueSuperpairsClicks.value()
         return true
     }
 
@@ -164,6 +173,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
     /** Called once per client tick, before the screen is drawn. */
     fun tick() {
         ExperimentController.INSTANCE.tick()
+        processSuperpairsQueue()
         alertAtMaxClickMilestone()
         if (isEnabled()) {
             if (diagnosticTick < Long.MAX_VALUE) diagnosticTick++
@@ -183,9 +193,49 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         }
     }
 
+    /** Resends a queued Superpairs click that has not opened its card after the retry delay. */
+    private fun processSuperpairsQueue() {
+        if (!superpairsQueue.pending()) return
+        val screen = Minecraft.getInstance().gui.screen() as? AbstractContainerScreen<*>
+        val activeSession = session()
+        if (!isEnabled() || !queueSuperpairsClicks.value() || screen == null || !ownsScreen(screen) ||
+            activeSession == null || activeSession.type != ExperimentType.SUPERPAIRS ||
+            displayPhase() != Phase.SOLVE
+        ) {
+            superpairsQueue.clear()
+            return
+        }
+        val slotId = superpairsQueue.slot
+        val slot = screen.getMenu().slots.firstOrNull { it.index == slotId && it.container !is Inventory }
+        val revealed = slot != null && !Session.isHiddenCard(slot.getItem())
+        val outcome = superpairsQueue.poll(
+            revealed, activeSession.serverClicksRemaining, System.nanoTime(),
+            queueClickRetryDelay.intValue() * 1_000_000L,
+        )
+        when (outcome) {
+            SuperpairsClickQueue.Outcome.RETRY -> {
+                val access = screen as AbstractContainerScreenAccess
+                val sent = ExperimentController.INSTANCE.retrySuperpairsClick(
+                    screen, slotId, superpairsQueue.button,
+                ) { s, id, button, input -> access.`geileraddons$invokeSlotClicked`(s, id, button, input) }
+                reportDiagnosticClick(
+                    if (sent) DiagnosticClickOutcome.QUEUE_RETRIED else DiagnosticClickOutcome.DISPATCH_REJECTED,
+                    slotId, superpairsQueue.button,
+                )
+                if (!sent) superpairsQueue.clear()
+            }
+            SuperpairsClickQueue.Outcome.CONFIRMED ->
+                reportDiagnosticClick(DiagnosticClickOutcome.QUEUE_CONFIRMED, slotId, 0)
+            SuperpairsClickQueue.Outcome.GAVE_UP ->
+                reportDiagnosticClick(DiagnosticClickOutcome.QUEUE_GAVE_UP, slotId, 0)
+            else -> Unit
+        }
+    }
+
     /** Resets remembered stacks when the container is closed or replaced. */
     fun onScreenClosed() {
         ExperimentController.INSTANCE.onScreenClosed()
+        superpairsQueue.clear()
         superpairsFeedbackSlot = -1
         maxAlertedSessionGeneration = Long.MIN_VALUE
     }
@@ -239,7 +289,10 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         graphics.enableScissor(panelLeft, panelTop, panelRight, panelBottom)
 
         val font = Minecraft.getInstance().font
-        if (infoHeight() > 0) renderStatus(graphics, font, layout, screen)
+        val clicksBadge = superpairsClicksText()
+        val badgeWidth = if (clicksBadge != null) font.width(clicksBadge) + 8 else 0
+        if (!hideTextAboveBoard.value()) renderStatus(graphics, font, layout, screen, badgeWidth)
+        if (clicksBadge != null) renderClicksBadge(graphics, font, layout, clicksBadge, badgeWidth)
         if (layout.slotLayouts.isEmpty() && solverView.type() != ExperimentType.SUPERPAIRS) {
             val phase = displayPhase()
             val label = if (phase == Phase.SOLVE) Phase.WAITING.label else phase.label
@@ -255,11 +308,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
             val radius = min(layout.radius, slotLayout.size / 2)
             if (visual.cardState != null) {
                 var fill = slotColor(visual)
-                var border = if (visual.cardState == SuperpairsBoard.CardState.MATCH && visual.pairIndex >= 0) {
-                    SuperpairsPairColors.border(visual.pairIndex)
-                } else {
-                    superpairBorderColor(visual.cardState)
-                }
+                var border = visual.look?.border ?: SuperpairsCardLook.UNKNOWN.border
                 val feedback = superpairsFeedback(visual.boardSlot.slot.index)
                 if (feedback > 0.0f) {
                     // Server reveal can arrive a frame later; this flash acknowledges the click locally.
@@ -279,7 +328,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
 
             if (solverView.type() == ExperimentType.SUPERPAIRS) {
                 renderSuperpairsContent(graphics, font, slotLayout, mouseX, mouseY)
-            } else if (!ChatStringSemantics.isBlank(visual.orderLabel)) {
+            } else if (!JavaStringSemantics.isBlank(visual.orderLabel)) {
                 val orderLabel = fitText(font, visual.orderLabel, max(1, slotLayout.size - 4))
                 graphics.centeredText(
                     font, orderLabel, slotLayout.x + slotLayout.size / 2,
@@ -292,13 +341,42 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         return true
     }
 
-    private fun infoHeight(): Int = if (hideTextAboveBoard.value()) 0 else INFO_HEIGHT
+    private fun infoHeight(): Int = when {
+        !hideTextAboveBoard.value() -> INFO_HEIGHT
+        superpairsClicksText() != null -> BADGE_HEIGHT
+        else -> 0
+    }
+
+    /** The Superpairs click budget gets its own badge so it shows even with the status text hidden. */
+    private fun superpairsClicksText(): String? {
+        val activeSession = session() ?: return null
+        if (!showSuperpairsClicksRemaining.value() || activeSession.type != ExperimentType.SUPERPAIRS) return null
+        val clicks = activeSession.serverClicksRemaining
+        return "Clicks left: " + if (clicks >= 0) clicks.toString() else "?"
+    }
+
+    private fun renderClicksBadge(
+        graphics: GuiGraphicsExtractor,
+        font: Font,
+        layout: Layout,
+        text: String,
+        badgeWidth: Int,
+    ) {
+        val clicks = session()?.serverClicksRemaining ?: -1
+        val low = clicks in 0..LOW_CLICKS
+        val height = font.lineHeight + 3
+        val x = layout.panelX + max(0, layout.panelWidth - badgeWidth - 5)
+        val y = layout.panelY + 3
+        GuiTheme.roundedRect(graphics, x, y, badgeWidth, height, 3, if (low) 0xFFE53935.toInt() else -1)
+        graphics.text(font, text, x + 4, y + 2, if (low) -1 else 0xFF16161B.toInt())
+    }
 
     private fun renderStatus(
         graphics: GuiGraphicsExtractor,
         font: Font,
         layout: Layout,
         screen: AbstractContainerScreen<*>,
+        badgeWidth: Int,
     ) {
         val lines = statusLines(screen)
         if (lines.isEmpty()) return
@@ -306,8 +384,9 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         val available = max(1, layout.panelWidth - 14)
         var y = layout.panelY + 5
         for (i in 0 until min(3, lines.size)) {
-            val line = fitText(font, lines[i], available)
-            if (!ChatStringSemantics.isBlank(line)) {
+            // The first line shares its row with the clicks badge.
+            val line = fitText(font, lines[i], if (i == 0) max(1, available - badgeWidth) else available)
+            if (!JavaStringSemantics.isBlank(line)) {
                 val color = if (i == 0) textColor.argb() else GuiTheme.withOpacity(textColor.argb(), 0.78f)
                 graphics.text(font, line, x, y, color)
             }
@@ -327,10 +406,13 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         val solverView = solverView()
         val typeName = solverView.type()?.displayName() ?: return emptyList()
         var phase = displayPhase().label
-        if (ChatStringSemantics.isBlank(phase)) phase = "SOLVE"
+        if (JavaStringSemantics.isBlank(phase)) phase = "SOLVE"
         var instruction = session.instruction
-        if (ChatStringSemantics.isBlank(instruction)) instruction = phase
-        val budget = if (showSuperpairsClicksRemaining.value() && session.serverClicksRemaining >= 0) {
+        if (JavaStringSemantics.isBlank(instruction)) instruction = phase
+        // Superpairs shows its budget in the clicks badge instead.
+        val budget = if (showSuperpairsClicksRemaining.value() && session.serverClicksRemaining >= 0 &&
+            solverView.type() != ExperimentType.SUPERPAIRS
+        ) {
             " • Budget " + session.serverClicksRemaining
         } else {
             ""
@@ -404,7 +486,8 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         mouseY: Int,
     ) {
         val boardSlot = slotLayout.visual.boardSlot
-        val state = slotLayout.visual.cardState
+        val look = slotLayout.visual.look ?: SuperpairsCardLook.UNKNOWN
+        val labelColor = if (look.darkText) 0xFF16161B.toInt() else -1
         val stack = boardSlot.renderStack
         if (!stack.isEmpty) {
             val itemX = slotLayout.x + max(0, (slotLayout.size - 16) / 2)
@@ -414,25 +497,25 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
             if (slotLayout.contains(mouseX.toDouble(), mouseY.toDouble())) {
                 graphics.setTooltipForNextFrame(font, stack, mouseX, mouseY)
             }
-        } else if (state == SuperpairsBoard.CardState.SELECTED) {
+        } else if (look == SuperpairsCardLook.CURRENT) {
             // Show immediate local acknowledgement while the real item is still in flight.
             graphics.centeredText(
                 font, "?", slotLayout.x + slotLayout.size / 2,
-                slotLayout.y + max(0, (slotLayout.size - font.lineHeight) / 2), superpairTextColor(state),
+                slotLayout.y + max(0, (slotLayout.size - font.lineHeight) / 2), labelColor,
             )
         }
-        if (!ChatStringSemantics.isBlank(boardSlot.name) && slotLayout.size >= 34) {
+        if (!JavaStringSemantics.isBlank(boardSlot.name) && slotLayout.size >= 34) {
             val label = font.plainSubstrByWidth(boardSlot.name, max(1, slotLayout.size - 4))
             graphics.centeredText(
                 font, label, slotLayout.x + slotLayout.size / 2,
-                slotLayout.y + slotLayout.size - font.lineHeight, superpairTextColor(state!!),
+                slotLayout.y + slotLayout.size - font.lineHeight, labelColor,
             )
         }
-        if (state == SuperpairsBoard.CardState.RESOLVED) {
+        if (look == SuperpairsCardLook.COLLECTED) {
             val marker = "✓"
             graphics.text(
                 font, marker, slotLayout.x + slotLayout.size - font.width(marker) - 3,
-                slotLayout.y + 3, superpairTextColor(state),
+                slotLayout.y + 3, labelColor,
             )
         }
     }
@@ -479,6 +562,12 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
 
         val boardSlot = selected.visual.boardSlot
         if (solverView().type() == ExperimentType.SUPERPAIRS) {
+            if (superpairsQueue.pending()) {
+                // The queued click is still being resent; a second click now would desync the pair.
+                reportDiagnosticClick(DiagnosticClickOutcome.QUEUE_BLOCKED, clickedSlotId, event.button())
+                return true
+            }
+            val wasHidden = Session.isHiddenCard(boardSlot.slot.getItem())
             if (!ExperimentController.INSTANCE.dispatchSuperpairsClick(
                     activeScreen, boardSlot.slot.index, event.button(), dispatcher,
                 )
@@ -488,6 +577,11 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
             }
             superpairsFeedbackSlot = boardSlot.slot.index
             superpairsFeedbackStartedNanos = System.nanoTime()
+            if (queueSuperpairsClicks.value() && wasHidden) {
+                superpairsQueue.start(
+                    boardSlot.slot.index, event.button(), session()?.serverClicksRemaining ?: -1, System.nanoTime(),
+                )
+            }
         } else if (!ExperimentController.INSTANCE.dispatchSequenceClick(
                 activeScreen, boardSlot.slot.index, dispatcher,
             )
@@ -534,20 +628,11 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
     }
 
     private fun playSound(sound: TextSetting, pitch: NumberSetting, volume: NumberSetting) {
-        ModuleSounds.play(ExperimentSnapshotLogic.normalizeText(sound.value()), volume.value(), pitch.value())
+        ModuleSounds.play(ExperimentValueSemantics.trimOrNull(sound.value()).orEmpty(), volume.value(), pitch.value())
     }
 
     private fun slotColor(visual: SlotVisual): Int {
-        visual.cardState?.let {
-            return when (it) {
-                SuperpairsBoard.CardState.SELECTED -> currentColor.argb()
-                SuperpairsBoard.CardState.MATCH ->
-                    if (visual.pairIndex >= 0) SuperpairsPairColors.color(visual.pairIndex) else SUPERPAIRS_MATCH_COLOR
-                SuperpairsBoard.CardState.RESOLVED -> SUPERPAIRS_COLLECTED_COLOR
-                SuperpairsBoard.CardState.KNOWN -> SUPERPAIRS_KNOWN_COLOR
-                SuperpairsBoard.CardState.UNKNOWN -> SUPERPAIRS_UNKNOWN_COLOR
-            }
-        }
+        visual.look?.let { return it.fill }
         return when (visual.priority) {
             Priority.CURRENT -> currentColor.argb()
             Priority.NEXT -> nextColor.argb()
@@ -587,6 +672,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         )
         maxAlertedSessionGeneration = Long.MIN_VALUE
         superpairsFeedbackSlot = -1
+        superpairsQueue.clear()
         ExperimentController.INSTANCE.onOwnerDisabled()
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.ENCHANTING, name(), false)
     }
@@ -648,8 +734,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
             append("${activeSession?.tier?.name ?: "none"}/${activeSession?.phase?.name ?: "none"}")
             append(";view=${view.type()?.name ?: "none"}/${view.tier()?.name ?: "none"}/${view.phase()?.name ?: "none"}")
             append(";progress=${view.visualIndex().coerceIn(0, MAX_DIAGNOSTIC_VALUE)}/")
-            append("${view.authoritativeIndex().coerceIn(0, MAX_DIAGNOSTIC_VALUE)}/")
-            append("${view.predictedIndex().coerceIn(0, MAX_DIAGNOSTIC_VALUE)}/$sequenceLength")
+            append("${view.authoritativeIndex().coerceIn(0, MAX_DIAGNOSTIC_VALUE)}/$sequenceLength")
             append(";rounds=${view.completedRounds().coerceIn(-1, MAX_DIAGNOSTIC_VALUE)}")
             append(";next=${diagnosticSequencePreview(view)}")
             append(";board=$boardSlots;clicks=$clicksRemaining")
@@ -657,6 +742,8 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
             append("${board.discoveredCount().coerceIn(0, MAX_DIAGNOSTIC_BOARD_SLOTS)},")
             append("${board.resolvedCount().coerceIn(0, MAX_DIAGNOSTIC_BOARD_SLOTS)},")
             append("$selectedSlot,$awaitingRevealSlot,${board.waitingForReveal()}")
+            append(";queue=${queueSuperpairsClicks.value()}/${queueClickRetryDelay.intValue()}ms/")
+            append("${superpairsQueue.slot.coerceIn(-1, MAX_DIAGNOSTIC_VALUE)}x${superpairsQueue.attempts}")
             append(";settings=${chronomatron.value()},${ultrasequencer.value()},${superpairs.value()},")
             append("guard=${preventMisclicks.value()},future=${chronomatronFutureClicks.intValue().coerceIn(0, 3)}/")
             append("${ultrasequencerFutureClicks.intValue().coerceIn(0, 3)},serums=${serumsConsumed.intValue().coerceIn(0, 3)}")
@@ -717,19 +804,30 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         val type = solverView.type() ?: return emptyList()
         if (type == ExperimentType.SUPERPAIRS) {
             val states = LinkedHashMap<Int, SuperpairsBoard.CardState>()
-            val pairIndexes = SuperpairsPairColors.indexBySlot(solverView.superpairs())
+            val values = HashMap<Int, String>()
             for (card in solverView.superpairs().cards()) {
                 states[card.slotId()] = card.state() ?: SuperpairsBoard.CardState.UNKNOWN
+                card.value()?.let { values[card.slotId()] = it }
             }
+            val faceUp = HashSet<Int>()
+            for (slot in session.slots) if (!Session.isHiddenCard(slot.slot.getItem())) faceUp += slot.slot.index
+            val faceUpValues = HashMap<String, Int>()
+            for (slotId in faceUp) values[slotId]?.let { faceUpValues.merge(it, 1, Int::plus) }
             val result = ArrayList<SlotVisual>(session.slots.size)
             for (slot in session.slots) {
-                val state = states.getOrDefault(slot.slot.index, SuperpairsBoard.CardState.UNKNOWN)
+                val slotId = slot.slot.index
+                val state = states.getOrDefault(slotId, SuperpairsBoard.CardState.UNKNOWN)
                 val priority = when (state) {
                     SuperpairsBoard.CardState.SELECTED -> Priority.CURRENT
                     SuperpairsBoard.CardState.MATCH -> Priority.NEXT
                     else -> Priority.NONE
                 }
-                result += SlotVisual(slot, priority, "", state, pairIndexes[slot.slot.index] ?: -1)
+                val liveVisible = slotId in faceUp
+                val partnerVisible = liveVisible && (values[slotId]?.let { faceUpValues.getOrDefault(it, 0) >= 2 } ?: false)
+                val look = SuperpairsCardLook.of(
+                    state, !slot.renderStack.isEmpty, liveVisible, partnerVisible, SuperpairsCardLook.isPowerUp(slot.name),
+                )
+                result += SlotVisual(slot, priority, "", state, look)
             }
             return JavaList.copyOf(result)
         }
@@ -834,6 +932,10 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         PROTECTION_REJECTED,
         DISPATCH_REJECTED,
         VANILLA_DISPATCHED,
+        QUEUE_BLOCKED,
+        QUEUE_RETRIED,
+        QUEUE_CONFIRMED,
+        QUEUE_GAVE_UP,
     }
 
     private enum class Priority(val rank: Int) {
@@ -954,15 +1056,8 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
             instruction = statusInfo.text
             if (statusInfo.clicksRemaining >= 0) serverClicksRemaining = statusInfo.clicksRemaining
             menuSlots.sortWith(Comparator.comparingInt { it.index })
-            captureSuperpairReveal(screen)
 
-            val previousPhase = phase
             phase = phaseFor(type, instruction, phase)
-            if (type == ExperimentType.SUPERPAIRS && previousPhase == Phase.MAX_CLICKS &&
-                phase != Phase.MAX_CLICKS
-            ) {
-                resetSuperpairMemory()
-            }
             // Solver memory is updated only by the queued listener frames drained after observation.
             if (slots.isEmpty() || renderSlotsRevision != updateSequence) {
                 slots = JavaList.copyOf(boardSlots(menuSlots))
@@ -1003,7 +1098,6 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
                 return
             }
             if (slots.isNotEmpty() && renderSlotsRevision == updateSequence) return
-            captureSuperpairReveal(screen)
             val menuSlots = ArrayList<Slot>()
             for (slot in screen.getMenu().slots) {
                 if (slot.container !is Inventory && isBoardSlot(type, tier, slot)) menuSlots += slot
@@ -1066,15 +1160,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
             return updates
         }
 
-        fun snapshot(screen: AbstractContainerScreen<*>, predictPending: Boolean): ExperimentSnapshot =
-            snapshot(screen, predictPending, null)
-
-        @Suppress("UNUSED_PARAMETER")
-        fun snapshot(
-            screen: AbstractContainerScreen<*>,
-            ignoredPredictPending: Boolean,
-            update: SlotUpdate?,
-        ): ExperimentSnapshot {
+        fun snapshot(screen: AbstractContainerScreen<*>, update: SlotUpdate? = null): ExperimentSnapshot {
             if (type == ExperimentType.SUPERPAIRS && update != null && update.kind == SlotUpdate.Kind.BOARD) {
                 for ((slotId, stack) in update.boardStacks) {
                     if (!isHiddenCard(stack)) rememberSuperpairStack(slotId, stack)
@@ -1103,15 +1189,15 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
                 val highlighted = type == ExperimentType.CHRONOMATRON && !stack.isEmpty && stack.hasFoil()
                 // Superpairs can hide unmatched cards again; preserve their remembered identity.
                 val removed = type != ExperimentType.SUPERPAIRS && stack.isEmpty
-                cells += ExperimentCell(slot.slot.index, value, number, revealed, highlighted, removed)
+                cells += ExperimentCell.of(slot.slot.index, value, number, revealed, highlighted, removed)
             }
             val status = when {
                 update?.kind == SlotUpdate.Kind.STATUS -> update.status
-                update != null && !ChatStringSemantics.isBlank(update.status) -> update.status
+                update != null && !JavaStringSemantics.isBlank(update.status) -> update.status
                 else -> instruction
             }
             val snapshotRevision = update?.sequence ?: updateSequence
-            return ExperimentSnapshot(
+            return ExperimentSnapshot.of(
                 screen.getTitle().getString(), status, cells, paneColor, snapshotRevision,
                 update?.kind == SlotUpdate.Kind.STATUS,
             )
@@ -1176,7 +1262,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         }
 
         private class StatusInfo(text: String?, clicksRemaining: Int) {
-            val text: String = ExperimentSnapshotLogic.normalizeText(text)
+            val text: String = ExperimentValueSemantics.trimOrNull(text).orEmpty()
             val clicksRemaining: Int = max(-1, clicksRemaining)
         }
 
@@ -1338,13 +1424,13 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
 
             private fun parseNumber(value: String?): Int {
                 if (value == null) return -1
-                return ExperimentSnapshotLogic.normalizeText(value).toIntOrNull() ?: -1
+                return ExperimentValueSemantics.trimOrNull(value).orEmpty().toIntOrNull() ?: -1
             }
 
             private fun ultrasequencerNumber(stack: ItemStack?, value: String?): Int =
-                if (stack != null && !stack.isEmpty && value?.matches(Regex("\\d+")) == true) stack.count else -1
+                if (stack != null && !stack.isEmpty && value != null && value.isNotEmpty() && value.all { it in '0'..'9' }) stack.count else -1
 
-            private fun isHiddenCard(stack: ItemStack?): Boolean {
+            fun isHiddenCard(stack: ItemStack?): Boolean {
                 if (stack == null || stack.isEmpty) return true
                 val id = BuiltInRegistries.ITEM.getKey(stack.item)
                 // Do not treat every glass variant as hidden: revealed Superpairs can use stained glass.
@@ -1441,7 +1527,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         val priority: Priority,
         val orderLabel: String,
         val cardState: SuperpairsBoard.CardState?,
-        val pairIndex: Int = -1,
+        val look: SuperpairsCardLook? = null,
     )
 
     private data class Layout(
@@ -1473,6 +1559,8 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         val ultrasequencerFutureClicks = NumberSetting("Ultrasequencer Future Clicks", 0f, 3f, 3f, true)
         val preventMisclicks = BooleanSetting("Prevent Misclicks", true)
         val serumsConsumed = NumberSetting("Serums Consumed", 0f, 3f, 0f, true)
+        val queueSuperpairsClicks = BooleanSetting("Queue Superpairs Clicks", true)
+        val queueClickRetryDelay = NumberSetting("Queue Click Retry Delay", 100f, 1000f, 300f, true)
         // Keep the original persistence key while removing dungeon-terminal wording from the UI.
         val size = NumberSetting("Term Size", "Size", 1f, 3f, 1.4978355f)
         val roundness = NumberSetting("Roundness", 0f, 15f, 0f, true)
@@ -1494,7 +1582,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         fun all(): Array<Setting> = arrayOf(
             chronomatron, ultrasequencer, superpairs, hideTextAboveBoard, showSuperpairsClicksRemaining,
             chronomatronFutureClicks, ultrasequencerFutureClicks, preventMisclicks, serumsConsumed,
-            size, roundness, slotGap, completeSounds, maxClickAlert, completeSound, completeSoundPitch,
+            queueSuperpairsClicks, queueClickRetryDelay, size, roundness, slotGap, completeSounds, maxClickAlert, completeSound, completeSoundPitch,
             completeSoundVolume, panelColor, textColor, currentColor, nextColor, nextNextColor,
             nextNextNextColor, discoveredColor, unknownColor,
         )
@@ -1505,6 +1593,8 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         private const val BASE_PANEL_PADDING = 2
         private const val SCREEN_MARGIN = 4
         private const val INFO_HEIGHT = 46
+        private const val BADGE_HEIGHT = 15
+        private const val LOW_CLICKS = 3
         private const val DIAGNOSTIC_STATUS_INTERVAL_TICKS = 100L
         private const val DIAGNOSTIC_STATUS_MIN_INTERVAL_TICKS = 20L
         private const val MAX_DIAGNOSTIC_LINE_LENGTH = 512
@@ -1516,15 +1606,6 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         private const val MAX_DIAGNOSTIC_VALUE = 1024
         private const val MAX_DIAGNOSTIC_BUTTON = 15
         private const val SUPERPAIRS_CLICK_FEEDBACK_NANOS = 280_000_000L
-        private const val SUPERPAIRS_UNKNOWN_COLOR = -1
-        private const val SUPERPAIRS_UNKNOWN_BORDER = 0xFF25252D.toInt()
-        private const val SUPERPAIRS_SELECTED_BORDER = -1
-        private const val SUPERPAIRS_MATCH_COLOR = 0xFFFFC107.toInt()
-        private const val SUPERPAIRS_MATCH_BORDER = 0xFFFF8F00.toInt()
-        private const val SUPERPAIRS_KNOWN_COLOR = 0xFFE53935.toInt()
-        private const val SUPERPAIRS_KNOWN_BORDER = 0xFFFFB4B4.toInt()
-        private const val SUPERPAIRS_COLLECTED_COLOR = 0xFF16A34A.toInt()
-        private const val SUPERPAIRS_COLLECTED_BORDER = 0xFFB7FFCB.toInt()
         private const val STATUS_SLOT = 49
         private val CLICKS_REMAINING_PATTERN = Pattern.compile(
             "(?i)(?:(\\d+)\\s*(?:clicks?|tries?|attempts?)\\s*(?:left|remaining)" +
@@ -1579,29 +1660,11 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         }
 
         private fun fitText(font: Font, text: String?, available: Int): String {
-            if (text == null || ChatStringSemantics.isBlank(text) || available <= 0) return ""
+            if (text == null || JavaStringSemantics.isBlank(text) || available <= 0) return ""
             if (font.width(text) <= available) return text
             val ellipsis = "…"
             if (available <= font.width(ellipsis)) return ellipsis
             return font.plainSubstrByWidth(text, available - font.width(ellipsis)) + ellipsis
-        }
-
-        private fun superpairBorderColor(state: SuperpairsBoard.CardState): Int = when (state) {
-            SuperpairsBoard.CardState.SELECTED -> SUPERPAIRS_SELECTED_BORDER
-            SuperpairsBoard.CardState.MATCH -> SUPERPAIRS_MATCH_BORDER
-            SuperpairsBoard.CardState.RESOLVED -> SUPERPAIRS_COLLECTED_BORDER
-            SuperpairsBoard.CardState.KNOWN -> SUPERPAIRS_KNOWN_BORDER
-            SuperpairsBoard.CardState.UNKNOWN -> SUPERPAIRS_UNKNOWN_BORDER
-        }
-
-        private fun superpairTextColor(state: SuperpairsBoard.CardState): Int = when (state) {
-            SuperpairsBoard.CardState.UNKNOWN,
-            SuperpairsBoard.CardState.SELECTED,
-            SuperpairsBoard.CardState.MATCH,
-            -> 0xFF16161B.toInt()
-            SuperpairsBoard.CardState.KNOWN,
-            SuperpairsBoard.CardState.RESOLVED,
-            -> -1
         }
 
         private fun isBoardSlot(type: ExperimentType, tier: ExperimentTier, slot: Slot?): Boolean =

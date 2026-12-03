@@ -6,7 +6,6 @@ import geiler.addons.client.macros.sim.SimRuntime
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.NumberSetting
-import geiler.addons.client.module.impl.ModuleDiagnostics
 
 /** Scales ground movement speed by Speed / 100 in singleplayer; see [SimMapping] and [SimRuntime]. */
 class SpeedSimModule private constructor(private val speed: NumberSetting) : Module(
@@ -17,7 +16,7 @@ class SpeedSimModule private constructor(private val speed: NumberSetting) : Mod
     false,
     speed,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.SIM, { name() })
+    private val diagnostics = moduleDiagnostics(Category.SIM)
 
     /** The Speed stat; 100 is vanilla. */
     fun speedStat(): Double = speed.value().toDouble()

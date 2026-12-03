@@ -1,6 +1,7 @@
 package geiler.addons.client.dungeon.terminal
 
 import kotlin.math.abs
+import java.util.Locale
 
 /**
  * Pure terminal solving for the Terminal Solver module: terminal detection by container title, the six solvers,
@@ -191,7 +192,7 @@ class RubixHandler(config: TerminalConfig, clock: () -> Long) : TerminalHandler(
     /** The pane's dye name, null for non panes and black panes. */
     private fun paneColor(slot: TermSlot): String? {
         if (!slot.item.endsWith("_stained_glass_pane")) return null
-        val color = slot.item.removeSuffix("_stained_glass_pane").uppercase()
+        val color = slot.item.removeSuffix("_stained_glass_pane").uppercase(Locale.ROOT)
         return if (color == "BLACK") null else color
     }
 
@@ -258,12 +259,12 @@ class SelectAllHandler(color: String, config: TerminalConfig, clock: () -> Long)
         "RED" -> setOf("red", "rose")
         "YELLOW" -> setOf("yellow", "dandelion")
         "LIGHT_GRAY" -> setOf("silver", "light gray")
-        else -> setOf(color.lowercase().replace('_', ' '))
+        else -> setOf(color.lowercase(Locale.ROOT).replace('_', ' '))
     }
 
     override fun solve(slots: List<TermSlot>, updatedIndex: Int): List<Int> =
         slots.mapIndexedNotNull { index, slot ->
-            if (!slot.isBlackPane && !slot.glint && prefixes.any { slot.name.lowercase().startsWith(it) }) index else null
+            if (!slot.isBlackPane && !slot.glint && prefixes.any { slot.name.lowercase(Locale.ROOT).startsWith(it) }) index else null
         }
 
     override fun renderSlot(slotIndex: Int) = SlotVisual(ColorKey.SELECT, null)
@@ -273,12 +274,13 @@ class MelodyHandler(config: TerminalConfig, clock: () -> Long) : TerminalHandler
     override fun solve(slots: List<TermSlot>, updatedIndex: Int): List<Int> {
         val magenta = slots.indexOfFirst { it.item == "magenta_stained_glass_pane" }
         val greenPane = slots.indexOfLast { it.item == "lime_stained_glass_pane" }
+        if (magenta < 0 || greenPane < 0) return emptyList()
         val greenClay = slots.indexOfLast { it.item == "lime_terracotta" }
         return buildList {
             add(greenPane)
             add(magenta)
             add(magenta + 36)
-            if (greenPane % 9 == magenta % 9) add(greenClay)
+            if (greenClay >= 0 && greenPane % 9 == magenta % 9) add(greenClay)
         }
     }
 

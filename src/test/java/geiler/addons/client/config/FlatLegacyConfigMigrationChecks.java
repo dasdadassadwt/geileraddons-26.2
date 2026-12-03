@@ -27,9 +27,9 @@ public final class FlatLegacyConfigMigrationChecks {
 		try {
 			Files.write(legacy, original);
 
-			Method readData = ModConfigCore.class.getDeclaredMethod("readData");
+			Method readData = ModConfig.class.getDeclaredMethod("readData");
 			readData.setAccessible(true);
-			readData.invoke(ModConfigCore.INSTANCE);
+			readData.invoke(ModConfig.INSTANCE);
 
 			if (!Files.isRegularFile(current) || Files.exists(legacy)
 				|| !Arrays.equals(original, Files.readAllBytes(current))) {

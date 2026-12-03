@@ -19,8 +19,6 @@ object PlayerInventorySlotOverlay {
     @JvmStatic
     fun render(screen: AbstractContainerScreen<*>?, graphics: GuiGraphicsExtractor) {
         // extractSlots runs inside extractContents' translate(leftPos, topPos), so slot.x/y are already screen-correct.
-        val left = 0
-        val top = 0
         val module = PlayerInventoryControlsModule.INSTANCE
         if (!module.isEnabled()) return
         val client = Minecraft.getInstance()
@@ -35,16 +33,16 @@ object PlayerInventorySlotOverlay {
             val hotbarSlot = slots[link.hotbarSlot()] ?: continue
             val color = PlayerInventoryControls.INSTANCE.slotLinkColor(link.hotbarSlot())
             if (module.drawBoundOutline()) {
-                drawBox(graphics, left + inventorySlot.x, top + inventorySlot.y, color, 1)
-                drawBox(graphics, left + hotbarSlot.x, top + hotbarSlot.y, color, 1)
+                drawBox(graphics, inventorySlot.x, inventorySlot.y, color, 1)
+                drawBox(graphics, hotbarSlot.x, hotbarSlot.y, color, 1)
             }
             if (module.drawPointingLines()) {
                 drawLine(
                     graphics,
-                    left + inventorySlot.x + SLOT_SIZE / 2,
-                    top + inventorySlot.y + SLOT_SIZE / 2,
-                    left + hotbarSlot.x + SLOT_SIZE / 2,
-                    top + hotbarSlot.y + SLOT_SIZE / 2,
+                    inventorySlot.x + SLOT_SIZE / 2,
+                    inventorySlot.y + SLOT_SIZE / 2,
+                    hotbarSlot.x + SLOT_SIZE / 2,
+                    hotbarSlot.y + SLOT_SIZE / 2,
                     color,
                     module.lineWidth(),
                 )
@@ -53,8 +51,8 @@ object PlayerInventorySlotOverlay {
 
         for (slotIndex in data.lockedSlots()) {
             val slot = slots[slotIndex] ?: continue
-            val x = left + slot.x
-            val y = top + slot.y
+            val x = slot.x
+            val y = slot.y
             drawBox(graphics, x, y, module.lockedSlotColor(), 2)
             if (module.lockedSlotUsesIcon()) drawLockIcon(graphics, x, y, module.lockedSlotColor())
         }

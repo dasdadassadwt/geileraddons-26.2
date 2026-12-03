@@ -44,10 +44,6 @@ class ScoreboardLine() {
 
     fun sourceIndex(): Int = sourceIndex
 
-    fun setSourceIndex(sourceIndex: Int) {
-        this.sourceIndex = sourceIndex.coerceIn(0, 14)
-    }
-
     fun color(): Int = color
 
     fun setColor(color: Int) {

@@ -132,7 +132,7 @@ public final class PartyCommandsModuleChecks {
                 && !module.allowsIncomingReply(ChatChannel.GUILD)
                 && !module.allowsIncomingReply(ChatChannel.COOP)
                 && !module.allowsIncomingReply(ChatChannel.PRIVATE)
-                && !module.allowsIncomingReply(new ChatChannel("custom", "Custom", "/say", true)),
+                && !module.allowsIncomingReply(ChatChannel.of("custom", "Custom", "/say", true)),
                 "incoming reply channel gates preserve their defaults");
             if (module.isEnabled()) {
                 module.chatRepliesEnabled().setValue(false);
@@ -146,7 +146,7 @@ public final class PartyCommandsModuleChecks {
             module.replyGuildEnabled().setValue(true);
             module.replyCustomEnabled().setValue(true);
             check(module.allowsIncomingReply(ChatChannel.GUILD)
-                && module.allowsIncomingReply(new ChatChannel("custom", "Custom", "/say", true))
+                && module.allowsIncomingReply(ChatChannel.of("custom", "Custom", "/say", true))
                 && module.allowsIncomingReply(ChatChannel.PARTY),
                 "enabling Guild and Custom channels leaves the Party route active");
 

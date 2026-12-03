@@ -48,9 +48,9 @@ class DungeonBossEspModule private constructor(
 
     @Volatile private var targets: List<LivingEntity> = emptyList()
     @Volatile private var mimicChests: List<BlockPos?> = emptyList()
-    private val roomCoreScanner = DungeonMapCoreScanner()
+    private val roomCoreScanner = DungeonMapCoreScanner.SHARED
     private var lastLevel: ClientLevel? = null
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() })
+    private val diagnostics = moduleDiagnostics(Category.F7)
 
     init {
         group(
@@ -77,8 +77,7 @@ class DungeonBossEspModule private constructor(
         val floor = DungeonContextTracker.currentFloor()
         val inDungeon = DungeonContextTracker.inDungeon()
         return DungeonSpecialMobRules.shouldScanF7WitherBoss(
-            settings.withers.value(), inDungeon, floor != null && floor.number() == 7,
-            floor != null && floor.master(), inDungeon && !DungeonContextTracker.isMobEspPhase(),
+            settings.withers.value(), inDungeon, floor != null && floor.number() == 7, inDungeon && !DungeonContextTracker.isMobEspPhase(),
         )
     }
 
@@ -113,23 +112,18 @@ class DungeonBossEspModule private constructor(
             val range = settings.range.intValue()
             for (entity in ClientEntitySnapshot.nearby(level, player, range.toDouble())) {
                 if (entity !is LivingEntity || entity.isRemoved() || !entity.isAlive() ||
-                    entity.distanceToSqr(player) > range.toDouble() * range ||
-                    !DungeonSpecialMobRules.isEarlyF7WitherBoss(
-                        floor.number() == 7, floor.master(), bossPhaseObserved, entity.getType() == EntityTypes.WITHER,
-                    )
+                    entity.distanceToSqr(player) > range.toDouble() * range
                 ) continue
-                next.add(entity)
+                val isWither = entity.getType() == EntityTypes.WITHER
+                if (!isWither) continue
+                val earlyMatch = DungeonSpecialMobRules.isEarlyF7WitherBoss(
+                    floor.number() == 7, bossPhaseObserved, true,
+                )
+                val namedMatch = earlyMatch || DungeonSpecialMobRules.isF7WitherBoss(
+                    floor.number() == 7, true, DungeonMobEspSupport.plainName(entity),
+                )
+                if (namedMatch) next.add(entity)
             }
-            val scan = DungeonMobEspSupport.scan(
-                client, range, false, { name -> DungeonSpecialMobRules.isF7WitherBossName(name) }, false, false, null,
-                { entity ->
-                    DungeonSpecialMobRules.isF7WitherBoss(
-                        floor.number() == 7, floor.master(), entity.getType() == EntityTypes.WITHER,
-                        DungeonMobEspSupport.plainName(entity),
-                    )
-                },
-            )
-            for (entity in scan.matches()) if (next.none { it === entity }) next.add(entity)
         }
         targets = java.util.List.copyOf(next)
         mimicChests = if (settings.mimic.value() && DungeonContextTracker.isClearPhase()) {

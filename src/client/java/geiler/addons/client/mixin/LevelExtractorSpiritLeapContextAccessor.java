@@ -9,5 +9,5 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 @Mixin(LevelExtractor.class)
 public interface LevelExtractorSpiritLeapContextAccessor {
 	@Accessor("extractionContext")
-	LevelExtractionContextImpl geiler$getExtractionContext();
+	LevelExtractionContextImpl geileraddons$getExtractionContext();
 }

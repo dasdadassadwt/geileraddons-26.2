@@ -7,10 +7,10 @@ import geiler.addons.client.rename.RenameApplier
 import geiler.addons.client.rename.RenameOverride
 import geiler.addons.client.rename.RenameScreen
 import geiler.addons.client.rename.RenameStore
+import geiler.addons.client.utility.ChatNotice
 import geiler.addons.client.utility.SkyblockItems
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.Screen
-import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
 
 /**
@@ -30,7 +30,7 @@ class AnyRenameModule private constructor(private val paintbrush: BooleanSetting
         private const val SLOW_NANOS = 1_000_000L
     }
 
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() })
+    private val diagnostics = moduleDiagnostics(Category.VISUAL)
     private var loaded = false
     private var lastApplied = 0L
 
@@ -71,12 +71,12 @@ class AnyRenameModule private constructor(private val paintbrush: BooleanSetting
 
     /** Opens the editor for [stack] (a held or hovered item). */
     fun edit(parent: Screen?, stack: ItemStack) {
-        if (!isEnabled()) return say("Enable the Any Rename module first.")
+        if (!isEnabled()) return ChatNotice.send("Enable the Any Rename module first.")
         val real = RenameApplier.original(stack)
-        if (real.isEmpty) return say("Hold or pick an item to rename.")
+        if (real.isEmpty) return ChatNotice.send("Hold or pick an item to rename.")
         if (SkyblockItems.itemUuid(real).isEmpty() && SkyblockItems.skyBlockId(real).isEmpty()) {
             diagnostics.event("EDIT_REJECTED reason=no_uuid_no_id item=${real.item}")
-            return say("This item has no SkyBlock id or uuid, so it cannot be renamed.")
+            return ChatNotice.send("This item has no SkyBlock id or uuid, so it cannot be renamed.")
         }
         diagnostics.event("EDIT_OPEN id=${SkyblockItems.skyBlockId(real)} hasUuid=${SkyblockItems.itemUuid(real).isNotEmpty()}")
         Minecraft.getInstance().gui.setScreen(RenameScreen(parent, stack))
@@ -113,7 +113,4 @@ class AnyRenameModule private constructor(private val paintbrush: BooleanSetting
         return RenameStore.INSTANCE.lookup(SkyblockItems.itemUuid(real), SkyblockItems.skyBlockId(real))
     }
 
-    fun say(text: String) {
-        Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(Component.literal("[GeilerAddons] $text"))
-    }
 }

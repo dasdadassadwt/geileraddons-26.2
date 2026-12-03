@@ -6,12 +6,10 @@ package geiler.addons.client.mining
  * fits the tiles already seen is counted, and the tile that lies in the most placements is the best chisel.
  */
 object FossilSolver {
-    class Tile(val x: Int, val y: Int) {
+    data class Tile(val x: Int, val y: Int) {
         constructor(slot: Int) : this(slot % 9, slot / 9)
 
         fun slot(): Int = x + y * 9
-        override fun equals(other: Any?): Boolean = other is Tile && other.x == x && other.y == y
-        override fun hashCode(): Int = x * 31 + y
     }
 
     class Shape(val tiles: List<Tile>) {

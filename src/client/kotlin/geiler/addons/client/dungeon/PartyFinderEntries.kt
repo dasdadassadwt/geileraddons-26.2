@@ -1,5 +1,6 @@
 package geiler.addons.client.dungeon
 
+import geiler.addons.client.tree.ChatText
 import java.util.Locale
 
 /**
@@ -63,12 +64,11 @@ object PartyFinderEntries {
     private val FLOOR = Regex("(?i)\\bfloor\\s+([IVX]+|\\d+)\\b")
     private val BARE_FLOOR = Regex("(?i)^(master mode )?(floor\\s+\\S+|entrance)$")
     private val ROMAN = mapOf("I" to 1, "II" to 2, "III" to 3, "IV" to 4, "V" to 5, "VI" to 6, "VII" to 7)
-    private val CODES = Regex("§.")
 
     /** "F7", "M7" or "E" for a Catacombs floor named anywhere in [text] ("Master Mode The Catacombs Floor VII"), else null. */
     @JvmStatic
     fun shortFloor(text: String): String? {
-        val plain = text.replace(CODES, "")
+        val plain = ChatText.stripSection(text)
         val master = plain.contains("Master", ignoreCase = true)
         if (plain.contains("Entrance", ignoreCase = true)) return if (master) null else "E"
         val token = FLOOR.find(plain)?.groupValues?.get(1)?.uppercase(Locale.ROOT) ?: return null
@@ -79,7 +79,7 @@ object PartyFinderEntries {
     /** A menu item name shortened to its floor code when it names a Catacombs floor ("The Catacombs - Floor VII" is "F7"). */
     @JvmStatic
     fun shortLabel(name: String): String {
-        val plain = name.replace(CODES, "").trim()
+        val plain = ChatText.stripSection(name).trim()
         if (!plain.contains("Catacombs", ignoreCase = true) && !BARE_FLOOR.matches(plain)) return name
         return shortFloor(plain) ?: name
     }

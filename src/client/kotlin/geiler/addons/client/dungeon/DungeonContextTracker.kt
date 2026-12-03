@@ -1,16 +1,11 @@
 package geiler.addons.client.dungeon
 
 import geiler.addons.client.scoreboard.ScoreboardSnapshotCapture
-import geiler.addons.client.tree.ChatText
 import java.time.Duration
 import java.util.Locale
 import java.util.regex.Pattern
 import net.minecraft.client.Minecraft
-import net.minecraft.network.chat.Component
 import net.minecraft.world.scores.DisplaySlot
-import net.minecraft.world.scores.Objective
-import net.minecraft.world.scores.PlayerScoreEntry
-import net.minecraft.world.scores.PlayerTeam
 import net.minecraft.world.scores.Scoreboard
 
 /** Shared client-side dungeon and map-startup context state. */
@@ -324,10 +319,7 @@ object DungeonContextTracker {
         if (segmentId == null) return bossPhase
         return when (segmentId) {
             "ENTRY" -> false
-            "BOSS_ENTRY", "COMPLETE", "BONZO_SIKE", "BONZO", "SCARF_MINIONS", "SCARF",
-            "GUARDIANS", "PROFESSOR", "PROFESSOR_TRANSFORMED", "TRANSFORMED_PROFESSOR", "THORN", "LIVID",
-            "TERRACOTTAS", "SADAN_GIANTS", "SADAN", "MAXOR", "STORM", "TERMINALS", "GOLDOR", "NECRON",
-            "WITHER_KING" -> true
+            in DungeonContextLifecycleRules.BOSS_SEGMENTS -> true
             else -> bossPhase
         }
     }
@@ -341,15 +333,16 @@ object DungeonContextTracker {
     fun onChatMessage(message: String?) {
         if (message.isNullOrBlank()) return
         val normalized = message.lowercase(Locale.ROOT)
+        val trimmed = normalized.trim()
         // The blood-door line is floor-independent and can arrive before a scoreboard floor is
         // available. Close the legacy Clear-only gate from that event rather than waiting for Guide state.
-        if (normalized.contains("blood door has been opened")) {
+        if (!trimmed.contains(':') && trimmed.contains("blood door has been opened")) {
             clearPhase = false
             clearEspClosedForRun = true
             return
         }
-        if (normalized.contains("mort: here, i found this map when i first entered the dungeon.")) {
-            if (normalized.trim().startsWith("[npc] mort:")) runStarted = true
+        if (trimmed.startsWith("[npc] mort: here, i found this map when i first entered the dungeon.")) {
+            runStarted = true
             clearPhase = inDungeon
             clearEspClosedForRun = false
             mobEspBossPhase = false
@@ -368,10 +361,7 @@ object DungeonContextTracker {
         bossLevel = if (mobEspBossPhase) bossLevel ?: level else null
         when (event.segmentId) {
             "ENTRY", "CLEAR" -> clearPhase = inDungeon
-            "BLOOD_OPEN", "BLOOD_CLEAR", "BOSS_ENTRY", "COMPLETE", "BONZO_SIKE", "BONZO", "SCARF_MINIONS",
-            "SCARF", "GUARDIANS", "PROFESSOR", "PROFESSOR_TRANSFORMED", "TRANSFORMED_PROFESSOR", "THORN",
-            "LIVID", "TERRACOTTAS", "SADAN_GIANTS", "SADAN", "MAXOR", "STORM", "TERMINALS", "GOLDOR",
-            "NECRON", "WITHER_KING" -> clearPhase = false
+            in DungeonContextLifecycleRules.POST_CLEAR_SEGMENTS -> clearPhase = false
             else -> Unit
         }
     }

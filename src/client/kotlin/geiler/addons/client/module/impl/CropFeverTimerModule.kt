@@ -3,7 +3,6 @@ package geiler.addons.client.module.impl
 import geiler.addons.client.hud.TextLinesPanel
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.farming.CropFeverTimerState
-import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.hud.HudElement
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.module.BooleanSetting
@@ -13,6 +12,7 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModulePreview
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.SettingGroup
+import geiler.addons.client.utility.ClientThread
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -78,14 +78,11 @@ class CropFeverTimerModule private constructor(settings: Settings) : Module(
     }
 
     fun tick() {
+        if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
 
-        val diagnosticsEnabled = isEnabled()
-        if (diagnosticsEnabled) advanceDiagnosticTick()
+        val diagnosticsEnabled = true
+        advanceDiagnosticTick()
 
         val level = mc.level
         if (level !== lastLevel) {
@@ -145,10 +142,7 @@ class CropFeverTimerModule private constructor(settings: Settings) : Module(
     /** Feed raw inbound chat from the existing client message hook. */
     fun onChatMessage(rawMessage: String) {
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { onChatMessage(rawMessage) }
-            return
-        }
+        if (!ClientThread.here { onChatMessage(rawMessage) }) return
         if (!isEnabled()) return
 
         callbacksSinceStatus = incrementCounter(callbacksSinceStatus)
@@ -177,12 +171,9 @@ class CropFeverTimerModule private constructor(settings: Settings) : Module(
         previewText = if (previewHasLiveData) line() else PREVIEW_TEXT
     }
 
-    fun onWorldChanged() {
+    override fun onWorldChanged() {
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { onWorldChanged() }
-            return
-        }
+        if (!ClientThread.here { onWorldChanged() }) return
         timer.reset()
         lastLevel = null
         previewText = PREVIEW_TEXT

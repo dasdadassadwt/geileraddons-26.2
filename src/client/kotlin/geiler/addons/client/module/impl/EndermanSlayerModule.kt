@@ -20,9 +20,10 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.decoration.ArmorStand
+import net.minecraft.world.entity.monster.EnderMan
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.entity.Entity
 import net.minecraft.world.phys.Vec3
-import java.util.Locale
 
 /**
  * Voidgloom Seraph helpers after Skyblocker's Enderman slayer features (Yang Glyph notification, beacon
@@ -38,7 +39,7 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
     false,
     *s.spec.settings.toTypedArray(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.SLAYER, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.SLAYER, 8, 100L, 300)
     private val glyphs = YangGlyphTracker(BlockProbe { x, y, z ->
         Minecraft.getInstance().level?.getBlockState(BlockPos(x, y, z))?.`is`(Blocks.BEACON) == true
     })
@@ -47,7 +48,10 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
     @Volatile
     private var skulls: List<ArmorStand> = emptyList()
     @Volatile
-    private var bossBox: Vec3? = null
+    private var bossBody: Entity? = null
+    /** True while your Voidgloom Seraph holds a beacon it is about to throw. */
+    @Volatile
+    private var bossHoldsBeacon = false
     private var engaged = false
     private var missingTicks = 0
     private var glyphsThrown = 0
@@ -83,7 +87,8 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
         glyphs.reset()
         laser.reset()
         skulls = emptyList()
-        bossBox = null
+        bossBody = null
+        bossHoldsBeacon = false
         engaged = false
         missingTicks = 0
         lastBeaconCount = 0
@@ -102,7 +107,10 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
                 resetState()
                 diagnostics.event("DISENGAGED ownVoidgloom=false graceTicks=$GRACE_TICKS")
             }
-            diagnostics.statusOnChange { "idle engaged=false eligible=${SlayerBossTracker.eligible()}" }
+            diagnostics.statusOnChange {
+                "idle engaged=false eligible=${SlayerBossTracker.eligible()} voidgloomsSeen=" +
+                    "${snapshot.bosses.count { it.family == SlayerRules.Family.VOIDGLOOM }} sidebarBoss=${snapshot.bossActive}"
+            }
             return
         }
         missingTicks = 0
@@ -110,7 +118,10 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
             engaged = true
             diagnostics.event("ENGAGED ownerLabels=${snapshot.ownerLabelsSeen} ownerUnverified=${snapshot.ownerUnverified}")
         }
-        bossBox = boss.body.position()
+        bossBody = boss.body
+        val holds = (boss.body as? EnderMan)?.carriedBlock?.block === Blocks.BEACON
+        if (holds && !bossHoldsBeacon) diagnostics.event("BOSS_HOLDS_BEACON")
+        bossHoldsBeacon = holds
         val rangeSquared = BOSS_AREA * BOSS_AREA
 
         if (s.yangNotify.value() || s.beacons.value()) {
@@ -135,6 +146,10 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
                 diagnostics.event("BEACONS count=$landed totalLanded=$beaconsLanded pending=${glyphs.pendingCount()}")
                 lastBeaconCount = landed
             }
+        } else if (lastBeaconCount != 0 || glyphs.pendingCount() > 0 || glyphs.flying().isNotEmpty()) {
+            // Toggled off mid-fight: drop tracked glyphs so re-enabling does not show stale beacons.
+            glyphs.reset()
+            lastBeaconCount = 0
         }
 
         if (s.nukekubi.value()) {
@@ -156,9 +171,13 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
                 diagnostics.event("LASER_START mounted=$mounted starts=$laserStarts")
             }
             wasLaserActive = active
+        } else if (wasLaserActive) {
+            laser.reset()
+            wasLaserActive = false
         }
         diagnostics.statusOnChangeBy(20L, { "$engaged/$lastBeaconCount/${skulls.size}/$wasLaserActive" }) {
-            "engaged=true beacons=$lastBeaconCount pending=${glyphs.pendingCount()} skulls=${skulls.size} " +
+            "engaged=true beacons=$lastBeaconCount flying=${glyphs.flying().size} stands=${snapshot.glyphStands.size} " +
+                "pending=${glyphs.pendingCount()} skulls=${skulls.size} holdsBeacon=$bossHoldsBeacon " +
                 "laserActive=$wasLaserActive glyphsThrown=$glyphsThrown beaconsLanded=$beaconsLanded " +
                 "laserStarts=$laserStarts scans=${SlayerBossTracker.scans}"
         }
@@ -184,6 +203,26 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
                         context.poseStack(), buffers, Vec3(beacon.x + 0.5, beacon.y + 0.5, beacon.z + 0.5), outline, false,
                     )
                 }
+                drew = true
+            }
+            for (stand in glyphs.flying()) {
+                EspRenderer.renderBox(
+                    context.poseStack(), buffers, stand[0] - 0.5 - camera.x, stand[1] + FLYING_HEAD_OFFSET - camera.y,
+                    stand[2] - 0.5 - camera.z, 1.0, 1.0, 1.0, fill, outline, 2.0f, s.depthCheck.value(),
+                )
+                if (s.beaconTracer.value()) {
+                    SlayerRender.tracer(
+                        context.poseStack(), buffers, Vec3(stand[0], stand[1] + FLYING_HEAD_OFFSET + 0.5, stand[2]), outline, false,
+                    )
+                }
+                drew = true
+            }
+            val held = bossBody?.getPosition(SlayerRender.partialTick())
+            if (bossHoldsBeacon && held != null) {
+                EspRenderer.renderBox(
+                    context.poseStack(), buffers, held.x - 0.5 - camera.x, held.y + 0.2 - camera.y, held.z - 0.5 - camera.z,
+                    1.0, 1.0, 1.0, fill, outline, 2.0f, s.depthCheck.value(),
+                )
                 drew = true
             }
         }
@@ -217,8 +256,12 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
                 val world = Vec3(beacon.x + 0.5, beacon.y + 1.6, beacon.z + 0.5)
                 ProjectedLabelRenderer.draw(graphics, camera, client.font, world, format(seconds), AQUA, 1.0f)
             }
+            for (stand in glyphs.flying()) {
+                val world = Vec3(stand[0], stand[1] + FLYING_HEAD_OFFSET + 1.4, stand[2])
+                ProjectedLabelRenderer.draw(graphics, camera, client.font, world, "Beacon", RED, 1.2f)
+            }
         }
-        val boss = bossBox
+        val boss = bossBody?.getPosition(SlayerRender.partialTick())
         if (s.laserTimer.value() && boss != null && laser.active(now)) {
             val seconds = (laser.remainingTicks(now) - SlayerRender.partialTick()) / 20.0
             ProjectedLabelRenderer.draw(
@@ -253,6 +296,8 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
         private const val SMALL_HEAD_HEIGHT = 0.7
         private const val SKULL_HALF = 0.3
         private const val LASER_LABEL_HEIGHT = 3.2
+        /** A thrown glyph is a beacon worn on an armor stand's head, about this far above its feet. */
+        private const val FLYING_HEAD_OFFSET = 1.2
 
         @JvmField
         val INSTANCE = EndermanSlayerModule(Settings())

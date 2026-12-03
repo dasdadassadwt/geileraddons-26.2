@@ -43,10 +43,6 @@ public final class DungeonPuzzleVisualRenderer {
 		return DungeonPuzzleVisualRendererLogic.styledFillColor(argb, style);
 	}
 
-	public static int rgbaHexToArgb(int rgba) {
-		return DungeonPuzzleVisualRendererLogic.rgbaHexToArgb(rgba);
-	}
-
 	public static BoxStyle boxStyle(String value) {
 		return DungeonPuzzleVisualRendererLogic.boxStyle(value);
 	}

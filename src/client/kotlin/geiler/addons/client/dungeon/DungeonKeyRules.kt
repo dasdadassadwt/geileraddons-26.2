@@ -1,7 +1,7 @@
 package geiler.addons.client.dungeon
 
-import geiler.addons.client.chat.ChatStringSemantics
 import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Locale
 
 /** Exact display-name matching for the two different Catacombs key types. */
@@ -31,9 +31,9 @@ object DungeonKeyRules {
 
         val normalized = ChatText.stripForMatch(displayName)
             .lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9]+"), " ")
+            .replace(NON_ALNUM_RUN, " ")
             .trim { it <= ' ' }
-            .replace(Regex("\\s+"), " ")
+            .replace(WHITESPACE_RUN, " ")
         val expected = if (doorType == DungeonDoorTracker.Type.WITHER) "wither key" else "blood key"
         return (" $normalized ").contains(" $expected ")
     }
@@ -60,7 +60,7 @@ object DungeonKeyRules {
         middle: String?,
         ending: String,
     ): Boolean {
-        if (line == null || playerName == null || ChatStringSemantics.isBlank(playerName) ||
+        if (line == null || playerName == null || JavaStringSemantics.isBlank(playerName) ||
             (doorType != DungeonDoorTracker.Type.WITHER && doorType != DungeonDoorTracker.Type.BLOOD)
         ) return false
 
@@ -88,3 +88,6 @@ object DungeonKeyRules {
         return actor.equals(localName, ignoreCase = true)
     }
 }
+
+private val NON_ALNUM_RUN = Regex("[^a-z0-9]+")
+private val WHITESPACE_RUN = Regex("\\s+")

@@ -1,7 +1,7 @@
 package geiler.addons.client.discord
 
-import geiler.addons.client.dungeon.ClientJsonFile
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ClientJsonFile
+import geiler.addons.client.utility.ModPaths
 import java.nio.file.Path
 
 /**
@@ -18,7 +18,7 @@ object DiscordTokenStore {
 
     @Volatile private var saved: Saved? = null
 
-    private fun path(): Path? = FabricLoader.getInstance().configDir?.resolve("geileraddons")?.resolve("discord-token.json")
+    private fun path(): Path? = ModPaths.fileOrNull("discord-token.json")
 
     private fun current(): Saved = saved ?: (path()?.let { ClientJsonFile.read(it, Saved::class.java) } ?: Saved()).also { saved = it }
 

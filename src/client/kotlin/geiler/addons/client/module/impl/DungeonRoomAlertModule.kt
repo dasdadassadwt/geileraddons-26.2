@@ -12,10 +12,6 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
-import net.minecraft.client.resources.sounds.SimpleSoundInstance
-import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.resources.Identifier
-import net.minecraft.sounds.SoundEvent
 import java.util.Locale
 
 /** Alerts on separate room-clear and all-secrets map transitions. */
@@ -49,6 +45,12 @@ class DungeonRoomAlertModule private constructor(private val settings: Settings)
     override fun inactiveReason(): String? =
         if (isEnabled() && !DungeonContextTracker.inDungeon()) "Waiting for a dungeon" else null
 
+    override fun onDisable() {
+        tracker.clear()
+        clearAlerts()
+        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.F7, name(), false)
+    }
+
     fun tick() {
         val client = Minecraft.getInstance()
         val tick = ++diagnosticTick
@@ -59,6 +61,7 @@ class DungeonRoomAlertModule private constructor(private val settings: Settings)
             clearAlerts()
         }
         if (!isEnabled()) {
+            tracker.clear()
             clearAlerts()
             return
         }
@@ -180,7 +183,7 @@ class DungeonRoomAlertModule private constructor(private val settings: Settings)
                 (if (subtitle) "subtitle:" else "shown:") +
                     "#${String.format(Locale.ROOT, "%08X", color)}:${bounded(title, MAX_DIAGNOSTIC_TEXT_CHARS)}"
         }
-        val soundResult = if (soundEnabled) playSound(sound, volume, pitch) else "disabled"
+        val soundResult = if (soundEnabled) ModuleSounds.outcome(sound, volume, pitch) else "disabled"
         return "title=${titleResult},placement=fixed-latest-wins,sound=${soundResult},soundId=" +
             "${bounded(sound, 96)},volume=${volume},pitch=${pitch}"
     }
@@ -221,13 +224,6 @@ class DungeonRoomAlertModule private constructor(private val settings: Settings)
     private fun clearAlerts() {
         TitleAlertStack.clearSource("room.clear")
         TitleAlertStack.clearSource("room.secrets")
-    }
-
-    private fun playSound(sound: String?, volume: Float, pitch: Float): String {
-        val id = Identifier.tryParse(sound?.trim() ?: "") ?: return "invalid-id"
-        val event: SoundEvent = BuiltInRegistries.SOUND_EVENT.getValue(id) ?: return "unregistered"
-        Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(event, pitch, volume))
-        return "played"
     }
 
     /** Declared in `module-settings.json`; this module only binds behaviour to the setting ids. */

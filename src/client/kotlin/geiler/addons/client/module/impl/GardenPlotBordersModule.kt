@@ -18,18 +18,14 @@ import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.render.GardenPlotBorderRenderer
+import geiler.addons.client.utility.ClientThread
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.network.chat.Component
-import net.minecraft.world.scores.DisplaySlot
-import net.minecraft.world.scores.Objective
-import net.minecraft.world.scores.PlayerScoreEntry
-import net.minecraft.world.scores.PlayerTeam
 import net.minecraft.world.scores.Scoreboard
 import java.util.ArrayList
-import java.util.HashMap
 import java.util.Objects
 import java.util.Optional
 import java.util.OptionalInt
@@ -103,11 +99,6 @@ class GardenPlotBordersModule private constructor(private val settings: Settings
             }
             return Optional.empty()
         }
-
-        private fun runOnClientThread(action: Runnable) {
-            val mc = Minecraft.getInstance()
-            if (mc.isSameThread()) action.run() else mc.execute(action)
-        }
     }
 
     private class Settings {
@@ -166,7 +157,7 @@ class GardenPlotBordersModule private constructor(private val settings: Settings
     private var lastScoreboardPlotReadMillis = 0L
     private var lastGardenTotal: Int? = null
     private var lastGardenTotalReadMillis = 0L
-    private val diagnostics = ModuleDiagnostics(Category.FARMING, { name() }, MAX_DIAGNOSTIC_EVENTS_PER_TICK, 100L, 1024)
+    private val diagnostics = moduleDiagnostics(Category.FARMING, MAX_DIAGNOSTIC_EVENTS_PER_TICK, 100L, 1024)
     private var lastWorldRenderSummary = "not-rendered"
     private var lastLabelRenderSummary = "not-rendered"
     private var lastLevel: ClientLevel? = null
@@ -212,7 +203,7 @@ class GardenPlotBordersModule private constructor(private val settings: Settings
     override fun onDisable() {
         diagnostics.disable()
         GardenPlotBorderRenderer.releaseExtendedProjection()
-        runOnClientThread(Runnable { resetSession() })
+        ClientThread.run(Runnable { resetSession() })
     }
 
     override fun onEnable() {
@@ -364,7 +355,7 @@ class GardenPlotBordersModule private constructor(private val settings: Settings
     /** Raw inbound chat hook for exact plot spawn/clean messages and the explicit Garden-wide clear line. */
     fun onChatMessage(rawMessage: String?) {
         if (rawMessage == null) return
-        runOnClientThread(Runnable {
+        ClientThread.run(Runnable {
             if (!ensureGardenContext()) return@Runnable
             val now = nowMillis()
             val maxAge = staleAfterSeconds.intValue().toLong() * MILLIS_PER_SECOND
@@ -412,8 +403,8 @@ class GardenPlotBordersModule private constructor(private val settings: Settings
     }
 
     /** Optional explicit world-change hook; the tick hook also detects level identity changes. */
-    fun onWorldChanged() {
-        runOnClientThread(Runnable { resetSession() })
+    override fun onWorldChanged() {
+        ClientThread.run(Runnable { resetSession() })
     }
 
     /** World-render hook. Call from the existing AFTER_TRANSLUCENT_FEATURES listener. */

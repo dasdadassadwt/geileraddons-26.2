@@ -22,17 +22,22 @@ class FruitDiggingBelief(
     var samples: Int = 0
         private set
 
-    sealed interface Clue
+    sealed interface Clue {
+        /** The board cells this clue talks about. */
+        val cells: List<Int>
+    }
 
-    class BombCount(val cells: List<Int>, val bombs: Int) : Clue
+    class BombCount(override val cells: List<Int>, val bombs: Int) : Clue
 
-    class FruitFloor(val cells: List<Int>, val minRank: Int, val named: CarnivalFruit, val satisfiedByKnown: Boolean) : Clue
+    class FruitFloor(override val cells: List<Int>, val minRank: Int, val named: CarnivalFruit, val satisfiedByKnown: Boolean) : Clue
 
-    class FruitCeil(val cells: List<Int>, val maxRank: Int, val named: CarnivalFruit, val satisfiedByKnown: Boolean) : Clue
+    class FruitCeil(override val cells: List<Int>, val maxRank: Int, val named: CarnivalFruit, val satisfiedByKnown: Boolean) : Clue
 
-    class NoFruitNearby(val cells: List<Int>) : Clue
+    class NoFruitNearby(override val cells: List<Int>) : Clue
 
-    class MustBeFruit(val cell: Int) : Clue
+    class MustBeFruit(val cell: Int) : Clue {
+        override val cells: List<Int> = listOf(cell)
+    }
 
     fun estimate(): Map<Int, Map<CarnivalFruit, Double>> {
         if (openCells.isEmpty()) {
@@ -76,13 +81,7 @@ class FruitDiggingBelief(
         return pool.groupingBy { it }.eachCount().mapValues { (_, n) -> n / total }
     }
 
-    private fun slotsFor(clue: Clue, slotOf: Map<Int, Int>): IntArray = when (clue) {
-        is BombCount -> clue.cells.mapNotNull { slotOf[it] }.toIntArray()
-        is FruitFloor -> clue.cells.mapNotNull { slotOf[it] }.toIntArray()
-        is FruitCeil -> clue.cells.mapNotNull { slotOf[it] }.toIntArray()
-        is NoFruitNearby -> clue.cells.mapNotNull { slotOf[it] }.toIntArray()
-        is MustBeFruit -> slotOf[clue.cell]?.let { intArrayOf(it) } ?: IntArray(0)
-    }
+    private fun slotsFor(clue: Clue, slotOf: Map<Int, Int>): IntArray = clue.cells.mapNotNull { slotOf[it] }.toIntArray()
 
     private fun satisfies(clue: Clue, slots: IntArray, deal: Array<CarnivalFruit>): Boolean = when (clue) {
         is BombCount -> slots.count { deal[it] == CarnivalFruit.BOMB } == clue.bombs

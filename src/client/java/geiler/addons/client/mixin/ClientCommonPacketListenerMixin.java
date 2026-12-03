@@ -25,7 +25,9 @@ public abstract class ClientCommonPacketListenerMixin {
 	 * Legacy Textures: a Hypixel resource pack push is answered as if it had been accepted, downloaded and loaded, so the
 	 * server carries on, but the pack is never fetched or applied.
 	 */
-	@Inject(method = "handleResourcePackPush", at = @At("HEAD"), cancellable = true)
+	@Inject(method = "handleResourcePackPush", at = @At(value = "INVOKE", target =
+		"Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V",
+		shift = At.Shift.AFTER), cancellable = true)
 	private void geileraddons$declineServerPack(net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket packet,
 		CallbackInfo ci) {
 		net.minecraft.client.multiplayer.ServerData server = net.minecraft.client.Minecraft.getInstance().getCurrentServer();

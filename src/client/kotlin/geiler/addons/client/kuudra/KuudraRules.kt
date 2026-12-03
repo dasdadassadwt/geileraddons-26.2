@@ -87,4 +87,22 @@ object KuudraRules {
         val dz = pileZ - standZ
         return dx * dx + dz * dz <= 2.25 && Math.abs(pileY - standY) <= 5.0
     }
+
+    /** A teammate's party call that their pre spot has no supply, "No Triangle!", after Odin's NoPre (BSD-3, behavior only). */
+    private val NO_PRE = Regex("^Party > (?:\\[[^]]*?] ?)?\\w{1,16}: No ?(Triangle|X|Equals|Slash|xCannon|Square|Shop)!$")
+
+    /** Pre numbers as `pearl_waypoints.json` (`pre`, `hideForPre`) and `pile_locations.json` (`noPreValue`) use them. */
+    private val PRE_NUMBERS = mapOf("X" to 1, "xCannon" to 2, "Square" to 3, "Slash" to 4, "Equals" to 5, "Triangle" to 6, "Shop" to 7)
+
+    /** The missing pre number a party "No ...!" call names, or null for any other line. */
+    @JvmStatic
+    fun missingPre(plainMessage: String): Int? = NO_PRE.matchEntire(plainMessage.trim())?.let { PRE_NUMBERS[it.groupValues[1]] }
+
+    /**
+     * Whether a pearl landing is drawn for the [missing] pre (null until a teammate calls one): a spot with `pre` only
+     * for that missing pre, a spot with `hideForPre` everywhere but there (Q-07).
+     */
+    @JvmStatic
+    fun pearlSpotShown(pre: Int?, hideForPre: Int?, missing: Int?): Boolean =
+        (pre == null || pre == missing) && (hideForPre == null || hideForPre != missing)
 }

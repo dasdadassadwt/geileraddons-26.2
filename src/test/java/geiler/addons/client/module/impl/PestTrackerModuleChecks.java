@@ -1,8 +1,9 @@
 package geiler.addons.client.module.impl;
 
 import geiler.addons.client.hud.HudElement;
-import geiler.addons.client.dungeon.ClientJsonFile;
+import geiler.addons.client.utility.ClientJsonFile;
 import geiler.addons.client.farming.GardenCurrentPlotParser;
+import geiler.addons.client.farming.GardenPlotNames;
 import geiler.addons.client.farming.InfestedPlotTracker;
 import geiler.addons.client.farming.PestCooldownText;
 import geiler.addons.client.farming.PestSpawnChatParser;
@@ -47,7 +48,7 @@ public final class PestTrackerModuleChecks {
 	private static void checkCurrentPlotParserParity() {
 		try {
 			Method parse = GardenCurrentPlotParser.class.getMethod("parse", String.class);
-			Method normalize = GardenCurrentPlotParser.class.getMethod("normalize", String.class);
+			Method normalize = GardenPlotNames.class.getMethod("normalize", String.class);
 			check(parse.getReturnType() == java.util.Optional.class
 					&& Modifier.isPublic(parse.getModifiers()) && Modifier.isStatic(parse.getModifiers())
 					&& normalize.getReturnType() == java.util.Optional.class
@@ -60,19 +61,19 @@ public final class PestTrackerModuleChecks {
 		check(GardenCurrentPlotParser.parse(null).isEmpty()
 				&& GardenCurrentPlotParser.parse("").isEmpty()
 				&& GardenCurrentPlotParser.parse("\u2003\t\n").isEmpty()
-				&& GardenCurrentPlotParser.normalize(null).isEmpty()
-				&& GardenCurrentPlotParser.normalize(" \t\n").isEmpty(),
+				&& GardenPlotNames.normalize(null).isEmpty()
+				&& GardenPlotNames.normalize(" \t\n").isEmpty(),
 			"null and blank parser inputs remain rejected");
 		check("The Barn".equals(GardenCurrentPlotParser.parse(
 			"§aCurrent\u00a0Plot: tHe\u00a0bArN").orElseThrow()),
 			"scoreboard parsing still strips formatting and special spaces and canonicalizes The Barn");
 		check("East Plot".equals(GardenCurrentPlotParser.parse(
 			"\u0001Plot - East Plot\u0001").orElseThrow())
-				&& "East Plot".equals(GardenCurrentPlotParser.normalize("\u0001East Plot\u0001").orElseThrow()),
+				&& "East Plot".equals(GardenPlotNames.normalize("\u0001East Plot\u0001").orElseThrow()),
 			"current-plot parsing keeps Java String.trim behavior for U+0001 boundaries");
 		check("East Plot".equals(GardenCurrentPlotParser.parse(
 			"\u00a0Plot - East Plot\u00a0").orElseThrow())
-				&& "East Plot".equals(GardenCurrentPlotParser.normalize("\u00a0East Plot\u00a0").orElseThrow()),
+				&& "East Plot".equals(GardenPlotNames.normalize("\u00a0East Plot\u00a0").orElseThrow()),
 			"NBSP boundaries are normalized by ChatText before current-plot parsing");
 		check("East Plot".equals(GardenCurrentPlotParser.parse(
 			"Plot - East Plot\nCurrent Plot: West Plot").orElseThrow())
@@ -88,13 +89,13 @@ public final class PestTrackerModuleChecks {
 				&& GardenCurrentPlotParser.parse("Plot - caf\u00e9").isEmpty(),
 			"scoreboard label case, 32-character name bound, and accepted name characters stay exact");
 
-		check(maxName.equals(GardenCurrentPlotParser.normalize(maxName).orElseThrow())
-				&& GardenCurrentPlotParser.normalize(maxName + "a").isEmpty()
-				&& "east plot".equals(GardenCurrentPlotParser.normalize("§aPLOT - east plot").orElseThrow())
-				&& "The Barn".equals(GardenCurrentPlotParser.normalize("tHe bArN").orElseThrow())
-				&& "Plot -East".equals(GardenCurrentPlotParser.normalize("Plot -East").orElseThrow())
-				&& GardenCurrentPlotParser.normalize("South/West").isEmpty()
-				&& GardenCurrentPlotParser.normalize("_North Plot").isEmpty(),
+		check(maxName.equals(GardenPlotNames.normalize(maxName).orElseThrow())
+				&& GardenPlotNames.normalize(maxName + "a").isEmpty()
+				&& "east plot".equals(GardenPlotNames.normalize("§aPLOT - east plot").orElseThrow())
+				&& "The Barn".equals(GardenPlotNames.normalize("tHe bArN").orElseThrow())
+				&& GardenPlotNames.normalize("Plot -East").isEmpty()
+				&& GardenPlotNames.normalize("South/West").isEmpty()
+				&& GardenPlotNames.normalize("_North Plot").isEmpty(),
 			"normalization retains exact prefix handling, ordinary name casing, length bounds, and rejection rules");
 	}
 
@@ -199,13 +200,12 @@ public final class PestTrackerModuleChecks {
 	private static void checkCooldownValueAbi() {
 		try {
 			Method parse = PestCooldownText.class.getMethod("parse", List.class);
-			Constructor<PestCooldownText.Observation> constructor =
-				PestCooldownText.Observation.class.getConstructor(PestCooldownText.State.class, int.class);
+			Method of = PestCooldownText.Observation.class.getMethod("of", PestCooldownText.State.class, int.class);
 			Method state = PestCooldownText.Observation.class.getMethod("state");
 			Method remainingSeconds = PestCooldownText.Observation.class.getMethod("remainingSeconds");
 			check(parse.getReturnType() == java.util.Optional.class
 					&& Modifier.isPublic(parse.getModifiers()) && Modifier.isStatic(parse.getModifiers())
-					&& Modifier.isPublic(constructor.getModifiers())
+					&& Modifier.isPublic(of.getModifiers()) && Modifier.isStatic(of.getModifiers())
 					&& state.getReturnType() == PestCooldownText.State.class
 					&& remainingSeconds.getReturnType() == int.class,
 				"cooldown parser and observation keep their public Java API");
@@ -234,13 +234,12 @@ public final class PestTrackerModuleChecks {
 			// The Java parser passed null rows through ChatText.stripForMatch, which throws.
 		}
 
-		PestCooldownText.Observation normalized = new PestCooldownText.Observation(null, -4);
+		PestCooldownText.Observation normalized = PestCooldownText.Observation.of(null, -4);
 		PestCooldownText.Observation equalValue =
-			new PestCooldownText.Observation(PestCooldownText.State.UNKNOWN, 0);
+			PestCooldownText.Observation.of(PestCooldownText.State.UNKNOWN, 0);
 		check(normalized.equals(equalValue) && normalized.hashCode() == equalValue.hashCode()
-				&& normalized.state() == PestCooldownText.State.UNKNOWN && normalized.remainingSeconds() == 0
-				&& normalized.toString().equals("Observation[state=UNKNOWN, remainingSeconds=0]"),
-			"Observation preserves null-state normalization, clamping, equality, hash code, and record text");
+				&& normalized.state() == PestCooldownText.State.UNKNOWN && normalized.remainingSeconds() == 0,
+			"Observation normalizes a null state and clamps seconds, with value equality (L-30)");
 	}
 
 	private static void checkSpawnTitleText() {
@@ -330,7 +329,7 @@ public final class PestTrackerModuleChecks {
 	private static void checkDisconnectClearsSessionPlots() {
 		PestTrackerModule module = PestTrackerModule.INSTANCE;
 		check(module.infestedPlots().observeSpawn(
-				new PestSpawnChatParser.Spawn(2, List.of("Plot 1"), false), 1L),
+				PestSpawnChatParser.Spawn.of(2, List.of("Plot 1"), false), 1L),
 			"a Pest spawn adds a session infested plot before disconnect");
 		module.onDisconnect();
 		check(module.infestedPlots().snapshot().isEmpty() && module.infestedPlots().latest().isEmpty(),
@@ -377,18 +376,18 @@ public final class PestTrackerModuleChecks {
 
 		InfestedPlotTracker tracker = new InfestedPlotTracker();
 		check(!tracker.observeSpawn(null, 1L)
-				&& !tracker.observeSpawn(new PestSpawnChatParser.Spawn(1, List.of(), false), 1L)
+				&& !tracker.observeSpawn(PestSpawnChatParser.Spawn.of(1, List.of(), false), 1L)
 				&& !tracker.observeCleanPlot(null)
 				&& !tracker.observeCleanPlot(" "),
 			"null, empty, or normalized-empty observations are ignored");
 		InfestedPlotTracker trimParityTracker = new InfestedPlotTracker();
 		String controlPaddedPlot = "\u0001Plot 4\u0001";
 		check(trimParityTracker.observeSpawn(
-				new PestSpawnChatParser.Spawn(1, List.of(controlPaddedPlot), false), 1L)
+				PestSpawnChatParser.Spawn.of(1, List.of(controlPaddedPlot), false), 1L)
 				&& trimParityTracker.contains("Plot 4"),
 			"plot-key trimming removes leading and trailing characters through U+0020 like Java String.trim");
-		check(tracker.observeSpawn(new PestSpawnChatParser.Spawn(-4, List.of("§aPlot - East Plot"), false), 10L)
-				&& tracker.observeSpawn(new PestSpawnChatParser.Spawn(2, List.of("West Plot"), false), 20L),
+		check(tracker.observeSpawn(PestSpawnChatParser.Spawn.of(-4, List.of("§aPlot - East Plot"), false), 10L)
+				&& tracker.observeSpawn(PestSpawnChatParser.Spawn.of(2, List.of("West Plot"), false), 20L),
 			"spawn observations preserve formatting-insensitive plot keys and accept later evidence");
 		check(tracker.contains("plot east plot") && tracker.latest().orElseThrow().name().equals("West Plot")
 				&& tracker.latest().orElseThrow().pestCount() == 2,
@@ -411,15 +410,15 @@ public final class PestTrackerModuleChecks {
 
 		tracker.clear();
 		List<String> firstBatch = IntStream.range(0, 25).mapToObj(i -> "Plot " + i).toList();
-		tracker.observeSpawn(new PestSpawnChatParser.Spawn(1, firstBatch, false), 30L);
-		tracker.observeSpawn(new PestSpawnChatParser.Spawn(3, List.of("Plot 25"), false), 40L);
+		tracker.observeSpawn(PestSpawnChatParser.Spawn.of(1, firstBatch, false), 30L);
+		tracker.observeSpawn(PestSpawnChatParser.Spawn.of(3, List.of("Plot 25"), false), 40L);
 		check(tracker.snapshot().size() == 25
 				&& !tracker.contains("Plot 0")
 				&& tracker.contains("Plot 1")
 				&& tracker.contains("Plot 25")
 				&& tracker.latest().orElseThrow().name().equals("Plot 25"),
 			"bounded plot history evicts the oldest observation and retains the latest target");
-		check(tracker.observeSpawn(new PestSpawnChatParser.Spawn(5, List.of("Plot 1"), false), 50L)
+		check(tracker.observeSpawn(PestSpawnChatParser.Spawn.of(5, List.of("Plot 1"), false), 50L)
 				&& tracker.latest().orElseThrow().name().equals("Plot 1")
 				&& tracker.latest().orElseThrow().lastSeenNanos() == 50L
 				&& tracker.latest().orElseThrow().pestCount() == 5,

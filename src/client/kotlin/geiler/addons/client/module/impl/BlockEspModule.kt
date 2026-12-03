@@ -1,14 +1,12 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.render.TracerGeometry
-import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.collections.FolderTree
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.config.ModConfig
 import geiler.addons.client.gui.BlockPickerScreen
 import geiler.addons.client.gui.FolderManagerScreen
 import geiler.addons.client.location.HypixelModApi
-import geiler.addons.client.location.Island
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
@@ -18,12 +16,11 @@ import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.utility.JavaStringSemantics
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
-import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.phys.Vec3
 import java.util.ArrayList
@@ -139,7 +136,7 @@ class BlockEspModule private constructor(
                         val displayName = entry.displayName().value()
                         FolderManagerScreen.Entry(
                             entry.id().toString(),
-                            "#${entry.id()} ${if (BlockEspStringSemantics.isJavaBlank(displayName)) entry.blockId() else displayName}",
+                            "#${entry.id()} ${if (JavaStringSemantics.isBlank(displayName)) entry.blockId() else displayName}",
                             entry.folderId(),
                         )
                     }
@@ -167,10 +164,7 @@ class BlockEspModule private constructor(
     }
 
     fun tick() {
-        if (!isEnabled()) {
-            scanner.clear(entries)
-            return
-        }
+        if (!isEnabled()) return
         val minecraft = Minecraft.getInstance()
         val renderDistanceBlocks = minecraft.options.effectiveRenderDistance * 16
         scanner.tick(minecraft.level, minecraft.player, renderDistanceBlocks, entries)
@@ -352,7 +346,7 @@ class BlockEspModule private constructor(
                 result.radius() != radius || result.connectTouching() != entry.connectTouching().value()
             ) return@forEach
             val text = label(entry)
-            if (BlockEspStringSemantics.isJavaBlank(text)) return@forEach
+            if (JavaStringSemantics.isBlank(text)) return@forEach
             eligibleEntries++
             val color = entry.outlineColor().argb()
             if (result.connectTouching()) {
@@ -389,7 +383,7 @@ class BlockEspModule private constructor(
     private fun reportDiagnostics(minecraft: Minecraft, renderDistanceBlocks: Int) {
         val currentIsland = HypixelModApi.currentIsland()
         val enabledEntries = entries.count { it.enabled().value() }
-        val selectedEntries = entries.count { !BlockEspStringSemantics.isJavaBlank(it.blockId()) }
+        val selectedEntries = entries.count { !JavaStringSemantics.isBlank(it.blockId()) }
         val applicableEntries = entries.count { it.enabled().value() && it.appliesOn(currentIsland) }
         val settingsHash = settingsFingerprint()
         val samples = entries.take(MAX_DIAGNOSTIC_ENTRY_SAMPLES).joinToString("|") { entry ->
@@ -478,13 +472,13 @@ class BlockEspModule private constructor(
         return mix(hash, labelSize.value().toBits().toLong())
     }
 
-    private fun mix(hash: Long, value: Long): Long = (hash xor value) * FNV_PRIME
+    private fun mix(hash: Long, value: Long): Long = geiler.addons.client.utility.ClientMath.fnv1aMix(hash, value)
 
     private fun entry(id: Int): BlockEspEntry? = entries.firstOrNull { it.id() == id }
 
     private fun label(entry: BlockEspEntry): String {
         val customName = entry.displayName().value()
-        if (!BlockEspStringSemantics.isJavaBlank(customName) && customName != "New Block") return customName
+        if (!JavaStringSemantics.isBlank(customName) && customName != "New Block") return customName
         return BlockEspRules.resolve(entry.blockId())?.name?.string ?: entry.blockId()
     }
 

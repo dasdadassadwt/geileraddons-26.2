@@ -29,6 +29,19 @@ public final class HideAllParticlesChecks {
 			&& HideAllParticlesModule.isExplosionParticle(net.minecraft.core.particles.ParticleTypes.GUST_EMITTER_LARGE)
 			&& !HideAllParticlesModule.isExplosionParticle(net.minecraft.core.particles.ParticleTypes.POOF),
 			"the Explosions switch covers exactly the four explosion and gust particle types");
+		check(BlazeSlayerModule.isBlazeVisual(net.minecraft.core.particles.ParticleTypes.FLAME)
+			&& BlazeSlayerModule.isBlazeVisual(net.minecraft.core.particles.ParticleTypes.LARGE_SMOKE)
+			&& BlazeSlayerModule.isBlazeVisual(net.minecraft.core.particles.ParticleTypes.LAVA)
+			&& BlazeSlayerModule.isBlazeVisual(net.minecraft.core.particles.ParticleTypes.SOUL_FIRE_FLAME)
+			&& !BlazeSlayerModule.isBlazeVisual(net.minecraft.core.particles.ParticleTypes.CRIT)
+			&& !BlazeSlayerModule.isBlazeVisual(net.minecraft.core.particles.ParticleTypes.EXPLOSION),
+			"Blaze Slayer Hide Visuals covers fire, smoke and lava particles but not hit particles");
+		check(BlazeSlayerModule.withinHideRange(new double[] {0, 64, 0}, 10, 70, -10)
+			&& !BlazeSlayerModule.withinHideRange(new double[] {0, 64, 0}, 40, 64, 0)
+			&& !BlazeSlayerModule.withinHideRange(null, 0, 64, 0),
+			"Blaze visuals hide only near the boss, and only while a fight is on");
+		check(!BlazeSlayerModule.INSTANCE.hidesParticle(net.minecraft.core.particles.ParticleTypes.FLAME, 0, 0, 0)
+			&& !BlazeSlayerModule.INSTANCE.hidesFire(1), "a disabled Blaze Slayer hides nothing");
 	}
 
 	private static void check(boolean condition, String message) {

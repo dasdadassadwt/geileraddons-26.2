@@ -123,7 +123,7 @@ object PartyListBackend {
         }
         val list = membersLine.matcher(message)
         if (list.matches()) {
-            for (entry in list.group(1).split(Regex("\\s*●\\s*"))) {
+            for (entry in list.group(1).split(MEMBER_SEPARATOR)) {
                 addMember(extractName(entry))
             }
             markListMessage()
@@ -221,7 +221,7 @@ object PartyListBackend {
     }
 
     @JvmStatic
-    fun snapshot(): PartySnapshot = PartySnapshot(ArrayList(members.values), leaderName, inParty, generation)
+    fun snapshot(): PartySnapshot = PartySnapshot.of(ArrayList(members.values), leaderName, inParty, generation)
 
     /** Identity of this continuous membership episode, or {@code 0} when the name is not tracked. */
     @JvmStatic
@@ -347,7 +347,7 @@ object PartyListBackend {
 
     private fun extractName(value: String?): String? {
         if (value == null) return null
-        val matcher = Pattern.compile("([A-Za-z0-9_]{1,16})(?:\\s*●)?\\s*$").matcher(value.trim())
+        val matcher = TRAILING_NAME.matcher(value.trim())
         if (!matcher.find()) return null
         val name = matcher.group(1)
         return if (name.equals("none", ignoreCase = true) || name.equals("nobody", ignoreCase = true)) null else name
@@ -355,3 +355,6 @@ object PartyListBackend {
 
     private fun key(name: String): String = name.trim().lowercase(Locale.ROOT)
 }
+
+private val MEMBER_SEPARATOR = Regex("\\s*●\\s*")
+private val TRAILING_NAME: Pattern = Pattern.compile("([A-Za-z0-9_]{1,16})(?:\\s*●)?\\s*$")

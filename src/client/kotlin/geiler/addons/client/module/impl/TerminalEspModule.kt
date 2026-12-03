@@ -41,7 +41,7 @@ class TerminalEspModule private constructor() : Module(
     private var lastLevel: Any? = null
     private var section = -1
     private var drawn = 0
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     init {
         group(*spec.groups.toTypedArray())

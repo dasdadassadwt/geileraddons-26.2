@@ -66,9 +66,6 @@ object ClickGuiState {
     /** Selected one-level module filter for each broad category; filter selections are session-only. */
     private val moduleFilterByCategory = EnumMap<Category, String>(Category::class.java)
 
-    /** Expanded category parents. Expansion is a view preference and remains session-only. */
-    private val expandedCategories: MutableSet<Category> = LinkedHashSet()
-
     /** Expanded section keys. This stays in memory so each fresh game session starts folded. */
     private val expandedGroups: MutableSet<String> = LinkedHashSet()
 
@@ -154,18 +151,6 @@ object ClickGuiState {
     fun setModuleFilter(category: Category?, filterId: String?) {
         if (category == null) return
         moduleFilterByCategory[category] = if (filterId.isNullOrBlank()) "all" else filterId
-    }
-
-    @JvmStatic
-    fun isCategoryExpanded(category: Category?): Boolean = category != null && expandedCategories.contains(category)
-
-    @JvmStatic
-    fun expandedCategories(): Set<Category> = java.util.Set.copyOf(expandedCategories)
-
-    @JvmStatic
-    fun toggleCategoryExpanded(category: Category?) {
-        if (category == null) return
-        if (!expandedCategories.remove(category)) expandedCategories.add(category)
     }
 
     @JvmStatic

@@ -154,30 +154,43 @@ object EspRenderer {
         val half = size / 2.0f
         val sin = Math.sin(Math.toRadians(degrees.toDouble())).toFloat()
         val cos = Math.cos(Math.toRadians(degrees.toDouble())).toFloat()
-        val corners = Array(4) { FloatArray(2) }
-        for (i in 0 until 4) {
-            val x = if (i == 0 || i == 3) -half else half
-            val z = if (i < 2) -half else half
-            corners[i][0] = centerX.toFloat() + x * cos - z * sin
-            corners[i][1] = centerZ.toFloat() + x * sin + z * cos
-        }
+        val cx = centerX.toFloat()
+        val cz = centerZ.toFloat()
+        val hc = half * cos
+        val hs = half * sin
+        val x0 = cx - hc + hs
+        val z0 = cz - hs - hc
+        val x1 = cx + hc + hs
+        val z1 = cz + hs - hc
+        val x2 = cx + hc - hs
+        val z2 = cz + hs + hc
+        val x3 = cx - hc - hs
+        val z3 = cz - hs + hc
         val bottom = baseY.toFloat()
         val top = bottom + size
         val quads = if (drawFill) bufferSource.getBuffer(GeilerAddonsRenderTypes.quads(depthTested)) else null
         val lines = if (drawOutline) bufferSource.getBuffer(GeilerAddonsRenderTypes.lines(depthTested)) else null
-        for (i in 0 until 4) {
-            val a = corners[i]
-            val b = corners[(i + 1) % 4]
-            if (drawFill) quad(quads!!, pose, a[0], bottom, a[1], b[0], bottom, b[1], b[0], top, b[1], a[0], top, a[1], fillColor)
-            if (drawOutline) {
-                line(lines!!, pose, a[0], bottom, a[1], b[0], bottom, b[1], lineColor, lineWidth)
-                line(lines, pose, a[0], top, a[1], b[0], top, b[1], lineColor, lineWidth)
-                line(lines, pose, a[0], bottom, a[1], a[0], top, a[1], lineColor, lineWidth)
-            }
-        }
         if (drawFill) {
-            quad(quads!!, pose, corners[0][0], top, corners[0][1], corners[1][0], top, corners[1][1], corners[2][0], top, corners[2][1], corners[3][0], top, corners[3][1], fillColor)
-            quad(quads, pose, corners[3][0], bottom, corners[3][1], corners[2][0], bottom, corners[2][1], corners[1][0], bottom, corners[1][1], corners[0][0], bottom, corners[0][1], fillColor)
+            quad(quads!!, pose, x0, bottom, z0, x1, bottom, z1, x1, top, z1, x0, top, z0, fillColor)
+            quad(quads, pose, x1, bottom, z1, x2, bottom, z2, x2, top, z2, x1, top, z1, fillColor)
+            quad(quads, pose, x2, bottom, z2, x3, bottom, z3, x3, top, z3, x2, top, z2, fillColor)
+            quad(quads, pose, x3, bottom, z3, x0, bottom, z0, x0, top, z0, x3, top, z3, fillColor)
+            quad(quads, pose, x0, top, z0, x1, top, z1, x2, top, z2, x3, top, z3, fillColor)
+            quad(quads, pose, x3, bottom, z3, x2, bottom, z2, x1, bottom, z1, x0, bottom, z0, fillColor)
+        }
+        if (drawOutline) {
+            line(lines!!, pose, x0, bottom, z0, x1, bottom, z1, lineColor, lineWidth)
+            line(lines, pose, x0, top, z0, x1, top, z1, lineColor, lineWidth)
+            line(lines, pose, x0, bottom, z0, x0, top, z0, lineColor, lineWidth)
+            line(lines, pose, x1, bottom, z1, x2, bottom, z2, lineColor, lineWidth)
+            line(lines, pose, x1, top, z1, x2, top, z2, lineColor, lineWidth)
+            line(lines, pose, x1, bottom, z1, x1, top, z1, lineColor, lineWidth)
+            line(lines, pose, x2, bottom, z2, x3, bottom, z3, lineColor, lineWidth)
+            line(lines, pose, x2, top, z2, x3, top, z3, lineColor, lineWidth)
+            line(lines, pose, x2, bottom, z2, x2, top, z2, lineColor, lineWidth)
+            line(lines, pose, x3, bottom, z3, x0, bottom, z0, lineColor, lineWidth)
+            line(lines, pose, x3, top, z3, x0, top, z0, lineColor, lineWidth)
+            line(lines, pose, x3, bottom, z3, x3, top, z3, lineColor, lineWidth)
         }
     }
 
@@ -294,36 +307,6 @@ object EspRenderer {
         poseStack.last(), x0.toFloat(), y0.toFloat(), z0.toFloat(), x1.toFloat(), y1.toFloat(), z1.toFloat(), color, width,
     )
 
-    /** Draws only the exposed surfaces and outline edges of a connected voxel union. */
-    @JvmStatic
-    fun renderBlockUnion(
-        poseStack: PoseStack,
-        bufferSource: WorldRenderBuffer.BufferSource,
-        positions: Iterable<BlockPos?>,
-        cameraX: Double,
-        cameraY: Double,
-        cameraZ: Double,
-        fillEnabled: Boolean,
-        outlineEnabled: Boolean,
-        fillColor: Int,
-        lineColor: Int,
-        lineWidth: Float,
-        depthTested: Boolean,
-    ) {
-        @Suppress("UNCHECKED_CAST")
-        val blocks: Set<BlockPos> = if (positions is Set<*>) {
-            positions as Set<BlockPos>
-        } else {
-            HashSet<BlockPos>().apply {
-                for (position in positions) if (position != null) add(position.immutable())
-            }
-        }
-        renderBlockUnionInternal(
-            poseStack, bufferSource, blocks, null, null, cameraX, cameraY, cameraZ,
-            fillEnabled, outlineEnabled, fillColor, lineColor, lineWidth, depthTested,
-        )
-    }
-
     /** Draws separated single-block boxes without allocating a set and contour map per block. */
     @JvmStatic
     fun renderIndividualBlocks(
@@ -420,26 +403,27 @@ object EspRenderer {
     ) {
         if (blocks.isEmpty() || (!fillEnabled && !outlineEnabled)) return
         val pose = poseStack.last()
-        val margin = if (depthTested) DEPTH_MARGIN.toFloat() else 0f
-        val quads = if (fillEnabled) bufferSource.getBuffer(GeilerAddonsRenderTypes.quads(depthTested)) else null
         val fill = fillEnabled && fillColor ushr 24 != 0
-        for (block in blocks) {
-            val x = block.x
-            val y = block.y
-            val z = block.z
-            for (axis in 0 until 3) {
-                for (direction in -1..1 step 2) {
-                    val dx = if (axis == 0) direction else 0
-                    val dy = if (axis == 1) direction else 0
-                    val dz = if (axis == 2) direction else 0
-                    val adjacent = if (packedMembership == null) {
-                        blocks.contains(block.offset(dx, dy, dz))
-                    } else {
-                        packedMembership.contains(BlockPos.asLong(x + dx, y + dy, z + dz))
+        if (fill) {
+            val margin = if (depthTested) DEPTH_MARGIN.toFloat() else 0f
+            val quads = bufferSource.getBuffer(GeilerAddonsRenderTypes.quads(depthTested))
+            for (block in blocks) {
+                val x = block.x
+                val y = block.y
+                val z = block.z
+                for (axis in 0 until 3) {
+                    for (direction in -1..1 step 2) {
+                        val dx = if (axis == 0) direction else 0
+                        val dy = if (axis == 1) direction else 0
+                        val dz = if (axis == 2) direction else 0
+                        val adjacent = if (packedMembership == null) {
+                            blocks.contains(block.offset(dx, dy, dz))
+                        } else {
+                            packedMembership.contains(BlockPos.asLong(x + dx, y + dy, z + dz))
+                        }
+                        if (adjacent) continue
+                        drawBlockFace(quads, pose, x, y, z, axis, direction, cameraX, cameraY, cameraZ, margin, fillColor)
                     }
-                    if (adjacent) continue
-                    val face = face(x, y, z, axis, direction)
-                    if (fill) drawFace(quads!!, pose, face, cameraX, cameraY, cameraZ, margin, fillColor)
                 }
             }
         }
@@ -568,21 +552,51 @@ object EspRenderer {
         x3: Int, y3: Int, z3: Int,
     ) = arrayOf(GridPoint(x0, y0, z0), GridPoint(x1, y1, z1), GridPoint(x2, y2, z2), GridPoint(x3, y3, z3))
 
-    private fun drawFace(
+    private fun drawBlockFace(
         quads: VertexConsumer,
         pose: PoseStack.Pose,
-        face: Face,
+        x: Int,
+        y: Int,
+        z: Int,
+        axis: Int,
+        direction: Int,
         cameraX: Double,
         cameraY: Double,
         cameraZ: Double,
         margin: Float,
         color: Int,
     ) {
-        for (point in face.corners) {
-            val x = (point.x - cameraX + if (face.axis == 0) face.direction * margin else 0f).toFloat()
-            val y = (point.y - cameraY + if (face.axis == 1) face.direction * margin else 0f).toFloat()
-            val z = (point.z - cameraZ + if (face.axis == 2) face.direction * margin else 0f).toFloat()
-            quads.addVertex(pose, x, y, z).setColor(color)
+        val x0 = (x - cameraX).toFloat()
+        val x1 = (x + 1 - cameraX).toFloat()
+        val y0 = (y - cameraY).toFloat()
+        val y1 = (y + 1 - cameraY).toFloat()
+        val z0 = (z - cameraZ).toFloat()
+        val z1 = (z + 1 - cameraZ).toFloat()
+        when {
+            axis == 0 && direction < 0 -> {
+                val px = x0 - margin
+                quad(quads, pose, px, y0, z0, px, y1, z0, px, y1, z1, px, y0, z1, color)
+            }
+            axis == 0 -> {
+                val px = x1 + margin
+                quad(quads, pose, px, y0, z1, px, y1, z1, px, y1, z0, px, y0, z0, color)
+            }
+            axis == 1 && direction < 0 -> {
+                val py = y0 - margin
+                quad(quads, pose, x0, py, z1, x1, py, z1, x1, py, z0, x0, py, z0, color)
+            }
+            axis == 1 -> {
+                val py = y1 + margin
+                quad(quads, pose, x0, py, z0, x1, py, z0, x1, py, z1, x0, py, z1, color)
+            }
+            direction < 0 -> {
+                val pz = z0 - margin
+                quad(quads, pose, x1, y0, pz, x1, y1, pz, x0, y1, pz, x0, y0, pz, color)
+            }
+            else -> {
+                val pz = z1 + margin
+                quad(quads, pose, x0, y0, pz, x0, y1, pz, x1, y1, pz, x1, y0, pz, color)
+            }
         }
     }
 

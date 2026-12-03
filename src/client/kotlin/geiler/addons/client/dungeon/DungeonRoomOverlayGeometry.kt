@@ -1,7 +1,7 @@
 package geiler.addons.client.dungeon
 
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.ArrayList
-import java.util.Comparator
 import java.util.LinkedHashMap
 import java.util.LinkedHashSet
 import kotlin.jvm.JvmRecord
@@ -52,87 +52,48 @@ class DungeonRoomOverlayGeometry private constructor() {
             GeometryCore.visible(visibility, revealUnopenedRooms)
     }
 
-    class Cell(
-        x: Int,
-        z: Int,
-        type: DungeonMapGeometry.RoomType?,
-        roomId: String?,
-        visibility: RoomVisibility?,
+    /** Map cell; [of] treats a null visibility as unknown, and the four-argument form as observed. */
+    @ConsistentCopyVisibility
+    data class Cell private constructor(
+        private val xValue: Int,
+        private val zValue: Int,
+        private val typeValue: DungeonMapGeometry.RoomType?,
+        private val roomIdValue: String?,
+        private val visibilityValue: RoomVisibility,
     ) {
-        private val xValue = x
-        private val zValue = z
-        private val typeValue = type
-        private val roomIdValue = roomId
-        private val visibilityValue = visibility ?: RoomVisibility.UNKNOWN
-
-        constructor(x: Int, z: Int, type: DungeonMapGeometry.RoomType?, roomId: String?) :
-            this(x, z, type, roomId, RoomVisibility.OBSERVED)
-
         fun x(): Int = xValue
         fun z(): Int = zValue
         fun type(): DungeonMapGeometry.RoomType? = typeValue
         fun roomId(): String? = roomIdValue
         fun visibility(): RoomVisibility = visibilityValue
 
-        override fun equals(other: Any?): Boolean = other is Cell &&
-            recordEquals(
-                arrayOf<Any?>(xValue, zValue, typeValue, roomIdValue, visibilityValue),
-                arrayOf<Any?>(other.xValue, other.zValue, other.typeValue, other.roomIdValue, other.visibilityValue),
-            )
+        companion object {
+            @JvmStatic
+            fun of(
+                x: Int, z: Int, type: DungeonMapGeometry.RoomType?, roomId: String?, visibility: RoomVisibility?,
+            ): Cell = Cell(x, z, type, roomId, visibility ?: RoomVisibility.UNKNOWN)
 
-        override fun hashCode(): Int = recordHash(xValue, zValue, typeValue, roomIdValue, visibilityValue)
-
-        override fun toString(): String = recordToString(
-            "Cell", "x" to xValue, "z" to zValue, "type" to typeValue,
-            "roomId" to roomIdValue, "visibility" to visibilityValue,
-        )
+            @JvmStatic
+            fun of(x: Int, z: Int, type: DungeonMapGeometry.RoomType?, roomId: String?): Cell =
+                Cell(x, z, type, roomId, RoomVisibility.OBSERVED)
+        }
     }
 
-    class Room(
-        id: String?,
-        name: String?,
-        type: DungeonMapGeometry.RoomType?,
-        footprint: List<Cell>?,
-        exits: List<ObservedExit>?,
-        exitsKnown: Boolean,
-        footprintKnown: Boolean,
-        visibility: RoomVisibility?,
-        maxSecrets: Int,
-        foundSecrets: Int,
-        checkmark: String?,
+    /** Detected room; [of] fills defaults and snapshots the lists. */
+    @ConsistentCopyVisibility
+    data class Room private constructor(
+        private val idValue: String?,
+        private val nameValue: String,
+        private val typeValue: DungeonMapGeometry.RoomType,
+        private val footprintValue: List<Cell>,
+        private val exitsValue: List<ObservedExit>,
+        private val exitsKnownValue: Boolean,
+        private val footprintKnownValue: Boolean,
+        private val visibilityValue: RoomVisibility,
+        private val maxSecretsValue: Int,
+        private val foundSecretsValue: Int,
+        private val checkmarkValue: String,
     ) {
-        private val idValue = id
-        private val nameValue = if (name == null || javaStringIsBlank(name)) "Unknown" else name
-        private val typeValue = type ?: DungeonMapGeometry.RoomType.UNKNOWN
-        private val footprintValue = immutableCopy(footprint)
-        private val exitsValue = immutableCopy(exits)
-        private val exitsKnownValue = exitsKnown
-        private val footprintKnownValue = footprintKnown
-        private val visibilityValue = visibility ?: RoomVisibility.UNKNOWN
-        private val maxSecretsValue = maxSecrets.coerceAtLeast(0)
-        private val foundSecretsValue =
-            if (maxSecretsValue <= 0 || foundSecrets < 0) -1 else minOf(maxSecretsValue, foundSecrets)
-        private val checkmarkValue = checkmark ?: ""
-
-        constructor(
-            id: String?, name: String?, type: DungeonMapGeometry.RoomType?, footprint: List<Cell>?,
-            exits: List<ObservedExit>?, exitsKnown: Boolean, footprintKnown: Boolean,
-            visibility: RoomVisibility?, maxSecrets: Int, checkmark: String?,
-        ) : this(id, name, type, footprint, exits, exitsKnown, footprintKnown, visibility, maxSecrets, -1, checkmark)
-
-        constructor(
-            id: String?, name: String?, type: DungeonMapGeometry.RoomType?, footprint: List<Cell>?,
-            exits: List<ObservedExit>?, exitsKnown: Boolean, footprintKnown: Boolean,
-        ) : this(
-            id, name, type, footprint, exits, exitsKnown, footprintKnown,
-            RoomVisibility.OBSERVED, 0, -1, "",
-        )
-
-        constructor(
-            id: String?, name: String?, type: DungeonMapGeometry.RoomType?, footprint: List<Cell>?,
-            exits: List<ObservedExit>?, exitsKnown: Boolean, footprintKnown: Boolean, visibility: RoomVisibility?,
-        ) : this(id, name, type, footprint, exits, exitsKnown, footprintKnown, visibility, 0, -1, "")
-
         fun id(): String? = idValue
         fun name(): String = nameValue
         fun type(): DungeonMapGeometry.RoomType = typeValue
@@ -145,86 +106,115 @@ class DungeonRoomOverlayGeometry private constructor() {
         fun foundSecrets(): Int = foundSecretsValue
         fun checkmark(): String = checkmarkValue
 
-        fun withFoundSecrets(found: Int): Room = Room(
+        fun withFoundSecrets(found: Int): Room = of(
             idValue, nameValue, typeValue, footprintValue, exitsValue, exitsKnownValue, footprintKnownValue,
             visibilityValue, maxSecretsValue, found, checkmarkValue,
         )
 
-        override fun equals(other: Any?): Boolean = other is Room &&
-            recordEquals(
-                arrayOf<Any?>(
-                    idValue, nameValue, typeValue, footprintValue, exitsValue, exitsKnownValue,
-                    footprintKnownValue, visibilityValue, maxSecretsValue, foundSecretsValue, checkmarkValue,
-                ),
-                arrayOf<Any?>(
-                    other.idValue, other.nameValue, other.typeValue, other.footprintValue, other.exitsValue,
-                    other.exitsKnownValue, other.footprintKnownValue, other.visibilityValue, other.maxSecretsValue,
-                    other.foundSecretsValue, other.checkmarkValue,
-                ),
-            )
+        companion object {
+            @JvmStatic
+            fun of(
+                id: String?,
+                name: String?,
+                type: DungeonMapGeometry.RoomType?,
+                footprint: List<Cell>?,
+                exits: List<ObservedExit>?,
+                exitsKnown: Boolean,
+                footprintKnown: Boolean,
+                visibility: RoomVisibility?,
+                maxSecrets: Int,
+                foundSecrets: Int,
+                checkmark: String?,
+            ): Room {
+                val maxValue = maxSecrets.coerceAtLeast(0)
+                return Room(
+                    id,
+                    if (name == null || JavaStringSemantics.isBlank(name)) "Unknown" else name,
+                    type ?: DungeonMapGeometry.RoomType.UNKNOWN,
+                    immutableCopy(footprint),
+                    immutableCopy(exits),
+                    exitsKnown,
+                    footprintKnown,
+                    visibility ?: RoomVisibility.UNKNOWN,
+                    maxValue,
+                    if (maxValue <= 0 || foundSecrets < 0) -1 else minOf(maxValue, foundSecrets),
+                    checkmark ?: "",
+                )
+            }
 
-        override fun hashCode(): Int = recordHash(
-            idValue, nameValue, typeValue, footprintValue, exitsValue, exitsKnownValue,
-            footprintKnownValue, visibilityValue, maxSecretsValue, foundSecretsValue, checkmarkValue,
-        )
+            @JvmStatic
+            fun of(
+                id: String?, name: String?, type: DungeonMapGeometry.RoomType?, footprint: List<Cell>?,
+                exits: List<ObservedExit>?, exitsKnown: Boolean, footprintKnown: Boolean,
+                visibility: RoomVisibility?, maxSecrets: Int, checkmark: String?,
+            ): Room = of(id, name, type, footprint, exits, exitsKnown, footprintKnown, visibility, maxSecrets, -1, checkmark)
 
-        override fun toString(): String = recordToString(
-            "Room", "id" to idValue, "name" to nameValue, "type" to typeValue,
-            "footprint" to footprintValue, "exits" to exitsValue, "exitsKnown" to exitsKnownValue,
-            "footprintKnown" to footprintKnownValue, "visibility" to visibilityValue,
-            "maxSecrets" to maxSecretsValue, "foundSecrets" to foundSecretsValue, "checkmark" to checkmarkValue,
-        )
+            @JvmStatic
+            fun of(
+                id: String?, name: String?, type: DungeonMapGeometry.RoomType?, footprint: List<Cell>?,
+                exits: List<ObservedExit>?, exitsKnown: Boolean, footprintKnown: Boolean,
+            ): Room = of(id, name, type, footprint, exits, exitsKnown, footprintKnown, RoomVisibility.OBSERVED, 0, -1, "")
+
+            @JvmStatic
+            fun of(
+                id: String?, name: String?, type: DungeonMapGeometry.RoomType?, footprint: List<Cell>?,
+                exits: List<ObservedExit>?, exitsKnown: Boolean, footprintKnown: Boolean, visibility: RoomVisibility?,
+            ): Room = of(id, name, type, footprint, exits, exitsKnown, footprintKnown, visibility, 0, -1, "")
+        }
     }
 
-    class ObservedDoor(firstCell: Int, secondCell: Int, kind: DoorKind?) {
-        private val firstCellValue = firstCell
-        private val secondCellValue = secondCell
-        private val kindValue = kind ?: DoorKind.NORMAL
-        constructor(firstCell: Int, secondCell: Int) : this(firstCell, secondCell, DoorKind.NORMAL)
+    @ConsistentCopyVisibility
+    data class ObservedDoor private constructor(
+        private val firstCellValue: Int,
+        private val secondCellValue: Int,
+        private val kindValue: DoorKind,
+    ) {
         fun firstCell(): Int = firstCellValue
         fun secondCell(): Int = secondCellValue
         fun kind(): DoorKind = kindValue
-        override fun equals(other: Any?): Boolean = other is ObservedDoor &&
-            recordEquals(arrayOf<Any?>(firstCellValue, secondCellValue, kindValue),
-                arrayOf<Any?>(other.firstCellValue, other.secondCellValue, other.kindValue))
-        override fun hashCode(): Int = recordHash(firstCellValue, secondCellValue, kindValue)
-        override fun toString(): String =
-            recordToString("ObservedDoor", "firstCell" to firstCellValue, "secondCell" to secondCellValue, "kind" to kindValue)
+
+        companion object {
+            @JvmStatic
+            fun of(firstCell: Int, secondCell: Int, kind: DoorKind?): ObservedDoor =
+                ObservedDoor(firstCell, secondCell, kind ?: DoorKind.NORMAL)
+
+            @JvmStatic
+            fun of(firstCell: Int, secondCell: Int): ObservedDoor = ObservedDoor(firstCell, secondCell, DoorKind.NORMAL)
+        }
     }
 
-    class ObservedExit(cell: Cell?, direction: Direction?, kind: DoorKind?) {
-        private val cellValue = cell
-        private val directionValue = direction
-        private val kindValue = kind ?: DoorKind.NORMAL
-        constructor(cell: Cell?, direction: Direction?) : this(cell, direction, DoorKind.NORMAL)
+    @ConsistentCopyVisibility
+    data class ObservedExit private constructor(
+        private val cellValue: Cell?,
+        private val directionValue: Direction?,
+        private val kindValue: DoorKind,
+    ) {
         fun cell(): Cell? = cellValue
         fun direction(): Direction? = directionValue
         fun kind(): DoorKind = kindValue
-        override fun equals(other: Any?): Boolean = other is ObservedExit &&
-            recordEquals(arrayOf<Any?>(cellValue, directionValue, kindValue),
-                arrayOf<Any?>(other.cellValue, other.directionValue, other.kindValue))
-        override fun hashCode(): Int = recordHash(cellValue, directionValue, kindValue)
-        override fun toString(): String =
-            recordToString("ObservedExit", "cell" to cellValue, "direction" to directionValue, "kind" to kindValue)
+
+        companion object {
+            @JvmStatic
+            fun of(cell: Cell?, direction: Direction?, kind: DoorKind?): ObservedExit =
+                ObservedExit(cell, direction, kind ?: DoorKind.NORMAL)
+
+            @JvmStatic
+            fun of(cell: Cell?, direction: Direction?): ObservedExit = ObservedExit(cell, direction, DoorKind.NORMAL)
+        }
     }
 
-    class PlayerMarker(
-        x: Int, z: Int, name: String?, localPlayer: Boolean,
-        offsetX: Double, offsetZ: Double, dungeonClass: String?, yawDegrees: Float,
+    /** Player marker on the map; [of] strips names, bounds the offsets to the cell and drops non-finite values. */
+    @ConsistentCopyVisibility
+    data class PlayerMarker private constructor(
+        private val xValue: Int,
+        private val zValue: Int,
+        private val nameValue: String,
+        private val localPlayerValue: Boolean,
+        private val offsetXValue: Double,
+        private val offsetZValue: Double,
+        private val dungeonClassValue: String,
+        private val yawDegreesValue: Float,
     ) {
-        private val xValue = x
-        private val zValue = z
-        private val nameValue = if (name == null || javaStringIsBlank(name)) "Player" else javaStringStrip(name)
-        private val localPlayerValue = localPlayer
-        private val offsetXValue = if (offsetX.isFinite()) offsetX.coerceIn(0.0, 1.0) else 0.5
-        private val offsetZValue = if (offsetZ.isFinite()) offsetZ.coerceIn(0.0, 1.0) else 0.5
-        private val dungeonClassValue = if (dungeonClass == null) "" else javaStringStrip(dungeonClass)
-        private val yawDegreesValue = if (yawDegrees.isFinite()) yawDegrees else 0.0f
-        constructor(x: Int, z: Int, name: String?, localPlayer: Boolean) :
-            this(x, z, name, localPlayer, 0.5, 0.5, "", 0.0f)
-        constructor(
-            x: Int, z: Int, name: String?, localPlayer: Boolean, offsetX: Double, offsetZ: Double, dungeonClass: String?,
-        ) : this(x, z, name, localPlayer, offsetX, offsetZ, dungeonClass, 0.0f)
         fun x(): Int = xValue
         fun z(): Int = zValue
         fun name(): String = nameValue
@@ -233,40 +223,45 @@ class DungeonRoomOverlayGeometry private constructor() {
         fun offsetZ(): Double = offsetZValue
         fun dungeonClass(): String = dungeonClassValue
         fun yawDegrees(): Float = yawDegreesValue
-        override fun equals(other: Any?): Boolean = other is PlayerMarker &&
-            recordEquals(
-                arrayOf<Any?>(xValue, zValue, nameValue, localPlayerValue, offsetXValue, offsetZValue, dungeonClassValue, yawDegreesValue),
-                arrayOf<Any?>(other.xValue, other.zValue, other.nameValue, other.localPlayerValue, other.offsetXValue,
-                    other.offsetZValue, other.dungeonClassValue, other.yawDegreesValue),
+
+        companion object {
+            @JvmStatic
+            fun of(
+                x: Int, z: Int, name: String?, localPlayer: Boolean,
+                offsetX: Double, offsetZ: Double, dungeonClass: String?, yawDegrees: Float,
+            ): PlayerMarker = PlayerMarker(
+                x,
+                z,
+                if (name == null || JavaStringSemantics.isBlank(name)) "Player" else JavaStringSemantics.strip(name),
+                localPlayer,
+                if (offsetX.isFinite()) offsetX.coerceIn(0.0, 1.0) else 0.5,
+                if (offsetZ.isFinite()) offsetZ.coerceIn(0.0, 1.0) else 0.5,
+                if (dungeonClass == null) "" else JavaStringSemantics.strip(dungeonClass),
+                if (yawDegrees.isFinite()) yawDegrees else 0.0f,
             )
-        override fun hashCode(): Int = recordHash(
-            xValue, zValue, nameValue, localPlayerValue, offsetXValue, offsetZValue, dungeonClassValue, yawDegreesValue,
-        )
-        override fun toString(): String = recordToString(
-            "PlayerMarker", "x" to xValue, "z" to zValue, "name" to nameValue, "localPlayer" to localPlayerValue,
-            "offsetX" to offsetXValue, "offsetZ" to offsetZValue, "dungeonClass" to dungeonClassValue,
-            "yawDegrees" to yawDegreesValue,
-        )
+
+            @JvmStatic
+            fun of(x: Int, z: Int, name: String?, localPlayer: Boolean): PlayerMarker =
+                of(x, z, name, localPlayer, 0.5, 0.5, "", 0.0f)
+
+            @JvmStatic
+            fun of(
+                x: Int, z: Int, name: String?, localPlayer: Boolean, offsetX: Double, offsetZ: Double, dungeonClass: String?,
+            ): PlayerMarker = of(x, z, name, localPlayer, offsetX, offsetZ, dungeonClass, 0.0f)
+        }
     }
 
-    class Snapshot(
-        available: Boolean, cells: List<Cell>?, rooms: List<Room>?, playerCell: DungeonGridRules.Cell?,
-        players: List<PlayerMarker?>?, reason: String?,
-        predictions: List<geiler.addons.client.dungeon.helpers.SpecialColumnPredictor.Prediction>?,
+    /** Scanned map; [of] snapshots every list. */
+    @ConsistentCopyVisibility
+    data class Snapshot private constructor(
+        private val availableValue: Boolean,
+        private val cellsValue: List<Cell>,
+        private val roomsValue: List<Room>,
+        private val playerCellValue: DungeonGridRules.Cell?,
+        private val playersValue: List<PlayerMarker>,
+        private val reasonValue: String?,
+        private val predictionsValue: List<geiler.addons.client.dungeon.helpers.SpecialColumnPredictor.Prediction>,
     ) {
-        private val availableValue = available
-        private val cellsValue = immutableCopy(cells)
-        private val roomsValue = immutableCopy(rooms)
-        private val playerCellValue = playerCell
-        private val playersValue = immutableCopy(players)
-        private val reasonValue = reason
-        private val predictionsValue = immutableCopy(predictions)
-        constructor(available: Boolean, cells: List<Cell>?, rooms: List<Room>?,
-            playerCell: DungeonGridRules.Cell?, reason: String?) :
-            this(available, cells, rooms, playerCell, emptyList(), reason, emptyList())
-        constructor(available: Boolean, cells: List<Cell>?, rooms: List<Room>?,
-            playerCell: DungeonGridRules.Cell?, players: List<PlayerMarker?>?, reason: String?) :
-            this(available, cells, rooms, playerCell, players, reason, emptyList())
         fun available(): Boolean = availableValue
         fun cells(): List<Cell> = cellsValue
         fun rooms(): List<Room> = roomsValue
@@ -274,68 +269,74 @@ class DungeonRoomOverlayGeometry private constructor() {
         fun players(): List<PlayerMarker> = playersValue
         fun reason(): String? = reasonValue
         fun predictions(): List<geiler.addons.client.dungeon.helpers.SpecialColumnPredictor.Prediction> = predictionsValue
-        override fun equals(other: Any?): Boolean = other is Snapshot &&
-            recordEquals(
-                arrayOf<Any?>(availableValue, cellsValue, roomsValue, playerCellValue, playersValue, reasonValue, predictionsValue),
-                arrayOf<Any?>(other.availableValue, other.cellsValue, other.roomsValue, other.playerCellValue,
-                    other.playersValue, other.reasonValue, other.predictionsValue),
-            )
-        override fun hashCode(): Int = recordHash(
-            availableValue, cellsValue, roomsValue, playerCellValue, playersValue, reasonValue, predictionsValue,
-        )
-        override fun toString(): String = recordToString(
-            "Snapshot", "available" to availableValue, "cells" to cellsValue, "rooms" to roomsValue,
-            "playerCell" to playerCellValue, "players" to playersValue, "reason" to reasonValue,
-            "predictions" to predictionsValue,
-        )
+
         companion object {
             @JvmStatic
+            fun of(
+                available: Boolean, cells: List<Cell>?, rooms: List<Room>?, playerCell: DungeonGridRules.Cell?,
+                players: List<PlayerMarker?>?, reason: String?,
+                predictions: List<geiler.addons.client.dungeon.helpers.SpecialColumnPredictor.Prediction>?,
+            ): Snapshot = Snapshot(
+                available, immutableCopy(cells), immutableCopy(rooms), playerCell, immutableCopy(players), reason,
+                immutableCopy(predictions),
+            )
+
+            @JvmStatic
+            fun of(
+                available: Boolean, cells: List<Cell>?, rooms: List<Room>?,
+                playerCell: DungeonGridRules.Cell?, reason: String?,
+            ): Snapshot = of(available, cells, rooms, playerCell, emptyList(), reason, emptyList())
+
+            @JvmStatic
+            fun of(
+                available: Boolean, cells: List<Cell>?, rooms: List<Room>?,
+                playerCell: DungeonGridRules.Cell?, players: List<PlayerMarker?>?, reason: String?,
+            ): Snapshot = of(available, cells, rooms, playerCell, players, reason, emptyList())
+
+            @JvmStatic
             fun unavailable(reason: String?): Snapshot =
-                Snapshot(false, emptyList(), emptyList(), null, emptyList(), reason, emptyList())
+                of(false, emptyList(), emptyList(), null, emptyList(), reason, emptyList())
         }
     }
 
     @JvmRecord
-    data class CellEdge(val x: Int, val z: Int, val edge: Edge) {
-        override fun toString(): String = recordToString("CellEdge", "x" to x, "z" to z, "edge" to edge)
-    }
+    data class CellEdge(val x: Int, val z: Int, val edge: Edge)
 
-    class ExitMarker(cell: Cell?, direction: Direction?, kind: DoorKind?) {
-        private val cellValue = cell
-        private val directionValue = direction
-        private val kindValue = kind ?: DoorKind.NORMAL
-        constructor(cell: Cell?, direction: Direction?) : this(cell, direction, DoorKind.NORMAL)
+    @ConsistentCopyVisibility
+    data class ExitMarker private constructor(
+        private val cellValue: Cell?,
+        private val directionValue: Direction?,
+        private val kindValue: DoorKind,
+    ) {
         fun cell(): Cell? = cellValue
         fun direction(): Direction? = directionValue
         fun kind(): DoorKind = kindValue
-        override fun equals(other: Any?): Boolean = other is ExitMarker &&
-            recordEquals(arrayOf<Any?>(cellValue, directionValue, kindValue),
-                arrayOf<Any?>(other.cellValue, other.directionValue, other.kindValue))
-        override fun hashCode(): Int = recordHash(cellValue, directionValue, kindValue)
-        override fun toString(): String =
-            recordToString("ExitMarker", "cell" to cellValue, "direction" to directionValue, "kind" to kindValue)
+
+        companion object {
+            @JvmStatic
+            fun of(cell: Cell?, direction: Direction?, kind: DoorKind?): ExitMarker =
+                ExitMarker(cell, direction, kind ?: DoorKind.NORMAL)
+
+            @JvmStatic
+            fun of(cell: Cell?, direction: Direction?): ExitMarker = ExitMarker(cell, direction, DoorKind.NORMAL)
+        }
     }
 
     @JvmRecord
-    data class DoorHint(val x: Int, val z: Int) {
-        override fun toString(): String = recordToString("DoorHint", "x" to x, "z" to z)
-    }
+    data class DoorHint(val x: Int, val z: Int)
 
-    class RenderPlan(
-        visibleCells: List<Cell>?, footprintEdges: List<CellEdge>?, exits: List<ExitMarker>?,
-        unopenedDoorHints: List<DoorHint>?, doorHintCandidates: Int, doorHintsAlreadyVisible: Int,
-        doorHintsOutsideGrid: Int, doorHintsSuppressedByReveal: Int,
+    /** Draw plan; [of] snapshots the lists and bounds the door-hint counters. */
+    @ConsistentCopyVisibility
+    data class RenderPlan private constructor(
+        private val visibleCellsValue: List<Cell>,
+        private val footprintEdgesValue: List<CellEdge>,
+        private val exitsValue: List<ExitMarker>,
+        private val unopenedDoorHintsValue: List<DoorHint>,
+        private val doorHintCandidatesValue: Int,
+        private val doorHintsAlreadyVisibleValue: Int,
+        private val doorHintsOutsideGridValue: Int,
+        private val doorHintsSuppressedByRevealValue: Int,
     ) {
-        private val visibleCellsValue = immutableCopy(visibleCells)
-        private val footprintEdgesValue = immutableCopy(footprintEdges)
-        private val exitsValue = immutableCopy(exits)
-        private val unopenedDoorHintsValue = immutableCopy(unopenedDoorHints)
-        private val doorHintCandidatesValue = doorHintCandidates.coerceIn(0, 144)
-        private val doorHintsAlreadyVisibleValue = doorHintsAlreadyVisible.coerceIn(0, doorHintCandidatesValue)
-        private val doorHintsOutsideGridValue = doorHintsOutsideGrid.coerceIn(0, doorHintCandidatesValue)
-        private val doorHintsSuppressedByRevealValue = doorHintsSuppressedByReveal.coerceIn(0, doorHintCandidatesValue)
-        constructor(visibleCells: List<Cell>?, footprintEdges: List<CellEdge>?, exits: List<ExitMarker>?) :
-            this(visibleCells, footprintEdges, exits, emptyList(), 0, 0, 0, 0)
         fun visibleCells(): List<Cell> = visibleCellsValue
         fun footprintEdges(): List<CellEdge> = footprintEdgesValue
         fun exits(): List<ExitMarker> = exitsValue
@@ -344,27 +345,31 @@ class DungeonRoomOverlayGeometry private constructor() {
         fun doorHintsAlreadyVisible(): Int = doorHintsAlreadyVisibleValue
         fun doorHintsOutsideGrid(): Int = doorHintsOutsideGridValue
         fun doorHintsSuppressedByReveal(): Int = doorHintsSuppressedByRevealValue
-        override fun equals(other: Any?): Boolean = other is RenderPlan &&
-            recordEquals(
-                arrayOf<Any?>(visibleCellsValue, footprintEdgesValue, exitsValue, unopenedDoorHintsValue,
-                    doorHintCandidatesValue, doorHintsAlreadyVisibleValue, doorHintsOutsideGridValue,
-                    doorHintsSuppressedByRevealValue),
-                arrayOf<Any?>(other.visibleCellsValue, other.footprintEdgesValue, other.exitsValue,
-                    other.unopenedDoorHintsValue, other.doorHintCandidatesValue, other.doorHintsAlreadyVisibleValue,
-                    other.doorHintsOutsideGridValue, other.doorHintsSuppressedByRevealValue),
-            )
-        override fun hashCode(): Int = recordHash(
-            visibleCellsValue, footprintEdgesValue, exitsValue, unopenedDoorHintsValue,
-            doorHintCandidatesValue, doorHintsAlreadyVisibleValue, doorHintsOutsideGridValue,
-            doorHintsSuppressedByRevealValue,
-        )
-        override fun toString(): String = recordToString(
-            "RenderPlan", "visibleCells" to visibleCellsValue, "footprintEdges" to footprintEdgesValue,
-            "exits" to exitsValue, "unopenedDoorHints" to unopenedDoorHintsValue,
-            "doorHintCandidates" to doorHintCandidatesValue, "doorHintsAlreadyVisible" to doorHintsAlreadyVisibleValue,
-            "doorHintsOutsideGrid" to doorHintsOutsideGridValue,
-            "doorHintsSuppressedByReveal" to doorHintsSuppressedByRevealValue,
-        )
+
+        companion object {
+            @JvmStatic
+            fun of(
+                visibleCells: List<Cell>?, footprintEdges: List<CellEdge>?, exits: List<ExitMarker>?,
+                unopenedDoorHints: List<DoorHint>?, doorHintCandidates: Int, doorHintsAlreadyVisible: Int,
+                doorHintsOutsideGrid: Int, doorHintsSuppressedByReveal: Int,
+            ): RenderPlan {
+                val candidates = doorHintCandidates.coerceIn(0, 144)
+                return RenderPlan(
+                    immutableCopy(visibleCells),
+                    immutableCopy(footprintEdges),
+                    immutableCopy(exits),
+                    immutableCopy(unopenedDoorHints),
+                    candidates,
+                    doorHintsAlreadyVisible.coerceIn(0, candidates),
+                    doorHintsOutsideGrid.coerceIn(0, candidates),
+                    doorHintsSuppressedByReveal.coerceIn(0, candidates),
+                )
+            }
+
+            @JvmStatic
+            fun of(visibleCells: List<Cell>?, footprintEdges: List<CellEdge>?, exits: List<ExitMarker>?): RenderPlan =
+                of(visibleCells, footprintEdges, exits, emptyList(), 0, 0, 0, 0)
+        }
     }
 
     enum class Direction(private val dxValue: Int, private val dzValue: Int) {
@@ -381,29 +386,6 @@ private fun <T : Any> immutableCopy(values: List<T?>?): List<T> {
     @Suppress("UNCHECKED_CAST")
     return java.util.List.copyOf(values ?: emptyList<T?>()) as List<T>
 }
-private fun recordEquals(first: Array<out Any?>, second: Array<out Any?>): Boolean = first.contentEquals(second)
-private fun recordHash(vararg values: Any?): Int =
-    values.fold(0) { hash, value -> 31 * hash + (value?.hashCode() ?: 0) }
-private fun recordToString(type: String, vararg components: Pair<String, Any?>): String =
-    components.joinToString(prefix = "$type[", postfix = "]") { (name, value) -> "$name=$value" }
-private fun javaStringIsBlank(value: String): Boolean =
-    value.codePoints().allMatch { codePoint -> Character.isWhitespace(codePoint) }
-private fun javaStringStrip(value: String): String {
-    var start = 0
-    var end = value.length
-    while (start < end) {
-        val codePoint = value.codePointAt(start)
-        if (!Character.isWhitespace(codePoint)) break
-        start += Character.charCount(codePoint)
-    }
-    while (start < end) {
-        val codePoint = value.codePointBefore(end)
-        if (!Character.isWhitespace(codePoint)) break
-        end -= Character.charCount(codePoint)
-    }
-    return value.substring(start, end)
-}
-
 private object GeometryCore {
     private const val GRID_SIZE = 6
 
@@ -453,25 +435,25 @@ private object GeometryCore {
                 val footprint = if (type == DungeonMapGeometry.RoomType.ROOM) {
                     footprint(mapColors, mapCell, stride, calibration.roomPixelSize, x, z)
                 } else {
-                    Footprint(listOf(DungeonRoomOverlayGeometry.Cell(x, z, type, null)), true)
+                    Footprint(listOf(DungeonRoomOverlayGeometry.Cell.of(x, z, type, null)), true)
                 }
                 val roomCells = footprint.cells.map { cell ->
-                    DungeonRoomOverlayGeometry.Cell(cell.x(), cell.z(), type, null, DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED)
+                    DungeonRoomOverlayGeometry.Cell.of(cell.x(), cell.z(), type, null, DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED)
                 }
                 val id = if (footprint.known) key(roomCells) else "ambiguous:$x,$z"
                 if (!rooms.containsKey(id)) {
-                    rooms[id] = DungeonRoomOverlayGeometry.Room(
+                    rooms[id] = DungeonRoomOverlayGeometry.Room.of(
                         id, "Unknown", type, roomCells, emptyList(), false, footprint.known,
                         DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED,
                     )
                 }
-                cells.add(DungeonRoomOverlayGeometry.Cell(x, z, type, id, DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED))
+                cells.add(DungeonRoomOverlayGeometry.Cell.of(x, z, type, id, DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED))
             }
         }
 
         val doors = observedDoors ?: emptyList()
         val roomsWithExits = rooms.values.map { room -> withObservedExits(room, doors) }
-        return DungeonRoomOverlayGeometry.Snapshot(
+        return DungeonRoomOverlayGeometry.Snapshot.of(
             true,
             cells,
             roomsWithExits,
@@ -490,7 +472,7 @@ private object GeometryCore {
         revealUnopenedRooms: Boolean,
     ): DungeonRoomOverlayGeometry.RenderPlan {
         if (snapshot == null || !snapshot.available()) {
-            return DungeonRoomOverlayGeometry.RenderPlan(emptyList(), emptyList(), emptyList())
+            return DungeonRoomOverlayGeometry.RenderPlan.of(emptyList(), emptyList(), emptyList())
         }
         val currentId = currentRoomId(snapshot)
         val visibleCells = snapshot.cells().filter { cell ->
@@ -510,7 +492,7 @@ private object GeometryCore {
                 val exitCell = exit.cell()
                 if (exitCell != null && footprint.contains(position(exitCell)) &&
                     visiblePositions.contains(position(exitCell))
-                ) exits.add(DungeonRoomOverlayGeometry.ExitMarker(exitCell, exit.direction(), exit.kind()))
+                ) exits.add(DungeonRoomOverlayGeometry.ExitMarker.of(exitCell, exit.direction(), exit.kind()))
             }
             // Exact partial-core cells may keep attached doors, but do not imply a full footprint.
             if (!room.footprintKnown() || isPartialCoreRoom(room)) continue
@@ -526,7 +508,7 @@ private object GeometryCore {
             }
         }
         val hints = projectUnopenedDoorHints(exits.toList(), visiblePositions, revealUnopenedRooms)
-        return DungeonRoomOverlayGeometry.RenderPlan(
+        return DungeonRoomOverlayGeometry.RenderPlan.of(
             visibleCells, edges.toList(), exits.toList(), hints.hints, hints.candidates,
             hints.alreadyVisible, hints.outsideGrid, hints.suppressedByReveal,
         )
@@ -611,7 +593,7 @@ private object GeometryCore {
                 addDirection(exits, second, first, door.kind())
             }
         }
-        return DungeonRoomOverlayGeometry.Room(
+        return DungeonRoomOverlayGeometry.Room.of(
             room.id(), room.name(), room.type(), room.footprint(), exits.toList(), false, true,
             room.visibility(), room.maxSecrets(), room.foundSecrets(), room.checkmark(),
         )
@@ -619,7 +601,7 @@ private object GeometryCore {
 
     private fun fromDoorIndex(index: Int): DungeonRoomOverlayGeometry.Cell? =
         if (index < 0 || index >= GRID_SIZE * GRID_SIZE) null
-        else DungeonRoomOverlayGeometry.Cell(index % GRID_SIZE, index / GRID_SIZE, null, null)
+        else DungeonRoomOverlayGeometry.Cell.of(index % GRID_SIZE, index / GRID_SIZE, null, null)
 
     private fun addDirection(
         exits: MutableSet<DungeonRoomOverlayGeometry.ObservedExit>,
@@ -636,7 +618,7 @@ private object GeometryCore {
             dz > 0 -> DungeonRoomOverlayGeometry.Direction.SOUTH
             else -> DungeonRoomOverlayGeometry.Direction.NORTH
         }
-        exits.add(DungeonRoomOverlayGeometry.ObservedExit(from, direction, kind))
+        exits.add(DungeonRoomOverlayGeometry.ObservedExit.of(from, direction, kind))
     }
 
     private fun position(cell: DungeonRoomOverlayGeometry.Cell): GridPosition = GridPosition(cell.x(), cell.z())
@@ -660,7 +642,7 @@ private object GeometryCore {
             val x = physicalX + offset.x
             val z = physicalZ + offset.z
             if (!insideGrid(x, z)) return Footprint(emptyList(), false)
-            cells.add(DungeonRoomOverlayGeometry.Cell(x, z, DungeonMapGeometry.RoomType.ROOM, null))
+            cells.add(DungeonRoomOverlayGeometry.Cell.of(x, z, DungeonMapGeometry.RoomType.ROOM, null))
         }
         if (cells.map { "${it.x()},${it.z()}" }.toSet().size != cells.size) return Footprint(emptyList(), false)
         return Footprint(java.util.List.copyOf(cells), true)

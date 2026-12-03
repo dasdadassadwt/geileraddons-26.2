@@ -1,6 +1,7 @@
 package geiler.addons.client.module.impl
 
-import geiler.addons.client.hud.HudElement
+import geiler.addons.client.hud.HudLine
+import geiler.addons.client.hud.TextLinesPanel
 import geiler.addons.client.hunting.BiomeStyle
 import geiler.addons.client.hunting.CritterReports
 import geiler.addons.client.hunting.CritterSpecies
@@ -15,12 +16,9 @@ import geiler.addons.client.module.Category
 import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.Module
+import geiler.addons.client.utility.CoinFormat
+import geiler.addons.client.utility.DurationText
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.Font
-import net.minecraft.client.gui.GuiGraphicsExtractor
-
-/** One line of a Critter HUD panel. */
-class CritterHudLine(val text: String, val argb: Int)
 
 /**
  * Tracks a Critter Safari run from chat and shows it on movable HUD panels: dex progress for the party and for you,
@@ -70,7 +68,7 @@ class CritterTrackerModule private constructor(private val settings: Settings) :
         ShardValue.value(run.shardCounts(), ShardPriceFeed.prices(), offers) to ShardPriceFeed.hasPrices()
 
     /** `Value: 1.23M` or `Value: 1.2M / 1.5M` (instant / offers), plus coins per hour. */
-    private fun valueLines(run: SafariRun, now: Long): List<CritterHudLine> {
+    private fun valueLines(run: SafariRun, now: Long): List<HudLine> {
         if (!settings.shardValue.value()) return emptyList()
         val color = settings.textColor.argb()
         val elapsed = run.elapsedMillis(now)
@@ -86,62 +84,62 @@ class CritterTrackerModule private constructor(private val settings: Settings) :
             PriceMode.SELL_OFFER -> ShardValue.perHour(offers, elapsed)
             else -> ShardValue.perHour(instant, elapsed)
         }
-        val rate = if (!have) "-" else if (perHour > 0.0) "${ShardValue.coins(perHour)}/h" else "-"
-        return listOf(CritterHudLine("Value: $shown  Per hour: $rate", color))
+        val rate = if (!have) "-" else if (perHour > 0.0) "${CoinFormat.coins(perHour)}/h" else "-"
+        return listOf(HudLine("Value: $shown  Per hour: $rate", color))
     }
 
     // ---- panels ----
 
-    fun progressLines(): List<CritterHudLine> {
+    fun progressLines(): List<HudLine> {
         val run = CritterSafari.currentOrLast() ?: return emptyList()
         val now = System.currentTimeMillis()
         val color = settings.textColor.argb()
         val live = CritterSafari.run === run
-        val lines = ArrayList<CritterHudLine>()
-        lines.add(CritterHudLine("${if (live) "Run" else "Last run"}: ${ShardValue.duration(run.elapsedMillis(now))}", color))
-        lines.add(CritterHudLine("Party ${run.partyUnique()}/${CritterSpecies.count()}  You ${run.ownUnique()}/${CritterSpecies.count()}", color))
+        val lines = ArrayList<HudLine>()
+        lines.add(HudLine("${if (live) "Run" else "Last run"}: ${DurationText.padded(run.elapsedMillis(now), true)}", color))
+        lines.add(HudLine("Party ${run.partyUnique()}/${CritterSpecies.count()}  You ${run.ownUnique()}/${CritterSpecies.count()}", color))
         for (biome in SafariBiome.values()) {
             val total = CritterSpecies.inBiome(biome).size
-            lines.add(CritterHudLine("${bar(run.partyUnique(biome), total)} ${biome.displayName()} ${run.partyUnique(biome)}/$total", BiomeStyle.argb(biome)))
+            lines.add(HudLine("${bar(run.partyUnique(biome), total)} ${biome.displayName()} ${run.partyUnique(biome)}/$total", BiomeStyle.argb(biome)))
         }
         lines.addAll(valueLines(run, now))
         if (live && settings.showHotspot.value()) {
-            CritterSafari.hotspot?.let { lines.add(CritterHudLine("Hotspot: ${it.displayName()}", BiomeStyle.argb(it))) }
+            CritterSafari.hotspot?.let { lines.add(HudLine("Hotspot: ${it.displayName()}", BiomeStyle.argb(it))) }
         }
         if (live && settings.showCounts.value()) {
             val w = CritterSafariWorld
-            lines.add(CritterHudLine("Walls left: Snooper ${w.snooper.remaining()}/${w.snooper.pos.size}, Troodon ${w.troodon.remaining()}/${w.troodon.pos.size}", color))
-            lines.add(CritterHudLine("Mounds: ${w.moundCount()} known, ${CritterSafari.moundsBroken} broken (${CritterSafari.moundRockmites} Rockmite)", color))
+            lines.add(HudLine("Walls left: Snooper ${w.snooper.remaining()}/${w.snooper.pos.size}, Troodon ${w.troodon.remaining()}/${w.troodon.pos.size}", color))
+            lines.add(HudLine("Mounds: ${w.moundCount()} known, ${CritterSafari.moundsBroken} broken (${CritterSafari.moundRockmites} Rockmite)", color))
         }
         if (live && settings.showNearby.value()) {
             val nearby = CritterSpecies.all().filter { run.nearby(it) > 0 }
-            if (nearby.isNotEmpty()) lines.add(CritterHudLine("Nearby: " + nearby.joinToString(", ") { "${it.name} ${run.nearby(it)}" }, color))
+            if (nearby.isNotEmpty()) lines.add(HudLine("Nearby: " + nearby.joinToString(", ") { "${it.name} ${run.nearby(it)}" }, color))
         }
         return lines
     }
 
-    fun missingLines(): List<CritterHudLine> {
+    fun missingLines(): List<HudLine> {
         val run = CritterSafari.run ?: return emptyList()
         val biome = SafariBiome.current() ?: return emptyList()
         val missing = run.missing(biome)
-        val head = CritterHudLine("Missing in ${biome.displayName()} (${missing.size})", BiomeStyle.argb(biome))
-        if (missing.isEmpty()) return listOf(CritterHudLine("${biome.displayName()} done", BiomeStyle.argb(biome)))
-        return listOf(head) + missing.map { CritterHudLine(CritterReports.missingName(run, it), it.rarity.argb) }
+        val head = HudLine("Missing in ${biome.displayName()} (${missing.size})", BiomeStyle.argb(biome))
+        if (missing.isEmpty()) return listOf(HudLine("${biome.displayName()} done", BiomeStyle.argb(biome)))
+        return listOf(head) + missing.map { HudLine(CritterReports.missingName(run, it), it.rarity.argb) }
     }
 
-    fun tradeLines(): List<CritterHudLine> {
+    fun tradeLines(): List<HudLine> {
         if (CritterSafari.run == null) return emptyList()
         val player = Minecraft.getInstance().player ?: return emptyList()
         val found = CritterSafari.trades.nearestFirst(player.x, player.y, player.z)
         if (found.isEmpty()) return emptyList()
-        val lines = ArrayList<CritterHudLine>()
-        lines.add(CritterHudLine("Hunter trades", settings.textColor.argb()))
+        val lines = ArrayList<HudLine>()
+        lines.add(HudLine("Hunter trades", settings.textColor.argb()))
         for (trade in found) {
             val where = trade.spot?.let { s ->
                 val d = Math.sqrt(trade.distanceSqr(player.x, player.y, player.z)).toInt()
                 " (${s.biome?.displayName() ?: "?"}, ${d}m)"
             } ?: ""
-            lines.add(CritterHudLine("${trade.offer.npc}$where: ${trade.offer.critter.name} Shard for ${trade.offer.item}", trade.offer.critter.rarity.argb))
+            lines.add(HudLine("${trade.offer.npc}$where: ${trade.offer.critter.name} Shard for ${trade.offer.item}", trade.offer.critter.rarity.argb))
         }
         return lines
     }
@@ -154,7 +152,7 @@ class CritterTrackerModule private constructor(private val settings: Settings) :
 
     // ---- diagnostics ----
 
-    private val diagnostics = ModuleDiagnostics(Category.HUNTING, { name() }, 8, 100L, 640)
+    private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 100L, 640)
     private var lastRunOpen = false
 
     override fun onEnable() {
@@ -199,60 +197,36 @@ class CritterTrackerModule private constructor(private val settings: Settings) :
         val textColor = ColorSetting("Text Color", 255, 255, 255)
     }
 
-    /** A movable panel fed by one of this module's line builders. */
-    inner class Panel(
-        private val panelId: String,
-        private val title: String,
-        private val wanted: () -> Boolean,
-        private val content: () -> List<CritterHudLine>,
-        private val sample: List<CritterHudLine>,
-    ) : HudElement {
-        override fun id(): String = panelId
-        override fun displayName(): String = title
-        override fun module(): Module = this@CritterTrackerModule
-        override fun hudIslands(): Set<Island> = islands()
-        override fun visible(): Boolean = isEnabled() && wanted() && showsHere() && content().isNotEmpty()
-        override fun width(font: Font?): Int = widthOf(font!!, content())
-        override fun height(font: Font?): Int = heightOf(font!!, content())
-        override fun previewWidth(font: Font?): Int = widthOf(font!!, sample)
-        override fun previewHeight(font: Font?): Int = heightOf(font!!, sample)
-        override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) = draw(graphics, font, x, y, content())
-        override fun renderPreview(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) = draw(graphics, font, x, y, sample)
+    /** A movable panel fed by one of this module's line builders, shown only where the Safari visibility setting allows. */
+    private fun panel(id: String, title: String, wanted: () -> Boolean, content: () -> List<HudLine>, sample: List<HudLine>) =
+        TextLinesPanel(
+            id, title, this, { wanted() && showsHere() }, content, sample,
+            background = false, islandsProvider = ::islands,
+        )
 
-        private fun widthOf(font: Font, lines: List<CritterHudLine>): Int = lines.maxOfOrNull { font.width(it.text) } ?: 0
-        private fun heightOf(font: Font, lines: List<CritterHudLine>): Int = lines.size * (font.lineHeight + 1)
-        private fun draw(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, lines: List<CritterHudLine>) {
-            var row = y
-            for (line in lines) {
-                graphics.text(font, line.text, x, row, line.argb)
-                row += font.lineHeight + 1
-            }
-        }
-    }
-
-    val progressHud = Panel(
+    val progressHud = panel(
         "critter_progress", "Critter Progress", { settings.progressPanel.value() }, ::progressLines,
         listOf(
-            CritterHudLine("Run: 12m 05s", 0xFFFFFFFF.toInt()),
-            CritterHudLine("Party 23/37  You 15/37", 0xFFFFFFFF.toInt()),
-            CritterHudLine("[######--] Forest 7/9", BiomeStyle.argb(SafariBiome.FOREST)),
-            CritterHudLine("[####----] Cavern 4/9", BiomeStyle.argb(SafariBiome.CAVERN)),
-            CritterHudLine("Value: 1.23M  Per hour: 6.1M/h", 0xFFFFFFFF.toInt()),
+            HudLine("Run: 12m 05s", 0xFFFFFFFF.toInt()),
+            HudLine("Party 23/37  You 15/37", 0xFFFFFFFF.toInt()),
+            HudLine("[######--] Forest 7/9", BiomeStyle.argb(SafariBiome.FOREST)),
+            HudLine("[####----] Cavern 4/9", BiomeStyle.argb(SafariBiome.CAVERN)),
+            HudLine("Value: 1.23M  Per hour: 6.1M/h", 0xFFFFFFFF.toInt()),
         ),
     )
-    val missingHud = Panel(
+    val missingHud = panel(
         "critter_missing", "Critter Missing", { settings.missingPanel.value() }, ::missingLines,
         listOf(
-            CritterHudLine("Missing in Cavern (2)", BiomeStyle.argb(SafariBiome.CAVERN)),
-            CritterHudLine("Snoozle", 0xFF5555FF.toInt()),
-            CritterHudLine("Gemzie x2", 0xFFAA00AA.toInt()),
+            HudLine("Missing in Cavern (2)", BiomeStyle.argb(SafariBiome.CAVERN)),
+            HudLine("Snoozle", 0xFF5555FF.toInt()),
+            HudLine("Gemzie x2", 0xFFAA00AA.toInt()),
         ),
     )
-    val tradesHud = Panel(
+    val tradesHud = panel(
         "critter_trades", "Critter Hunter Trades", { settings.tradePanel.value() }, ::tradeLines,
         listOf(
-            CritterHudLine("Hunter trades", 0xFFFFFFFF.toInt()),
-            CritterHudLine("Hunter Dennis (Icy, 42m): Gimmiegold Shard for Purple Gem", 0xFF5555FF.toInt()),
+            HudLine("Hunter trades", 0xFFFFFFFF.toInt()),
+            HudLine("Hunter Dennis (Icy, 42m): Gimmiegold Shard for Purple Gem", 0xFF5555FF.toInt()),
         ),
     )
 

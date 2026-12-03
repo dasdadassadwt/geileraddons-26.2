@@ -138,13 +138,20 @@ object SeaCreatureRules {
 
     /** Entity ids already alerted on, each remembered for [ttlNanos]; SkyHanni keeps them six minutes. */
     class SeenSet(private val ttlNanos: Long) {
-        private val seen = HashMap<Int, Long>()
+        private val seen = LinkedHashMap<Int, Long>()
 
         fun firstSight(id: Int, nowNanos: Long): Boolean {
             val at = seen[id]
             if (at != null && nowNanos - at < ttlNanos) return false
             if (seen.size >= MAX_ENTRIES) seen.entries.removeIf { nowNanos - it.value >= ttlNanos }
-            if (seen.size < MAX_ENTRIES) seen[id] = nowNanos
+            while (seen.size >= MAX_ENTRIES) {
+                val oldest = seen.keys.iterator()
+                if (!oldest.hasNext()) break
+                oldest.next()
+                oldest.remove()
+            }
+            seen.remove(id)
+            seen[id] = nowNanos
             return true
         }
 

@@ -5,7 +5,6 @@ import com.google.gson.JsonParser
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
-import java.nio.file.StandardCopyOption
 
 /**
  * The `/ga timer` countdown on disk, in the user's home folder so every game instance (each Modrinth profile
@@ -38,10 +37,11 @@ object SharedTimerStore {
         return json.toString()
     }
 
-    /** Null for anything that is not a complete record; a broken file never throws. */
+    /** Null for anything that is not a complete record or holds times outside the timer's range; a broken file never throws. */
     @JvmStatic
     fun decode(text: String): Record? = try {
         val json = JsonParser.parseString(text).asJsonObject
+        val maxMs = TimerDurationParser.MAX_SECONDS * 1_000L
         Record(
             json.get("revision").asLong,
             json.get("writer").asString,
@@ -51,7 +51,9 @@ object SharedTimerStore {
                 json.get("running").asBoolean,
                 json.get("endEpochMs").asLong,
             ),
-        )
+        ).takeIf {
+            it.timer.initialMs in 0L..maxMs && it.timer.remainingMs in 0L..maxMs && it.timer.endEpochMs in 0L..MAX_EPOCH_MS
+        }
     } catch (exception: RuntimeException) {
         null
     }
@@ -63,19 +65,13 @@ object SharedTimerStore {
         null
     }
 
-    /** Writes to a temp file and moves it over, so a reader never sees half a record. */
+    /** Writes through its own temp file, so a reader never sees half a record and two game instances never share a temp. */
     @JvmStatic
     @Throws(java.io.IOException::class)
-    fun write(path: Path, record: Record) {
-        Files.createDirectories(path.parent)
-        val temp = path.resolveSibling(path.fileName.toString() + ".tmp")
-        Files.writeString(temp, encode(record))
-        try {
-            Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (exception: java.nio.file.AtomicMoveNotSupportedException) {
-            Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
+    fun write(path: Path, record: Record) = AtomicFiles.writeString(path, encode(record))
+
+    /** Year 2286: far past any real end time, small enough that `end - now` and `* 1_000_000` cannot overflow. */
+    private const val MAX_EPOCH_MS = 9_999_999_999_999L
 
     @JvmStatic
     fun modifiedMs(path: Path): Long = try {

@@ -1,6 +1,5 @@
 package geiler.addons.client.dungeon;
 
-import geiler.addons.client.module.NumberSetting;
 import geiler.addons.client.module.TextSetting;
 import geiler.addons.client.module.impl.DungeonRoomAlertModule;
 
@@ -27,7 +26,6 @@ public final class DungeonVisualBehaviorChecks {
 		phaseOutputTransitions();
 		roomAlertTransitions();
 		roomAlertControls();
-		secretWaypointClickFeedback();
 	}
 
 	private static void roomAlertControls() {
@@ -164,112 +162,6 @@ public final class DungeonVisualBehaviorChecks {
 
 	private static void phaseOutputTransitions() {
 		DungeonGuidePhaseOutputChecks.run();
-	}
-
-	private static void secretWaypointClickFeedback() {
-		var selection = new SecretWaypointClickFeedbackRules.Selection(
-			true, true, true, true, true, true);
-		equals(SecretWaypointClickFeedbackRules.Type.CHEST,
-			SecretWaypointClickFeedbackRules.fromCandidateLabel("Chest candidate"), "chest click type is recognized");
-		equals(SecretWaypointClickFeedbackRules.Type.BAT,
-			SecretWaypointClickFeedbackRules.fromCandidateLabel("Bat candidate"), "bat click type is recognized");
-		equals(SecretWaypointClickFeedbackRules.Type.ITEM_FRAME,
-			SecretWaypointClickFeedbackRules.fromCandidateLabel("Item frame candidate"), "item frame click type is recognized");
-		equals(SecretWaypointClickFeedbackRules.Type.ESSENCE_DROP,
-			SecretWaypointClickFeedbackRules.fromCandidateLabel("Essence drop candidate"), "essence click type is recognized");
-		equals(SecretWaypointClickFeedbackRules.Type.REDSTONE_KEY,
-			SecretWaypointClickFeedbackRules.fromCandidateLabel("Redstone key candidate"), "redstone key click type is recognized");
-		equals(SecretWaypointClickFeedbackRules.Type.DROPPED_ITEM,
-			SecretWaypointClickFeedbackRules.fromCandidateLabel("Dropped item candidate"), "dropped item click type is recognized");
-		equals(SecretWaypointClickFeedbackRules.Type.UNKNOWN,
-			SecretWaypointClickFeedbackRules.fromCandidateLabel("Unverified candidate"), "unknown candidates cannot activate feedback");
-		check(SecretWaypointClickFeedbackRules.selected(SecretWaypointClickFeedbackRules.Type.CHEST, selection),
-			"enabled candidate type may produce feedback");
-		check(SecretWaypointClickFeedbackRules.selected(SecretWaypointClickFeedbackRules.Type.DROPPED_ITEM,
-			new SecretWaypointClickFeedbackRules.Selection(false, true, false, false, false, false)),
-			"dropped-item switch selects dropped-item feedback");
-		check(SecretWaypointClickFeedbackRules.selected(SecretWaypointClickFeedbackRules.Type.ESSENCE_DROP,
-			new SecretWaypointClickFeedbackRules.Selection(false, false, true, false, false, false)),
-			"essence switch selects essence feedback");
-		check(SecretWaypointClickFeedbackRules.selected(SecretWaypointClickFeedbackRules.Type.BAT,
-			new SecretWaypointClickFeedbackRules.Selection(false, false, false, true, false, false)),
-			"bat switch selects bat feedback");
-		check(SecretWaypointClickFeedbackRules.selected(SecretWaypointClickFeedbackRules.Type.REDSTONE_KEY,
-			new SecretWaypointClickFeedbackRules.Selection(false, false, false, false, true, false)),
-			"redstone-key switch selects key feedback");
-		check(SecretWaypointClickFeedbackRules.selected(SecretWaypointClickFeedbackRules.Type.LEVER,
-			new SecretWaypointClickFeedbackRules.Selection(false, false, false, false, false, true)),
-			"lever switch selects lever feedback");
-		check(SecretWaypointClickFeedbackRules.selected(SecretWaypointClickFeedbackRules.Type.ITEM_FRAME,
-			new SecretWaypointClickFeedbackRules.Selection(false, true, false, false, false, false)),
-			"Dropped Items switch selects item-frame feedback");
-		check(!SecretWaypointClickFeedbackRules.selected(SecretWaypointClickFeedbackRules.Type.ESSENCE_DROP,
-			new SecretWaypointClickFeedbackRules.Selection(true, true, false, true, true, true)),
-			"disabled candidate type cannot produce feedback");
-		equals(SecretWaypointClickFeedbackRules.Action.IGNORE,
-			SecretWaypointClickFeedbackRules.clickAction(SecretWaypointClickFeedbackRules.Type.UNKNOWN,
-				selection, false, true), "unknown target types cannot activate feedback");
-		equals(SecretWaypointClickFeedbackRules.Action.ACTIVATE_NOW,
-			SecretWaypointClickFeedbackRules.clickAction(SecretWaypointClickFeedbackRules.Type.CHEST,
-				selection, false, false), "selected room block activates on the user's click");
-		equals(SecretWaypointClickFeedbackRules.Action.IGNORE,
-			SecretWaypointClickFeedbackRules.clickAction(SecretWaypointClickFeedbackRules.Type.CHEST,
-				selection, true, false), "boss secret block is off unless separately enabled");
-		equals(SecretWaypointClickFeedbackRules.Action.ACTIVATE_NOW,
-			SecretWaypointClickFeedbackRules.clickAction(SecretWaypointClickFeedbackRules.Type.LEVER,
-				selection, true, true), "boss block can activate with its separate setting");
-		equals(SecretWaypointClickFeedbackRules.Action.WAIT_FOR_PICKUP,
-			SecretWaypointClickFeedbackRules.clickAction(SecretWaypointClickFeedbackRules.Type.BAT,
-				selection, true, false), "bat click waits for entity confirmation");
-		equals(SecretWaypointClickFeedbackRules.Action.WAIT_FOR_PICKUP,
-			SecretWaypointClickFeedbackRules.clickAction(SecretWaypointClickFeedbackRules.Type.DROPPED_ITEM,
-				selection, false, false), "item click waits for pickup confirmation");
-		equals(SecretWaypointClickFeedbackRules.Action.WAIT_FOR_PICKUP,
-			SecretWaypointClickFeedbackRules.clickAction(SecretWaypointClickFeedbackRules.Type.ESSENCE_DROP,
-				selection, false, false), "selected essence click waits for pickup confirmation");
-		equals(SecretWaypointClickFeedbackRules.Action.WAIT_FOR_PICKUP,
-			SecretWaypointClickFeedbackRules.clickAction(SecretWaypointClickFeedbackRules.Type.REDSTONE_KEY,
-				selection, false, false), "selected redstone key click waits for pickup confirmation");
-		equals(SecretWaypointClickFeedbackRules.Action.WAIT_FOR_PICKUP,
-			SecretWaypointClickFeedbackRules.clickAction(SecretWaypointClickFeedbackRules.Type.ITEM_FRAME,
-				selection, false, false), "item frame click waits for pickup confirmation");
-		equals(SecretWaypointClickFeedbackRules.Action.ACTIVATE_NOW,
-			SecretWaypointClickFeedbackRules.clickAction(SecretWaypointClickFeedbackRules.Type.WAYPOINT,
-				null, false, false), "waypoint click preserves immediate chime behavior");
-		check(!SecretWaypointClickFeedbackRules.pickupConfirmed(SecretWaypointClickFeedbackRules.Type.BAT,
-			false, 0, 0, false)
-			&& !SecretWaypointClickFeedbackRules.pickupConfirmed(SecretWaypointClickFeedbackRules.Type.BAT,
-				true, 0, 0, false), "bat entity disappearance alone is not pickup confirmation");
-		check(SecretWaypointClickFeedbackRules.confirmsBatDeathSound("minecraft:entity.bat.death")
-			&& !SecretWaypointClickFeedbackRules.confirmsBatDeathSound("minecraft:entity.bat.ambient"),
-			"only the authoritative bat-death sound confirms bat collection");
-		var batCollection = new SecretWaypointCollectionTracker();
-		batCollection.beginRun("bat-click-feedback");
-		String batMarker = "room|bat";
-		boolean batFeedback = SecretWaypointClickFeedbackRules.confirmsBatDeathSound("minecraft:entity.bat.death")
-			&& batCollection.confirm(batMarker);
-		check(batFeedback && batCollection.isCollected(batMarker),
-			"confirmed bat death collects the matched marker and enters its feedback path");
-		check(!SecretWaypointClickFeedbackRules.pickupConfirmed(SecretWaypointClickFeedbackRules.Type.DROPPED_ITEM,
-			false, 1, 1, false), "unchanged item does not confirm pickup");
-		check(SecretWaypointClickFeedbackRules.pickupConfirmed(SecretWaypointClickFeedbackRules.Type.DROPPED_ITEM,
-			false, 2, 1, false), "partial item pickup confirms the clicked target response");
-		check(SecretWaypointClickFeedbackRules.pickupConfirmed(SecretWaypointClickFeedbackRules.Type.REDSTONE_KEY,
-			true, 1, 0, false), "redstone key entity removal confirms the clicked target response");
-		check(SecretWaypointClickFeedbackRules.pickupConfirmed(SecretWaypointClickFeedbackRules.Type.ITEM_FRAME,
-			false, 1, 0, true), "item frame pickup confirmation requires its displayed item to be gone");
-		check(!SecretWaypointClickFeedbackRules.pickupConfirmed(SecretWaypointClickFeedbackRules.Type.ITEM_FRAME,
-			true, 0, 0, false), "breaking an empty item frame is not a pickup confirmation");
-		check(!SecretWaypointClickFeedbackRules.pickupConfirmed(SecretWaypointClickFeedbackRules.Type.CHEST,
-			true, 0, 0, true), "block confirmation never changes secret collection semantics");
-		equals(1_000_000_000L,
-			SecretWaypointClickFeedbackRules.deadlineNanos(0L, SecretWaypointClickFeedbackRules.DEFAULT_WINDOW_MILLIS),
-			"click feedback defaults to a one-second window");
-		long deadline = SecretWaypointClickFeedbackRules.deadlineNanos(5_000L, 1_000);
-		check(!SecretWaypointClickFeedbackRules.expired(deadline, deadline), "feedback remains active through its deadline");
-		check(SecretWaypointClickFeedbackRules.expired(deadline + 1, deadline), "feedback expires after its deadline");
-		equals(SecretWaypointClickFeedbackRules.deadlineNanos(0L, 10_000),
-			SecretWaypointClickFeedbackRules.deadlineNanos(0L, 20_000), "feedback window is clamped to a bounded maximum");
 	}
 
 	private static void equals(Object expected, Object actual, String message) {

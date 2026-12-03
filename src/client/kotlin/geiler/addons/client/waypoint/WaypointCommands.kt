@@ -6,7 +6,7 @@ import geiler.addons.client.config.ClickGuiState
 import geiler.addons.client.gui.ClickGuiStyle
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.module.impl.VisualModule
-import geiler.addons.client.utility.PlayerAlerts
+import geiler.addons.client.utility.ChatNotice
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.client.Minecraft
@@ -14,7 +14,6 @@ import net.minecraft.client.Minecraft
 /** `/ga waypoint ...`: quick add, list, remove, ordered-route control and clipboard import/export. */
 object WaypointCommands {
     private const val QUICK_GROUP = "Quick Waypoints"
-    private const val PREFIX = "§6[GeilerAddons] "
 
     @JvmStatic
     fun appendTo(root: LiteralArgumentBuilder<FabricClientCommandSource>) {
@@ -43,7 +42,7 @@ object WaypointCommands {
     }
 
     private fun say(message: String): Int {
-        PlayerAlerts.chat(PREFIX + message)
+        ChatNotice.sendGold(message)
         return 1
     }
 
@@ -65,12 +64,15 @@ object WaypointCommands {
         val player = Minecraft.getInstance().player ?: return 0
         val island = HypixelModApi.currentIsland()
         val mode = island.mode().orEmpty()
-        val group = WaypointStore.all().firstOrNull { it.name == QUICK_GROUP && it.island == mode }
-            ?: WaypointGroup(name = QUICK_GROUP, island = mode).also { WaypointStore.add(it) }
+        val existing = WaypointStore.all().firstOrNull { it.name == QUICK_GROUP && it.island == mode }
+        if (existing == null && WaypointStore.all().size >= WaypointLibrary.MAX_GROUPS) return say("§cGroup limit reached.")
+        val group = existing ?: WaypointGroup(name = QUICK_GROUP, island = mode)
+        if (group.waypoints.size >= WaypointLibrary.MAX_WAYPOINTS_PER_GROUP) return say("§cThat group is full.")
         val pos = player.blockPosition()
         val label = name.ifBlank { "Waypoint ${group.waypoints.size + 1}" }
         group.waypoints.add(WaypointEntry(label, pos.x, pos.y, pos.z))
-        WaypointStore.save()
+        // A new group is saved by add (with its first waypoint); an existing one is saved once here.
+        if (existing == null) WaypointStore.add(group) else WaypointStore.save()
         return say("§aAdded §e$label§a at §6${pos.x}§r, §3${pos.y}§r, §d${pos.z}")
     }
 
@@ -112,8 +114,8 @@ object WaypointCommands {
     private fun importClipboard(): Int {
         val result = WaypointShare.decode(Minecraft.getInstance().keyboardHandler.clipboard)
         if (result.error != null) return say("§c${result.error}")
-        result.groups.forEach { WaypointStore.add(it) }
-        return say("§aImported ${result.groups.size} group(s), ${result.groups.sumOf { it.waypoints.size }} waypoint(s).")
+        val kept = result.groups.take(WaypointStore.addAll(result.groups))
+        return say("§aImported ${kept.size} group(s), ${kept.sumOf { it.waypoints.size }} waypoint(s).")
     }
 
     private fun exportClipboard(): Int {

@@ -16,9 +16,9 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
+import geiler.addons.client.utility.ChatNotice
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.ContainerInput
@@ -61,13 +61,6 @@ class AutoExperimentsModule private constructor(
             return ExperimentBoardGeometry.forExperiment(type, tier).containsSlot(slotId)
         }
 
-        private fun showMessage(message: String) {
-            val minecraft = Minecraft.getInstance()
-            val gui = minecraft.gui
-            if (gui != null) {
-                gui.hud.getChat().addClientSystemMessage(Component.literal("[GeilerAddons] $message"))
-            }
-        }
     }
 
     private class Settings {
@@ -218,7 +211,7 @@ class AutoExperimentsModule private constructor(
             // The click gate already prevents confirmation if vanilla dispatch failed. Do not retry.
             failure = exception.javaClass.simpleName + (exception.message?.let { ": $it" } ?: "")
         }
-        val delayRange = AutoExperimentDelayRange(minimumClickDelay.intValue(), maximumClickDelay.intValue())
+        val delayRange = AutoExperimentDelayRange.of(minimumClickDelay.intValue(), maximumClickDelay.intValue())
         val betweenClickDelayNanos = delayRange.sampleNanos { bound -> ThreadLocalRandom.current().nextLong(bound) }
         val afterScreen = Minecraft.getInstance().gui.screen() as? AbstractContainerScreen<*>
         val result = automation.clickResultWithMenuRevision(
@@ -347,13 +340,13 @@ class AutoExperimentsModule private constructor(
             observedMenuRevision,
         )
         var pauseNotice = ultrasequencerAutomation.consumePauseNotice()
-        if (!pauseNotice.isBlank()) showMessage(pauseNotice)
+        if (!pauseNotice.isBlank()) ChatNotice.send(pauseNotice)
 
         if (decision.action() == UltrasequencerSequenceExecutor.Action.CLOSE_MENU) {
             applyDecision(
                 screen,
                 screen.menu,
-                AutoExperimentAutomation.Decision(AutoExperimentAutomation.Action.CLOSE_MENU, -1, -1, ""),
+                AutoExperimentAutomation.Decision.of(AutoExperimentAutomation.Action.CLOSE_MENU, -1, -1, ""),
             )
             reportUltrasequencer(
                 screen,
@@ -368,7 +361,7 @@ class AutoExperimentsModule private constructor(
                 applyDecision(
                     screen,
                     screen.menu,
-                    AutoExperimentAutomation.Decision(AutoExperimentAutomation.Action.PAUSED, -1, -1, ""),
+                    AutoExperimentAutomation.Decision.of(AutoExperimentAutomation.Action.PAUSED, -1, -1, ""),
                 )
             }
             reportUltrasequencer(screen, solverView, decision.explanation(), "not attempted")
@@ -395,12 +388,12 @@ class AutoExperimentsModule private constructor(
             menuRevisionBeforeClick,
         )
         pauseNotice = ultrasequencerAutomation.consumePauseNotice()
-        if (!pauseNotice.isBlank()) showMessage(pauseNotice)
+        if (!pauseNotice.isBlank()) ChatNotice.send(pauseNotice)
         if (completion.action() == UltrasequencerSequenceExecutor.Action.CLOSE_MENU) {
             applyDecision(
                 screen,
                 screen.menu,
-                AutoExperimentAutomation.Decision(AutoExperimentAutomation.Action.CLOSE_MENU, -1, -1, ""),
+                AutoExperimentAutomation.Decision.of(AutoExperimentAutomation.Action.CLOSE_MENU, -1, -1, ""),
             )
             reportUltrasequencer(
                 screen,
@@ -472,7 +465,7 @@ class AutoExperimentsModule private constructor(
         } else {
             automation.pauseForManualInput()
         }
-        if (explanation.isNotBlank()) showMessage(explanation)
+        if (explanation.isNotBlank()) ChatNotice.send(explanation)
     }
 
     /** Intercepts Chronomatron clicks when the Solver replacement surface is disabled. */
@@ -538,7 +531,7 @@ class AutoExperimentsModule private constructor(
     private fun snapshot(screen: AbstractContainerScreen<*>?): AutoExperimentAutomation.Snapshot {
         val controller = ExperimentController.INSTANCE
         if (screen == null) {
-            return AutoExperimentAutomation.Snapshot(
+            return AutoExperimentAutomation.Snapshot.of(
                 isEnabled(), false, false,
                 null, null, null, ExperimentTier.UNKNOWN,
                 ExperimentPhase.IDLE, "", false, 0, 0, -1, -1, false,
@@ -551,20 +544,20 @@ class AutoExperimentsModule private constructor(
             val hintedType = hintedSequenceType(title)
             if (hintedType != null && supports(hintedType)) {
                 // Recognize malformed titles only to pause safely; never make them click-eligible.
-                return AutoExperimentAutomation.Snapshot(
+                return AutoExperimentAutomation.Snapshot.of(
                     isEnabled(), true, true,
                     screen, screen.menu, hintedType, ExperimentTier.UNKNOWN, ExperimentPhase.IDLE,
                     "", false, 0, 0, -1, -1, false,
                 )
             }
-            return AutoExperimentAutomation.Snapshot(
+            return AutoExperimentAutomation.Snapshot.of(
                 isEnabled(), false, false,
                 screen, screen.menu, null, ExperimentTier.UNKNOWN,
                 ExperimentPhase.IDLE, "", false, 0, 0, -1, -1, false,
             )
         }
         if (!controller.isAutoEligibleScreen(screen)) {
-            return AutoExperimentAutomation.Snapshot(
+            return AutoExperimentAutomation.Snapshot.of(
                 isEnabled(), false, false,
                 screen, screen.menu, type, ExperimentTier.UNKNOWN,
                 ExperimentPhase.IDLE, "", false, 0, 0, -1, -1, false,
@@ -582,7 +575,7 @@ class AutoExperimentsModule private constructor(
         } else {
             -1
         }
-        return AutoExperimentAutomation.Snapshot(
+        return AutoExperimentAutomation.Snapshot.of(
             isEnabled(), supports(type), true,
             screen, screen.menu, type, tier,
             if (sameView) view.phase() else ExperimentPhase.IDLE,
@@ -597,7 +590,7 @@ class AutoExperimentsModule private constructor(
     }
 
     private fun sampleBetweenClickDelayNanos(): Long =
-        AutoExperimentDelayRange(minimumClickDelay.intValue(), maximumClickDelay.intValue())
+        AutoExperimentDelayRange.of(minimumClickDelay.intValue(), maximumClickDelay.intValue())
             .sampleNanos { bound -> ThreadLocalRandom.current().nextLong(bound) }
 
     private fun timingSummary(): String =
@@ -606,7 +599,7 @@ class AutoExperimentsModule private constructor(
     private fun showPause(decision: AutoExperimentAutomation.Decision?) {
         if (decision?.action() == AutoExperimentAutomation.Action.PAUSED
             && !decision.explanation().isBlank()
-        ) showMessage(decision.explanation())
+        ) ChatNotice.send(decision.explanation())
     }
 
     private fun applyDecision(

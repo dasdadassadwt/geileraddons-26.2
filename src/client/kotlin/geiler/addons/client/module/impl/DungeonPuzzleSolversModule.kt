@@ -8,7 +8,6 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.SettingGroup
-import java.util.LinkedHashSet
 
 /** Automatically detects the current room puzzle and renders world-space guidance for enabled solvers. */
 class DungeonPuzzleSolversModule private constructor() : Module(
@@ -132,51 +131,46 @@ class DungeonPuzzleSolversModule private constructor() : Module(
         )
     }
 
-    fun anySolverEnabled(): Boolean =
-        waterBoard.value() || tpMaze.value() || icePath.value() || iceFill.value() || blaze.value() ||
-            creeperBeams.value() || threeWeirdos.value() || quiz.value() || boulder.value() || ticTacToe.value()
+    /** The one table of solver ids and their switches; the three queries below read it. */
+    private val solverToggles: Map<String, BooleanSetting> = linkedMapOf(
+        "WATER_BOARD" to waterBoard,
+        "TP_MAZE" to tpMaze,
+        "ICE_PATH" to icePath,
+        "ICE_FILL" to iceFill,
+        "BLAZE" to blaze,
+        "CREEPER_BEAMS" to creeperBeams,
+        "THREE_WEIRDOS" to threeWeirdos,
+        "QUIZ" to quiz,
+        "BOULDER" to boulder,
+        "TIC_TAC_TOE" to ticTacToe,
+    )
+
+    fun anySolverEnabled(): Boolean = solverToggles.values.any { it.value() }
 
     /** True when the parent module is on and at least one independently selectable solver is on. */
     fun hasEnabledSolvers(): Boolean = isEnabled() && anySolverEnabled()
 
     fun solverEnabled(id: String?): Boolean {
         if (!isEnabled()) return false
-        return when (id ?: "") {
-            "WATER_BOARD" -> waterBoard.value()
-            "TP_MAZE" -> tpMaze.value()
-            "ICE_PATH" -> icePath.value()
-            "ICE_FILL" -> iceFill.value()
-            "BLAZE" -> blaze.value()
-            "CREEPER_BEAMS" -> creeperBeams.value()
-            "THREE_WEIRDOS" -> threeWeirdos.value()
-            "QUIZ" -> quiz.value()
-            "BOULDER" -> boulder.value()
-            "TIC_TAC_TOE" -> ticTacToe.value()
-            else -> false
-        }
+        return solverToggles[id ?: ""]?.value() ?: false
     }
 
     fun enabledSolverIds(): Set<String> {
         if (!isEnabled()) return java.util.Set.of()
-        val enabled = LinkedHashSet<String>()
-        for (id in listOf(
-            "WATER_BOARD",
-            "TP_MAZE",
-            "ICE_PATH",
-            "ICE_FILL",
-            "BLAZE",
-            "CREEPER_BEAMS",
-            "THREE_WEIRDOS",
-            "QUIZ",
-            "BOULDER",
-            "TIC_TAC_TOE",
-        )) {
-            if (solverEnabled(id)) enabled.add(id)
-        }
-        return java.util.Set.copyOf(enabled)
+        return java.util.Set.copyOf(solverToggles.filterValues { it.value() }.keys)
     }
 
     companion object {
+        /** The Filled / Filled Outline / Outline choice every solver box uses. */
+        private fun styleSetting(name: String, default: String) = ChoiceSetting(
+            name,
+            default,
+            mapOf("FILLED" to "Filled", "FILLED_OUTLINE" to "Filled Outline", "OUTLINE" to "Outline"),
+            "FILLED",
+            "FILLED_OUTLINE",
+            "OUTLINE",
+        )
+
         @JvmField
         val waterBoard = BooleanSetting("Water Board Solver", true)
 
@@ -263,14 +257,7 @@ class DungeonPuzzleSolversModule private constructor() : Module(
         val blazeLineWidth = NumberSetting("Blaze Solver Lines Width", 0.5f, 5.0f, 2.0f)
 
         @JvmField
-        val blazeStyle = ChoiceSetting(
-            "Blaze Style",
-            "FILLED_OUTLINE",
-            mapOf("FILLED" to "Filled", "FILLED_OUTLINE" to "Filled Outline", "OUTLINE" to "Outline"),
-            "FILLED",
-            "FILLED_OUTLINE",
-            "OUTLINE",
-        )
+        val blazeStyle = styleSetting("Blaze Style", "FILLED_OUTLINE")
 
         @JvmField
         val blazeFirstColor = ColorSetting("First Color", 85, 255, 85, 191)
@@ -298,14 +285,7 @@ class DungeonPuzzleSolversModule private constructor() : Module(
         val creeperBeams = BooleanSetting("Creeper Beams Solver", true)
 
         @JvmField
-        val creeperBeamStyle = ChoiceSetting(
-            "Beams Style",
-            "FILLED_OUTLINE",
-            mapOf("FILLED" to "Filled", "FILLED_OUTLINE" to "Filled Outline", "OUTLINE" to "Outline"),
-            "FILLED",
-            "FILLED_OUTLINE",
-            "OUTLINE",
-        )
+        val creeperBeamStyle = styleSetting("Beams Style", "FILLED_OUTLINE")
 
         @JvmField
         val creeperBeamTracer = BooleanSetting("Beams Tracer", false)
@@ -327,14 +307,7 @@ class DungeonPuzzleSolversModule private constructor() : Module(
         val threeWeirdos = BooleanSetting("Three Weirdos", true)
 
         @JvmField
-        val weirdosStyle = ChoiceSetting(
-            "Weirdos Style",
-            "FILLED_OUTLINE",
-            mapOf("FILLED" to "Filled", "FILLED_OUTLINE" to "Filled Outline", "OUTLINE" to "Outline"),
-            "FILLED",
-            "FILLED_OUTLINE",
-            "OUTLINE",
-        )
+        val weirdosStyle = styleSetting("Weirdos Style", "FILLED_OUTLINE")
 
         @JvmField
         val weirdosCorrectColor = ColorSetting("Weirdos Correct Color", 85, 255, 85, 178)
@@ -372,14 +345,7 @@ class DungeonPuzzleSolversModule private constructor() : Module(
         val showAllBoulderClicks = BooleanSetting("Show All Boulder Clicks", false)
 
         @JvmField
-        val boulderStyle = ChoiceSetting(
-            "Boulder Style",
-            "OUTLINE",
-            mapOf("FILLED" to "Filled", "FILLED_OUTLINE" to "Filled Outline", "OUTLINE" to "Outline"),
-            "FILLED",
-            "FILLED_OUTLINE",
-            "OUTLINE",
-        )
+        val boulderStyle = styleSetting("Boulder Style", "OUTLINE")
 
         @JvmField
         val boulderColor = ColorSetting("Boulder Color", 85, 255, 85, 255)

@@ -10,6 +10,7 @@ import geiler.addons.client.macros.rotation.LookControl
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
+import geiler.addons.client.utility.CoinFormat
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
@@ -63,7 +64,7 @@ class LeverAimAssistModule private constructor() : Module(
     private var candidates = 0
     private var clicks = 0
     private var lastSkip = ""
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     init {
         group(*spec.groups.toTypedArray())
@@ -85,8 +86,15 @@ class LeverAimAssistModule private constructor() : Module(
     override fun onDisable() {
         releaseClick(Minecraft.getInstance())
         idle()
+        clearTestLevers()
         diagnostics.event("DISABLE clicks=$clicks")
         diagnostics.disable()
+    }
+
+    override fun onWorldChanged() {
+        lastLevel = null
+        idle()
+        clearTestLevers()
     }
 
     /** The world `/ga testlever` placed test levers in; while it is the current one the F7 requirement is waived. */
@@ -173,6 +181,7 @@ class LeverAimAssistModule private constructor() : Module(
         if (lastLevel !== level) {
             lastLevel = level
             idle()
+            clearTestLevers()
         }
         // Another automation (Auto Mask) owns the view and the mouse right now.
         if (geiler.addons.client.dungeon.f7.AutomationLock.blocks(LOCK_NAME, System.currentTimeMillis())) {
@@ -206,8 +215,8 @@ class LeverAimAssistModule private constructor() : Module(
                 releasePending = true
                 clicks++
                 diagnostics.event(
-                    "CLICK pos=${target.pos.toShortString()} delayMs=${trigger.lastDelayMs()} error=${fmt(target.error)} " +
-                        "distance=${fmt(target.distance)} clicks=$clicks",
+                    "CLICK pos=${target.pos.toShortString()} delayMs=${trigger.lastDelayMs()} error=${CoinFormat.fixed(target.error)} " +
+                        "distance=${CoinFormat.fixed(target.distance)} clicks=$clicks",
                 )
             }
         } else {
@@ -219,7 +228,7 @@ class LeverAimAssistModule private constructor() : Module(
         }
         diagnostics.status {
             "enabled=true mode=$mode stands=$stands candidates=$candidates target=${target.pos.toShortString()} " +
-                "error=${fmt(target.error)} distance=${fmt(target.distance)} clicks=$clicks skip=$lastSkip suppressedEvents=$it"
+                "error=${CoinFormat.fixed(target.error)} distance=${CoinFormat.fixed(target.distance)} clicks=$clicks skip=$lastSkip suppressedEvents=$it"
         }
     }
 
@@ -229,7 +238,7 @@ class LeverAimAssistModule private constructor() : Module(
         if (line == lastState) return
         lastState = line
         diagnostics.event(
-            "STATE $line" + (target?.let { " error=${fmt(it.error)} distance=${fmt(it.distance)}" } ?: "") +
+            "STATE $line" + (target?.let { " error=${CoinFormat.fixed(it.error)} distance=${CoinFormat.fixed(it.distance)}" } ?: "") +
                 " section=${currentSection() + 1}",
         )
     }
@@ -312,8 +321,6 @@ class LeverAimAssistModule private constructor() : Module(
         )
         if (step[0] != 0.0 || step[1] != 0.0) player.turn(step[0] / TURN_SCALE, step[1] / TURN_SCALE)
     }
-
-    private fun fmt(value: Double): String = String.format(java.util.Locale.ROOT, "%.2f", value)
 
     companion object {
         /** The floating name Hypixel gives the armor stand over a lever that still has to be pulled. */

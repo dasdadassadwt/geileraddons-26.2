@@ -107,35 +107,33 @@ public final class MacroRuntimeChecks {
 		assertKotlinValueType(MacroCondition.Any.class, new String[] { "children" }, new Class<?>[] { List.class });
 		assertKotlinValueType(MacroCondition.Not.class, new String[] { "child" }, new Class<?>[] { MacroCondition.class });
 
-		MacroValue value = new MacroValue(null, false, null, null, "\u2003skyblock\u2003", null);
+		MacroValue value = MacroValue.of(null, false, null, null, "\u2003skyblock\u2003", null);
 		assertEquals(MacroValue.Type.TEXT, value.type(), "MacroValue keeps its null-type fallback");
 		assertEquals("", value.value(), "MacroValue keeps its null-value fallback");
 		assertEquals(MacroValue.Scope.NONE, value.scope(), "literal values keep the NONE scope");
 		assertEquals("skyblock", value.skyblockItemId(), "MacroValue IDs keep Java String.strip normalization");
-		MacroValue normalizedValue = new MacroValue(MacroValue.Type.TEXT, false, "", MacroValue.Scope.NONE, "skyblock", "");
+		MacroValue normalizedValue = MacroValue.of(MacroValue.Type.TEXT, false, "", MacroValue.Scope.NONE, "skyblock", "");
 		assertEquals(normalizedValue, value, "MacroValue equality uses its normalized components");
 		assertEquals(normalizedValue.hashCode(), value.hashCode(), "MacroValue hash code uses its normalized components");
-		assertEquals("MacroValue[type=TEXT, variableReference=false, value=, scope=NONE, skyblockItemId=skyblock, vanillaItemId=]",
-			value.toString(), "MacroValue keeps its component-style value text");
 
-		MacroValue legacyValue = new MacroValue(MacroValue.Type.NUMBER, true, "amount");
+		MacroValue legacyValue = MacroValue.of(MacroValue.Type.NUMBER, true, "amount");
 		assertEquals(MacroValue.Scope.LOCAL, legacyValue.scope(), "the three-argument constructor keeps local-reference defaults");
 		assertEquals("", legacyValue.skyblockItemId(), "the three-argument constructor defaults the item IDs");
-		MacroValue scopedValue = new MacroValue(MacroValue.Type.TEXT, true, "shared", MacroValue.Scope.GLOBAL);
+		MacroValue scopedValue = MacroValue.of(MacroValue.Type.TEXT, true, "shared", MacroValue.Scope.GLOBAL);
 		assertEquals(MacroValue.Scope.GLOBAL, scopedValue.scope(), "the four-argument constructor keeps explicit scope");
-		MacroValue localFallback = new MacroValue(null, true, null, MacroValue.Scope.NONE, null, null);
+		MacroValue localFallback = MacroValue.of(null, true, null, MacroValue.Scope.NONE, null, null);
 		assertEquals(MacroValue.Type.TEXT, localFallback.type(), "null types retain the text fallback");
 		assertEquals("", localFallback.value(), "null values retain the empty fallback");
 		assertEquals(MacroValue.Scope.LOCAL, localFallback.scope(), "referenced values normalize NONE scope to LOCAL");
 		String longText = "x".repeat(300);
 		String longId = "i".repeat(140);
-		MacroValue boundedValue = new MacroValue(MacroValue.Type.TEXT, false, longText, MacroValue.Scope.GLOBAL,
+		MacroValue boundedValue = MacroValue.of(MacroValue.Type.TEXT, false, longText, MacroValue.Scope.GLOBAL,
 			longId, longId);
 		assertEquals(256, boundedValue.value().length(), "literal values keep their 256-character limit");
 		assertEquals(128, boundedValue.skyblockItemId().length(), "SkyBlock item IDs keep their 128-character limit");
 		assertEquals(MacroValue.Scope.NONE, boundedValue.scope(), "literal values normalize any supplied scope to NONE");
 
-		assertEquals(new MacroValue(MacroValue.Type.TEXT, false, "literal"),
+		assertEquals(MacroValue.of(MacroValue.Type.TEXT, false, "literal"),
 			MacroValue.literal(MacroValue.Type.TEXT, "literal"), "literal factory preserves its value");
 		assertEquals(12.5d, MacroValue.variable(MacroValue.Type.NUMBER, "amount").resolve(Map.of("amount", "12.5")),
 			"the one-map resolver parses local numeric variables");
@@ -203,7 +201,11 @@ public final class MacroRuntimeChecks {
 		assertTrue(!type.isRecord(), type.getName() + " is migrated from a Java record to a Kotlin value class");
 		assertEquals(componentNames.length, componentTypes.length, type.getName() + " check metadata stays aligned");
 		try {
-			type.getConstructor(componentTypes);
+			try {
+				type.getConstructor(componentTypes);
+			} catch (NoSuchMethodException normalizing) {
+				type.getMethod("of", componentTypes);
+			}
 			for (int index = 0; index < componentNames.length; index++) {
 				assertEquals(componentTypes[index], type.getMethod(componentNames[index]).getReturnType(),
 					type.getName() + " keeps public accessor " + componentNames[index]);
@@ -227,7 +229,12 @@ public final class MacroRuntimeChecks {
 
 	private static void assertPublicConstructor(Class<?> type, Class<?>... parameterTypes) {
 		try {
-			java.lang.reflect.Constructor<?> constructor = type.getConstructor(parameterTypes);
+			java.lang.reflect.Executable constructor;
+			try {
+				constructor = type.getConstructor(parameterTypes);
+			} catch (NoSuchMethodException normalizing) {
+				constructor = type.getMethod("of", parameterTypes);
+			}
 			assertTrue(java.lang.reflect.Modifier.isPublic(constructor.getModifiers()),
 				type.getName() + " constructor remains public");
 		} catch (NoSuchMethodException failure) {

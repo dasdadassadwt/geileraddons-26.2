@@ -41,58 +41,44 @@ class DungeonStats(
     enum class Gear { TERMINATOR, HYPERION, GOLDEN_DRAGON }
 
     /** Profile-provided display text for one matching weapon. */
-    class ItemDetails(
-        gear: Gear?,
-        identifier: String?,
-        displayName: String?,
-        source: String?,
-        lore: List<String>?,
+    @ConsistentCopyVisibility
+    data class ItemDetails private constructor(
+        private val gearValue: Gear,
+        private val identifierValue: String,
+        private val displayNameValue: String,
+        private val sourceValue: String,
+        private val loreValue: List<String>,
     ) {
-        private val gearValue = gear ?: Gear.TERMINATOR
-        private val identifierValue = clean(identifier)
-        private val displayNameValue = clean(displayName)
-        private val sourceValue = clean(source)
-        private val loreValue = lore?.let { java.util.List.copyOf(it) } ?: java.util.List.of()
-
         fun gear(): Gear = gearValue
         fun identifier(): String = identifierValue
         fun displayName(): String = displayNameValue
         fun source(): String = sourceValue
         fun lore(): List<String> = loreValue
 
-        override fun equals(other: Any?): Boolean = other is ItemDetails &&
-            gearValue == other.gearValue && identifierValue == other.identifierValue &&
-            displayNameValue == other.displayNameValue && sourceValue == other.sourceValue &&
-            loreValue == other.loreValue
-
-        override fun hashCode(): Int = java.util.Objects.hash(
-            gearValue,
-            identifierValue,
-            displayNameValue,
-            sourceValue,
-            loreValue,
-        )
-
-        override fun toString(): String =
-            "ItemDetails[gear=$gearValue, identifier=$identifierValue, displayName=$displayNameValue, source=$sourceValue, lore=$loreValue]"
+        companion object {
+            /** Null gear becomes Terminator, null text becomes empty, and the lore is copied. */
+            @JvmStatic
+            fun of(gear: Gear?, identifier: String?, displayName: String?, source: String?, lore: List<String>?): ItemDetails =
+                ItemDetails(
+                    gear ?: Gear.TERMINATOR,
+                    clean(identifier),
+                    clean(displayName),
+                    clean(source),
+                    lore?.let { java.util.List.copyOf(it) } ?: java.util.List.of(),
+                )
+        }
     }
 
     /** Fields available for rendering a Golden Dragon pet's profile tooltip. */
-    class GoldenDragonPet(
-        rarity: String?,
-        level: String?,
-        experience: String?,
-        heldItem: String?,
-        skin: String?,
-        active: Boolean?,
+    @ConsistentCopyVisibility
+    data class GoldenDragonPet private constructor(
+        private val rarityValue: String,
+        private val levelValue: String,
+        private val experienceValue: String,
+        private val heldItemValue: String,
+        private val skinValue: String,
+        private val activeValue: Boolean?,
     ) {
-        private val rarityValue = clean(rarity)
-        private val levelValue = clean(level)
-        private val experienceValue = clean(experience)
-        private val heldItemValue = clean(heldItem)
-        private val skinValue = clean(skin)
-        private val activeValue = active
-
         fun rarity(): String = rarityValue
         fun level(): String = levelValue
         fun experience(): String = experienceValue
@@ -100,22 +86,15 @@ class DungeonStats(
         fun skin(): String = skinValue
         fun active(): Boolean? = activeValue
 
-        override fun equals(other: Any?): Boolean = other is GoldenDragonPet &&
-            rarityValue == other.rarityValue && levelValue == other.levelValue &&
-            experienceValue == other.experienceValue && heldItemValue == other.heldItemValue &&
-            skinValue == other.skinValue && activeValue == other.activeValue
-
-        override fun hashCode(): Int = java.util.Objects.hash(
-            rarityValue,
-            levelValue,
-            experienceValue,
-            heldItemValue,
-            skinValue,
-            activeValue,
-        )
-
-        override fun toString(): String =
-            "GoldenDragonPet[rarity=$rarityValue, level=$levelValue, experience=$experienceValue, heldItem=$heldItemValue, skin=$skinValue, active=$activeValue]"
+        companion object {
+            /** Null text fields become empty. */
+            @JvmStatic
+            fun of(
+                rarity: String?, level: String?, experience: String?, heldItem: String?, skin: String?, active: Boolean?,
+            ): GoldenDragonPet = GoldenDragonPet(
+                clean(rarity), clean(level), clean(experience), clean(heldItem), clean(skin), active,
+            )
+        }
     }
 
     private val nameValue = name

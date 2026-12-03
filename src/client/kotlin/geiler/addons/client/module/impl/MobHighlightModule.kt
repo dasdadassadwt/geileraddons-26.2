@@ -314,8 +314,8 @@ class MobHighlightModule private constructor(
             val outline = highlight.outlineColor().argb()
             val depth = highlight.depthCheck().value()
             for (entity in highlight.matches()) {
-                if (entity.isRemoved()) continue
-                val box: AABB = entity.getBoundingBox()
+                if (entity.isRemoved() || !entity.isAlive()) continue
+                val box: AABB = ProjectedLabelRenderer.entityBox(entity)
                 val bounds = MobHighlightGeometry.relativeBounds(box, cameraPosition)
                 EspRenderer.renderBox(
                     poseStack,
@@ -358,7 +358,7 @@ class MobHighlightModule private constructor(
             if (label.isBlank() || highlight.matches().isEmpty()) continue
             val color = highlight.outlineColor().argb()
             for (entity in highlight.matches()) {
-                if (entity.isRemoved()) continue
+                if (entity.isRemoved() || !entity.isAlive()) continue
                 val box: AABB = ProjectedLabelRenderer.entityBox(entity)
                 val center: Vec3 = box.getCenter()
                 val world = Vec3(center.x, box.maxY + LABEL_HEIGHT, center.z)
@@ -370,6 +370,9 @@ class MobHighlightModule private constructor(
     }
 
     private fun reportDiagnostics(minecraft: Minecraft, range: Double, currentIsland: Island?) {
+        // A line is written at most once per DIAGNOSTIC_MIN_INTERVAL_TICKS (heartbeat is longer), so skip building the
+        // state string, counts and fingerprint on every tick in between (S28-15).
+        if (lastDiagnosticTick != Long.MIN_VALUE && diagnosticTick - lastDiagnosticTick < DIAGNOSTIC_MIN_INTERVAL_TICKS) return
         val enabledHighlights = highlights.count { it.enabled().value() }
         val applicableHighlights = highlights.count { it.enabled().value() && it.appliesOn(currentIsland) }
         val samples = highlights.take(MAX_DIAGNOSTIC_HIGHLIGHT_SAMPLES).joinToString("|") { highlight ->
@@ -410,12 +413,6 @@ class MobHighlightModule private constructor(
         val heartbeat = lastDiagnosticTick == Long.MIN_VALUE ||
             diagnosticTick - lastDiagnosticTick >= DIAGNOSTIC_HEARTBEAT_TICKS
         if (!changed && !heartbeat) return
-        if (changed && lastDiagnosticTick != Long.MIN_VALUE &&
-            diagnosticTick - lastDiagnosticTick < DIAGNOSTIC_MIN_INTERVAL_TICKS
-        ) {
-            suppressedDiagnosticChanges = (suppressedDiagnosticChanges + 1).coerceAtMost(MAX_SUPPRESSED_CHANGES)
-            return
-        }
 
         val line = "STATUS $state,suppressedChanges=$suppressedDiagnosticChanges,lineLimit=$MAX_DIAGNOSTIC_LINE_LENGTH"
             .take(MAX_DIAGNOSTIC_LINE_LENGTH)
@@ -448,7 +445,7 @@ class MobHighlightModule private constructor(
         return mix(hash, labelSize.value().toBits().toLong())
     }
 
-    private fun mix(hash: Long, value: Long): Long = (hash xor value) * FNV_PRIME
+    private fun mix(hash: Long, value: Long): Long = geiler.addons.client.utility.ClientMath.fnv1aMix(hash, value)
 
     companion object {
         @JvmField
@@ -462,7 +459,6 @@ class MobHighlightModule private constructor(
         private const val DIAGNOSTIC_HEARTBEAT_TICKS = 100L
         private const val MAX_DIAGNOSTIC_HIGHLIGHT_SAMPLES = 8
         private const val MAX_DIAGNOSTIC_LINE_LENGTH = 4096
-        private const val MAX_SUPPRESSED_CHANGES = 1_000_000L
         private const val FNV_OFFSET = -3750763034362895579L
         private const val FNV_PRIME = 0x100000001B3L
 

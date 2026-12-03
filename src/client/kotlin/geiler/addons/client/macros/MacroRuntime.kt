@@ -6,6 +6,7 @@ import geiler.addons.client.macros.input.MouseRelease
 import geiler.addons.client.macros.killer.AreaKillerMacro
 import geiler.addons.client.macros.killer.AreaOverlay
 import geiler.addons.client.macros.module.AreaKillerModule
+import geiler.addons.client.macros.module.DojoMacroModule
 import geiler.addons.client.macros.module.PathfinderModule
 import geiler.addons.client.macros.navigation.PathfindMacro
 import geiler.addons.client.macros.pathing.WorldWatch
@@ -43,5 +44,6 @@ object MacroRuntime {
     fun tick() {
         PathfinderModule.INSTANCE.tick()
         AreaKillerModule.INSTANCE.tick()
+        DojoMacroModule.INSTANCE.tick()
     }
 }

@@ -1,6 +1,6 @@
 package geiler.addons.client.dungeon
 
-import geiler.addons.client.chat.ChatStringSemantics
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Locale
 import java.util.UUID
 
@@ -25,23 +25,19 @@ class DungeonGuideCustomSegment {
     fun sanitize() {
         // Gson can assign null to this public field for malformed legacy data, as it could
         // for the former Java field. Keep that recovery path despite the non-null default.
-        if (java.util.Objects.isNull(id) || !Regex("CUSTOM_[A-Z0-9_]{1,25}").matches(id)) {
+        if (java.util.Objects.isNull(id) || !CUSTOM_ID.matches(id)) {
             id = "CUSTOM_${UUID.randomUUID().toString().substring(0, 8).uppercase(Locale.ROOT)}"
         }
         floor = DungeonFloor.parse(floor)?.displayName() ?: "F1"
-        label = clean(label, 48)
-        if (ChatStringSemantics.isBlank(label)) label = "Custom stage"
+        label = cleanGuideText(label, 48)
+        if (JavaStringSemantics.isBlank(label)) label = "Custom stage"
         if (trigger == null) trigger = Trigger.MANUAL
-        eventText = clean(eventText, 128)
+        eventText = cleanGuideText(eventText, 128)
         radius = if (radius.isFinite()) radius.coerceIn(0.5f, 64.0f) else 2.0f
         seconds = if (seconds.isFinite()) seconds.coerceIn(0.0f, 3600.0f) else 0.0f
         val maxIndex = DungeonGuideSegments.builtIn(DungeonFloor.parse(floor)).size - 1
         afterBuiltInIndex = afterBuiltInIndex.coerceIn(0, maxIndex)
     }
-
-    private fun clean(value: String?, limit: Int): String {
-        if (value == null) return ""
-        val cleaned = ChatStringSemantics.trim(value.replace(Regex("[\\p{Cntrl}]"), ""))
-        return if (cleaned.length <= limit) cleaned else cleaned.substring(0, limit)
-    }
 }
+
+private val CUSTOM_ID = Regex("CUSTOM_[A-Z0-9_]{1,25}")

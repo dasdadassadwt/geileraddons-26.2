@@ -3,8 +3,7 @@ package geiler.addons.client.waypoint
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
-import geiler.addons.client.module.impl.ModuleDiagnostics
-import geiler.addons.client.utility.PlayerAlerts
+import geiler.addons.client.utility.ChatNotice
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -35,7 +34,7 @@ class ChatWaypointsModule private constructor() : Module(
     private var lastLevel: Any? = null
     private var added = 0
     private var ignored = 0
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 360)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 360)
 
     init {
         group(*spec.groups.toTypedArray())
@@ -50,6 +49,7 @@ class ChatWaypointsModule private constructor() : Module(
     override fun onDisable() {
         chatBook.clear()
         targets = emptyList()
+        lastLevel = null
         diagnostics.event("DISABLE added=$added ignored=$ignored")
         diagnostics.disable()
     }
@@ -73,7 +73,7 @@ class ChatWaypointsModule private constructor() : Module(
         chatBook.put(parsed.sender, parsed.x, parsed.y, parsed.z, System.currentTimeMillis(), chatSeconds.intValue() * 1000L)
         added++
         diagnostics.event("CHAT_WAYPOINT channel=${parsed.channel} x=${parsed.x} y=${parsed.y} z=${parsed.z} total=${chatBook.size()}")
-        PlayerAlerts.chat("§6[GeilerAddons] §aWaypoint from §e${parsed.sender}§a at §6${parsed.x}§r, §3${parsed.y}§r, §d${parsed.z}")
+        ChatNotice.sendGold("§aWaypoint from §e${parsed.sender}§a at §6${parsed.x}§r, §3${parsed.y}§r, §d${parsed.z}")
     }
 
     /** Called every client tick while the module is enabled. */
@@ -83,6 +83,7 @@ class ChatWaypointsModule private constructor() : Module(
         val level = client.level
         if (client.player == null || level == null) {
             targets = emptyList()
+            lastLevel = null // never keep the old level (chunks, entities) alive on the title screen
             return
         }
         diagnostics.advance()

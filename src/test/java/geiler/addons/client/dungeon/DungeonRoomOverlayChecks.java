@@ -83,7 +83,7 @@ public final class DungeonRoomOverlayChecks {
 	private static void settingsPreviewUsesProductionVisibilityAndColorRules() {
 		var preview = DungeonRoomOverlayPreview.sampleSnapshot();
 		var revealedPlan = DungeonRoomOverlayGeometry.renderPlan(preview, true);
-		var unopened = new DungeonRoomOverlayGeometry.Cell(1, 2, DungeonMapGeometry.RoomType.ROOM,
+		var unopened = DungeonRoomOverlayGeometry.Cell.of(1, 2, DungeonMapGeometry.RoomType.ROOM,
 			"verified-unopened-preview-check", DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED);
 		check(!DungeonRoomOverlayGeometry.visible(unopened.visibility(), false),
 			"verified unopened rooms remain hidden when reveal is off");
@@ -97,7 +97,7 @@ public final class DungeonRoomOverlayChecks {
 		equals(DungeonRoomOverlayStyle.darken(colors.room(), 0.4),
 			DungeonRoomOverlayStyle.roomFillColor(unopened, colors, unopenedFill, 0.4),
 			"known unopened rooms keep their true type color and apply the darkening factor");
-		var unknown = new DungeonRoomOverlayGeometry.Cell(1, 1, DungeonMapGeometry.RoomType.UNKNOWN,
+		var unknown = DungeonRoomOverlayGeometry.Cell.of(1, 1, DungeonMapGeometry.RoomType.UNKNOWN,
 			"unknown-placeholder", DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED);
 		equals(unopenedFill, DungeonRoomOverlayStyle.roomFillColor(unknown, colors, unopenedFill, 0.4),
 			"topology-confirmed unknown rooms use the neutral unopened placeholder color");
@@ -257,7 +257,7 @@ public final class DungeonRoomOverlayChecks {
 		paintTile(colors, 40, 40, DungeonMapGeometry.RoomType.ROOM.mapColor());
 		paintTile(colors, 50, 40, DungeonMapGeometry.RoomType.ROOM.mapColor());
 		for (int x = 46; x < 50; x++) colors[x + (40 << 7)] = (byte) DungeonMapGeometry.RoomType.ROOM.mapColor();
-		var door = new DungeonRoomOverlayGeometry.ObservedDoor(2 * 6 + 3, 2 * 6 + 4,
+		var door = DungeonRoomOverlayGeometry.ObservedDoor.of(2 * 6 + 3, 2 * 6 + 4,
 			DungeonRoomOverlayGeometry.DoorKind.BLOOD);
 		var snapshot = scan(colors, 2, 2, 40, 40, List.of(door));
 		equals(1, snapshot.rooms().size(), "matching map-gap pixels connect the two room cells");
@@ -286,7 +286,7 @@ public final class DungeonRoomOverlayChecks {
 		paintTile(colors, 80, 40, DungeonMapGeometry.RoomType.ROOM.mapColor());
 		paintTile(colors, 90, 40, DungeonMapGeometry.RoomType.ROOM.mapColor());
 		for (int x = 86; x < 90; x++) colors[x + (40 << 7)] = (byte) DungeonMapGeometry.RoomType.ROOM.mapColor();
-		var snapshot = scan(colors, 5, 2, 80, 40, List.of(new DungeonRoomOverlayGeometry.ObservedDoor(17, 18)));
+		var snapshot = scan(colors, 5, 2, 80, 40, List.of(DungeonRoomOverlayGeometry.ObservedDoor.of(17, 18)));
 		equals(1, snapshot.cells().size(), "only the in-grid observed tile appears");
 		check(!snapshot.rooms().getFirst().footprintKnown(), "footprint crossing the six-cell grid boundary is ambiguous");
 		check(snapshot.rooms().getFirst().footprint().isEmpty(), "ambiguous footprint does not expose partial geometry");
@@ -297,27 +297,27 @@ public final class DungeonRoomOverlayChecks {
 	}
 
 	private static void unopenedRoomsRequireExplicitVerifiedMetadata() {
-		var opened = new DungeonRoomOverlayGeometry.Cell(0, 0, DungeonMapGeometry.RoomType.ROOM,
+		var opened = DungeonRoomOverlayGeometry.Cell.of(0, 0, DungeonMapGeometry.RoomType.ROOM,
 			"opened", DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
-		var openedAdjacent = new DungeonRoomOverlayGeometry.Cell(0, 1, DungeonMapGeometry.RoomType.ROOM,
+		var openedAdjacent = DungeonRoomOverlayGeometry.Cell.of(0, 1, DungeonMapGeometry.RoomType.ROOM,
 			"opened", DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
-		var hidden = new DungeonRoomOverlayGeometry.Cell(1, 0, DungeonMapGeometry.RoomType.PUZZLE,
+		var hidden = DungeonRoomOverlayGeometry.Cell.of(1, 0, DungeonMapGeometry.RoomType.PUZZLE,
 			"hidden", DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED);
-		var unknown = new DungeonRoomOverlayGeometry.Cell(2, 0, DungeonMapGeometry.RoomType.UNKNOWN,
+		var unknown = DungeonRoomOverlayGeometry.Cell.of(2, 0, DungeonMapGeometry.RoomType.UNKNOWN,
 			"unknown", DungeonRoomOverlayGeometry.RoomVisibility.UNKNOWN);
-		var otherObserved = new DungeonRoomOverlayGeometry.Cell(3, 0, DungeonMapGeometry.RoomType.ROOM,
+		var otherObserved = DungeonRoomOverlayGeometry.Cell.of(3, 0, DungeonMapGeometry.RoomType.ROOM,
 			"other", DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
-		var openedRoom = new DungeonRoomOverlayGeometry.Room("opened", "Unknown", opened.type(),
+		var openedRoom = DungeonRoomOverlayGeometry.Room.of("opened", "Unknown", opened.type(),
 			List.of(opened, openedAdjacent),
 			List.of(), false, true, opened.visibility());
-		var hiddenRoom = new DungeonRoomOverlayGeometry.Room("hidden", "Unknown", hidden.type(), List.of(hidden),
-			List.of(new DungeonRoomOverlayGeometry.ObservedExit(hidden, DungeonRoomOverlayGeometry.Direction.WEST,
+		var hiddenRoom = DungeonRoomOverlayGeometry.Room.of("hidden", "Unknown", hidden.type(), List.of(hidden),
+			List.of(DungeonRoomOverlayGeometry.ObservedExit.of(hidden, DungeonRoomOverlayGeometry.Direction.WEST,
 				DungeonRoomOverlayGeometry.DoorKind.WITHER)), false, true, hidden.visibility());
-		var unknownRoom = new DungeonRoomOverlayGeometry.Room("unknown", "Unknown", unknown.type(), List.of(unknown),
+		var unknownRoom = DungeonRoomOverlayGeometry.Room.of("unknown", "Unknown", unknown.type(), List.of(unknown),
 			List.of(), false, true, unknown.visibility());
-		var otherObservedRoom = new DungeonRoomOverlayGeometry.Room("other", "Other", otherObserved.type(),
+		var otherObservedRoom = DungeonRoomOverlayGeometry.Room.of("other", "Other", otherObserved.type(),
 			List.of(otherObserved), List.of(), false, true, otherObserved.visibility());
-		var snapshot = new DungeonRoomOverlayGeometry.Snapshot(true,
+		var snapshot = DungeonRoomOverlayGeometry.Snapshot.of(true,
 			List.of(opened, openedAdjacent, hidden, unknown, otherObserved),
 			List.of(openedRoom, hiddenRoom, unknownRoom, otherObservedRoom), new DungeonGridRules.Cell(0, 0, -200, -200),
 			List.of(), "synthetic verified-state fixture");
@@ -333,10 +333,10 @@ public final class DungeonRoomOverlayChecks {
 		check(!revealPlan.visibleCells().contains(unknown), "unknown cells stay hidden with reveal enabled");
 		check(revealPlan.footprintEdges().size() == 14 && revealPlan.exits().size() == 1,
 			"reveal on adds the unopened room footprint and its confirmed door cue");
-		var unmarkedCurrent = new DungeonRoomOverlayGeometry.Cell(4, 4, DungeonMapGeometry.RoomType.ROOM,
+		var unmarkedCurrent = DungeonRoomOverlayGeometry.Cell.of(4, 4, DungeonMapGeometry.RoomType.ROOM,
 			"unmarked-current", DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED);
-		var unmarkedCurrentSnapshot = new DungeonRoomOverlayGeometry.Snapshot(true, List.of(unmarkedCurrent),
-			List.of(new DungeonRoomOverlayGeometry.Room("unmarked-current", "Unknown", unmarkedCurrent.type(),
+		var unmarkedCurrentSnapshot = DungeonRoomOverlayGeometry.Snapshot.of(true, List.of(unmarkedCurrent),
+			List.of(DungeonRoomOverlayGeometry.Room.of("unmarked-current", "Unknown", unmarkedCurrent.type(),
 				List.of(unmarkedCurrent), List.of(), false, true, unmarkedCurrent.visibility())),
 			new DungeonGridRules.Cell(4, 4, -72, -72), "current room without a checkmark");
 		check(DungeonRoomOverlayGeometry.renderPlan(unmarkedCurrentSnapshot, false).visibleCells()
@@ -344,10 +344,10 @@ public final class DungeonRoomOverlayChecks {
 		equals(DungeonRoomOverlayGeometry.DoorKind.WITHER, revealPlan.exits().getFirst().kind(),
 			"verified hidden-room exits retain their observed door class");
 		check(DungeonRoomOverlayGeometry.hasVerifiedUnopenedMetadata(snapshot), "explicit unopened metadata is surfaced");
-		check(!DungeonRoomOverlayGeometry.hasVerifiedUnopenedMetadata(new DungeonRoomOverlayGeometry.Snapshot(true,
+		check(!DungeonRoomOverlayGeometry.hasVerifiedUnopenedMetadata(DungeonRoomOverlayGeometry.Snapshot.of(true,
 			List.of(opened), List.of(openedRoom), null, "observed-only fixture")),
 			"observed map colors do not masquerade as unopened-room metadata");
-		var confirmedUnknown = new DungeonRoomOverlayGeometry.Cell(3, 0, DungeonMapGeometry.RoomType.UNKNOWN,
+		var confirmedUnknown = DungeonRoomOverlayGeometry.Cell.of(3, 0, DungeonMapGeometry.RoomType.UNKNOWN,
 			"confirmed-unknown", DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED);
 		check(!DungeonRoomOverlayStyle.predictionTargetAllowed(opened)
 			&& !DungeonRoomOverlayStyle.predictionTargetAllowed(hidden)
@@ -358,17 +358,17 @@ public final class DungeonRoomOverlayChecks {
 	}
 
 	private static void doorHintsAreSeparateAndRevealOffOnly() {
-		var opened = new DungeonRoomOverlayGeometry.Cell(1, 1, DungeonMapGeometry.RoomType.ROOM,
+		var opened = DungeonRoomOverlayGeometry.Cell.of(1, 1, DungeonMapGeometry.RoomType.ROOM,
 			"opened-door-hint", DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
-		var unopened = new DungeonRoomOverlayGeometry.Cell(2, 1, DungeonMapGeometry.RoomType.ROOM,
+		var unopened = DungeonRoomOverlayGeometry.Cell.of(2, 1, DungeonMapGeometry.RoomType.ROOM,
 			"unopened-door-hint", DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED);
-		var openedRoom = new DungeonRoomOverlayGeometry.Room("opened-door-hint", "Unknown", opened.type(),
-			List.of(opened), List.of(new DungeonRoomOverlayGeometry.ObservedExit(opened,
+		var openedRoom = DungeonRoomOverlayGeometry.Room.of("opened-door-hint", "Unknown", opened.type(),
+			List.of(opened), List.of(DungeonRoomOverlayGeometry.ObservedExit.of(opened,
 				DungeonRoomOverlayGeometry.Direction.EAST, DungeonRoomOverlayGeometry.DoorKind.WITHER)),
 			false, true, opened.visibility());
-		var unopenedRoom = new DungeonRoomOverlayGeometry.Room("unopened-door-hint", "Unknown", unopened.type(),
+		var unopenedRoom = DungeonRoomOverlayGeometry.Room.of("unopened-door-hint", "Unknown", unopened.type(),
 			List.of(unopened), List.of(), false, true, unopened.visibility());
-		var snapshot = new DungeonRoomOverlayGeometry.Snapshot(true, List.of(opened, unopened),
+		var snapshot = DungeonRoomOverlayGeometry.Snapshot.of(true, List.of(opened, unopened),
 			List.of(openedRoom, unopenedRoom), null, "confirmed visible-to-unopened door");
 
 		var normalPlan = DungeonRoomOverlayGeometry.renderPlan(snapshot, false);
@@ -383,49 +383,49 @@ public final class DungeonRoomOverlayChecks {
 			&& revealPlan.doorHintsSuppressedByReveal() == 1,
 			"reveal on adds the real unopened room and keeps the same door output without question hints");
 
-		var alreadyVisible = new DungeonRoomOverlayGeometry.Cell(2, 1, DungeonMapGeometry.RoomType.ROOM,
+		var alreadyVisible = DungeonRoomOverlayGeometry.Cell.of(2, 1, DungeonMapGeometry.RoomType.ROOM,
 			"already-visible-door-target", DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
-		var visibleTargetPlan = DungeonRoomOverlayGeometry.renderPlan(new DungeonRoomOverlayGeometry.Snapshot(true,
+		var visibleTargetPlan = DungeonRoomOverlayGeometry.renderPlan(DungeonRoomOverlayGeometry.Snapshot.of(true,
 			List.of(opened, alreadyVisible), List.of(openedRoom), null, "door target already visible"), false);
 		check(visibleTargetPlan.unopenedDoorHints().isEmpty()
 			&& visibleTargetPlan.doorHintsAlreadyVisible() == 1,
 			"a confirmed door does not cover a room that is already viewable");
 
 		List<DungeonRoomOverlayGeometry.Cell> borderSources = List.of(
-			new DungeonRoomOverlayGeometry.Cell(2, 0, DungeonMapGeometry.RoomType.ROOM, "north-border",
+			DungeonRoomOverlayGeometry.Cell.of(2, 0, DungeonMapGeometry.RoomType.ROOM, "north-border",
 				DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED),
-			new DungeonRoomOverlayGeometry.Cell(5, 2, DungeonMapGeometry.RoomType.ROOM, "east-border",
+			DungeonRoomOverlayGeometry.Cell.of(5, 2, DungeonMapGeometry.RoomType.ROOM, "east-border",
 				DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED),
-			new DungeonRoomOverlayGeometry.Cell(2, 5, DungeonMapGeometry.RoomType.ROOM, "south-border",
+			DungeonRoomOverlayGeometry.Cell.of(2, 5, DungeonMapGeometry.RoomType.ROOM, "south-border",
 				DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED),
-			new DungeonRoomOverlayGeometry.Cell(0, 2, DungeonMapGeometry.RoomType.ROOM, "west-border",
+			DungeonRoomOverlayGeometry.Cell.of(0, 2, DungeonMapGeometry.RoomType.ROOM, "west-border",
 				DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED));
 		List<DungeonRoomOverlayGeometry.Direction> borderDirections = List.of(
 			DungeonRoomOverlayGeometry.Direction.NORTH, DungeonRoomOverlayGeometry.Direction.EAST,
 			DungeonRoomOverlayGeometry.Direction.SOUTH, DungeonRoomOverlayGeometry.Direction.WEST);
 		for (int index = 0; index < borderSources.size(); index++) {
 			DungeonRoomOverlayGeometry.Cell border = borderSources.get(index);
-			var borderRoom = new DungeonRoomOverlayGeometry.Room(border.roomId(), "Unknown", border.type(),
-				List.of(border), List.of(new DungeonRoomOverlayGeometry.ObservedExit(border,
+			var borderRoom = DungeonRoomOverlayGeometry.Room.of(border.roomId(), "Unknown", border.type(),
+				List.of(border), List.of(DungeonRoomOverlayGeometry.ObservedExit.of(border,
 					borderDirections.get(index), DungeonRoomOverlayGeometry.DoorKind.NORMAL)), false, true,
 				border.visibility());
-			var borderPlan = DungeonRoomOverlayGeometry.renderPlan(new DungeonRoomOverlayGeometry.Snapshot(true,
+			var borderPlan = DungeonRoomOverlayGeometry.renderPlan(DungeonRoomOverlayGeometry.Snapshot.of(true,
 				List.of(border), List.of(borderRoom), null, "border exit has no in-grid target"), false);
 			check(borderPlan.unopenedDoorHints().isEmpty() && borderPlan.doorHintsOutsideGrid() == 1,
 				"a "+ borderDirections.get(index) + " border cue never paints outside the 6x6 map");
 		}
 
-		var duplicateExit = new DungeonRoomOverlayGeometry.ObservedExit(opened,
+		var duplicateExit = DungeonRoomOverlayGeometry.ObservedExit.of(opened,
 			DungeonRoomOverlayGeometry.Direction.EAST, DungeonRoomOverlayGeometry.DoorKind.WITHER);
-		var duplicateRoom = new DungeonRoomOverlayGeometry.Room("duplicate-exit-source", "Unknown", opened.type(),
+		var duplicateRoom = DungeonRoomOverlayGeometry.Room.of("duplicate-exit-source", "Unknown", opened.type(),
 			List.of(opened), List.of(duplicateExit, duplicateExit), false, true, opened.visibility());
-		var duplicatePlan = DungeonRoomOverlayGeometry.renderPlan(new DungeonRoomOverlayGeometry.Snapshot(true,
+		var duplicatePlan = DungeonRoomOverlayGeometry.renderPlan(DungeonRoomOverlayGeometry.Snapshot.of(true,
 			List.of(opened), List.of(duplicateRoom), null, "duplicate confirmed edge"), false);
 		check(duplicatePlan.unopenedDoorHints().size() == 1 && duplicatePlan.doorHintCandidates() == 1,
 			"duplicate confirmed edges produce one question hint");
 
-		var noDoorPlan = DungeonRoomOverlayGeometry.renderPlan(new DungeonRoomOverlayGeometry.Snapshot(true,
-			List.of(opened), List.of(new DungeonRoomOverlayGeometry.Room("opened-door-hint", "Unknown",
+		var noDoorPlan = DungeonRoomOverlayGeometry.renderPlan(DungeonRoomOverlayGeometry.Snapshot.of(true,
+			List.of(opened), List.of(DungeonRoomOverlayGeometry.Room.of("opened-door-hint", "Unknown",
 				opened.type(), List.of(opened), List.of(), false, true, opened.visibility())),
 			null, "no confirmed door evidence"), false);
 		check(noDoorPlan.unopenedDoorHints().isEmpty() && noDoorPlan.doorHintCandidates() == 0,
@@ -434,8 +434,8 @@ public final class DungeonRoomOverlayChecks {
 
 	private static void playerMarkerRetentionIsBounded() {
 		var retention = new DungeonRoomPlayerMarkerRetention();
-		var local = new DungeonRoomOverlayGeometry.PlayerMarker(1, 1, "Local", true);
-		var remote = new DungeonRoomOverlayGeometry.PlayerMarker(3, 2, "Teammate", false,
+		var local = DungeonRoomOverlayGeometry.PlayerMarker.of(1, 1, "Local", true);
+		var remote = DungeonRoomOverlayGeometry.PlayerMarker.of(3, 2, "Teammate", false,
 			0.25, 0.75, "Mage", 90.0f);
 		var livingRoster = List.of(new DungeonPlayerMap.TabPlayer("Local", "Archer", false),
 			new DungeonPlayerMap.TabPlayer("Teammate", "Mage", false));
@@ -476,9 +476,9 @@ public final class DungeonRoomOverlayChecks {
 		check(replacementRoster.players().isEmpty() && replacementRoster.staleRosterRemoved() == 1,
 			"a complete current roster that no longer contains a teammate clears that identity");
 
-		var boundedResult = new DungeonRoomPlayerMarkerRetention.Result(
+		var boundedResult = DungeonRoomPlayerMarkerRetention.Result.of(
 			null, -1, 100, 100, 100, 100, 100, 100);
-		var boundedResultEquivalent = new DungeonRoomPlayerMarkerRetention.Result(
+		var boundedResultEquivalent = DungeonRoomPlayerMarkerRetention.Result.of(
 			List.of(), 0, 16, 16, DungeonRoomPlayerMarkerRetention.MAX_AGE_TICKS, 16, 16, 16);
 		check(hasObservableRetentionResultApi()
 			&& boundedResult.players().isEmpty() && boundedResult.confirmedRemote() == 0
@@ -488,8 +488,6 @@ public final class DungeonRoomOverlayChecks {
 			&& boundedResult.staleRosterRemoved() == 16
 			&& boundedResult.equals(boundedResultEquivalent)
 			&& boundedResult.hashCode() == boundedResultEquivalent.hashCode()
-			&& boundedResult.toString().equals("Result[players=[], confirmedRemote=0, retainedRemote=16, " +
-				"appendedRemote=16, maximumRetainedAgeTicks=40, expiredRemote=16, deadRemoved=16, staleRosterRemoved=16]")
 			&& boundedResult.diagnostics().equals("confirmed=0,cached=16,appended=16,maxAgeTicks=40,expired=16," +
 				"deadRemoved=16,staleRosterRemoved=16"),
 			"the Java constructor/accessor API, normalized value behavior, bounds, and diagnostics stay stable");
@@ -497,7 +495,7 @@ public final class DungeonRoomOverlayChecks {
 		var boundedRetention = new DungeonRoomPlayerMarkerRetention();
 		List<DungeonRoomOverlayGeometry.PlayerMarker> moreThanBound =
 			java.util.stream.IntStream.range(0, 17)
-				.mapToObj(index -> new DungeonRoomOverlayGeometry.PlayerMarker(
+				.mapToObj(index -> DungeonRoomOverlayGeometry.PlayerMarker.of(
 					index % 6, index / 6, "Teammate-" + index, false))
 				.toList();
 		var firstOverflow = boundedRetention.merge(moreThanBound, List.of(), 400);
@@ -512,70 +510,62 @@ public final class DungeonRoomOverlayChecks {
 	}
 
 	private static void normalizedHelperValuesKeepTheirJavaContract() {
-		var cell = new DungeonRoomOverlayGeometry.Cell(2, 3, null, null, null);
-		var sameCell = new DungeonRoomOverlayGeometry.Cell(2, 3, null, null,
+		var cell = DungeonRoomOverlayGeometry.Cell.of(2, 3, null, null, null);
+		var sameCell = DungeonRoomOverlayGeometry.Cell.of(2, 3, null, null,
 			DungeonRoomOverlayGeometry.RoomVisibility.UNKNOWN);
 		check(cell.equals(sameCell) && cell.hashCode() == sameCell.hashCode()
-			&& cell.toString().equals("Cell[x=2, z=3, type=null, roomId=null, visibility=UNKNOWN]"),
-			"cell normalization, equality, hash, and record-style text remain observable through Java");
+			&& cell.visibility() == DungeonRoomOverlayGeometry.RoomVisibility.UNKNOWN,
+			"cell normalization, equality, and hash remain observable through Java");
 
 		List<DungeonRoomOverlayGeometry.Cell> sourceFootprint = new ArrayList<>(List.of(cell));
-		var room = new DungeonRoomOverlayGeometry.Room(null, " \t ", null, sourceFootprint, null,
+		var room = DungeonRoomOverlayGeometry.Room.of(null, " \t ", null, sourceFootprint, null,
 			false, false, null, -2, 7, null);
 		sourceFootprint.clear();
-		var sameRoom = new DungeonRoomOverlayGeometry.Room(null, "Unknown",
+		var sameRoom = DungeonRoomOverlayGeometry.Room.of(null, "Unknown",
 			DungeonMapGeometry.RoomType.UNKNOWN, List.of(sameCell), List.of(), false, false,
 			DungeonRoomOverlayGeometry.RoomVisibility.UNKNOWN, 0, -1, "");
 		check(room.equals(sameRoom) && room.hashCode() == sameRoom.hashCode()
 			&& room.name().equals("Unknown") && room.type() == DungeonMapGeometry.RoomType.UNKNOWN
 			&& room.footprint().size() == 1 && room.foundSecrets() == -1
-			&& room.toString().equals("Room[id=null, name=Unknown, type=UNKNOWN, footprint=[" + sameCell
-				+ "], exits=[], exitsKnown=false, footprintKnown=false, visibility=UNKNOWN, maxSecrets=0, " +
-				"foundSecrets=-1, checkmark=]") && rejectsMutation(room.footprint()),
+			&& rejectsMutation(room.footprint()),
 			"room constructors normalize values, snapshot input lists, and keep Java value methods stable");
 
-		var door = new DungeonRoomOverlayGeometry.ObservedDoor(4, 5, null);
-		var sameDoor = new DungeonRoomOverlayGeometry.ObservedDoor(4, 5);
-		var exit = new DungeonRoomOverlayGeometry.ObservedExit(cell, null, null);
-		var sameExit = new DungeonRoomOverlayGeometry.ObservedExit(sameCell, null,
+		var door = DungeonRoomOverlayGeometry.ObservedDoor.of(4, 5, null);
+		var sameDoor = DungeonRoomOverlayGeometry.ObservedDoor.of(4, 5);
+		var exit = DungeonRoomOverlayGeometry.ObservedExit.of(cell, null, null);
+		var sameExit = DungeonRoomOverlayGeometry.ObservedExit.of(sameCell, null,
 			DungeonRoomOverlayGeometry.DoorKind.NORMAL);
-		var exitMarker = new DungeonRoomOverlayGeometry.ExitMarker(null, null, null);
+		var exitMarker = DungeonRoomOverlayGeometry.ExitMarker.of(null, null, null);
 		check(door.equals(sameDoor) && door.hashCode() == sameDoor.hashCode()
 			&& door.kind() == DungeonRoomOverlayGeometry.DoorKind.NORMAL
 			&& exit.equals(sameExit) && exit.hashCode() == sameExit.hashCode()
-			&& exitMarker.toString().equals("ExitMarker[cell=null, direction=null, kind=NORMAL]"),
-			"door and exit values retain null defaults and record-style equality and text");
+			&& exitMarker.kind() == DungeonRoomOverlayGeometry.DoorKind.NORMAL,
+			"door and exit values retain null defaults and structural equality");
 
-		var player = new DungeonRoomOverlayGeometry.PlayerMarker(1, 2, "  ", true,
+		var player = DungeonRoomOverlayGeometry.PlayerMarker.of(1, 2, "  ", true,
 			Double.NaN, -1.0, "  Mage  ", Float.POSITIVE_INFINITY);
-		var samePlayer = new DungeonRoomOverlayGeometry.PlayerMarker(1, 2, "Player", true,
+		var samePlayer = DungeonRoomOverlayGeometry.PlayerMarker.of(1, 2, "Player", true,
 			0.5, 0.0, "Mage", 0.0f);
-		check(player.equals(samePlayer) && player.hashCode() == samePlayer.hashCode()
-			&& player.toString().equals("PlayerMarker[x=1, z=2, name=Player, localPlayer=true, offsetX=0.5, " +
-				"offsetZ=0.0, dungeonClass=Mage, yawDegrees=0.0]"),
+		check(player.equals(samePlayer) && player.hashCode() == samePlayer.hashCode(),
 			"player marker normalization and Java value methods retain their observable behavior");
 
-		var snapshot = new DungeonRoomOverlayGeometry.Snapshot(false, null, null, null, null, null, null);
-		var sameSnapshot = new DungeonRoomOverlayGeometry.Snapshot(false, List.of(), List.of(), null,
+		var snapshot = DungeonRoomOverlayGeometry.Snapshot.of(false, null, null, null, null, null, null);
+		var sameSnapshot = DungeonRoomOverlayGeometry.Snapshot.of(false, List.of(), List.of(), null,
 			List.of(), null, List.of());
 		check(snapshot.equals(sameSnapshot) && snapshot.hashCode() == sameSnapshot.hashCode()
-			&& snapshot.toString().equals("Snapshot[available=false, cells=[], rooms=[], playerCell=null, " +
-				"players=[], reason=null, predictions=[]]") && rejectsMutation(snapshot.cells())
+			&& rejectsMutation(snapshot.cells())
 			&& rejectsMutation(snapshot.players()),
 			"snapshot null lists become immutable empty lists with stable Java value methods");
 
-		var plan = new DungeonRoomOverlayGeometry.RenderPlan(null, null, null, null, -1, 2, 3, 4);
-		var samePlan = new DungeonRoomOverlayGeometry.RenderPlan(List.of(), List.of(), List.of(), List.of(), 0, 0, 0, 0);
+		var plan = DungeonRoomOverlayGeometry.RenderPlan.of(null, null, null, null, -1, 2, 3, 4);
+		var samePlan = DungeonRoomOverlayGeometry.RenderPlan.of(List.of(), List.of(), List.of(), List.of(), 0, 0, 0, 0);
 		check(plan.equals(samePlan) && plan.hashCode() == samePlan.hashCode()
-			&& plan.toString().equals("RenderPlan[visibleCells=[], footprintEdges=[], exits=[], unopenedDoorHints=[], " +
-				"doorHintCandidates=0, doorHintsAlreadyVisible=0, doorHintsOutsideGrid=0, doorHintsSuppressedByReveal=0]")
 			&& rejectsMutation(plan.exits()),
-			"render plans preserve clamping, immutable lists, equality, hash, and record-style text");
+			"render plans preserve clamping, immutable lists, equality, and hash");
 
-		var anchor = new DungeonRoomOverlayStyle.Anchor(Double.NaN, Double.NEGATIVE_INFINITY);
-		var sameAnchor = new DungeonRoomOverlayStyle.Anchor(0.0, 0.0);
-		check(anchor.equals(sameAnchor) && anchor.hashCode() == sameAnchor.hashCode()
-			&& anchor.toString().equals("Anchor[x=0.0, z=0.0]"),
+		var anchor = DungeonRoomOverlayStyle.Anchor.of(Double.NaN, Double.NEGATIVE_INFINITY);
+		var sameAnchor = DungeonRoomOverlayStyle.Anchor.of(0.0, 0.0);
+		check(anchor.equals(sameAnchor) && anchor.hashCode() == sameAnchor.hashCode(),
 			"style anchor normalization and Java value methods remain stable");
 	}
 
@@ -619,14 +609,14 @@ public final class DungeonRoomOverlayChecks {
 		BooleanSetting showPuzzleName = module.booleanSettings().stream()
 			.filter(setting -> "Show Puzzle Name".equals(setting.name())).findFirst().orElseThrow();
 		boolean originalShowPuzzleName = showPuzzleName.value();
-		DungeonRoomOverlayGeometry.Cell puzzleCell = new DungeonRoomOverlayGeometry.Cell(1, 1,
+		DungeonRoomOverlayGeometry.Cell puzzleCell = DungeonRoomOverlayGeometry.Cell.of(1, 1,
 			DungeonMapGeometry.RoomType.PUZZLE, "water-board", DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
-		DungeonRoomOverlayGeometry.Room puzzle = new DungeonRoomOverlayGeometry.Room("water-board", "Water Board",
+		DungeonRoomOverlayGeometry.Room puzzle = DungeonRoomOverlayGeometry.Room.of("water-board", "Water Board",
 			DungeonMapGeometry.RoomType.PUZZLE, List.of(puzzleCell), List.of(), false, true,
 			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, 5, 0, "NONE");
-		DungeonRoomOverlayGeometry.Cell normalCell = new DungeonRoomOverlayGeometry.Cell(2, 1,
+		DungeonRoomOverlayGeometry.Cell normalCell = DungeonRoomOverlayGeometry.Cell.of(2, 1,
 			DungeonMapGeometry.RoomType.ROOM, "hallway", DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
-		DungeonRoomOverlayGeometry.Room normal = new DungeonRoomOverlayGeometry.Room("hallway", "Hallway",
+		DungeonRoomOverlayGeometry.Room normal = DungeonRoomOverlayGeometry.Room.of("hallway", "Hallway",
 			DungeonMapGeometry.RoomType.ROOM, List.of(normalCell), List.of(), false, true,
 			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, 5, 0, "NONE");
 		java.lang.reflect.Field inDungeon = null;
@@ -645,9 +635,9 @@ public final class DungeonRoomOverlayChecks {
 			equals("Water Board", (String) roomLabel.invoke(module, puzzleCell, puzzle),
 				"puzzle rooms show their puzzle name instead of secrets in secrets-only mode");
 
-			DungeonRoomOverlayGeometry.Cell yellowCell = new DungeonRoomOverlayGeometry.Cell(3, 1,
+			DungeonRoomOverlayGeometry.Cell yellowCell = DungeonRoomOverlayGeometry.Cell.of(3, 1,
 				DungeonMapGeometry.RoomType.CHAMPION, "yellow", DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
-			DungeonRoomOverlayGeometry.Room yellow = new DungeonRoomOverlayGeometry.Room("yellow", "Yellow",
+			DungeonRoomOverlayGeometry.Room yellow = DungeonRoomOverlayGeometry.Room.of("yellow", "Yellow",
 				DungeonMapGeometry.RoomType.CHAMPION, List.of(yellowCell), List.of(), false, true,
 				DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, 0, 0, "NONE");
 			for (String mode : List.of("Both", "Room Name", "Room Secrets")) {
@@ -955,7 +945,7 @@ public final class DungeonRoomOverlayChecks {
 	private static void playerMarkersRemainClientObservedAndImmutable() {
 		byte[] colors = blankMap();
 		paintTile(colors, 40, 40, DungeonMapGeometry.RoomType.PUZZLE.mapColor());
-		var player = new DungeonRoomOverlayGeometry.PlayerMarker(2, 2, "Local", true);
+		var player = DungeonRoomOverlayGeometry.PlayerMarker.of(2, 2, "Local", true);
 		var snapshot = scan(colors, 2, 2, 40, 40, List.of(), List.of(player));
 		equals(List.of(player), snapshot.players(), "loaded-player marker is retained in the map snapshot");
 		try {
@@ -994,7 +984,7 @@ public final class DungeonRoomOverlayChecks {
 		check(doors == data.doorGeometry(16, 4, 1.0f), "unchanged door layout reuses cached door rectangles");
 		check(doors != data.doorGeometry(16, 4, 0.5f), "door scale changes invalidate cached door rectangles");
 		check(data != cache.resolve(fixture, false), "reveal setting changes rebuild visible map render data");
-		var nextSnapshot = new DungeonRoomOverlayGeometry.Snapshot(true,
+		var nextSnapshot = DungeonRoomOverlayGeometry.Snapshot.of(true,
 			new ArrayList<>(fixture.cells()), new ArrayList<>(fixture.rooms()), fixture.playerCell(),
 			fixture.players(), fixture.reason(), fixture.predictions());
 		var changed = cache.resolve(nextSnapshot, false);
@@ -1067,10 +1057,10 @@ public final class DungeonRoomOverlayChecks {
 
 	private static void internalTwoByTwoRoomGapIsFilledWithoutTouchingOuterDoorGeometry() {
 		List<DungeonRoomOverlayGeometry.Cell> footprint = List.of(
-			new DungeonRoomOverlayGeometry.Cell(1, 1, DungeonMapGeometry.RoomType.ROOM, "two-by-two"),
-			new DungeonRoomOverlayGeometry.Cell(2, 1, DungeonMapGeometry.RoomType.ROOM, "two-by-two"),
-			new DungeonRoomOverlayGeometry.Cell(1, 2, DungeonMapGeometry.RoomType.ROOM, "two-by-two"),
-			new DungeonRoomOverlayGeometry.Cell(2, 2, DungeonMapGeometry.RoomType.ROOM, "two-by-two"));
+			DungeonRoomOverlayGeometry.Cell.of(1, 1, DungeonMapGeometry.RoomType.ROOM, "two-by-two"),
+			DungeonRoomOverlayGeometry.Cell.of(2, 1, DungeonMapGeometry.RoomType.ROOM, "two-by-two"),
+			DungeonRoomOverlayGeometry.Cell.of(1, 2, DungeonMapGeometry.RoomType.ROOM, "two-by-two"),
+			DungeonRoomOverlayGeometry.Cell.of(2, 2, DungeonMapGeometry.RoomType.ROOM, "two-by-two"));
 		List<DungeonRoomOverlayLayout.GapRect> intersections =
 			DungeonRoomOverlayLayout.internalGapIntersections(footprint, 16, 4);
 		equals(1, intersections.size(), "one complete 2x2 room gets one center intersection fill");
@@ -1156,12 +1146,12 @@ public final class DungeonRoomOverlayChecks {
 			"Drop shadow mode is selectable");
 		equals(DungeonRoomOverlayStyle.TextShadow.OUTLINE, DungeonRoomOverlayStyle.textShadow("Outline"),
 			"Outline shadow mode is selectable");
-		var first = new DungeonRoomOverlayGeometry.Cell(0, 0, DungeonMapGeometry.RoomType.ROOM, "r");
-		var second = new DungeonRoomOverlayGeometry.Cell(1, 0, DungeonMapGeometry.RoomType.ROOM, "r");
-		equals(new DungeonRoomOverlayStyle.Anchor(0, 0),
+		var first = DungeonRoomOverlayGeometry.Cell.of(0, 0, DungeonMapGeometry.RoomType.ROOM, "r");
+		var second = DungeonRoomOverlayGeometry.Cell.of(1, 0, DungeonMapGeometry.RoomType.ROOM, "r");
+		equals(DungeonRoomOverlayStyle.Anchor.of(0, 0),
 			DungeonRoomOverlayStyle.alignmentAnchor(List.of(first, second), "Top Left"),
 			"Top Left alignment anchors to the top-left occupied cell");
-		equals(new DungeonRoomOverlayStyle.Anchor(1, 0),
+		equals(DungeonRoomOverlayStyle.Anchor.of(1, 0),
 			DungeonRoomOverlayStyle.alignmentAnchor(List.of(first, second), "Top Right"),
 			"Top Right alignment anchors to the top-right occupied cell");
 	}
@@ -1332,7 +1322,7 @@ public final class DungeonRoomOverlayChecks {
 
 	private static boolean hasObservableRetentionResultApi() {
 		try {
-			return DungeonRoomPlayerMarkerRetention.Result.class.getConstructor(
+			return DungeonRoomPlayerMarkerRetention.Result.class.getMethod("of", 
 				List.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class) != null
 				&& DungeonRoomPlayerMarkerRetention.Result.class.getMethod("players").getReturnType() == List.class
 				&& DungeonRoomPlayerMarkerRetention.Result.class.getMethod("diagnostics").getReturnType() == String.class;
@@ -1357,7 +1347,7 @@ public final class DungeonRoomOverlayChecks {
 		List<DungeonRoomOverlayGeometry.PlayerMarker> players) {
 		var calibration = new DungeonMapGeometry.Calibration(true,
 			new DungeonMapGeometry.MapPoint(20, 20), ROOM_SIZE, null);
-		var currentRoom = new DungeonMapGeometry.RoomGeometry(true, calibration,
+		var currentRoom = DungeonMapGeometry.RoomGeometry.of(true, calibration,
 			new DungeonMapGeometry.MapPoint(mapX, mapZ), (byte) DungeonMapGeometry.RoomType.ROOM.mapColor(),
 			DungeonMapGeometry.RoomType.ROOM, List.of(new DungeonMapGeometry.CellOffset(0, 0)), "1x1", null);
 		var cell = new DungeonGridRules.Cell(x, z, DungeonGridRules.GRID_MIN + x * DungeonGridRules.CELL_STRIDE,

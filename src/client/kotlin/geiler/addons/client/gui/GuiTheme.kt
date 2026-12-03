@@ -128,7 +128,14 @@ object GuiTheme {
         return if (luminance(surface) > 0.5f) 0xFF000000.toInt() else -1
     }
 
-    private fun compositeOver(foreground: Int, background: Int): Int {
+    /** [preferred] if it can be read on [fill], else black or white. */
+    @JvmStatic
+    fun readableOn(preferred: Int, fill: Int): Int =
+        if (labelsReadably(preferred, fill)) preferred else selectionOutline(fill)
+
+    /** The opaque colour seen when [foreground] is drawn over [background]. */
+    @JvmStatic
+    fun compositeOver(foreground: Int, background: Int): Int {
         val a = alpha(foreground)
         val inverse = 255 - a
         val r = (channel(foreground, 16) * a + channel(background, 16) * inverse + 127) / 255
@@ -178,6 +185,32 @@ object GuiTheme {
         (0.2126f * channel(color, 16) + 0.7152f * channel(color, 8) + 0.0722f * channel(color, 0)) / 255f
 
     private fun clamp(value: Int): Int = java.lang.Math.max(0, java.lang.Math.min(255, value))
+
+    /** Draws a themed rounded button with hover/disabled states and fitted centered label. */
+    @JvmStatic
+    @JvmOverloads
+    fun button(
+        graphics: GuiGraphicsExtractor,
+        font: Font,
+        label: String,
+        x: Int,
+        y: Int,
+        w: Int,
+        h: Int,
+        mouseX: Int,
+        mouseY: Int,
+        disabled: Boolean = false,
+    ) {
+        val hover = !disabled && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h
+        roundedRect(
+            graphics, x, y, w, h, RADIUS_SMALL,
+            if (disabled) SLIDER_TRACK else if (hover) BUTTON_HOVER else BUTTON_BG,
+        )
+        graphics.centeredText(
+            font, fit(font, label, w - 8), x + w / 2, y + (h - font.lineHeight) / 2,
+            if (disabled) TEXT_MUTED else if (hover) TEXT_ON_ACCENT else TEXT_PRIMARY,
+        )
+    }
 
     @JvmStatic
     fun roundedRect(graphics: GuiGraphicsExtractor, x: Int, y: Int, w: Int, h: Int, radius: Int, color: Int) =

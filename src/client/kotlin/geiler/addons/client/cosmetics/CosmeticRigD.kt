@@ -126,6 +126,10 @@ object CosmeticRigD {
             CosmeticStyle.SLIME_CUBE -> slime(c)
             CosmeticStyle.AXOLOTL -> axolotl(c)
             CosmeticStyle.OWL -> owl(c)
+            CosmeticStyle.KITSUNE -> kitsune(c)
+            CosmeticStyle.WITHER_PET -> wither(c)
+            CosmeticStyle.ENDERMAN_PET -> enderman(c)
+            CosmeticStyle.CREEPER_PET -> creeper(c)
             else -> {}
         }
     }
@@ -273,7 +277,7 @@ object CosmeticRigD {
         return 1f - 0.28f * bump(u, 0.1f, 0.13f) + 0.2f * sin(PI.toFloat() * w) - 0.22f * bump(u, 0.99f, 0.07f)
     }
 
-    private fun fract(v: Float): Float = v - floor(v)
+    private fun fract(v: Float): Float = RigMath.fract(v)
 
     private fun slime(c: Ctx) {
         val s = CosmeticModelsD.SLIME
@@ -363,6 +367,155 @@ object CosmeticRigD {
                 .rotateX(0.3f + sin(c.t * 2f + s) * 0.15f))
         }
         c.add(o.tail, Matrix4f(body).translate(0f, 8f * V, 4f * V).rotateX(0.4f + sin(3f * ph - 1.2f) * 0.12f + mv * 0.2f))
+    }
+
+    // ---- kitsune: trotting legs, 3 fanned swaying tails, pulsing neon runes -------------------------
+
+    private fun kitsune(c: Ctx) {
+        val k = CosmeticModelsD2.KITSUNE
+        val ph = c.phase
+        val mv = c.moving
+        val bob = sin(c.t * 2.2f) * 0.55f + abs(sin(2f * ph)) * 0.5f * mv
+        val pulse = (180 + 75 * (0.5f + 0.5f * sin(c.t * 2.8f))).toInt().coerceIn(140, 255)
+        val body = c.root(0.5f, bob).rotateX(0.08f * mv).rotateZ(sin(c.t * 1.4f) * 0.04f)
+        c.add(k.body, body)
+
+        val head = Matrix4f(body).translate(0f, -1.5f * V, -5.5f * V)
+            .rotateY(c.gazeYaw * 0.75f).rotateX(c.gazePitch * 0.45f)
+        c.add(k.head, head)
+        c.add(k.headGlow, Matrix4f(head), Kind.GLOW, pulse)
+        for (side in intArrayOf(1, -1)) c.eye(head, k.eye, side, c.blink)
+
+        // Four articulated legs trotting in diagonal pairs
+        val legPositions = arrayOf(
+            floatArrayOf(2.6f, -3.5f, 0f), floatArrayOf(-2.6f, -3.5f, PI.toFloat()),
+            floatArrayOf(2.6f, 4.2f, PI.toFloat()), floatArrayOf(-2.6f, 4.2f, 0f),
+        )
+        for (lp in legPositions) {
+            val stride = sin(2f * ph + lp[2]) * (0.12f + 0.55f * mv)
+            val m = Matrix4f(body).translate(lp[0] * V, 2.5f * V, lp[1] * V).rotateX(stride)
+            c.add(k.leg, m)
+            c.add(k.legGlow, Matrix4f(m), Kind.GLOW, pulse)
+        }
+
+        // Three fanned multi-segment bushy tails swaying gracefully out of phase
+        val fanAngles = floatArrayOf(-0.46f, 0f, 0.46f)
+        val lifts = floatArrayOf(0.28f, 0.42f, 0.28f)
+        for (i in 0 until 3) {
+            val sway1 = sin(ph * 1.5f + i * 1.1f) * 0.16f + c.pose.dragX * 0.02f
+            val sway2 = sin(ph * 1.5f + i * 1.1f - 0.8f) * 0.22f
+            val base = Matrix4f(body)
+                .translate((i - 1) * 1.6f * V, -1f * V, 6f * V)
+                .rotateY(fanAngles[i] + sway1)
+                .rotateX(lifts[i] + sin(c.t * 1.7f + i) * 0.08f)
+            c.add(k.tailBase, base)
+            val tip = Matrix4f(base).translate(0f, 0f, 5f * V).rotateY(sway2).rotateX(0.18f)
+            c.add(k.tailTip, tip)
+            c.add(k.tailTipGlow, Matrix4f(tip), Kind.GLOW, pulse)
+        }
+    }
+
+    // ---- wither: hovering 3-headed mini boss with eerie smoke ---------------------------------------
+
+    private fun wither(c: Ctx) {
+        val w = CosmeticModelsD2.WITHER
+        val ph = c.phase
+        val bob = sin(c.t * 2.0f) * 0.9f
+        val root = c.root(0.5f, bob).rotateX(0.10f + c.moving * 0.18f).rotateZ(sin(c.t * 1.2f) * 0.05f)
+        c.add(w.spine, root)
+
+        // Central main skull tracks gaze
+        val mainHead = Matrix4f(root).translate(0f, -1f * V, 0f).rotateY(c.gazeYaw * 0.7f).rotateX(c.gazePitch * 0.4f)
+        c.add(w.mainHead, mainHead)
+        for (side in intArrayOf(1, -1)) {
+            c.add(w.eyeGlow, Matrix4f(mainHead).translate(side * 2.2f * V, -4.5f * V, -3.6f * V), Kind.GLOW, 235)
+        }
+
+        // Flanking smaller skulls glance independently
+        for (side in intArrayOf(1, -1)) {
+            val glance = sin(c.t * 1.3f + side * 2.1f) * 0.45f
+            val sideHead = Matrix4f(root).translate(side * 7.5f * V, 0.5f * V, 0f)
+                .rotateY(glance + c.gazeYaw * 0.35f).rotateX(sin(c.t * 1.1f + side) * 0.12f)
+            c.add(w.sideHead, sideHead)
+            for (es in intArrayOf(1, -1)) {
+                c.add(w.eyeGlow, Matrix4f(sideHead).translate(es * 1.6f * V, -3.5f * V, -2.6f * V), Kind.GLOW, 225)
+            }
+        }
+
+        // Lower bone tail sways subtly
+        c.add(w.tail, Matrix4f(root).translate(0f, 11.5f * V, 0f).rotateX(0.28f + sin(ph) * 0.12f + c.moving * 0.25f))
+
+        // Smoothly orbiting dark wither-smoke wisps (continuous sinusoidal motion, no teleport wrap)
+        for (i in 0 until 3) {
+            val ang = i * 2.1f + c.t * 1.1f + unit(c.motion.seed, i) * TAU
+            val yWave = sin(c.t * 1.7f + i * 2.0f) * 4.5f * V
+            val pulse = 0.55f + 0.45f * sin(c.t * 2.2f + i * 1.9f)
+            val sm = Matrix4f(root)
+                .translate(cos(ang) * 4.8f * V, 3f * V + yWave, sin(ang) * 4.8f * V)
+                .scale(0.35f + 0.35f * pulse).translate(-0.5f, -0.5f, -0.5f)
+            c.add(CosmeticModels.CUBE, sm, Kind.TRANSLUCENT, (115 * pulse).toInt().coerceIn(30, 140), 0x202026, 0x202026)
+        }
+    }
+
+    // ---- enderman: slender floating silhouette, glowing eyes, orbiting ender sparks -----------------
+
+    private fun enderman(c: Ctx) {
+        val e = CosmeticModelsD2.ENDERMAN
+        val ph = c.phase
+        val mv = c.moving
+        val bob = sin(c.t * 1.8f) * 0.7f
+        // Slight scale (0.85) so tall Enderman proportions sit nicely head-sized beside the shoulder
+        val body = c.root(0.5f, bob).scale(0.85f).translate(0f, -2f * V, 0f)
+            .rotateX(0.06f + mv * 0.15f).rotateZ(sin(c.t * 1.1f) * 0.04f)
+        c.add(e.body, body)
+
+        val head = Matrix4f(body).rotateY(c.gazeYaw * 0.75f).rotateX(c.gazePitch * 0.45f)
+        c.add(e.head, head)
+        c.add(e.eyesGlow, Matrix4f(head), Kind.GLOW, 250)
+
+        for (side in intArrayOf(1, -1)) {
+            val s = side.toFloat()
+            val swing = sin(2f * ph + if (side > 0) 0f else PI.toFloat()) * (0.08f + 0.42f * mv)
+            c.add(e.arm, Matrix4f(body).translate(s * 4f * V, 0.5f * V, 0f).rotateX(-swing * 0.8f).rotateZ(-0.06f * s))
+            c.add(e.leg, Matrix4f(body).translate(s * 1.8f * V, 9f * V, 0f).rotateX(swing))
+        }
+
+        // Smoothly orbiting glowing ender sparkles (continuous sinusoidal motion)
+        for (i in 0 until 3) {
+            val ang = c.t * 1.5f + i * 2.1f + unit(c.motion.seed, i + 10) * TAU
+            val yWave = sin(c.t * 1.9f + i * 2.3f) * 7.5f * V
+            val pulse = 0.5f + 0.5f * sin(c.t * 2.8f + i * 1.7f)
+            val sp = Matrix4f(body)
+                .translate(cos(ang) * 7.2f * V, 4f * V + yWave, sin(ang) * 7.2f * V)
+                .rotateY(c.t * 2f).scale(0.30f + 0.30f * pulse).translate(-0.5f, -0.5f, -0.5f)
+            c.add(CosmeticModels.CUBE, sp, Kind.GLOW, (220 * pulse).toInt().coerceIn(60, 240), c.piece.color2, c.piece.color2)
+        }
+    }
+
+    // ---- creeper: iconic boxy mini creeper with 4 alternating feet ----------------------------------
+
+    private fun creeper(c: Ctx) {
+        val cr = CosmeticModelsD2.CREEPER
+        val ph = c.phase
+        val mv = c.moving
+        val hop = abs(sin(2f * ph)) * 0.7f * mv
+        val bob = sin(c.t * 2.1f) * 0.45f - hop
+        val body = c.root(0.5f, bob).translate(0f, -1.5f * V, 0f)
+            .rotateX(0.08f * mv).rotateZ(sin(c.t * 1.5f) * 0.04f)
+        c.add(cr.body, body)
+
+        val head = Matrix4f(body).rotateY(c.gazeYaw * 0.75f).rotateX(c.gazePitch * 0.45f)
+        c.add(cr.head, head)
+
+        // Four stubby feet: front-left & back-right move together, opposite front-right & back-left
+        val feet = arrayOf(
+            floatArrayOf(2f, -3.5f, 0f), floatArrayOf(-2f, -3.5f, PI.toFloat()),
+            floatArrayOf(2f, 3.5f, PI.toFloat()), floatArrayOf(-2f, 3.5f, 0f),
+        )
+        for (f in feet) {
+            val swing = sin(2f * ph + f[2]) * (0.10f + 0.55f * mv)
+            c.add(cr.foot, Matrix4f(body).translate(f[0] * V, 10.5f * V, f[1] * V).rotateX(swing))
+        }
     }
 
     // ---- auras -----------------------------------------------------------------------------------------

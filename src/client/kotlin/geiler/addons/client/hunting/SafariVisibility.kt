@@ -20,6 +20,7 @@ import net.minecraft.world.phys.Vec3
  */
 object SafariVisibility {
     private const val MAX_RANGE = 64.0
+    private val projectedScratch = FloatArray(2)
 
     @JvmStatic
     fun hasLineTo(entity: Entity): Boolean {
@@ -27,9 +28,12 @@ object SafariVisibility {
         val player = mc.player ?: return false
         val eye = player.eyePosition
         val box = entity.boundingBox
-        if (eye.distanceToSqr(box.center) > MAX_RANGE * MAX_RANGE) return false
+        val c = box.center
+        if (eye.distanceToSqr(c) > MAX_RANGE * MAX_RANGE) return false
         // Several points, not one: a small critter's centre can sit behind a lip of stone while most of it is in view.
-        return samples(box).any { clear(eye, it, null) }
+        return clear(eye, c, null) ||
+            clear(eye, Vec3(c.x, box.maxY, c.z), null) ||
+            clear(eye, Vec3(c.x, box.minY + 0.05, c.z), null)
     }
 
     @JvmStatic
@@ -49,9 +53,8 @@ object SafariVisibility {
 
     private fun onScreen(point: Vec3): Boolean {
         val mc = Minecraft.getInstance()
-        val projected = FloatArray(2)
-        if (!WorldToScreen.projectInto(mc.gameRenderer.mainCamera(), point, projected)) return false
-        return projected[0] in 0f..mc.window.guiScaledWidth.toFloat() && projected[1] in 0f..mc.window.guiScaledHeight.toFloat()
+        if (!WorldToScreen.projectInto(mc.gameRenderer.mainCamera(), point, projectedScratch)) return false
+        return projectedScratch[0] in 0f..mc.window.guiScaledWidth.toFloat() && projectedScratch[1] in 0f..mc.window.guiScaledHeight.toFloat()
     }
 
     /** Nothing solid between [from] and [to] (other than [target] itself), and no painting in the way. */

@@ -80,9 +80,9 @@ object DungeonRoomOverlayPreview {
         // question-mark hint without assigning a predicted type to the room.
         val predictions = listOf(SpecialColumnPredictor.Prediction(4, 2,
             listOf(DungeonMapGeometry.RoomType.PUZZLE, DungeonMapGeometry.RoomType.TRAP)))
-        return DungeonRoomOverlayGeometry.Snapshot(true, cells, rooms,
+        return DungeonRoomOverlayGeometry.Snapshot.of(true, cells, rooms,
             DungeonGridRules.Cell(0, 0, DungeonGridRules.GRID_MIN, DungeonGridRules.GRID_MIN),
-            listOf(DungeonRoomOverlayGeometry.PlayerMarker(0, 0, "Preview", true, 0.62, 0.26, "Mage", 0.0f)),
+            listOf(DungeonRoomOverlayGeometry.PlayerMarker.of(0, 0, "Preview", true, 0.62, 0.26, "Mage", 0.0f)),
             "Water Board map preview sample", predictions)
     }
 
@@ -99,7 +99,7 @@ object DungeonRoomOverlayPreview {
         val result = ArrayList<DungeonRoomOverlayGeometry.Cell>(coordinates.size / 2)
         var index = 0
         while (index < coordinates.size) {
-            val cell = DungeonRoomOverlayGeometry.Cell(coordinates[index], coordinates[index + 1], type, roomId, visibility)
+            val cell = DungeonRoomOverlayGeometry.Cell.of(coordinates[index], coordinates[index + 1], type, roomId, visibility)
             allCells.add(cell)
             result.add(cell)
             index += 2
@@ -111,7 +111,7 @@ object DungeonRoomOverlayPreview {
         cell: DungeonRoomOverlayGeometry.Cell,
         direction: DungeonRoomOverlayGeometry.Direction,
         kind: DungeonRoomOverlayGeometry.DoorKind,
-    ) = DungeonRoomOverlayGeometry.ObservedExit(cell, direction, kind)
+    ) = DungeonRoomOverlayGeometry.ObservedExit.of(cell, direction, kind)
 
     private fun room(
         id: String,
@@ -123,6 +123,6 @@ object DungeonRoomOverlayPreview {
         foundSecrets: Int,
         checkmark: String,
         visibility: DungeonRoomOverlayGeometry.RoomVisibility,
-    ) = DungeonRoomOverlayGeometry.Room(id, name, type, footprint, exits,
+    ) = DungeonRoomOverlayGeometry.Room.of(id, name, type, footprint, exits,
         exits.isNotEmpty(), true, visibility, maxSecrets, foundSecrets, checkmark)
 }

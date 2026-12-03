@@ -85,15 +85,12 @@ public final class PestChecks {
 			assertEquals(EXPECTED_TEXTURE_SHA256[i], sha256(String.join("\0", textures)),
 				"raw texture payload bytes are unchanged for " + kind.name());
 			for (String texture : textures) {
-				assertTrue(PestKind.knownTextures().contains(texture), "known texture set includes " + kind.name());
 				assertSame(kind, PestKind.fromTexture(texture).orElse(null),
 					"exact texture lookup resolves to " + kind.name());
 				rawTextureCount++;
 			}
 		}
 		assertEquals(17, rawTextureCount, "the roster contains all 17 raw texture variants");
-		assertEquals(rawTextureCount, PestKind.textureCount(), "textureCount reports raw texture variants");
-		assertEquals(rawTextureCount, PestKind.knownTextures().size(), "lookup keys contain each raw texture once");
 		assertSame(PestKind.EARTHWORM,
 			PestKind.fromTexture(PestKind.EARTHWORM.textures().get(1)).orElseThrow(),
 			"Earthworm tail resolves to Earthworm");
@@ -110,12 +107,6 @@ public final class PestChecks {
 			"prefix-only texture matches are rejected");
 		assertFalse(PestKind.fromTexture(flyTexture + "x").isPresent(), "extended texture values are rejected");
 		try {
-			PestKind.knownTextures().clear();
-			throw new AssertionError("known texture set must be immutable");
-		} catch (UnsupportedOperationException expected) {
-			// Map.copyOf exposes an immutable key set.
-		}
-		try {
 			PestKind.EARTHWORM.textures().clear();
 			throw new AssertionError("per-kind texture lists must be immutable");
 		} catch (UnsupportedOperationException expected) {
@@ -129,8 +120,6 @@ public final class PestChecks {
 		assertMethod("valueOf", PestKind.class, true, String.class);
 		assertMethod("displayName", String.class, false);
 		assertMethod("fromTexture", Optional.class, true, String.class);
-		assertMethod("textureCount", int.class, true);
-		assertMethod("knownTextures", Set.class, true);
 		assertMethod("textures", List.class, false);
 		for (String name : EXPECTED_ENUM_NAMES) {
 			try {
@@ -170,9 +159,9 @@ public final class PestChecks {
 		assertParserMethod("isPestKill", boolean.class, String.class);
 		assertFalse(PestSpawnChatParser.Spawn.class.isRecord(), "Spawn is now a Kotlin value class");
 		try {
-			Constructor<PestSpawnChatParser.Spawn> constructor = PestSpawnChatParser.Spawn.class.getConstructor(
-				int.class, List.class, boolean.class);
-			assertTrue(Modifier.isPublic(constructor.getModifiers()), "Spawn keeps its public Java constructor");
+			Method of = PestSpawnChatParser.Spawn.class.getMethod("of", int.class, List.class, boolean.class);
+			assertTrue(Modifier.isPublic(of.getModifiers()) && Modifier.isStatic(of.getModifiers()),
+				"Spawn is built through its public static of(...) factory");
 			assertEquals(int.class, PestSpawnChatParser.Spawn.class.getMethod("amount").getReturnType(),
 				"Spawn keeps its amount accessor");
 			assertEquals(List.class, PestSpawnChatParser.Spawn.class.getMethod("plotNames").getReturnType(),
@@ -230,21 +219,19 @@ public final class PestChecks {
 			"unrecognized mob kill lines are rejected");
 
 		java.util.ArrayList<String> sourceNames = new java.util.ArrayList<>(List.of("East Plot"));
-		PestSpawnChatParser.Spawn copied = new PestSpawnChatParser.Spawn(1, sourceNames, false);
+		PestSpawnChatParser.Spawn copied = PestSpawnChatParser.Spawn.of(1, sourceNames, false);
 		sourceNames.add("West Plot");
 		assertEquals(List.of("East Plot"), copied.plotNames(), "Spawn defensively copies its plot list");
-		PestSpawnChatParser.Spawn equalValue = new PestSpawnChatParser.Spawn(1, List.of("East Plot"), false);
+		PestSpawnChatParser.Spawn equalValue = PestSpawnChatParser.Spawn.of(1, List.of("East Plot"), false);
 		assertEquals(copied, equalValue, "Spawn keeps component-based value equality");
 		assertEquals(copied.hashCode(), equalValue.hashCode(), "equal Spawn values keep matching hash codes");
-		assertEquals("Spawn[amount=1, plotNames=[East Plot], whileOffline=false]", copied.toString(),
-			"Spawn keeps the prior record string form");
 		try {
 			copied.plotNames().clear();
 			throw new AssertionError("Spawn plot names must remain immutable");
 		} catch (UnsupportedOperationException expected) {
 			// List.copyOf exposes an immutable list.
 		}
-		PestSpawnChatParser.Spawn noNames = new PestSpawnChatParser.Spawn(-4, null, false);
+		PestSpawnChatParser.Spawn noNames = PestSpawnChatParser.Spawn.of(-4, null, false);
 		assertEquals(List.of(), noNames.plotNames(), "a null plot list remains normalized to an empty list");
 		assertEquals(0, noNames.knownAmount(),
 			"negative or unavailable counts remain clamped to zero");

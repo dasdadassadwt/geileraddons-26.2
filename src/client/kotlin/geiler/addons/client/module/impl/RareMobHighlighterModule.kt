@@ -1,8 +1,5 @@
 package geiler.addons.client.module.impl
 
-import geiler.addons.client.render.ProjectedLabelRenderer
-import net.minecraft.world.phys.Vec3
-import geiler.addons.client.render.WorldTracer
 import geiler.addons.client.entity.RareMob
 import geiler.addons.client.fishing.SeaCreatureRules
 import geiler.addons.client.hud.TitleAlertStack
@@ -15,9 +12,6 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.party.PartyListBackend
-import geiler.addons.client.render.EspRenderer
-import geiler.addons.client.render.GeilerAddonsRenderTypes
-import geiler.addons.client.render.WorldRenderBuffer
 import geiler.addons.client.tree.ChatText
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
@@ -49,7 +43,7 @@ class RareMobHighlighterModule private constructor(private val s: Settings) : Mo
     false,
     *s.all().toTypedArray<Setting>(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
     private val tracker = LabeledMobTracker(npcBodies = true) { name ->
         RareMob.fromNameTag(ChatText.plain(name.string), HypixelModApi.currentIsland())
     }
@@ -59,6 +53,10 @@ class RareMobHighlighterModule private constructor(private val s: Settings) : Mo
     private var lastPartyNanos = Long.MIN_VALUE
     private var ticks = 0
     private var alerts = 0
+    private val claims = RareMob.OwnSpawnClaims()
+    /** Personal mobs seen without their own-spawn chat line yet: entity id to first sighting (nanos). */
+    private val waiting = HashMap<Int, Long>()
+    private var othersSkipped = 0
 
     init {
         group(
@@ -97,6 +95,8 @@ class RareMobHighlighterModule private constructor(private val s: Settings) : Mo
         tracker.clear()
         sightings.clear()
         seen.clear()
+        claims.clear()
+        waiting.clear()
         ticks = 0
     }
 
@@ -123,7 +123,8 @@ class RareMobHighlighterModule private constructor(private val s: Settings) : Mo
             announce(player)
         }
         diagnostics.status {
-            "island=$island sightings=${sightings.size} seen=${seen.size()} alerts=$alerts " +
+            "island=$island sightings=${sightings.size} seen=${seen.size()} alerts=$alerts waiting=${waiting.size} " +
+                "notOwn=$othersSkipped " +
                 "scan=${tracker.lastScan} suppressedEvents=$it"
         }
     }
@@ -160,13 +161,48 @@ class RareMobHighlighterModule private constructor(private val s: Settings) : Mo
         return found
     }
 
+    /** Own-spawn chat lines; only these make a personal mob (Special Zealot, Inquisitor, ...) alert. */
+    fun onChatMessage(plain: String) {
+        if (!isEnabled()) return
+        val mob = RareMob.ownSpawnFromChat(plain) ?: return
+        claims.claim(mob, System.nanoTime())
+        diagnostics.event("OWN_SPAWN_CHAT $mob")
+    }
+
     private fun announce(player: LocalPlayer) {
         val now = System.nanoTime()
+        val iterator = waiting.entries.iterator()
+        while (iterator.hasNext()) {
+            val (id, firstSeen) = iterator.next()
+            val sighting = sightings.firstOrNull { it.body.id == id }
+            if (sighting != null && claims.take(sighting.tag, now)) {
+                iterator.remove()
+                diagnostics.event("OWN_CONFIRMED ${sighting.tag} afterMs=${(now - firstSeen) / 1_000_000}")
+                alert(player, sighting, now)
+            } else if (sighting == null || now - firstSeen > RareMob.WINDOW_NANOS) {
+                iterator.remove()
+                if (sighting != null) {
+                    othersSkipped++
+                    diagnostics.event("NOT_OWN ${sighting.tag} skipped=$othersSkipped")
+                }
+            }
+        }
         for (sighting in sightings) {
             if (!seen.firstSight(sighting.body.id, now)) continue
             val mob = sighting.tag
-            diagnostics.event("FOUND $mob distance=${player.distanceTo(sighting.body).toInt()}")
+            diagnostics.event("FOUND $mob distance=${player.distanceTo(sighting.body).toInt()} personal=${mob.personal()}")
             if (mob.common()) continue
+            if (mob.personal() && !claims.take(mob, now)) {
+                if (waiting.size < MAX_WAITING) waiting[sighting.body.id] = now
+                continue
+            }
+            alert(player, sighting, now)
+        }
+    }
+
+    private fun alert(player: LocalPlayer, sighting: LabeledMobTracker.Sighting<RareMob>, now: Long) {
+        val mob = sighting.tag
+        run {
             alerts++
             if (s.title.value()) {
                 TitleAlertStack.submit("rare_mob_highlighter", "${mob.title}!", TITLE_TICKS, mobColor(mob).opaqueArgb())
@@ -185,23 +221,11 @@ class RareMobHighlighterModule private constructor(private val s: Settings) : Mo
 
     fun render(context: LevelRenderContext) {
         if (!isEnabled() || sightings.isEmpty()) return
-        val camera = Minecraft.getInstance().gameRenderer.mainCamera()
-        val cam = camera.position()
-        val pose = context.poseStack()
-        val buffer = WorldRenderBuffer.current()
-        for (sighting in sightings) {
-            if (sighting.body.isRemoved) continue
-            val box = ProjectedLabelRenderer.entityBox(sighting.body)
-            val color = mobColor(sighting.tag).opaqueArgb()
-            EspRenderer.renderBox(
-                pose, buffer, box.minX - cam.x, box.minY - cam.y, box.minZ - cam.z,
-                box.xsize, box.ysize, box.zsize, (color and 0x00FFFFFF) or FILL_ALPHA, color, LINE_WIDTH,
-            )
-            if (s.tracer.value()) {
-                WorldTracer.draw(pose, buffer, box.center, color, LINE_WIDTH)
-            }
-        }
-        GeilerAddonsRenderTypes.endBatches(buffer)
+        tracker.render(
+            context, sightings, tracer = s.tracer.value(), lineWidth = LINE_WIDTH,
+            fillColor = { (mobColor(it).opaqueArgb() and 0x00FFFFFF) or FILL_ALPHA },
+            outlineColor = { mobColor(it).opaqueArgb() },
+        )
     }
 
     /** World labels through the shared projector. */
@@ -236,6 +260,7 @@ class RareMobHighlighterModule private constructor(private val s: Settings) : Mo
         private const val SCAN_RANGE = 128.0
         private const val SEEN_TTL_NANOS = 6L * 60L * 1_000_000_000L
         private const val PARTY_GAP_NANOS = 10_000_000_000L
+        private const val MAX_WAITING = 32
         private const val TITLE_TICKS = 40
         private const val FILL_ALPHA = 0x30000000
         private const val LINE_WIDTH = 2.0f

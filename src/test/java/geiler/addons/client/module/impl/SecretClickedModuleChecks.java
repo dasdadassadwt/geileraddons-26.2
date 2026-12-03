@@ -1,7 +1,6 @@
 package geiler.addons.client.module.impl;
 
 import geiler.addons.client.dungeon.DungeonContextTracker;
-import geiler.addons.client.dungeon.SecretWaypointClickFeedbackRules;
 import geiler.addons.client.module.BooleanSetting;
 import geiler.addons.client.module.Category;
 import geiler.addons.client.module.ChoiceSetting;
@@ -94,12 +93,9 @@ public final class SecretClickedModuleChecks {
                 && SecretClickedModule.timeToStay.min() == 0.5f
                 && SecretClickedModule.timeToStay.max() == 120f
                 && SecretClickedModule.timeToStay.prefersTextInput()
-                && SecretClickedModule.feedbackWindowMillis.value()
-                    == SecretWaypointClickFeedbackRules.DEFAULT_WINDOW_MILLIS
-                && SecretClickedModule.feedbackWindowMillis.min()
-                    == SecretWaypointClickFeedbackRules.MIN_WINDOW_MILLIS
-                && SecretClickedModule.feedbackWindowMillis.max()
-                    == SecretWaypointClickFeedbackRules.MAX_WINDOW_MILLIS
+                && SecretClickedModule.feedbackWindowMillis.value() == 1_000f
+                && SecretClickedModule.feedbackWindowMillis.min() == 100f
+                && SecretClickedModule.feedbackWindowMillis.max() == 10_000f
                 && SecretClickedModule.feedbackWindowMillis.isInteger()
                 && SecretClickedModule.volume.value() == 1.5f
                 && SecretClickedModule.volume.min() == 0f
@@ -195,7 +191,6 @@ public final class SecretClickedModuleChecks {
             for (int index = 0; index < numbers.length; index++) numbers[index].setValue(previousNumbers[index]);
             sound.setValue(previousSound);
         }
-        SecretWaypointsModuleKotlinChecks.run();
     }
 
     private static void check(boolean condition, String message) {

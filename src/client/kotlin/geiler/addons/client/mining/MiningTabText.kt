@@ -55,13 +55,18 @@ object MiningTabText {
 
     private val CORPSE_ROW = Regex("^(\\w+):\\s*(NOT LOOTED|LOOTED)$", RegexOption.IGNORE_CASE)
 
-    /** The `Frozen Corpses:` widget: each corpse type in the shaft and whether it is looted. Empty when absent. */
+    /** How many rows of one corpse type the widget lists, and how many of them read LOOTED. */
+    data class CorpseRows(val total: Int, val looted: Int)
+
+    /** The `Frozen Corpses:` widget: each corpse type in the shaft with its row and looted counts. Empty when absent. */
     @JvmStatic
-    fun corpses(lines: List<String?>?): Map<String, Boolean> {
-        val out = LinkedHashMap<String, Boolean>()
+    fun corpses(lines: List<String?>?): Map<String, CorpseRows> {
+        val out = LinkedHashMap<String, CorpseRows>()
         for (row in block(lines, "frozen corpses:")) {
             val match = CORPSE_ROW.matchEntire(row) ?: continue
-            out[match.groupValues[1]] = match.groupValues[2].equals("LOOTED", true)
+            val looted = if (match.groupValues[2].equals("LOOTED", true)) 1 else 0
+            val prev = out[match.groupValues[1]]
+            out[match.groupValues[1]] = CorpseRows((prev?.total ?: 0) + 1, (prev?.looted ?: 0) + looted)
         }
         return out
     }

@@ -3,6 +3,7 @@ package geiler.addons.client.macro
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import geiler.addons.client.location.Island
+import geiler.addons.client.utility.JavaStringSemantics
 
 /** Mutable workflow nodes; configuration persistence is handled explicitly by ModConfig. */
 sealed interface MacroStep {
@@ -81,7 +82,7 @@ sealed interface MacroStep {
         fun fadeOutMillis(): Int = fadeOutMillisValue
         fun setText(value: String?) { textValue = stepClampText(value, 256) }
         fun setFont(value: String?) {
-            fontValue = if (MacroJavaStrings.isBlank(value)) "minecraft:default" else value!!.substring(0, minOf(128, value.length))
+            fontValue = if (JavaStringSemantics.isBlank(value)) "minecraft:default" else value!!.substring(0, minOf(128, value.length))
         }
         fun setScale(value: Float) { scaleValue = if (value.isFinite()) stepClamp(value, 0.5f, 6.0f) else 2.0f }
         fun setTextColor(value: Int) { textColorValue = value or 0xFF000000.toInt() }
@@ -249,11 +250,11 @@ sealed interface MacroStep {
         fun amount(): Double = amountValue
         fun setOperation(value: Operation?) { operationValue = value ?: Operation.SET }
         fun setName(value: String?) {
-            val clean = if (MacroJavaStrings.isBlank(value)) "" else MacroJavaStrings.strip(value)!!
+            val clean = if (JavaStringSemantics.isBlank(value)) "" else JavaStringSemantics.stripOrNull(value)!!
             nameValue = if (clean.isEmpty()) "value" else clean.substring(0, minOf(32, clean.length))
         }
         fun setGlobalVariableId(value: String?) {
-            globalVariableIdValue = if (MacroJavaStrings.isBlank(value)) null else value!!.substring(0, minOf(64, value.length))
+            globalVariableIdValue = if (JavaStringSemantics.isBlank(value)) null else value!!.substring(0, minOf(64, value.length))
         }
         fun setValue(value: MacroValue?) { valueValue = value ?: MacroValue.literal(MacroValue.Type.TEXT, "") }
         fun setAmount(value: Double) { amountValue = if (value.isFinite()) value.coerceIn(-1_000_000.0, 1_000_000.0) else 0.0 }
@@ -436,7 +437,6 @@ sealed interface MacroStep {
         fun condition(): MacroCondition = conditionValue
         fun steps(): MutableList<MacroStep> = stepsValue
         fun setMode(value: Mode?) { modeValue = value ?: Mode.COUNT }
-        fun setForever(value: Boolean) { modeValue = if (value) Mode.FOREVER else Mode.COUNT }
         fun setCount(value: Int) { countValue = stepClamp(value, 1, 1_000_000) }
         fun setCondition(value: MacroCondition?) { conditionValue = value ?: MacroCondition.Always(false) }
         override fun type(): String = "repeat"
@@ -469,11 +469,11 @@ sealed interface MacroStep {
         fun cases(): MutableList<SwitchCase> = casesValue
         fun defaultSteps(): MutableList<MacroStep> = defaultStepsValue
         fun setName(value: String?) {
-            val clean = if (MacroJavaStrings.isBlank(value)) "" else MacroJavaStrings.strip(value)!!
+            val clean = if (JavaStringSemantics.isBlank(value)) "" else JavaStringSemantics.stripOrNull(value)!!
             nameValue = if (clean.isEmpty()) "value" else clean.substring(0, minOf(32, clean.length))
         }
         fun setGlobalVariableId(value: String?) {
-            globalVariableIdValue = if (MacroJavaStrings.isBlank(value)) null else value!!.substring(0, minOf(64, value.length))
+            globalVariableIdValue = if (JavaStringSemantics.isBlank(value)) null else value!!.substring(0, minOf(64, value.length))
         }
         fun addCase(): SwitchCase? {
             if (casesValue.size >= 16) return null
@@ -503,7 +503,7 @@ private fun typeName(obj: JsonObject): String {
     if (value == null || !value.isJsonPrimitive) return "(missing type)"
     return try {
         val type = value.asString
-        if (MacroJavaStrings.isBlank(type)) "(blank type)" else type
+        if (JavaStringSemantics.isBlank(type)) "(blank type)" else type
     } catch (_: RuntimeException) {
         "(invalid type)"
     }
@@ -519,10 +519,4 @@ private fun decimal(obj: JsonObject, name: String, fallback: Float): Float {
     val value: JsonElement? = obj.get(name)
     if (value == null || !value.isJsonPrimitive) return fallback
     return try { value.asFloat } catch (_: RuntimeException) { fallback }
-}
-
-private fun cleanVariableName(value: String?): String {
-    val clean = MacroJavaStrings.strip(value) ?: ""
-    val limited = clean.substring(0, minOf(32, clean.length))
-    return limited.ifEmpty { "value" }
 }

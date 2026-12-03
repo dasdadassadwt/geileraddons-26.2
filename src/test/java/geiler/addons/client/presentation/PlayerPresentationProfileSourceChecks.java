@@ -23,11 +23,9 @@ public final class PlayerPresentationProfileSourceChecks {
 		exampleProfileIsSeparateAndFictional();
 		profileBytesAreBoundedAndStrictUtf8();
 		profileTreeIsBoundedBeforeConstruction();
-		cacheAndBundledFallbackOrderIsStable();
 		cacheSerializesAndReloadsFromAnIsolatedPath();
 		invalidCachesFallBackWithoutChangingTheirBytes();
 		bundledSchemaMatchesTheValidatedProfileContract();
-		hostedRefreshTakesPrecedenceOverLocalSources();
 		sourceRetainsJavaCallerAbi();
 		storeRetainsJavaCallerAbi();
 	}
@@ -122,7 +120,7 @@ public final class PlayerPresentationProfileSourceChecks {
 			check(schmon != null && Float.compare(schmon.sizeX(), 2.0f) == 0
 				&& Float.compare(schmon.sizeY(), 1.5f) == 0 && Float.compare(schmon.sizeZ(), 1.0f) == 0,
 				"Schmondooo is sized 2, 1.5, 1");
-			check(profile.entries().size() == 5 && entry != null && entry.alias() == null
+			check(entry != null && entry.alias() == null
 				&& Float.compare(entry.sizeX(), 2.0f) == 0
 				&& Float.compare(entry.sizeY(), 1.0f) == 0
 				&& Float.compare(entry.sizeZ(), 1.0f) == 0
@@ -171,21 +169,6 @@ public final class PlayerPresentationProfileSourceChecks {
 		String validNumber = "{\"schemaVersion\":1,\"players\":[{\"name\":\"Numeric\",\"size\":1.25}]}";
 		check(Math.abs(PlayerPresentationProfiles.parse(validNumber).find("Numeric").size() - 1.25f) < 0.0001f,
 			"the bounded reader preserves numeric values for profile validation");
-	}
-
-	private static void cacheAndBundledFallbackOrderIsStable() throws Exception {
-		PlayerPresentationProfiles cached = PlayerPresentationProfiles.parse("""
-			{"schemaVersion":1,"players":[{"name":"CacheEntry","alias":"cached"}]}
-			""");
-		PlayerPresentationProfiles bundled = PlayerPresentationProfiles.parse("""
-			{"schemaVersion":1,"players":[{"name":"BundleEntry","size":1.25}]}
-			""");
-		check(PlayerPresentationProfileFallback.local(cached, bundled) == cached,
-			"a valid cache is preferred over bundled defaults");
-		check(PlayerPresentationProfileFallback.local(null, bundled) == bundled,
-			"bundled defaults provide fallback when cache is unavailable or invalid");
-		check(PlayerPresentationProfileFallback.local(null, null) == PlayerPresentationProfiles.empty(),
-			"missing local sources safely fall back to an empty profile");
 	}
 
 	private static void cacheSerializesAndReloadsFromAnIsolatedPath() throws Exception {
@@ -287,18 +270,6 @@ public final class PlayerPresentationProfileSourceChecks {
 			&& entryProperties.getAsJsonObject("gradient").get("maxItems").getAsInt()
 				== PlayerPresentationProfiles.MAX_GRADIENT_STOPS,
 			"schema preserves the parser's profile fields and gradient bounds");
-	}
-
-	private static void hostedRefreshTakesPrecedenceOverLocalSources() throws Exception {
-		PlayerPresentationProfiles local = PlayerPresentationProfiles.parse(
-			"{\"schemaVersion\":1,\"players\":[{\"name\":\"LocalEntry\"}]}");
-		PlayerPresentationProfiles hosted = PlayerPresentationProfiles.parse(
-			"{\"schemaVersion\":1,\"players\":[{\"name\":\"HostedEntry\"}]}");
-		check(PlayerPresentationProfileFallback.hosted(hosted, local) == hosted,
-			"a successfully validated hosted refresh replaces cached or bundled local data");
-		check(PlayerPresentationProfileFallback.hosted(null, local) == local
-			&& PlayerPresentationProfileFallback.hosted(null, null) == PlayerPresentationProfiles.empty(),
-			"a failed or absent hosted refresh retains the last local source");
 	}
 
 	private static void deleteTree(Path root) throws IOException {

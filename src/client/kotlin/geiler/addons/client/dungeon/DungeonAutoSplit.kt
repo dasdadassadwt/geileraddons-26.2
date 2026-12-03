@@ -12,7 +12,9 @@ import java.util.Locale
  * and Healer. Each class's rooms stay in one area; Berserk and Tank share the rooms where their areas meet.
  */
 object DungeonAutoSplit {
-    private val CLEARERS = listOf(DungeonClass.BERSERK, DungeonClass.TANK, DungeonClass.ARCHER, DungeonClass.HEALER)
+    /** The four classes that clear rooms (Mage rushes blood). */
+    @JvmField
+    val CLEARERS = listOf(DungeonClass.BERSERK, DungeonClass.TANK, DungeonClass.ARCHER, DungeonClass.HEALER)
 
     private class Node(val key: String, val room: Room, val unseen: Boolean = false)
 
@@ -104,14 +106,13 @@ object DungeonAutoSplit {
         val byKey = nodes.associateBy { it.key }
         val entrance = nodes.firstOrNull { it.room.type() == DungeonMapGeometry.RoomType.ENTRANCE } ?: return emptyMap()
         val adj = adjacency(nodes)
-        val reach = distances(entrance.key, adj)
+        val fromEntrance = distances(entrance.key, adj)
         val blood = nodes.firstOrNull { it.room.type() == DungeonMapGeometry.RoomType.BLOOD } ?: run {
             // Blood is far from the entrance: an unseen cell when the grid is known, else the farthest known room.
-            val unseen = nodes.filter { it.unseen && it.key in reach }
-            (unseen.ifEmpty { nodes.filter { it.key != entrance.key && it.key in reach } })
-                .maxWithOrNull(compareBy<Node> { reach.getValue(it.key) }.thenByDescending { it.key })
+            val unseen = nodes.filter { it.unseen && it.key in fromEntrance }
+            (unseen.ifEmpty { nodes.filter { it.key != entrance.key && it.key in fromEntrance } })
+                .maxWithOrNull(compareBy<Node> { fromEntrance.getValue(it.key) }.thenByDescending { it.key })
         } ?: return emptyMap()
-        val fromEntrance = distances(entrance.key, adj)
         fun pinOf(key: String): Set<DungeonClass>? =
             byKey[key]?.room?.footprint()?.firstNotNullOfOrNull { pinned["${it.x()},${it.z()}"] }
 
@@ -352,11 +353,11 @@ object DungeonAutoSplit {
         for (z in 0 until height) for (x in 0 until width) {
             if (!free(x, z)) continue
             val id = "unseen:$x,$z"
-            val cell = DungeonRoomOverlayGeometry.Cell(x, z, DungeonMapGeometry.RoomType.UNKNOWN, id,
+            val cell = DungeonRoomOverlayGeometry.Cell.of(x, z, DungeonMapGeometry.RoomType.UNKNOWN, id,
                 DungeonRoomOverlayGeometry.RoomVisibility.UNKNOWN)
             val exits = DungeonRoomOverlayGeometry.Direction.entries.filter { free(x + it.dx(), z + it.dz()) }
-                .map { DungeonRoomOverlayGeometry.ObservedExit(cell, it) }
-            out.add(Node(id, Room(id, null, DungeonMapGeometry.RoomType.UNKNOWN, listOf(cell), exits, false, true,
+                .map { DungeonRoomOverlayGeometry.ObservedExit.of(cell, it) }
+            out.add(Node(id, Room.of(id, null, DungeonMapGeometry.RoomType.UNKNOWN, listOf(cell), exits, false, true,
                 DungeonRoomOverlayGeometry.RoomVisibility.UNKNOWN), unseen = true))
         }
         return out

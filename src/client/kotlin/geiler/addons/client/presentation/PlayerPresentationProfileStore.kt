@@ -2,7 +2,7 @@ package geiler.addons.client.presentation
 
 import geiler.addons.GeilerAddons
 import geiler.addons.client.net.BoundedHttpBodyReader
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import java.io.IOException
 import java.net.URI
 import java.net.http.HttpClient
@@ -42,7 +42,7 @@ class PlayerPresentationProfileStore private constructor() {
                     loadLocalSources()
                 } catch (error: RuntimeException) {
                     GeilerAddons.LOGGER.warn("Could not load local player presentation profile sources", error)
-                    currentProfiles = PlayerPresentationProfileFallback.local(null, null)
+                    currentProfiles = PlayerPresentationProfiles.empty()
                 }
             }
             fetchProfile()
@@ -77,7 +77,7 @@ class PlayerPresentationProfileStore private constructor() {
             }
             val json = PlayerPresentationProfiles.decodeUtf8(response.body())
             val parsed = PlayerPresentationProfiles.parse(json)
-            currentProfiles = PlayerPresentationProfileFallback.hosted(parsed, currentProfiles)
+            currentProfiles = parsed
             PlayerPresentationProfileCacheIo.writeCache(cachePath(), json)
             nextRefresh = System.currentTimeMillis() + PlayerPresentationProfileSource.REFRESH_INTERVAL.toMillis()
         } catch (interrupted: InterruptedException) {
@@ -117,7 +117,6 @@ class PlayerPresentationProfileStore private constructor() {
             Thread(task, "GeilerAddons player profile loader").apply { isDaemon = true }
         }
 
-        private fun cachePath(): Path = FabricLoader.getInstance().configDir
-            .resolve("geileraddons/player-presentations-cache.json")
+        private fun cachePath(): Path = ModPaths.dir().resolve("player-presentations-cache.json")
     }
 }

@@ -35,6 +35,7 @@ class DragonSpawnQueue(private val listener: Listener) {
         if (until != -1 && tick < until) return null
         cooldown[dragon] = tick + 100
 
+        val previousHead = queued.firstOrNull()
         val spawn = Spawn(dragon, high, tick + 100)
         queued.add(spawn)
         if (queued.size > 1) {
@@ -45,7 +46,8 @@ class DragonSpawnQueue(private val listener: Listener) {
                 listener.dead(head.type)
             }
         }
-        if (queued.size == 1) listener.activeChanged(spawn)
+        val newHead = queued.firstOrNull()
+        if (newHead != null && newHead !== previousHead) listener.activeChanged(newHead)
         return spawn
     }
 

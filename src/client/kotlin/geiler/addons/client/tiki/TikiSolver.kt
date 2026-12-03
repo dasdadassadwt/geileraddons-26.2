@@ -5,7 +5,9 @@ import java.util.EnumMap
 
 /**
  * Shortest click plan for a tiki: three stacked heads on a 16-slot rotation, solved when all
- * three rotations match. Every reachable state is solvable in at most five clicks.
+ * three rotations match. Every reachable state is solvable in at most five clicks. Among the
+ * shortest plans it picks the fewest head switches (camera moves), then the fewest runs, then
+ * the fewest clicks on locked heads.
  */
 object TikiSolver {
     const val SLOTS = 16
@@ -21,6 +23,15 @@ object TikiSolver {
     )
     private const val VALUES = SLOTS / STEP
     private const val STATES = VALUES * VALUES * VALUES
+
+    /** Previous-move slot meaning "no run shown yet"; the table has one row per state and previous move. */
+    private const val NO_MOVE = 6
+    private const val PREVIOUS = 7
+
+    // Weights keep the order strict: at most five clicks, so five locked clicks < one run < one head switch.
+    private const val HEAD_SWITCH_COST = 100
+    private const val RUN_COST = 10
+    private const val LOCKED_CLICK_COST = 1
 
     enum class Rule {
         /** Recorded behavior: any head matching another head is locked. */
@@ -71,42 +82,48 @@ object TikiSolver {
             "Plan[index=$index, direction=$direction, clicks=$clicks, remaining=$remaining]"
     }
 
-    private data class Tables(val forward: Array<IntArray>, val bestMove: ByteArray, val distance: ByteArray)
+    private data class Tables(val forward: Array<IntArray>, val choice: ByteArray, val distance: ByteArray)
 
     private val tables: Map<Rule, Tables> = EnumMap<Rule, Tables>(Rule::class.java).apply {
         Rule.entries.forEach { put(it, build(it)) }
     }
 
-    /** Returns the next run of clicks, or null if solved, unsolvable, or invalid. */
+    /**
+     * Returns the next run of clicks, or null if solved, unsolvable, or invalid. [previous] is the run shown last;
+     * passing it keeps a half-done run on screen instead of switching to an equally short plan.
+     */
     @JvmStatic
-    fun solve(rotations: IntArray?, rule: Rule): Plan? {
+    @JvmOverloads
+    fun solve(rotations: IntArray?, rule: Rule, previous: Plan? = null): Plan? {
         if (!isSolvableState(rotations)) return null
-        val stateRotations = rotations!!
         val table = tables.getValue(rule)
-        val state = encode(stateRotations)
-        val move = table.bestMove[state].toInt()
+        val state = encode(rotations!!)
+        val move = table.choice[state * PREVIOUS + moveIndex(previous)].toInt()
         if (move < 0) return null
 
         var clicks = 0
         var cursor = state
-        while (table.bestMove[cursor].toInt() == move) {
+        do {
             clicks++
             cursor = table.forward[cursor][move]
-        }
+        } while (table.choice[cursor * PREVIOUS + move].toInt() == move)
         return Plan(moves[move][0], moves[move][1], clicks, table.distance[state].toInt())
     }
 
     /** Every identical-click run from the current state through the solution. */
     @JvmStatic
-    fun solveSequence(rotations: IntArray?, rule: Rule): List<Plan> {
+    @JvmOverloads
+    fun solveSequence(rotations: IntArray?, rule: Rule, previous: Plan? = null): List<Plan> {
         val plans = ArrayList<Plan>()
         if (!isSolvableState(rotations)) return plans
         var state = rotations!!.copyOf()
+        var last = previous
         // Each iteration consumes at least one click; the documented five-click bound is below this guard.
         repeat(SLOTS) {
-            val next = solve(state, rule) ?: return plans
+            val next = solve(state, rule, last) ?: return plans
             plans.add(next)
             state = applyRun(state, next, rule)
+            last = next
         }
         return plans
     }
@@ -168,7 +185,6 @@ object TikiSolver {
         }
 
         val distance = ByteArray(STATES) { (-1).toByte() }
-        val bestMove = ByteArray(STATES) { (-1).toByte() }
         val queue = ArrayDeque<Int>()
         for (value in 0 until VALUES) {
             val solved = value + value * VALUES + value * VALUES * VALUES
@@ -181,28 +197,48 @@ object TikiSolver {
                 val from = edge[0]
                 if (distance[from].toInt() != -1) continue
                 distance[from] = (distance[target] + 1).toByte()
-                bestMove[from] = edge[1].toByte()
                 queue.addLast(from)
             }
         }
-        preferSelfMoving(rule, forward, bestMove, distance)
-        return Tables(forward, bestMove, distance)
+        return Tables(forward, chooseMoves(rule, forward, distance), distance)
     }
 
-    private fun preferSelfMoving(rule: Rule, forward: Array<IntArray>, bestMove: ByteArray, distance: ByteArray) {
-        for (state in 0 until STATES) {
-            val current = bestMove[state].toInt()
-            if (current < 0) continue
+    /**
+     * For every state and previous move, the shortest-path move with the lowest switch cost. States are filled in
+     * distance order so each next state's cost is final; ties keep the previous move, then the move order.
+     */
+    private fun chooseMoves(rule: Rule, forward: Array<IntArray>, distance: ByteArray): ByteArray {
+        val cost = IntArray(STATES * PREVIOUS)
+        val choice = ByteArray(STATES * PREVIOUS) { (-1).toByte() }
+        val order = (0 until STATES).filter { distance[it] > 0 }.sortedBy { distance[it] }
+        for (state in order) {
             val rotations = decode(state)
-            if (!rule.locked(rotations, moves[current][0])) continue
-            for (move in moves.indices) {
-                if (rule.locked(rotations, moves[move][0])) continue
-                if (distance[forward[state][move]] == (distance[state] - 1).toByte()) {
-                    bestMove[state] = move.toByte()
-                    break
+            for (previous in 0 until PREVIOUS) {
+                var best = Int.MAX_VALUE
+                var bestMove = -1
+                for (move in moves.indices) {
+                    val next = forward[state][move]
+                    if (distance[next].toInt() != distance[state] - 1) continue
+                    var moveCost = cost[next * PREVIOUS + move]
+                    if (previous != NO_MOVE && moves[move][0] != moves[previous][0]) moveCost += HEAD_SWITCH_COST
+                    if (move != previous) moveCost += RUN_COST
+                    if (rule.locked(rotations, moves[move][0])) moveCost += LOCKED_CLICK_COST
+                    if (moveCost < best || (moveCost == best && move == previous)) {
+                        best = moveCost
+                        bestMove = move
+                    }
                 }
+                cost[state * PREVIOUS + previous] = best
+                choice[state * PREVIOUS + previous] = bestMove.toByte()
             }
         }
+        return choice
+    }
+
+    private fun moveIndex(plan: Plan?): Int {
+        if (plan == null) return NO_MOVE
+        val index = moves.indexOfFirst { it[0] == plan.index && it[1] == plan.direction }
+        return if (index < 0) NO_MOVE else index
     }
 
     private fun encode(rotations: IntArray): Int =

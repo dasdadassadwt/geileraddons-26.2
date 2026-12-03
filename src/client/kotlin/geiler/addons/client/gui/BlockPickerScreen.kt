@@ -8,7 +8,6 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
@@ -29,10 +28,10 @@ class BlockPickerScreen(
     private var panel = GuiRect(0, 0, 0, 0)
 
     init {
-        for (blockId in registeredBlockIds()) {
-            val id = Identifier.tryParse(blockId)
-            val block = id?.let(BuiltInRegistries.BLOCK::getValue)
-            if (block != null) options += Option(blockId, block.name.string)
+        for (block in BuiltInRegistries.BLOCK) {
+            if (!isSelectable(block)) continue
+            val id = BuiltInRegistries.BLOCK.getKey(block) ?: continue
+            options += Option(id.toString(), block.name.string)
         }
         options.sortWith(compareBy<Option> { it.name.lowercase(Locale.ROOT) }.thenBy { it.id })
     }
@@ -176,14 +175,16 @@ class BlockPickerScreen(
         fun registeredBlockIds(): List<String> {
             val ids = ArrayList<String>()
             for (block: Block in BuiltInRegistries.BLOCK) {
-                if (block === Blocks.AIR || block === Blocks.CAVE_AIR || block === Blocks.VOID_AIR || block.asItem() === Items.AIR) {
-                    continue
-                }
+                if (!isSelectable(block)) continue
                 val id = BuiltInRegistries.BLOCK.getKey(block)
                 if (id != null) ids += id.toString()
             }
             return Collections.unmodifiableList(ids)
         }
+
+        /** Air-like blocks and blocks without an item are not offered. */
+        private fun isSelectable(block: Block): Boolean =
+            block !== Blocks.AIR && block !== Blocks.CAVE_AIR && block !== Blocks.VOID_AIR && block.asItem() !== Items.AIR
 
         @JvmStatic
         fun maxScroll(optionCount: Int, viewportHeight: Int): Int =

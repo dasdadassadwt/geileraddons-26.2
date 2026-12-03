@@ -42,11 +42,6 @@ public final class F7FeatureChecks {
 	}
 
 	private static void checkTerminalSections() {
-		require(TerminalEspRules.sectionOf(110, 113, 73) == 0 && TerminalEspRules.sectionOf(44, 121, 30) == 3,
-			"known terminal positions belong to their section");
-		require(TerminalEspRules.terminalSection(110.5, 113.0, 73.4) == 0
-			&& TerminalEspRules.terminalSection(300, 100, 300) == -1,
-			"an armor stand next to a terminal position matches, a far one does not");
 		require(TerminalEspRules.playerSection(105, 115, 80) == 0 && TerminalEspRules.playerSection(60, 110, 125) == 1
 			&& TerminalEspRules.playerSection(0, 110, 100) == 2 && TerminalEspRules.playerSection(60, 110, 35) == 3,
 			"the player's section is the one with the closest terminal");

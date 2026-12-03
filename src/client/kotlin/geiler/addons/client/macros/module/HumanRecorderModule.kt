@@ -3,7 +3,6 @@ package geiler.addons.client.macros.module
 import geiler.addons.client.macros.record.HumanRecorder
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
-import geiler.addons.client.module.impl.ModuleDiagnostics
 import net.minecraft.client.Minecraft
 
 /**
@@ -20,7 +19,7 @@ class HumanRecorderModule private constructor() : Module(
     Category.ENGINE,
     false,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.ENGINE, { name() })
+    private val diagnostics = moduleDiagnostics(Category.ENGINE)
 
     init {
         HumanRecorder.diagnostics = { diagnostics.event(it) }

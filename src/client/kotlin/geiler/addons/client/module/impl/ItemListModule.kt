@@ -3,7 +3,7 @@ package geiler.addons.client.module.impl
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.mojang.blaze3d.platform.InputConstants
-import geiler.addons.client.dungeon.ClientJsonFile
+import geiler.addons.client.utility.ClientJsonFile
 import geiler.addons.client.gui.InventorySurfaces
 import geiler.addons.client.inventory.SkyblockRarity
 import geiler.addons.client.itemlist.ItemListData
@@ -15,10 +15,10 @@ import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.ClientKeyMappingRegistrar
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.NumberSetting
+import geiler.addons.client.utility.ModPaths
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents
-import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
@@ -39,18 +39,18 @@ class ItemListModule private constructor() : Module(
     false,
     style, priceMode, columns, rows, rarity,
 ), ItemListPanel.Host {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 480)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 480)
     val panel = ItemListPanel(this)
     private var loadedFavorites = false
 
     override fun onEnable() {
-        PriceDisplayModule.INSTANCE.setItemListDemand(true)
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.ITEM_LIST, true)
         loadSaved()
         diagnostics.enable("columns=${columns()} rows=${rows()} style=${style.value()} priceMode=${priceMode.value()} rarityBackgrounds=${rarity.value()} sort=${panel.sort} favorites=${panel.favorites.size} open=${panel.open}")
     }
 
     override fun onDisable() {
-        PriceDisplayModule.INSTANCE.setItemListDemand(false)
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.ITEM_LIST, false)
         diagnostics.event("DISABLE ${panel.diagnosticsLine()}")
         diagnostics.disable()
     }
@@ -120,7 +120,8 @@ class ItemListModule private constructor() : Module(
 
     companion object {
         private const val MAX_FAVORITES = 200
-        private val PATH: Path = FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("item-list.json")
+        // Lazy so loading the class (headless checks) never resolves the config folder.
+        private val PATH: Path by lazy { ModPaths.dir().resolve("item-list.json") }
         private val style = InventorySurfaces.styleSetting()
         private val columns = NumberSetting("Columns", 4f, 20f, 11f, true)
         private val rows = NumberSetting("Rows (0 = fill height)", 0f, 30f, 0f, true)

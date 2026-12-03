@@ -72,7 +72,7 @@ class DragonStackAimerModule private constructor(private val s: Settings) : Modu
         }
     }
     private val queue: DragonSpawnQueue = DragonSpawnQueue(listener)
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 10, 100L, 320)
+    private val diagnostics = moduleDiagnostics(Category.F7, 10, 100L, 320)
 
     override fun onEnable() {
         reset()

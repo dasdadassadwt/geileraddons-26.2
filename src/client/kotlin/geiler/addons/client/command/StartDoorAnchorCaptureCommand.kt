@@ -5,6 +5,8 @@ import geiler.addons.client.dungeon.DungeonDoorBlockOverlayController
 import geiler.addons.client.dungeon.DungeonDoorTracker
 import geiler.addons.client.dungeon.StartDoorAnchorCaptureRules
 import geiler.addons.client.module.impl.DungeonDoorBlockReplacementModule
+import geiler.addons.client.utility.ChatNotice
+import geiler.addons.client.utility.ClientThread
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
@@ -23,20 +25,14 @@ object StartDoorAnchorCaptureCommand {
     @JvmStatic
     fun mark(): Int {
         val client = Minecraft.getInstance()
-        if (!client.isSameThread()) {
-            client.execute { announce(client, markOnClientThread(client)) }
-            return 1
-        }
+        if (!ClientThread.here { announce(client, markOnClientThread(client)) }) return 1
         return announce(client, markOnClientThread(client))
     }
 
     @JvmStatic
     fun cancel(): Int {
         val client = Minecraft.getInstance()
-        if (!client.isSameThread()) {
-            client.execute { announce(client, cancelOnClientThread(client)) }
-            return 1
-        }
+        if (!ClientThread.here { announce(client, cancelOnClientThread(client)) }) return 1
         return announce(client, cancelOnClientThread(client))
     }
 
@@ -54,16 +50,11 @@ object StartDoorAnchorCaptureCommand {
     }
 
     private fun announce(client: Minecraft, result: CaptureResult): Int {
-        if (client.gui != null) {
-            client.gui.hud.getChat().addClientSystemMessage(Component.literal("[GeilerAddons] ${result.message}"))
-        }
+        ChatNotice.send(result.message)
         return if (result.success) 1 else 0
     }
 
     private fun markOnClientThread(client: Minecraft): CaptureResult {
-        if (!client.isSameThread()) {
-            return CaptureResult(false, "Start-door capture must run on the client thread.")
-        }
         val level = client.level
         val runGeneration = DungeonDoorTracker.dungeonSessionGeneration()
         val frame = DungeonDoorTracker.startDoorCaptureFrame(level)
@@ -172,9 +163,6 @@ object StartDoorAnchorCaptureCommand {
     }
 
     private fun cancelOnClientThread(client: Minecraft): CaptureResult {
-        if (!client.isSameThread()) {
-            return CaptureResult(false, "Start-door capture reset must run on the client thread.")
-        }
         val level = client.level
         val runGeneration = DungeonDoorTracker.dungeonSessionGeneration()
         val discarded = pending?.summary() ?: "none"
@@ -258,7 +246,8 @@ object StartDoorAnchorCaptureCommand {
     private data class CapturedMark(val position: BlockPos, val authoritativeId: String, val observedId: String)
 
     private data class PendingMark(
-        val level: ClientLevel,
+        /** Weak: a mark left pending across a disconnect must not keep the old level (chunks, entities) alive. */
+        val level: java.lang.ref.WeakReference<ClientLevel>,
         val runGeneration: Long,
         val mapId: String,
         val entranceCell: Int,
@@ -266,7 +255,7 @@ object StartDoorAnchorCaptureCommand {
         val frameSummary: String,
     ) {
         constructor(level: ClientLevel, frame: DungeonDoorTracker.StartDoorCaptureFrame, mark: CapturedMark) : this(
-            level,
+            java.lang.ref.WeakReference(level),
             frame.runGeneration,
             frame.mapId ?: "unknown",
             frame.entranceCell,
@@ -276,7 +265,7 @@ object StartDoorAnchorCaptureCommand {
 
         fun matches(currentLevel: ClientLevel?, frame: DungeonDoorTracker.StartDoorCaptureFrame): Boolean =
             StartDoorAnchorCaptureRules.sameSession(
-                level,
+                level.get(),
                 runGeneration,
                 mapId,
                 entranceCell,

@@ -1,6 +1,5 @@
 package geiler.addons.client.module.impl
 
-import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.gui.PlayerSizeEditorScreen
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
@@ -34,7 +33,7 @@ class PlayerSizeModule private constructor(settings: Settings) : Module(
     private val ownSizeZ = settings.ownSizeZ
     private val useRemoteSizes = settings.useRemoteSizes
 
-    private var diagnosticTick = 0L
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 256)
 
     init {
         group(
@@ -49,31 +48,26 @@ class PlayerSizeModule private constructor(settings: Settings) : Module(
         setting !== ownSizeX && setting !== ownSizeY && setting !== ownSizeZ || resizeOwnPlayer.value()
 
     override fun onEnable() {
-        diagnosticTick = 0
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.VISUAL, name(), true)
-        writeDiagnostic(status("enabled=true"))
+        diagnostics.enable(settingsText())
         PlayerPresentationProfileStore.INSTANCE.refreshIfDue()
     }
 
     override fun onDisable() {
-        writeDiagnostic(status("enabled=false"))
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.VISUAL, name(), false)
+        diagnostics.disable()
     }
 
     fun tick() {
         // Hosted sizes of other players apply with the module off, so the profile must keep loading.
         if (useRemoteSizes.value()) PlayerPresentationProfileStore.INSTANCE.refreshIfDue()
         if (!isEnabled()) return
-        diagnosticTick++
-        if (diagnosticTick % DIAGNOSTIC_HEARTBEAT_TICKS == 0L) {
-            writeDiagnostic(status("enabled=true"))
-        }
+        diagnostics.advance()
+        diagnostics.status { "enabled=true;${settingsText()}" }
     }
 
     fun sizeScale(playerName: String?): SizeScale {
         if (playerName == null) return SizeScale.UNIT
 
-        val client = Minecraft.getInstance()
+        val client: Minecraft? = Minecraft.getInstance()
         val ownName = if (client == null || client.user == null) null else client.user.name
         val isOwn = ownName != null && ownName.equals(playerName, ignoreCase = true)
         // Module off: only other players' hosted sizes show; your own model and local overrides need the module.
@@ -106,13 +100,9 @@ class PlayerSizeModule private constructor(settings: Settings) : Module(
     fun ownSizeYSetting(): NumberSetting = ownSizeY
     fun ownSizeZSetting(): NumberSetting = ownSizeZ
 
-    private fun status(state: String): String =
-        "STATUS $state;resizeOwn=${resizeOwnPlayer.value()},ownSize=${ownSizeX.value()}x" +
+    private fun settingsText(): String =
+        "resizeOwn=${resizeOwnPlayer.value()},ownSize=${ownSizeX.value()}x" +
             "${ownSizeY.value()}x${ownSizeZ.value()},useHosted=${useRemoteSizes.value()}"
-
-    private fun writeDiagnostic(line: String) {
-        GeilerAddonsLog.write(Category.VISUAL, name(), diagnosticTick, line.take(MAX_DIAGNOSTIC_LINE_LENGTH))
-    }
 
     private class Settings {
         val resizeOwnPlayer = BooleanSetting("Resize Own Player", "Resize Own Player", false)
@@ -139,14 +129,11 @@ class PlayerSizeModule private constructor(settings: Settings) : Module(
     }
 
     companion object {
-        private const val DIAGNOSTIC_HEARTBEAT_TICKS = 100L
-        private const val MAX_DIAGNOSTIC_LINE_LENGTH = 256
-
         @JvmField
         val INSTANCE = PlayerSizeModule(Settings())
 
         private fun openEditor() {
-            val client = Minecraft.getInstance()
+            val client: Minecraft? = Minecraft.getInstance()
             if (client != null) client.gui.setScreen(PlayerSizeEditorScreen(client.gui.screen()))
         }
     }

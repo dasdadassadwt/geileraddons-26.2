@@ -35,7 +35,7 @@ class EquipmentInInventoryModule private constructor() : Module(
     Category.MISCELLANEOUS,
     false,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
     private var profileId: String? = null
     private var account: UUID? = null
     private var file = CompoundTag()

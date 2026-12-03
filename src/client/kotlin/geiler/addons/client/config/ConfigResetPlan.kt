@@ -2,17 +2,15 @@ package geiler.addons.client.config
 
 /** Immutable reset-scope snapshot and Java-style static API. */
 class ConfigResetPlan private constructor() {
-    class Plan(
+    @ConsistentCopyVisibility
+    data class Plan private constructor(
         val resetAllModules: Boolean,
-        excludedModules: Set<String>,
-        namedModules: Set<String>,
+        private val excludedSnapshot: Set<String>,
+        private val namedSnapshot: Set<String>,
         val resetMacros: Boolean,
         val resetMobEsp: Boolean,
         val resetScoreboard: Boolean,
     ) {
-        private val excludedSnapshot = java.util.Set.copyOf(excludedModules)
-        private val namedSnapshot = java.util.Set.copyOf(namedModules)
-
         fun resetAllModules(): Boolean = resetAllModules
         fun excludedModules(): Set<String> = excludedSnapshot
         fun namedModules(): Set<String> = namedSnapshot
@@ -20,28 +18,25 @@ class ConfigResetPlan private constructor() {
         fun resetMobEsp(): Boolean = resetMobEsp
         fun resetScoreboard(): Boolean = resetScoreboard
 
-        override fun equals(other: Any?): Boolean = other is Plan
-            && resetAllModules == other.resetAllModules
-            && excludedSnapshot == other.excludedSnapshot
-            && namedSnapshot == other.namedSnapshot
-            && resetMacros == other.resetMacros
-            && resetMobEsp == other.resetMobEsp
-            && resetScoreboard == other.resetScoreboard
-
-        override fun hashCode(): Int {
-            var result = resetAllModules.hashCode()
-            result = 31 * result + excludedSnapshot.hashCode()
-            result = 31 * result + namedSnapshot.hashCode()
-            result = 31 * result + resetMacros.hashCode()
-            result = 31 * result + resetMobEsp.hashCode()
-            result = 31 * result + resetScoreboard.hashCode()
-            return result
+        companion object {
+            /** Snapshots both module sets so later caller mutation cannot change the plan. */
+            @JvmStatic
+            fun of(
+                resetAllModules: Boolean,
+                excludedModules: Set<String>,
+                namedModules: Set<String>,
+                resetMacros: Boolean,
+                resetMobEsp: Boolean,
+                resetScoreboard: Boolean,
+            ): Plan = Plan(
+                resetAllModules,
+                java.util.Set.copyOf(excludedModules),
+                java.util.Set.copyOf(namedModules),
+                resetMacros,
+                resetMobEsp,
+                resetScoreboard,
+            )
         }
-
-        override fun toString(): String =
-            "Plan[resetAllModules=$resetAllModules, excludedModules=$excludedSnapshot, " +
-                "namedModules=$namedSnapshot, resetMacros=$resetMacros, resetMobEsp=$resetMobEsp, " +
-                "resetScoreboard=$resetScoreboard]"
     }
 
     companion object {
@@ -53,8 +48,18 @@ class ConfigResetPlan private constructor() {
             resetScoreboard: Boolean,
             macroModule: String?,
             mobEspModules: Set<String>?,
-        ): Plan = ConfigResetPlanLogic.create(
-            resetModules, resetMacros, resetMobEsp, resetScoreboard, macroModule, mobEspModules,
-        )
+        ): Plan {
+            val esp: Set<String> = if (mobEspModules == null) emptySet() else java.util.Set.copyOf(mobEspModules)
+            val excluded = HashSet<String>()
+            val named = HashSet<String>()
+            if (resetModules) {
+                if (!resetMacros && macroModule != null) excluded.add(macroModule)
+                if (!resetMobEsp) excluded.addAll(esp)
+            } else {
+                if (resetMacros && macroModule != null) named.add(macroModule)
+                if (resetMobEsp) named.addAll(esp)
+            }
+            return Plan.of(resetModules, excluded, named, resetMacros, resetMobEsp, resetScoreboard)
+        }
     }
 }

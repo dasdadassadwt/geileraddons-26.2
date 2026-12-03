@@ -26,7 +26,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.world.entity.EquipmentSlot
-import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.phys.AABB
@@ -164,8 +163,8 @@ class PestHighlighterModule private constructor(settings: Settings) : Module(
     private fun reset() {
         sightings.clear()
         publishSightings()
-        // This cache is shared with the plot-border fallback scan. Disabling one consumer must not
-        // discard classifications still in use by the other.
+        // the only consumer: the cached head stacks are dropped on disable and on leaving the garden/world
+        detectionCache.clear()
         ticksSinceScan = 0
         wasActive = false
         lastLevel = null
@@ -407,6 +406,9 @@ class PestHighlighterModule private constructor(settings: Settings) : Module(
     }
 
     private fun reportDiagnostics(active: Boolean, levelReady: Boolean, playerReady: Boolean) {
+        // A line is written at most once per DIAGNOSTIC_MIN_INTERVAL_TICKS (heartbeat is longer), so skip building the
+        // state string, counts and fingerprint on every tick in between (S28-15).
+        if (lastDiagnosticTick != Long.MIN_VALUE && diagnosticTick - lastDiagnosticTick < DIAGNOSTIC_MIN_INTERVAL_TICKS) return
         val interval = scanInterval.intValue()
         val ticksUntilScan = (interval - ticksSinceScan).coerceAtLeast(0)
         val state = (
@@ -429,12 +431,6 @@ class PestHighlighterModule private constructor(settings: Settings) : Module(
         val heartbeat = lastDiagnosticTick == Long.MIN_VALUE ||
             diagnosticTick - lastDiagnosticTick >= DIAGNOSTIC_HEARTBEAT_TICKS
         if (!changed && !heartbeat) return
-        if (changed && lastDiagnosticTick != Long.MIN_VALUE &&
-            diagnosticTick - lastDiagnosticTick < DIAGNOSTIC_MIN_INTERVAL_TICKS
-        ) {
-            suppressedDiagnosticChanges = incrementBounded(suppressedDiagnosticChanges)
-            return
-        }
 
         writeDiagnostic(
             "STATUS " + state +

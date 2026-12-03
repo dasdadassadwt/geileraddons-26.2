@@ -1,5 +1,7 @@
 package geiler.addons.client.spin;
 
+import geiler.addons.client.gui.GuiTheme;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -55,6 +57,12 @@ public final class SpinWheelChecks {
 		near(0.0, SpinWheelRules.ease(0.0), "ease start");
 		near(1.0, SpinWheelRules.ease(1.0), "ease end");
 		check(SpinWheelRules.ease(0.5) > 0.5, "ease slows down");
+		for (int fill : new int[] {0xFF000000, 0xFFFFFFFF, 0xFF3B82F6, 0xFF808080}) {
+			for (int text : new int[] {0xFF000000, 0xFFFFFFFF, fill}) {
+				check(GuiTheme.labelsReadably(GuiTheme.readableOn(text, fill), fill), "label on " + Integer.toHexString(fill));
+			}
+		}
+		check(GuiTheme.compositeOver(0x0BFFFFFF, 0xFF000000) == 0xFF0B0B0B, "faint overlay stays dark");
 		System.out.println("Spin wheel checks passed");
 	}
 

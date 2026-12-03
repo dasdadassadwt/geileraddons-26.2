@@ -43,7 +43,8 @@ object PriceLines {
 
     /** `1,234.5 Coins`, with `(each)` appended when [count] is above one; [preCounted] means [price] is the total. */
     @JvmStatic
-    fun coins(price: Double, count: Int, preCounted: Boolean): String {
+    fun coins(price: Double, rawCount: Int, preCounted: Boolean): String {
+        val count = rawCount.coerceAtLeast(1) // a zero or negative stack size never divides by zero
         val each = String.format(Locale.ENGLISH, "%1$,.1f", if (preCounted) price / count else price)
         if (count == 1) return "§3$each Coins"
         val total = String.format(Locale.ENGLISH, "%1$,.1f", if (preCounted) price else price * count)
@@ -53,9 +54,9 @@ object PriceLines {
     /** `105 Motes` or `210 Motes (105 each)`; the McGrubber multiplier is 1 (no stacks configured). */
     @JvmStatic
     fun motes(price: Int, count: Int): String {
-        val total = String.format(Locale.ENGLISH, "%1$,.1f", price.toDouble() * count).replace(".0", "")
+        val total = String.format(Locale.ENGLISH, "%,d", price.toLong() * count)
         if (count == 1) return "§3$total Motes"
-        val each = String.format(Locale.ENGLISH, "%1$,.1f", price.toDouble()).replace(".0", "")
+        val each = String.format(Locale.ENGLISH, "%,d", price.toLong())
         return "§3$total Motes §7($each each)"
     }
 

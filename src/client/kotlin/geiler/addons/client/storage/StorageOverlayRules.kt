@@ -68,6 +68,17 @@ object StorageOverlayRules {
     @JvmStatic
     fun storeSizeOk(bytes: Long): Boolean = bytes in 1..MAX_STORE_BYTES
 
+    /** At most one live save per this many ms; every captured page change is written soon after. */
+    const val LIVE_SAVE_MS = 1_000L
+
+    /** Whether a changed cache should be written now: live, open storage or not, throttled to [LIVE_SAVE_MS]. */
+    @JvmStatic
+    fun liveSaveDue(dirty: Boolean, now: Long, lastSaveMs: Long): Boolean = dirty && now - lastSaveMs >= LIVE_SAVE_MS
+
+    /** The stack size a plain fallback copy is saved with: the item codec accepts 1..99 only. */
+    @JvmStatic
+    fun saveCount(count: Int): Int = count.coerceIn(1, 99)
+
     /** The saved cache file of one player: only letters, digits and dashes of the id survive, so it stays in its folder. */
     @JvmStatic
     fun storeFileName(playerId: String): String = playerId.filter { it.isLetterOrDigit() || it == '-' } + ".nbt"

@@ -16,21 +16,32 @@ import java.util.concurrent.ThreadLocalRandom
 class ItemSwitcher {
     private var wanted = -1
     private var dueAtMillis = 0L
+    /** The wanted slot has been held since it was asked for; a later move away needs a fresh pause back. */
+    private var reached = false
 
     /**
      * Asks for a 0-based hotbar slot. A slot that is already held is taken at once, without the pause; for any other the
      * pause is drawn anew between the bounds (in milliseconds), so no two changes wait the same.
      */
     fun want(player: LocalPlayer, slot: Int, delayMinMillis: Int, delayMaxMillis: Int) {
-        if (!Inventory.isHotbarSlot(slot) || slot == wanted) return
+        if (!Inventory.isHotbarSlot(slot)) return
+        val held = player.inventory.selectedSlot == slot
+        if (slot == wanted) {
+            // A slot sync or the player moved the hand off the slot after it was reached: no instant snap back.
+            if (reached && !held) dueAtMillis = Util.getMillis() + drawDelay(delayMinMillis, delayMaxMillis)
+            reached = held
+            return
+        }
         wanted = slot
-        dueAtMillis = if (player.inventory.selectedSlot == slot) 0L else Util.getMillis() + drawDelay(delayMinMillis, delayMaxMillis)
+        reached = held
+        dueAtMillis = if (held) 0L else Util.getMillis() + drawDelay(delayMinMillis, delayMaxMillis)
     }
 
     /** Moves to the wanted slot once its pause is over. Call once per tick. */
     fun tick(player: LocalPlayer) {
         if (wanted >= 0 && Util.getMillis() >= dueAtMillis && player.inventory.selectedSlot != wanted) {
             player.inventory.selectedSlot = wanted
+            reached = true
         }
     }
 
@@ -43,6 +54,7 @@ class ItemSwitcher {
     fun clear() {
         wanted = -1
         dueAtMillis = 0L
+        reached = false
     }
 
     companion object {

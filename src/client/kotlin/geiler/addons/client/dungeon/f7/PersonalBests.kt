@@ -1,8 +1,8 @@
 package geiler.addons.client.dungeon.f7
 
 import com.google.gson.JsonObject
-import geiler.addons.client.dungeon.ClientJsonFile
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ClientJsonFile
+import geiler.addons.client.utility.ModPaths
 import java.nio.file.Path
 
 /** Best times by name (Odin's PersonalBest). Pure map logic; [PersonalBestFile] adds persistence. */
@@ -34,7 +34,7 @@ class PersonalBests(initial: Map<String, Float>) {
 
 /** A [PersonalBests] saved as `config/geileraddons/<file>`; [defaults] seed it when no valid file exists. */
 class PersonalBestFile(fileName: String, private val defaults: Map<String, Float>) {
-    private val path: Path = FabricLoader.getInstance().configDir.resolve("geileraddons").resolve(fileName)
+    private val path: Path = ModPaths.dir().resolve(fileName)
     private var loaded: PersonalBests? = null
 
     @Synchronized
@@ -42,7 +42,7 @@ class PersonalBestFile(fileName: String, private val defaults: Map<String, Float
 
     private fun load(): PersonalBests {
         val result = ClientJsonFile.readResult(path, JsonObject::class.java)
-        val values = result.value?.getAsJsonObject("bestSeconds")
+        val values = result.value?.get("bestSeconds")?.takeIf { it.isJsonObject }?.asJsonObject
         if (!result.exists || !result.valid() || values == null) return PersonalBests(defaults)
         val map = LinkedHashMap<String, Float>()
         for ((name, element) in values.entrySet()) {

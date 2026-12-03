@@ -49,8 +49,8 @@ public final class ClickGuiHitRectChecks {
 	}
 
 	private static void checkKeyBadge() {
-		ModuleKeybind plain = new ModuleKeybind(InputConstants.getKey("key.keyboard.k"), 0);
-		ModuleKeybind combo = new ModuleKeybind(InputConstants.getKey("key.keyboard.k"),
+		ModuleKeybind plain = ModuleKeybind.of(InputConstants.getKey("key.keyboard.k"), 0);
+		ModuleKeybind combo = ModuleKeybind.of(InputConstants.getKey("key.keyboard.k"),
 			InputConstants.MOD_CONTROL | InputConstants.MOD_SHIFT);
 		String keyName = plain.key().getDisplayName().getString();
 		check(keyName.equals(ClickGuiScreen.keyBadgeLabel(plain)), "a plain bind shows its key");

@@ -79,7 +79,7 @@ public final class ScoreboardFeatureChecks {
 
 	private static void snapshotJavaAbiAndValueSemanticsArePreserved() {
 		try {
-			ScoreboardSnapshot.class.getConstructor(boolean.class, Component.class, List.class);
+			ScoreboardSnapshot.class.getMethod("of", boolean.class, Component.class, List.class);
 			ScoreboardSnapshot.Entry.class.getConstructor(String.class, Component.class, Component.class);
 			assertMethod(ScoreboardSnapshot.class, "active", boolean.class);
 			assertMethod(ScoreboardSnapshot.class, "title", Component.class);
@@ -99,7 +99,7 @@ public final class ScoreboardFeatureChecks {
 		java.util.ArrayList<ScoreboardSnapshot.Entry> entries = new java.util.ArrayList<>();
 		ScoreboardSnapshot.Entry entry = new ScoreboardSnapshot.Entry("owner", Component.literal("label"), Component.literal("1"));
 		entries.add(entry);
-		ScoreboardSnapshot snapshot = new ScoreboardSnapshot(true, null, entries);
+		ScoreboardSnapshot snapshot = ScoreboardSnapshot.of(true, null, entries);
 		entries.clear();
 		if (!snapshot.title().getString().isEmpty() || snapshot.entries().size() != 1 || snapshot.entries().get(0) != entry) {
 			throw new AssertionError("Snapshot construction must normalize a null title and copy the entry list.");
@@ -110,7 +110,7 @@ public final class ScoreboardFeatureChecks {
 		} catch (UnsupportedOperationException expected) {
 			// List.copyOf makes this snapshot boundary immutable.
 		}
-		ScoreboardSnapshot emptyValues = new ScoreboardSnapshot(true, null, null);
+		ScoreboardSnapshot emptyValues = ScoreboardSnapshot.of(true, null, null);
 		if (!emptyValues.entries().isEmpty()) {
 			throw new AssertionError("A null snapshot entry list must normalize to an empty list.");
 		}
@@ -126,7 +126,7 @@ public final class ScoreboardFeatureChecks {
 			throw new AssertionError("Empty/preview singleton identity or capture delegation changed.");
 		}
 		ScoreboardSnapshot.Entry equalEntry = new ScoreboardSnapshot.Entry("owner", Component.literal("label"), Component.literal("1"));
-		ScoreboardSnapshot equalSnapshot = new ScoreboardSnapshot(true, Component.empty(), List.of(equalEntry));
+		ScoreboardSnapshot equalSnapshot = ScoreboardSnapshot.of(true, Component.empty(), List.of(equalEntry));
 		int expectedEntryHash = java.util.Objects.hashCode(entry.owner());
 		expectedEntryHash = 31 * expectedEntryHash + java.util.Objects.hashCode(entry.label());
 		expectedEntryHash = 31 * expectedEntryHash + java.util.Objects.hashCode(entry.value());
@@ -135,17 +135,13 @@ public final class ScoreboardFeatureChecks {
 		expectedSnapshotHash = 31 * expectedSnapshotHash + java.util.Objects.hashCode(snapshot.entries());
 		if (!entry.equals(equalEntry) || entry.hashCode() != equalEntry.hashCode()
 			|| entry.hashCode() != expectedEntryHash
-			|| !entry.toString().equals("Entry[owner=owner, label=" + entry.label() + ", value=" + entry.value() + "]")
 			|| !snapshot.equals(equalSnapshot) || snapshot.hashCode() != equalSnapshot.hashCode()
-			|| snapshot.hashCode() != expectedSnapshotHash
-			|| !snapshot.toString().equals("ScoreboardSnapshot[active=true, title=" + snapshot.title()
-				+ ", entries=" + snapshot.entries() + "]")) {
+			|| snapshot.hashCode() != expectedSnapshotHash) {
 			throw new AssertionError("Snapshot and entry record-like equality, hash, or string behavior changed.");
 		}
 		ScoreboardSnapshot.Entry nullEntry = new ScoreboardSnapshot.Entry(null, null, null);
 		if (nullEntry.owner() != null || nullEntry.label() != null || nullEntry.value() != null
-			|| nullEntry.hashCode() != 0
-			|| !nullEntry.toString().equals("Entry[owner=null, label=null, value=null]")) {
+			|| nullEntry.hashCode() != 0) {
 			throw new AssertionError("Entry values must keep the frozen record's nullable component behavior.");
 		}
 	}

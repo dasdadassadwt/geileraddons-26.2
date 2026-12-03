@@ -97,10 +97,6 @@ class PowderChestModule private constructor(private val settings: Settings) : Mi
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         beginTick()
         val level = mc.level
         val levelId = System.identityHashCode(level)
@@ -139,6 +135,10 @@ class PowderChestModule private constructor(private val settings: Settings) : Mi
     /** ESP boxes on every tracked chest and the optional oldest-to-newest line, through walls. */
     fun render(context: LevelRenderContext) {
         if (!isEnabled() || !MiningContext.on(Island.CRYSTAL_HOLLOWS)) return
+        val highlight = settings.highlight.value()
+        val connect = settings.connect.value()
+        // Neither is on: nothing is drawn, so skip the range filter and the batch end (L-124).
+        if (!highlight && !connect) return
         val client = Minecraft.getInstance()
         val chests = inRange(tracker.chests(), client)
         if (chests.isEmpty()) return
@@ -147,7 +147,7 @@ class PowderChestModule private constructor(private val settings: Settings) : Mi
         val buffer = WorldRenderBuffer.current()
         val now = System.nanoTime()
         val pose = context.poseStack()
-        if (settings.highlight.value()) {
+        if (highlight) {
             for (chest in chests) {
                 val color = chestColor(chest.remainingNanos(now))
                 EspRenderer.renderBox(
@@ -156,7 +156,7 @@ class PowderChestModule private constructor(private val settings: Settings) : Mi
                 )
             }
         }
-        if (settings.connect.value()) {
+        if (connect) {
             val start = WorldTracer.startWorld()
             var fromX = start.x - cam.x
             var fromY = start.y - cam.y

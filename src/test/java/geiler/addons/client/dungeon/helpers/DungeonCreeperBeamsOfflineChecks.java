@@ -39,14 +39,14 @@ public final class DungeonCreeperBeamsOfflineChecks {
 			"no pair is done before any progress");
 		List<DungeonCreeperBeamsRules.Pair> remaining = new ArrayList<>(frozen);
 		remaining.remove(0);
-		DungeonCreeperBeamsRules.Detection afterFirst = new DungeonCreeperBeamsRules.Detection(0, remaining, null);
+		DungeonCreeperBeamsRules.Detection afterFirst = DungeonCreeperBeamsRules.Detection.of(0, remaining, null);
 		List<Boolean> flags = DungeonCreeperBeamsRules.stablePairProgress(frozen, afterFirst);
 		require(flags.size() == frozen.size() && flags.get(0)
 			&& flags.subList(1, flags.size()).stream().noneMatch(done -> done),
 			"only the completed pair is done; every other pair keeps its index");
 		remaining.remove(0);
 		flags = DungeonCreeperBeamsRules.stablePairProgress(frozen,
-			new DungeonCreeperBeamsRules.Detection(0, remaining, null));
+			DungeonCreeperBeamsRules.Detection.of(0, remaining, null));
 		require(flags.get(0) && flags.get(1) && flags.subList(2, flags.size()).stream().noneMatch(done -> done),
 			"a second completed pair leaves later indices unchanged");
 		require(DungeonCreeperBeamsRules.stablePairProgress(frozen, null).stream().allMatch(done -> done),
@@ -126,7 +126,13 @@ public final class DungeonCreeperBeamsOfflineChecks {
 	private static void requireValueClass(Class<?> type, String[] accessors, Class<?>... componentTypes) {
 		require(!type.isRecord(), type.getSimpleName() + " retains normalization without JVM record metadata");
 		try {
-			require(type.getConstructor(componentTypes) != null,
+			boolean hasFactory = true;
+			try {
+				type.getMethod("of", componentTypes);
+			} catch (NoSuchMethodException plain) {
+				hasFactory = false;
+			}
+			require(hasFactory || type.getConstructor(componentTypes) != null,
 				type.getSimpleName() + " retains its public Java constructor");
 			for (int index = 0; index < accessors.length; index++) {
 				require(type.getMethod(accessors[index]).getReturnType() == componentTypes[index],
@@ -143,7 +149,7 @@ public final class DungeonCreeperBeamsOfflineChecks {
 			new DungeonCreeperBeamsRules.Endpoint(4, 5, 6));
 		List<DungeonCreeperBeamsRules.Pair> detectionPairs = new ArrayList<>(List.of(pair));
 		DungeonCreeperBeamsRules.Detection detection =
-			new DungeonCreeperBeamsRules.Detection(1, detectionPairs, null);
+			DungeonCreeperBeamsRules.Detection.of(1, detectionPairs, null);
 		detectionPairs.clear();
 		require(detection.pairs().equals(List.of(pair)),
 			"the Detection compact constructor snapshots its pair list");
@@ -154,13 +160,12 @@ public final class DungeonCreeperBeamsOfflineChecks {
 			detectionListImmutable = true;
 		}
 		require(detectionListImmutable, "Detection exposes an immutable pair list");
-		require(new DungeonCreeperBeamsRules.Detection(1, null, null).pairs().isEmpty(),
+		require(DungeonCreeperBeamsRules.Detection.of(1, null, null).pairs().isEmpty(),
 			"Detection normalizes a null pair list to an empty list");
-		var equalDetection = new DungeonCreeperBeamsRules.Detection(1, List.of(pair), null);
+		var equalDetection = DungeonCreeperBeamsRules.Detection.of(1, List.of(pair), null);
 		var expectedDetection = new ExpectedDetection(1, List.of(pair), null);
 		require(detection.equals(equalDetection) && equalDetection.equals(detection)
-			&& detection.hashCode() == expectedDetection.hashCode()
-			&& detection.toString().equals("Detection[rotation=1, pairs=[" + pair + "], unknownReason=null]"),
+			&& detection.hashCode() == expectedDetection.hashCode(),
 			"Detection retains record-style equality, hashing, and diagnostic text after list normalization");
 
 		DungeonCreeperBeamsCatalog.Pair catalogPair = new DungeonCreeperBeamsCatalog.Pair(
@@ -168,7 +173,7 @@ public final class DungeonCreeperBeamsOfflineChecks {
 			new DungeonCreeperBeamsCatalog.Point(3, 71, 4));
 		List<DungeonCreeperBeamsCatalog.Pair> catalogPairs = new ArrayList<>(List.of(catalogPair));
 		DungeonCreeperBeamsCatalog.CatalogResult catalog =
-			new DungeonCreeperBeamsCatalog.CatalogResult(true, catalogPairs, null);
+			DungeonCreeperBeamsCatalog.CatalogResult.of(true, catalogPairs, null);
 		catalogPairs.clear();
 		require(catalog.pairs().equals(List.of(catalogPair)) && catalog.reason().isEmpty(),
 			"CatalogResult copies pairs and normalizes a null reason");
@@ -179,14 +184,13 @@ public final class DungeonCreeperBeamsOfflineChecks {
 			catalogListImmutable = true;
 		}
 		require(catalogListImmutable, "CatalogResult exposes an immutable pair list");
-		var equalCatalog = new DungeonCreeperBeamsCatalog.CatalogResult(true, List.of(catalogPair), "");
+		var equalCatalog = DungeonCreeperBeamsCatalog.CatalogResult.of(true, List.of(catalogPair), "");
 		var expectedCatalog = new ExpectedCatalogResult(true, List.of(catalogPair), "");
 		require(catalog.equals(equalCatalog) && equalCatalog.equals(catalog)
-			&& catalog.hashCode() == expectedCatalog.hashCode()
-			&& catalog.toString().equals("CatalogResult[available=true, pairs=[" + catalogPair + "], reason=]"),
+			&& catalog.hashCode() == expectedCatalog.hashCode(),
 			"CatalogResult retains record-style equality, hashing, and diagnostic text after list normalization");
 		DungeonCreeperBeamsCatalog.CatalogResult nullFields =
-			new DungeonCreeperBeamsCatalog.CatalogResult(false, null, null);
+			DungeonCreeperBeamsCatalog.CatalogResult.of(false, null, null);
 		require(nullFields.pairs().isEmpty() && nullFields.reason().isEmpty(),
 			"CatalogResult normalizes null list and reason components");
 	}

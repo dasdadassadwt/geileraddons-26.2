@@ -93,8 +93,9 @@ object PlayerNameGradientRenderState {
     )
 
     private fun allocateMarkerLocked(): TextColor {
-        repeat(0x1000000) {
-            nextMarker = (nextMarker + 1) and 0xFFFFFF
+        // Wrap inside the 0xF0xxxx block: past it a marker could equal a real text color (0xFFFFFF) (M-53).
+        repeat(0x10000) {
+            nextMarker = (MARKER_PREFIX shl 16) or ((nextMarker + 1) and 0xFFFF)
             if (activeMarkers.add(nextMarker)) return TextColor.fromRgb(nextMarker)
         }
         throw IllegalStateException("Player name gradient marker space is exhausted")
@@ -148,7 +149,6 @@ object PlayerNameGradientRenderState {
     fun endGlyph() {
         val stack = activeGlyphs.get()
         if (!stack.isEmpty()) stack.pop()
-        if (stack.isEmpty()) activeGlyphs.remove()
     }
 
     @JvmStatic

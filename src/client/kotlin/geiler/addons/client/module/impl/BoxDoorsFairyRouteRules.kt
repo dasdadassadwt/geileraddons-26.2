@@ -73,29 +73,6 @@ class BoxDoorsFairyRouteRules private constructor() {
             bloodDoor: DungeonDoorTracker.Door?,
         ): TraceChoice = BoxDoorsFairyRouteLogic.chooseTracerTarget(route, orderedWitherDoors, bloodDoor)
 
-        /** Compatibility overload retained for callers of the former room-boundary selector. */
-        @Deprecated("Compatibility overload retained for callers of the former room-boundary selector")
-        @java.lang.Deprecated
-        @JvmStatic
-        fun chooseTracerTarget(
-            route: Selection?,
-            closedObservedDoors: List<DungeonDoorTracker.Door>?,
-            confirmedRoomFootprint: Set<Int>?,
-        ): TraceChoice = BoxDoorsFairyRouteLogic.chooseTracerTarget(
-            route, closedObservedDoors, confirmedRoomFootprint,
-        )
-
-        /** Compatibility-only geometry helper; the Box Doors renderer no longer calls this. */
-        @Deprecated("Compatibility-only geometry helper")
-        @java.lang.Deprecated
-        @JvmStatic
-        fun selectLocal(
-            closedObservedDoors: List<DungeonDoorTracker.Door>?,
-            confirmedRoomFootprint: Set<Int>?,
-        ): LocalSelection = BoxDoorsFairyRouteLogic.selectLocal(
-            closedObservedDoors, confirmedRoomFootprint,
-        )
-
         @JvmStatic
         fun mapToWorldCell(mapCell: Int, offsetX: Int, offsetZ: Int): Int =
             BoxDoorsFairyRouteLogic.mapToWorldCell(mapCell, offsetX, offsetZ)
@@ -113,7 +90,6 @@ class BoxDoorsFairyRouteRules private constructor() {
         ROUTE_AMBIGUOUS,
         CURRENT_ROOM_OFF_ROUTE,
         ROUTE_COMPLETE,
-        NO_KEY_DOOR_ON_NEXT_EDGE,
         SELECTED_ENTRY,
         SELECTED_EXIT,
         SELECTED_BLOOD_EXIT,
@@ -126,10 +102,6 @@ class BoxDoorsFairyRouteRules private constructor() {
 
     enum class Transition { NONE, ENTER_FAIRY, EXIT_FAIRY, EXIT_FAIRY_TO_BLOOD, FOLLOW_ROUTE }
 
-    @Deprecated("Compatibility status for the former room-boundary selector")
-    @java.lang.Deprecated
-    enum class LocalStatus { SELECTED, NONE, AMBIGUOUS }
-
     enum class TargetSource {
         MAP_ROUTE,
         WAITING_FOR_ROUTE_EDGE,
@@ -137,142 +109,67 @@ class BoxDoorsFairyRouteRules private constructor() {
         TRACKER_WITHER_ROUTE,
         TRACKER_BLOOD_DOOR,
         TRACKER_ROUTE_COMPLETE,
-        @Deprecated("Compatibility source for the former room-boundary selector")
-        @java.lang.Deprecated
-        LOCAL_FALLBACK,
-        @Deprecated("Compatibility source for the former room-boundary selector")
-        @java.lang.Deprecated
-        LOCAL_NONE,
-        @Deprecated("Compatibility source for the former room-boundary selector")
-        @java.lang.Deprecated
-        LOCAL_AMBIGUOUS,
     }
 
-    @Deprecated("Compatibility result for the former room-boundary selector")
-    @java.lang.Deprecated
-    class LocalSelection(
-        status: LocalStatus?,
-        target: DungeonDoorTracker.Door?,
-        candidateCount: Int,
-        rejectionReason: String?,
+    data class TraceChoice(
+        private val targetValue: DungeonDoorTracker.Door?,
+        private val sourceValue: TargetSource?,
+        private val localCandidateCountValue: Int,
+        private val rejectionReasonValue: String?,
     ) {
-        private val statusValue = status
-        private val targetValue = target
-        private val candidateCountValue = candidateCount
-        private val rejectionReasonValue = rejectionReason
-
-        fun status(): LocalStatus? = statusValue
-        fun target(): DungeonDoorTracker.Door? = targetValue
-        fun candidateCount(): Int = candidateCountValue
-        fun rejectionReason(): String? = rejectionReasonValue
-
-        override fun equals(other: Any?): Boolean = other is LocalSelection &&
-            statusValue == other.statusValue && targetValue == other.targetValue &&
-            candidateCountValue == other.candidateCountValue && rejectionReasonValue == other.rejectionReasonValue
-
-        override fun hashCode(): Int = boxDoorsRecordHash(
-            statusValue, targetValue, candidateCountValue, rejectionReasonValue,
-        )
-
-        override fun toString(): String =
-            "LocalSelection[status=$statusValue, target=$targetValue, candidateCount=$candidateCountValue, " +
-                "rejectionReason=$rejectionReasonValue]"
-    }
-
-    class TraceChoice(
-        target: DungeonDoorTracker.Door?,
-        source: TargetSource?,
-        localCandidateCount: Int,
-        rejectionReason: String?,
-    ) {
-        private val targetValue = target
-        private val sourceValue = source
-        private val localCandidateCountValue = localCandidateCount
-        private val rejectionReasonValue = rejectionReason
-
         fun target(): DungeonDoorTracker.Door? = targetValue
         fun source(): TargetSource? = sourceValue
         fun localCandidateCount(): Int = localCandidateCountValue
         fun candidateCount(): Int = localCandidateCountValue
         fun rejectionReason(): String? = rejectionReasonValue
 
-        override fun equals(other: Any?): Boolean = other is TraceChoice &&
-            targetValue == other.targetValue && sourceValue == other.sourceValue &&
-            localCandidateCountValue == other.localCandidateCountValue && rejectionReasonValue == other.rejectionReasonValue
-
-        override fun hashCode(): Int = boxDoorsRecordHash(
-            targetValue, sourceValue, localCandidateCountValue, rejectionReasonValue,
-        )
-
         override fun toString(): String =
             "TraceChoice[target=$targetValue, source=$sourceValue, " +
                 "localCandidateCount=$localCandidateCountValue, rejectionReason=$rejectionReasonValue]"
     }
 
-    class MapCellResolution(cell: Int, rejectionReason: String?) {
-        private val cellValue = cell
-        private val rejectionReasonValue = rejectionReason ?: "unknown"
-
+    @ConsistentCopyVisibility
+    data class MapCellResolution private constructor(
+        private val cellValue: Int,
+        private val rejectionReasonValue: String,
+    ) {
         fun cell(): Int = cellValue
         fun rejectionReason(): String = rejectionReasonValue
         fun available(): Boolean = BoxDoorsFairyRouteLogic.isValidCell(cellValue)
 
-        override fun equals(other: Any?): Boolean = other is MapCellResolution &&
-            cellValue == other.cellValue && rejectionReasonValue == other.rejectionReasonValue
-
-        override fun hashCode(): Int = boxDoorsRecordHash(cellValue, rejectionReasonValue)
-
-        override fun toString(): String =
-            "MapCellResolution[cell=$cellValue, rejectionReason=$rejectionReasonValue]"
+        companion object {
+            @JvmStatic
+            fun of(
+                cell: Int,
+                rejectionReason: String?,
+            ): MapCellResolution = MapCellResolution(
+                cell,
+                rejectionReason ?: "unknown",
+            )
+        }
     }
 
-    class Selection(
-        status: Status?,
-        transition: Transition?,
-        currentMapCell: Int,
-        mapFromCell: Int,
-        mapToCell: Int,
-        fromCell: Int,
-        toCell: Int,
-        mapEdgeType: DungeonMapGrid.DoorType?,
-        expectedType: DungeonDoorTracker.Type?,
-        target: DungeonDoorTracker.Door?,
-        offsetX: Int,
-        offsetZ: Int,
-        targetRoomFootprint: List<Int>?,
-        currentRoomFootprint: List<Int>?,
-        routeRoomCount: Int,
-        routeEdgeCount: Int,
-        routeState: String?,
-        rejectionReason: String?,
+    @ConsistentCopyVisibility
+    data class Selection private constructor(
+        private val statusValue: Status?,
+        private val transitionValue: Transition?,
+        private val currentMapCellValue: Int,
+        private val mapFromCellValue: Int,
+        private val mapToCellValue: Int,
+        private val fromCellValue: Int,
+        private val toCellValue: Int,
+        private val mapEdgeTypeValue: DungeonMapGrid.DoorType?,
+        private val expectedTypeValue: DungeonDoorTracker.Type?,
+        private val targetValue: DungeonDoorTracker.Door?,
+        private val offsetXValue: Int,
+        private val offsetZValue: Int,
+        private val targetRoomFootprintValue: List<Int>,
+        private val currentRoomFootprintValue: List<Int>,
+        private val routeRoomCountValue: Int,
+        private val routeEdgeCountValue: Int,
+        private val routeStateValue: String?,
+        private val rejectionReasonValue: String?,
     ) {
-        private val statusValue = status
-        private val transitionValue = transition
-        private val currentMapCellValue = currentMapCell
-        private val mapFromCellValue = mapFromCell
-        private val mapToCellValue = mapToCell
-        private val fromCellValue = fromCell
-        private val toCellValue = toCell
-        private val mapEdgeTypeValue = mapEdgeType
-        private val expectedTypeValue = expectedType
-        private val targetValue = target
-        private val offsetXValue = offsetX
-        private val offsetZValue = offsetZ
-        private val targetRoomFootprintValue = if (targetRoomFootprint == null) {
-            java.util.List.of()
-        } else {
-            java.util.List.copyOf(targetRoomFootprint)
-        }
-        private val currentRoomFootprintValue = if (currentRoomFootprint == null) {
-            java.util.List.of()
-        } else {
-            java.util.List.copyOf(currentRoomFootprint)
-        }
-        private val routeRoomCountValue = routeRoomCount
-        private val routeEdgeCountValue = routeEdgeCount
-        private val routeStateValue = routeState
-        private val rejectionReasonValue = rejectionReason
-
         fun status(): Status? = statusValue
         fun transition(): Transition? = transitionValue
         fun currentMapCell(): Int = currentMapCellValue
@@ -293,38 +190,55 @@ class BoxDoorsFairyRouteRules private constructor() {
         fun rejectionReason(): String? = rejectionReasonValue
         fun diagnostic(): String = BoxDoorsFairyRouteLogic.diagnostic(this)
 
-        override fun equals(other: Any?): Boolean = other is Selection &&
-            statusValue == other.statusValue && transitionValue == other.transitionValue &&
-            currentMapCellValue == other.currentMapCellValue && mapFromCellValue == other.mapFromCellValue &&
-            mapToCellValue == other.mapToCellValue && fromCellValue == other.fromCellValue &&
-            toCellValue == other.toCellValue && mapEdgeTypeValue == other.mapEdgeTypeValue &&
-            expectedTypeValue == other.expectedTypeValue && targetValue == other.targetValue &&
-            offsetXValue == other.offsetXValue && offsetZValue == other.offsetZValue &&
-            targetRoomFootprintValue == other.targetRoomFootprintValue &&
-            currentRoomFootprintValue == other.currentRoomFootprintValue &&
-            routeRoomCountValue == other.routeRoomCountValue && routeEdgeCountValue == other.routeEdgeCountValue &&
-            routeStateValue == other.routeStateValue && rejectionReasonValue == other.rejectionReasonValue
-
-        override fun hashCode(): Int = boxDoorsRecordHash(
-            statusValue, transitionValue, currentMapCellValue, mapFromCellValue, mapToCellValue,
-            fromCellValue, toCellValue, mapEdgeTypeValue, expectedTypeValue, targetValue, offsetXValue,
-            offsetZValue, targetRoomFootprintValue, currentRoomFootprintValue, routeRoomCountValue,
-            routeEdgeCountValue, routeStateValue, rejectionReasonValue,
-        )
-
-        override fun toString(): String =
-            "Selection[status=$statusValue, transition=$transitionValue, currentMapCell=$currentMapCellValue, " +
-                "mapFromCell=$mapFromCellValue, mapToCell=$mapToCellValue, fromCell=$fromCellValue, " +
-                "toCell=$toCellValue, mapEdgeType=$mapEdgeTypeValue, expectedType=$expectedTypeValue, " +
-                "target=$targetValue, offsetX=$offsetXValue, offsetZ=$offsetZValue, " +
-                "targetRoomFootprint=$targetRoomFootprintValue, currentRoomFootprint=$currentRoomFootprintValue, " +
-                "routeRoomCount=$routeRoomCountValue, routeEdgeCount=$routeEdgeCountValue, " +
-                "routeState=$routeStateValue, rejectionReason=$rejectionReasonValue]"
+        companion object {
+            @JvmStatic
+            fun of(
+                status: Status?,
+                transition: Transition?,
+                currentMapCell: Int,
+                mapFromCell: Int,
+                mapToCell: Int,
+                fromCell: Int,
+                toCell: Int,
+                mapEdgeType: DungeonMapGrid.DoorType?,
+                expectedType: DungeonDoorTracker.Type?,
+                target: DungeonDoorTracker.Door?,
+                offsetX: Int,
+                offsetZ: Int,
+                targetRoomFootprint: List<Int>?,
+                currentRoomFootprint: List<Int>?,
+                routeRoomCount: Int,
+                routeEdgeCount: Int,
+                routeState: String?,
+                rejectionReason: String?,
+            ): Selection = Selection(
+                status,
+                transition,
+                currentMapCell,
+                mapFromCell,
+                mapToCell,
+                fromCell,
+                toCell,
+                mapEdgeType,
+                expectedType,
+                target,
+                offsetX,
+                offsetZ,
+                if (targetRoomFootprint == null) {
+            java.util.List.of()
+        } else {
+            java.util.List.copyOf(targetRoomFootprint)
+        },
+                if (currentRoomFootprint == null) {
+            java.util.List.of()
+        } else {
+            java.util.List.copyOf(currentRoomFootprint)
+        },
+                routeRoomCount,
+                routeEdgeCount,
+                routeState,
+                rejectionReason,
+            )
+        }
     }
-}
-
-private fun boxDoorsRecordHash(vararg components: Any?): Int {
-    var hash = 0
-    for (component in components) hash = 31 * hash + (component?.hashCode() ?: 0)
-    return hash
 }

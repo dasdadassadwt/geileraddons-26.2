@@ -18,23 +18,6 @@ data class ClickGuiTextEditResult @JvmOverloads constructor(
 /** Unicode-safe cursor and visible-text calculations shared by Click GUI fields. */
 object ClickGuiTextEditing {
     @JvmStatic
-    fun insertAtCursor(
-        text: String?,
-        cursor: Int,
-        selectAll: Boolean,
-        inserted: String?,
-    ): ClickGuiTextEditResult {
-        val value = if (selectAll) "" else text.orEmpty()
-        val insertionCursor = if (selectAll) 0 else clampCursor(value, cursor)
-        val insertion = inserted.orEmpty()
-        return ClickGuiTextEditResult(
-            value.substring(0, insertionCursor) + insertion + value.substring(insertionCursor),
-            insertionCursor + insertion.length,
-            false,
-        )
-    }
-
-    @JvmStatic
     fun applyKey(
         text: String?,
         cursor: Int,

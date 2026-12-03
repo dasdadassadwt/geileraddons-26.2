@@ -13,7 +13,7 @@ object ZoomKeybindMigration {
     fun resolve(savedModuleBind: Boolean, oldKey: String?): ModuleKeybind? {
         if (savedModuleBind || oldKey.isNullOrBlank()) return null
         return try {
-            ModuleKeybind(InputConstants.getKey(oldKey), 0)
+            ModuleKeybind.of(InputConstants.getKey(oldKey), 0)
         } catch (_: IllegalArgumentException) {
             null
         }
@@ -28,6 +28,6 @@ object ZoomKeybindMigration {
         if (control) mods = mods or InputConstants.MOD_CONTROL
         if (alt) mods = mods or InputConstants.MOD_ALT
         if (superKey) mods = mods or InputConstants.MOD_SUPER
-        return ModuleKeybind(bind.key(), mods) == bind
+        return ModuleKeybind.of(bind.key(), mods) == bind
     }
 }

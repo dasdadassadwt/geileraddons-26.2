@@ -58,6 +58,47 @@ public final class HuntingProfitChecks {
 		check(HuntingProfitRules.perHour(5, 30_000L) == 0.0, "under a minute gives no rate");
 		check(HuntingProfitRules.nextPrice("Insta-Sell").equals("Sell Offer"), "a click moves insta-sell to sell offer");
 		check(HuntingProfitRules.nextPrice("Sell Offer").equals("Insta-Sell"), "a click moves sell offer back to insta-sell");
+
+		// The price switch takes clicks only on the "(Insta-Sell)" text of the header line.
+		check(HuntingProfitRules.hitsSpan(60.0, 8.0, 4, 10, 50, 90), "a click on the price text switches");
+		check(!HuntingProfitRules.hitsSpan(20.0, 8.0, 4, 10, 50, 90), "a click on the header title does not switch");
+		check(!HuntingProfitRules.hitsSpan(60.0, 20.0, 4, 10, 50, 90), "a click on a lower line does not switch");
+		check(HuntingProfitRules.hitsSpan(20.0, 26.0, 4, 10, 0, 40, 2), "a click on the third line hits its span");
+		check(!HuntingProfitRules.hitsSpan(20.0, 16.0, 4, 10, 0, 40, 2), "a click on the second line misses the third line span");
+		check(HuntingProfitRules.nextView("Session").equals("Total") && HuntingProfitRules.nextView("Total").equals("Session"),
+			"a click switches session and total");
+
+		var t = new HuntingProfitRules.Session(30_000L);
+		check(t.add(new HuntingProfitRules.Gain("Bal", 1), 0L) == 0L, "the first gain adds no time");
+		check(t.add(new HuntingProfitRules.Gain("Bal", 1), 10_000L) == 10_000L, "add returns the hunting time it counted");
+		check(t.add(new HuntingProfitRules.Gain("Bal", 1), 900_000L) == 30_000L, "a break adds only the pause length");
+
+		var methods = java.util.List.of(
+			new HuntingMethods.Method("SHARD_SNEAKY_TIKI", "Sneaky Tiki Shard", "Sneaky Tiki", "", null, 1.0, "g1"),
+			new HuntingMethods.Method("SHARD_CHEEKY_TIKI", "Cheeky Tiki Shard", "Cheeky Tiki", "", null, 1.0, "g1"),
+			new HuntingMethods.Method("SHARD_BAL", "Bal Shard", "Bal", "", null, 1.0));
+		var groups = java.util.List.of(new HuntingMethods.Group("g1", "Sneaky Tiki + Cheeky Tiki", null));
+		var tiki = HuntingProfitRules.methodOf("SHARD_CHEEKY_TIKI", methods, groups);
+		check(tiki != null && tiki.getKey().equals("group:g1") && tiki.getName().equals("Sneaky Tiki + Cheeky Tiki"),
+			"a shard in a group counts for the group");
+		var bal = HuntingProfitRules.methodOf("SHARD_BAL", methods, groups);
+		check(bal != null && bal.getKey().equals("shard:SHARD_BAL") && bal.getName().equals("Bal"), "a lone shard counts for its own method");
+		check(HuntingProfitRules.methodOf("SHARD_LAPIS_CREEPER", methods, groups) == null, "a shard not in the list has no method");
+		check(HuntingProfitRules.methodOf(null, methods, groups) == null, "an unknown bazaar id has no method");
+
+		var store = new HuntingProfitRules.TotalTime();
+		store.add(90_000L);
+		store.add(-5L);
+		store.add(new HuntingProfitRules.Gain("Bal", 2));
+		store.add(new HuntingProfitRules.Gain("Bal", 1, false));
+		var copy = com.google.gson.JsonParser.parseString(new com.google.gson.Gson().toJson(store));
+		var back = new com.google.gson.Gson().fromJson(copy, HuntingProfitRules.TotalTime.class);
+		check(back.getActiveMs() == 90_000L, "the all-time hunting time survives a save and load, negative time is ignored");
+		check(back.getCounts().get("Bal") == 3 && back.getMobs() == 1 && back.total() == 3, "all-time shards and mobs survive a save and load");
+		var old = new com.google.gson.Gson().fromJson("{\"activeMs\":5000}", HuntingProfitRules.TotalTime.class);
+		check(old.getActiveMs() == 5000L && old.getCounts().isEmpty() && old.getMobs() == 0, "a total file from before counts loads with none");
+		back.clear();
+		check(back.getActiveMs() == 0L && back.getCounts().isEmpty() && back.getMobs() == 0, "reset total clears time, shards and mobs");
 	}
 
 	private static void gain(String line, String shard, int amount) {

@@ -10,12 +10,16 @@ import java.nio.file.Path;
  * action that changes the saved view makes the open screen follow it.
  */
 public final class ClickGuiInputChecks {
-	private static final Path SCREEN = Path.of("src", "client", "kotlin", "geiler", "addons", "client", "gui", "ClickGuiScreenImpl.kt");
+	private static final Path GUI = Path.of("src", "client", "kotlin", "geiler", "addons", "client", "gui");
 
 	private ClickGuiInputChecks() { }
 
 	public static void run() throws IOException {
-		String source = Files.readString(SCREEN);
+		StringBuilder all = new StringBuilder();
+		for (String file : new String[] {"Impl", "Input", "SettingsView", "Grid", "Header", "Geometry", "Navigation"}) {
+			all.append(Files.readString(GUI.resolve("ClickGuiScreen" + file + ".kt")).replace("\r\n", "\n"));
+		}
+		String source = all.toString();
 		check(!source.contains("isLeftPressed"),
 			"the Click GUI must not poll MouseHandler.isLeftPressed: it is never updated while a screen is open");
 		check(source.contains("glfwGetMouseButton"), "slider drags poll the left button from GLFW");

@@ -1,5 +1,6 @@
 package geiler.addons.client.module
 
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Collections
 
 /** A setting whose value must be one of a small, fixed set of named choices. */
@@ -49,9 +50,9 @@ class ChoiceSetting private constructor(
         val nextChoices = choices.toList()
         val nextDisplayValues = displayValues?.toMap() ?: emptyMap()
         require(nextDisplayValues.all { (key, label) ->
-            key in nextChoices && !isJavaBlank(label)
+            key in nextChoices && !JavaStringSemantics.isBlank(label)
         }) { "Display labels must name an existing choice and be non-empty" }
-        require(nextChoices.all { !isJavaBlank(it) } && nextChoices.distinct().size == nextChoices.size) {
+        require(nextChoices.all { !JavaStringSemantics.isBlank(it) } && nextChoices.distinct().size == nextChoices.size) {
             "Choice names must be non-empty and unique"
         }
         availableChoices = Collections.unmodifiableList(nextChoices)
@@ -78,6 +79,4 @@ class ChoiceSetting private constructor(
         selectedValue = availableChoices[Math.floorMod(requested, availableChoices.size)]
     }
 
-    private fun isJavaBlank(value: String?): Boolean =
-        value == null || value.all { Character.isWhitespace(it.code) }
 }

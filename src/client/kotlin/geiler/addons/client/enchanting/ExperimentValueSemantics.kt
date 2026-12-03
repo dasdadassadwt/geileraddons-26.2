@@ -2,14 +2,9 @@ package geiler.addons.client.enchanting
 
 /** Value semantics shared by Kotlin replacements for normalized Java records. */
 internal object ExperimentValueSemantics {
-    fun recordHashCode(vararg components: Any?): Int {
-        var result = 0
-        for (component in components) result = 31 * result + (component?.hashCode() ?: 0)
-        return result
-    }
+    /** Java String.trim(): removes only characters at or below U+0020; null becomes null. */
+    fun trimOrNull(value: String?): String? = value?.trim { it <= ' ' }
 
-    fun recordString(recordName: String, vararg components: Pair<String, Any?>): String =
-        recordName + components.joinToString(prefix = "[", postfix = "]") { (name, value) ->
-            "$name=$value"
-        }
+    /** [trimOrNull], with a blank result mapped to null. */
+    fun trimToNull(value: String?): String? = trimOrNull(value)?.ifEmpty { null }
 }

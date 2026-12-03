@@ -1,6 +1,6 @@
 package geiler.addons.client.dungeon
 
-import geiler.addons.client.chat.ChatStringSemantics
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.EnumSet
 import java.util.Locale
 import java.util.UUID
@@ -58,7 +58,7 @@ class DungeonGuideNode {
 
     constructor(floor: DungeonFloor?, phase: String?, order: Int, x: Int, y: Int, z: Int) : this() {
         this.floor = floor?.displayName() ?: "F1"
-        this.phase = clean(phase, 32)
+        this.phase = cleanGuideText(phase, 32)
         this.order = maxOf(0, order)
         this.triggerRadius = 2.0f
         this.x = x
@@ -69,15 +69,16 @@ class DungeonGuideNode {
     }
 
     fun sanitize() {
-        id = clean(id, 64)
-        if (ChatStringSemantics.isBlank(id)) id = UUID.randomUUID().toString()
+        id = cleanGuideText(id, 64)
+        if (JavaStringSemantics.isBlank(id)) id = UUID.randomUUID().toString()
         floor = DungeonFloor.parse(floor)?.displayName() ?: "F1"
-        phase = clean(phase, 32).uppercase(Locale.ROOT)
-        if (ChatStringSemantics.isBlank(phase)) phase = "ENTRY"
-        routeName = clean(routeName, 48)
-        if (ChatStringSemantics.isBlank(routeName)) routeName = "Default"
-        label = clean(label, 64)
-        if (ChatStringSemantics.isBlank(label)) label = "Guide step"
+        phase = cleanGuideText(phase, 32).uppercase(Locale.ROOT)
+        // A phase is also a folder name; anything else (blank, "..", spaces) would block every later save.
+        if (!PHASE_PATTERN.matches(phase)) phase = "ENTRY"
+        routeName = cleanGuideText(routeName, 48)
+        if (JavaStringSemantics.isBlank(routeName)) routeName = "Default"
+        label = cleanGuideText(label, 64)
+        if (JavaStringSemantics.isBlank(label)) label = "Guide step"
         size = if (size.isFinite()) size.coerceIn(0.25f, 16.0f) else 1.0f
         ringCount = ringCount?.coerceIn(1, 8)
         ringHeight = clampOptional(ringHeight, 0.25f, 8.0f)
@@ -93,7 +94,7 @@ class DungeonGuideNode {
         triggerSeconds = if (triggerSeconds.isFinite()) triggerSeconds.coerceIn(0.0f, 3600.0f) else 0.0f
         labelScale = if (labelScale.isFinite()) labelScale.coerceIn(0.5f, 3.0f) else 1.0f
         visibilityDistance = visibilityDistance.coerceIn(0, 256)
-        eventText = clean(eventText, 96)
+        eventText = cleanGuideText(eventText, 96)
         if (shape == null) shape = Shape.BEACON
         if (trigger == null) trigger = Trigger.MANUAL
         if (chatMatch == null) chatMatch = ChatMatch.EXACT
@@ -175,11 +176,8 @@ class DungeonGuideNode {
         const val DEFAULT_RING_SPEED = 0.35f
         const val DEFAULT_RING_WIDTH = 1.5f
 
-        private fun clean(value: String?, limit: Int): String {
-            if (value == null) return ""
-            val cleaned = ChatStringSemantics.trim(value.replace(Regex("[\\p{Cntrl}]"), ""))
-            return if (cleaned.length > limit) cleaned.substring(0, limit) else cleaned
-        }
+        /** Phase ids double as route folder names. */
+        @JvmField val PHASE_PATTERN = Regex("[A-Z][A-Z0-9_]{0,31}")
 
         private fun clampOptional(value: Float?, min: Float, max: Float): Float? =
             if (value == null || !value.isFinite()) null else value.coerceIn(min, max)
@@ -187,4 +185,13 @@ class DungeonGuideNode {
         private fun clampFinite(value: Float, min: Float, max: Float, fallback: Float): Float =
             if (value.isFinite()) value.coerceIn(min, max) else fallback
     }
+}
+
+private val CONTROL_CHARS = Regex("[\\p{Cntrl}]")
+
+/** Guide text from a file or chat: control characters dropped, trimmed, cut to [limit]; shared by nodes and custom segments. */
+internal fun cleanGuideText(value: String?, limit: Int): String {
+    if (value == null) return ""
+    val cleaned = JavaStringSemantics.trim(value.replace(CONTROL_CHARS, ""))
+    return if (cleaned.length > limit) cleaned.substring(0, limit) else cleaned
 }

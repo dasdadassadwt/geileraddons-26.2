@@ -13,10 +13,11 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.concurrent.Executors
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import geiler.addons.client.utility.AtomicFiles
+import java.util.concurrent.TimeUnit
 
 /**
  * What the macro has learnt about an area from walking it: the places where it got stuck.
@@ -48,6 +49,7 @@ object AreaMemory {
     /** How far ahead of the player, along the route, the places that are blamed for being stuck lie, in blocks. */
     private val BLAMED_AHEAD = doubleArrayOf(0.0, 0.8, 1.6)
     private const val SAVE_EVERY_MILLIS = 60_000L
+    private const val WRITE_WAIT_SECONDS = 5L
 
     private val IO = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "geileraddons-macros-area-memory").apply { isDaemon = true }
@@ -72,7 +74,9 @@ object AreaMemory {
         level = world
         file = memoryFile
         // Read at once, not on the writer thread: the file is small, and the first route of the session is planned in the
-        // same tick - read later, it would go straight back into the places that were learnt.
+        // same tick - read later, it would go straight back into the places that were learnt. A write still queued by
+        // deactivate() finishes first, so the read never sees the old file (or a Windows lock on it).
+        awaitWrites()
         val read = read(memoryFile)
         penalties = read
         GeilerAddons.LOGGER.info("Area memory: {} places read from {}", read.size, memoryFile.fileName)
@@ -174,12 +178,19 @@ object AreaMemory {
         IO.execute { write(target, copy) }
     }
 
+    /** Waits (bounded) until the writer thread has run every queued write. */
+    private fun awaitWrites() {
+        try {
+            IO.submit {}.get(WRITE_WAIT_SECONDS, TimeUnit.SECONDS)
+        } catch (exception: Exception) {
+            GeilerAddons.LOGGER.warn("Area memory: a queued write did not finish in {} s before reading", WRITE_WAIT_SECONDS, exception)
+        }
+    }
+
     @JvmStatic
     fun write(target: java.nio.file.Path, data: Long2FloatOpenHashMap) {
         try {
-            Files.createDirectories(target.parent)
-            val temporary = target.resolveSibling(target.fileName.toString() + ".tmp")
-            DataOutputStream(BufferedOutputStream(GZIPOutputStream(Files.newOutputStream(temporary)))).use { out ->
+            AtomicFiles.write(target) { raw -> DataOutputStream(BufferedOutputStream(GZIPOutputStream(raw))).use { out ->
                 out.writeInt(MAGIC)
                 out.writeInt(VERSION)
                 out.writeInt(data.size)
@@ -187,8 +198,7 @@ object AreaMemory {
                     out.writeLong(entry.longKey)
                     out.writeFloat(entry.floatValue)
                 }
-            }
-            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } }
         } catch (exception: IOException) {
             GeilerAddons.LOGGER.error("Could not write {}", target, exception)
         }

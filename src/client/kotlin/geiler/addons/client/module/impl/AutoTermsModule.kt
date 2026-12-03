@@ -12,8 +12,7 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
-import net.minecraft.client.Minecraft
-import net.minecraft.network.chat.Component
+import geiler.addons.client.utility.ChatNotice
 
 /**
  * Solves the floor 7 terminals Terminal Solver shows, the way the person in the recordings solved them: a reaction delay, the
@@ -35,7 +34,7 @@ class AutoTermsModule private constructor(private val s: Settings) : Module(
 ) {
     private val config = AutoTermsConfig()
     private val engine = AutoTermsEngine(config)
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 10, 100L, 320)
+    private val diagnostics = moduleDiagnostics(Category.F7, 10, 100L, 320)
     private var type: TerminalType? = null
     private var autoClicks = 0
     private var terminals = 0
@@ -83,7 +82,7 @@ class AutoTermsModule private constructor(private val s: Settings) : Module(
 
     private fun say(text: String) {
         if (!s.chat.value()) return
-        Minecraft.getInstance().gui?.hud?.chat?.addClientSystemMessage(Component.literal("[GeilerAddons] $text"))
+        ChatNotice.send(text)
     }
 
     /** True when Auto Terms plays [type]. */

@@ -240,7 +240,6 @@ class RotationConfig {
         const val SPEED_LOW = 0.25
         const val SPEED_HIGH = 3.0
         const val TIME_LOW = 30.0
-        const val TIME_MIN_HIGH = 600.0
         const val TIME_HIGH = 3000.0
         const val REACTION_HIGH = 800.0
         const val DISTANCE_MAX = 30.0

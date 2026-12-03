@@ -12,6 +12,7 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.tree.ChatText
 import geiler.addons.client.utility.SkyblockItems
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
@@ -38,7 +39,7 @@ class SweepOverlayModule private constructor(settings: Settings) : Module(
     private val thrown = settings.thrown
     private val color = settings.color
     private val depth = settings.depth
-    private val diagnostics = ModuleDiagnostics(Category.FORAGING, { name() }, 8, 100L, 512)
+    private val diagnostics = moduleDiagnostics(Category.FORAGING, 8, 100L, 512)
 
     private var sweep = 0f
     private var ticksSinceSweepRead = SWEEP_READ_TICKS
@@ -75,10 +76,6 @@ class SweepOverlayModule private constructor(settings: Settings) : Module(
     fun tick() {
         if (!isEnabled()) return
         val minecraft = Minecraft.getInstance()
-        if (!minecraft.isSameThread) {
-            minecraft.execute { tick() }
-            return
-        }
         diagnostics.advance()
         val level = minecraft.level
         val player = minecraft.player
@@ -139,7 +136,7 @@ class SweepOverlayModule private constructor(settings: Settings) : Module(
 
     private fun readSweep(): Float {
         for (line in PestWidgetReader.currentTabList()) {
-            val plain = FORMAT_CODE.replace(line, "")
+            val plain = ChatText.stripSection(line)
             val value = SWEEP_LINE.find(plain)?.groupValues?.get(1)?.toFloatOrNull() ?: continue
             return value
         }
@@ -255,7 +252,6 @@ class SweepOverlayModule private constructor(settings: Settings) : Module(
         private const val COLLECT_INTERVAL_TICKS = 10
         private const val THROWN_RANGE = 50
         private const val OPAQUE = 0xFF000000.toInt()
-        private val FORMAT_CODE = Regex("§.")
         private val SWEEP_LINE = Regex("Sweep:\\D*(\\d+)")
         private val VALID_AXES = setOf(
             "JUNGLE_AXE", "TREECAPITATOR_AXE", "FIG_AXE", "FIGSTONE_AXE", "HELIX_CHOPPER",

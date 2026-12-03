@@ -1,18 +1,9 @@
 package geiler.addons.client.chat
 
-import geiler.addons.client.utility.JavaStringSemantics
 import java.util.regex.Pattern
 
-/** Java String whitespace behavior retained where the frozen Java implementation used it. */
+/** Minecraft player-name syntax shared by the chat tools. */
 internal object ChatStringSemantics {
-    fun trim(value: String): String = JavaStringSemantics.trim(value)
-
-    fun strip(value: String): String = JavaStringSemantics.strip(value)
-
-    fun stripLeading(value: String): String = JavaStringSemantics.stripLeading(value)
-
-    fun isBlank(value: String): Boolean = JavaStringSemantics.isBlank(value)
-
     /** Minecraft player-name rule: 1-16 ASCII letters, digits or underscores (whole string). */
     const val MINECRAFT_USERNAME_REGEX = "[A-Za-z0-9_]{1,16}"
 

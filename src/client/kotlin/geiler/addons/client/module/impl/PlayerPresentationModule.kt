@@ -44,8 +44,6 @@ object PlayerPresentationModule : Module(
 
     fun chatComponentPresentationRevision(): Long = PlayerNamesModule.INSTANCE.chatComponentPresentationRevision()
 
-    fun chatAnimationFrameRevision(): Long = PlayerNamesModule.INSTANCE.chatAnimationFrameRevision()
-
     fun chatMessagePresentationRevision(message: Component?): Long =
         PlayerNamesModule.INSTANCE.chatMessagePresentationRevision(message)
 

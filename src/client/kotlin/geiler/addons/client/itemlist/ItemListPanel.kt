@@ -8,10 +8,8 @@ import geiler.addons.client.gui.TextFieldInput
 import geiler.addons.client.gui.TextFieldModel
 import geiler.addons.client.inventory.SkyblockRarity
 import geiler.addons.client.module.impl.PriceDisplayModule
-import geiler.addons.client.pricing.NeuRecipes
 import geiler.addons.client.pricing.PriceSnapshot
 import net.minecraft.client.Minecraft
-import net.minecraft.core.component.DataComponents
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
@@ -23,6 +21,7 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import org.lwjgl.glfw.GLFW
 import java.net.URI
+import java.util.Locale
 
 /**
  * The Item List: an item grid right of every inventory screen, favorites top left, and the recipe/uses window. All layout
@@ -84,9 +83,6 @@ class ItemListPanel(private val host: Host) {
     private var toastUntil = 0L
     private var names: Map<String, String> = emptyMap()
     private var namesFor: Any? = null
-    private var calculator: NeuRecipes.Calculator? = null
-    private var calculatorFor: Any? = null
-    private var calculatorMode = false
 
     /** Double-click on the search bar: the query also searches the slots of the open screen (yellow bar). */
     private var slotSearch = false
@@ -172,10 +168,10 @@ class ItemListPanel(private val host: Host) {
 
     private fun priceOf(compiled: ItemListRepository.Compiled, snapshot: PriceSnapshot, fn: String, arg: String): Double? {
         if (namesFor !== compiled) {
-            names = compiled.entries.associate { it.plainName.lowercase() to it.id }
+            names = compiled.entries.associate { it.plainName.lowercase(Locale.ROOT) to it.id }
             namesFor = compiled
         }
-        val id = if (compiled.byId.containsKey(arg.uppercase().replace(' ', '_'))) arg.uppercase().replace(' ', '_') else names[arg.lowercase()] ?: return null
+        val id = if (compiled.byId.containsKey(arg.uppercase(Locale.ROOT).replace(' ', '_'))) arg.uppercase(Locale.ROOT).replace(' ', '_') else names[arg.lowercase(Locale.ROOT)] ?: return null
         return ItemPrices.source(fn, id, snapshot, host.buyInstantly())
     }
 
@@ -191,11 +187,6 @@ class ItemListPanel(private val host: Host) {
         open = !open
         focused = false
         host.saveFavorites(favorites, open, sort)
-    }
-
-    fun focusSearch() {
-        open = true
-        focused = true
     }
 
     private fun toggleFavorite(id: String, name: String) {
@@ -290,7 +281,9 @@ class ItemListPanel(private val host: Host) {
         var tooltip: Pair<ItemStack, Component?>? = null
         var plainTip: Component? = null
         if (open) drawSlotSearch(screen, g)
+        // A list that is not drawn must not keep last frame's bounds, or the wheel would still turn its pages.
         if (open && fits(screen, g.guiWidth(), g.guiHeight())) drawList(g, font, compiled, stacks, mouseX, mouseY)
+        else listBounds = IntArray(4)
         if (favorites.isNotEmpty()) drawFavorites(g, compiled, stacks, mouseX, mouseY, access.left)
         // The window sits on a dimmed screen and gets the last say over hover.
         if (popup != null) {
@@ -370,6 +363,7 @@ class ItemListPanel(private val host: Host) {
         val perPage = cols * rows
         val pages = maxOf(1, (results.size + perPage - 1) / perPage)
         page = page.coerceIn(0, pages - 1)
+        listPages = pages
         // Toolbar: the sort button on the left, the page arrows and counter centered (pushed right when the list is narrow).
         val sortText = sortLabel(sort)
         val sortW = font.width(sortText) + 8
@@ -416,6 +410,7 @@ class ItemListPanel(private val host: Host) {
     }
 
     private var listBounds = IntArray(4)
+    private var listPages = 1
 
     private fun arrow(g: GuiGraphicsExtractor, font: Font, x: Int, y: Int, label: String, mouseX: Int, mouseY: Int, action: () -> Unit) {
         val hover = mouseX >= x && mouseX < x + 16 && mouseY >= y && mouseY < y + 16
@@ -466,7 +461,9 @@ class ItemListPanel(private val host: Host) {
         searchTextW = room
         val after = TextFieldInput.draw(g, font, queryField, x + 4, textY, room, 0xFFFFFFFF.toInt(), 0xAA3366CC.toInt(), focused, true)
         if (ghostApplies() && result == null) {
-            g.text(font, ghost.substring(query.trim().length), after, textY, 0xFFAAAAAA.toInt(), true)
+            // Clipped to the field so a long completion never runs past the box (or under the result).
+            val rest = font.plainSubstrByWidth(ghost.substring(query.length), x + 4 + room - after)
+            g.text(font, rest, after, textY, 0xFFAAAAAA.toInt(), true)
         }
         if (result != null) g.text(font, result, x + w - 4 - font.width(result), textY, 0xFF55FF55.toInt(), true)
     }
@@ -722,14 +719,14 @@ class ItemListPanel(private val host: Host) {
 
     /** The grey completion only shows while the caret sits at the end of the text with nothing selected. */
     private fun ghostApplies(): Boolean = !queryField.hasSelection() && queryField.cursor == query.length &&
-        ghost.length > query.length && ghost.lowercase().startsWith(query.trim().lowercase())
+        ghost.length > query.length && ghost.lowercase(Locale.ROOT).startsWith(query.lowercase(Locale.ROOT))
 
     fun handleScroll(mouseX: Double, mouseY: Double, vertical: Double): Boolean {
         if (popup != null) return true
         val b = listBounds
         if (!open || b[2] == 0 || mouseX < b[0] || mouseX >= b[0] + b[2] || mouseY < b[1] || mouseY >= b[1] + b[3]) return false
         val step = if (vertical > 0) -1 else 1
-        page = maxOf(0, page + step)
+        page = (page + step).coerceIn(0, listPages - 1)
         return true
     }
 

@@ -32,8 +32,16 @@ public final class TabWidgetRulesChecks {
 		require(TabWidgetRules.INSTANCE.getWIDGETS().size() >= 30, "the table covers the common widgets");
 	}
 
+	private static Map<String, List<String>> parseRows(List<String> rows) {
+		Map<String, List<String>> out = new java.util.LinkedHashMap<>();
+		for (var entry : TabWidgetRules.INSTANCE.parseIndices(rows).entrySet()) {
+			out.put(entry.getKey(), entry.getValue().stream().map(i -> TabWidgetRules.INSTANCE.clean(rows.get(i))).toList());
+		}
+		return out;
+	}
+
 	private static void checkParse() {
-		Map<String, List<String>> tab = TabWidgetRules.INSTANCE.parse(java.util.Arrays.asList(
+		Map<String, List<String>> tab = parseRows(java.util.Arrays.asList(
 			"Players (12)", "Alice", "Bob", "",
 			"§6Commissions:", "Mithril Miner: 45.2%", "Goblin Slayer: DONE", " ",
 			"Powders:", "Mithril: 1,000",
@@ -46,13 +54,13 @@ public final class TabWidgetRulesChecks {
 		require(tab.get("pests").equals(List.of("Pests:", "Plots: 3, 4")), "a known header that is not shown still ends the block, and the first block wins: " + tab.get("pests"));
 		require(!tab.containsKey("bank") && tab.size() == 4, "widgets that are not in the tab list are absent: " + tab.keySet());
 
-		require(TabWidgetRules.INSTANCE.parse(null).isEmpty() && TabWidgetRules.INSTANCE.parse(List.of()).isEmpty(), "no tab list, no widgets");
-		require(TabWidgetRules.INSTANCE.parse(java.util.Arrays.asList("stray", null, "rows")).isEmpty(), "rows before any header are ignored");
+		require(parseRows(null).isEmpty() && parseRows(List.of()).isEmpty(), "no tab list, no widgets");
+		require(parseRows(java.util.Arrays.asList("stray", null, "rows")).isEmpty(), "rows before any header are ignored");
 
 		java.util.ArrayList<String> long_ = new java.util.ArrayList<>();
 		long_.add("Collection:");
 		for (int i = 0; i < 40; i++) long_.add("Row " + i);
-		require(TabWidgetRules.INSTANCE.parse(long_).get("collection").size() == TabWidgetRules.MAX_LINES, "a widget is cut at the line limit");
+		require(parseRows(long_).get("collection").size() == TabWidgetRules.MAX_LINES, "a widget is cut at the line limit");
 
 		require(TabWidgetRules.INSTANCE.clean("§a Soulflow: 5 §r ").equals("Soulflow: 5"), "clean strips codes and no-break spaces");
 		require(TabWidgetRules.INSTANCE.clean(null).isEmpty(), "clean accepts null");

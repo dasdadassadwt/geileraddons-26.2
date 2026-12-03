@@ -28,6 +28,11 @@ object SpiritLeapResourceReloadListener {
                 override fun getFabricId() = geiler.addons.GeilerAddons.id("spirit_leap_pov")
 
                 override fun onResourceManagerReload(resourceManager: ResourceManager) {
+                    // feed renderers still close (they hold old meshes); the shader probe and chain only run while enabled
+                    if (!SpiritLeapMenuModule.INSTANCE.isEnabled()) {
+                        SpiritLeapPovRenderer.INSTANCE.onMainResourceReload(resourceManager)
+                        return
+                    }
                     val tick = Minecraft.getInstance().level?.gameTime ?: 0L
                     SpiritLeapMenuModule.recordEvent(
                         tick,

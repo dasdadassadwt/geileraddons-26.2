@@ -222,7 +222,7 @@ class AutoExperimentAutomationEngine {
             pendingSequenceIndex = delayedSequenceIndex
             pendingSlotId = delayedSlotId
             mode = Mode.CLICK_PENDING
-            return Decision(Action.CLICK, pendingSequenceIndex, pendingSlotId, "")
+            return Decision.of(Action.CLICK, pendingSequenceIndex, pendingSlotId, "")
         }
         return pause("The experiment automation state is inconsistent; automation paused without clicking.")
     }
@@ -240,6 +240,8 @@ class AutoExperimentAutomationEngine {
      * delayed slot is discarded, and the newly observed step receives the normal inter-click delay.
      */
     fun synchronizeAfterManualProgress(snapshot: Snapshot?, nowNanos: Long, clickDelayNanos: Long): Decision {
+        // A pause only ends with a module toggle; a correct manual click must not quietly resume automation.
+        if (paused) return waitDecision()
         reset()
         if (snapshot == null || !snapshot.enabled()) return waitDecision()
         if (!snapshot.gameEnabled() || !eligibleContext(snapshot)) {
@@ -499,7 +501,7 @@ class AutoExperimentAutomationEngine {
         private fun waitDecision(): Decision = decision(Action.WAIT, "")
 
         private fun decision(action: Action, explanation: String?): Decision =
-            Decision(action, -1, -1, explanation)
+            Decision.of(action, -1, -1, explanation)
 
         private fun deadlineReached(nowNanos: Long, deadlineNanos: Long): Boolean =
             nowNanos - deadlineNanos >= 0L

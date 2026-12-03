@@ -22,6 +22,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
+import geiler.addons.client.utility.JavaStringSemantics;
 
 /** Direct checks for the Solver module's frozen settings and Java interoperability contract. */
 public final class ExperimentSolverModuleChecks {
@@ -59,29 +60,12 @@ public final class ExperimentSolverModuleChecks {
 	}
 
 	private static void checkBlankTextParity() {
-		try {
-			Class<?> semantics = Class.forName("geiler.addons.client.chat.ChatStringSemantics");
-			Object instance = semantics.getField("INSTANCE").get(null);
-			Method isBlank = null;
-			for (Method candidate : semantics.getDeclaredMethods()) {
-				Class<?>[] parameterTypes = candidate.getParameterTypes();
-				if (candidate.getName().startsWith("isBlank") && parameterTypes.length == 1
-					&& parameterTypes[0] == String.class) {
-					isBlank = candidate;
-					break;
-				}
-			}
-			if (isBlank == null) throw new NoSuchMethodException("ChatStringSemantics.isBlank(String)");
-			isBlank.setAccessible(true);
-			check(Boolean.TRUE.equals(isBlank.invoke(instance, " \t\n")),
-				"ASCII whitespace remains blank under Java String.isBlank semantics");
-			check(Boolean.TRUE.equals(isBlank.invoke(instance, "\u2003")),
-				"Unicode whitespace remains blank under Java String.isBlank semantics");
-			check(Boolean.FALSE.equals(isBlank.invoke(instance, "\u00a0")),
-				"non-breaking space remains non-blank under Java String.isBlank semantics");
-		} catch (ReflectiveOperationException exception) {
-			throw new AssertionError("Experiment text blankness semantics changed", exception);
-		}
+		check(JavaStringSemantics.isBlank(" \t\n"),
+			"ASCII whitespace remains blank under Java String.isBlank semantics");
+		check(JavaStringSemantics.isBlank("\u2003"),
+			"Unicode whitespace remains blank under Java String.isBlank semantics");
+		check(!JavaStringSemantics.isBlank("\u00a0"),
+			"non-breaking space remains non-blank under Java String.isBlank semantics");
 	}
 
 	private static void checkScaledSlotOffsets() {
@@ -102,24 +86,25 @@ public final class ExperimentSolverModuleChecks {
 
 		check(names(module.booleanSettings()).equals(List.of("Chronomatron", "Ultrasequencer", "Superpairs",
 			"Hide Text Above Board", "Show Superpairs Clicks Remaining", "Prevent Misclicks",
-			"Complete Sounds", "Max Click Alert")), "boolean config keys and order remain stable");
+			"Queue Superpairs Clicks", "Complete Sounds", "Max Click Alert")), "boolean config keys and order remain stable");
 		check(names(module.numberSettings()).equals(List.of("Chronomatron Future Clicks",
-			"Ultrasequencer Future Clicks", "Serums Consumed", "Term Size", "Roundness", "Slot Gap",
+			"Ultrasequencer Future Clicks", "Serums Consumed", "Queue Click Retry Delay", "Term Size", "Roundness", "Slot Gap",
 			"Complete Sound Pitch", "Complete Sound Volume")), "number config keys and order remain stable");
 		check(names(module.textSettings()).equals(List.of("Complete Sound")), "sound config key remains stable");
 		check(names(module.colorSettings()).equals(List.of("Panel Color", "Text Color", "Current Color", "Next Color",
 			"Next Next Color", "Next Next Next Color", "Discovered Color", "Unknown Color")),
 			"color config keys and order remain stable");
-		check("Size".equals(module.numberSettings().get(3).displayName()),
+		check("Size".equals(module.numberSettings().get(4).displayName()),
 			"the historical Term Size persistence key keeps its Size label");
 
-		check(values(module.booleanSettings()).equals(List.of(true, true, true, false, true, true, false, true)),
+		check(values(module.booleanSettings()).equals(List.of(true, true, true, false, true, true, true, false, true)),
 			"experiment, protection, display, and sound toggle defaults are unchanged");
 		List<NumberSetting> numbers = module.numberSettings();
 		check(numbers.get(0).intValue() == 3 && numbers.get(1).intValue() == 3
-			&& numbers.get(2).intValue() == 0 && Float.compare(numbers.get(3).value(), 1.4978355f) == 0
-			&& numbers.get(4).intValue() == 0 && numbers.get(5).intValue() == 0
-			&& Float.compare(numbers.get(6).value(), 1f) == 0 && Float.compare(numbers.get(7).value(), 1f) == 0,
+			&& numbers.get(2).intValue() == 0 && numbers.get(3).intValue() == 300
+			&& Float.compare(numbers.get(4).value(), 1.4978355f) == 0
+			&& numbers.get(5).intValue() == 0 && numbers.get(6).intValue() == 0
+			&& Float.compare(numbers.get(7).value(), 1f) == 0 && Float.compare(numbers.get(8).value(), 1f) == 0,
 			"preview, serum, geometry, and sound setting defaults are unchanged");
 		TextSetting completeSound = module.textSettings().getFirst();
 		check("entity.experience_orb.pickup".equals(completeSound.value()) && completeSound.maxLength() == 96,
@@ -136,7 +121,8 @@ public final class ExperimentSolverModuleChecks {
 				"Show Superpairs Clicks Remaining"))
 			&& groupNames(module.groups().get(2)).equals(List.of("Chronomatron Future Clicks",
 				"Ultrasequencer Future Clicks"))
-			&& groupNames(module.groups().get(3)).equals(List.of("Prevent Misclicks", "Serums Consumed"))
+			&& groupNames(module.groups().get(3)).equals(List.of("Prevent Misclicks", "Serums Consumed",
+				"Queue Superpairs Clicks", "Queue Click Retry Delay"))
 			&& groupNames(module.groups().get(4)).equals(List.of("Term Size", "Roundness", "Slot Gap"))
 			&& groupNames(module.groups().get(5)).equals(List.of("Complete Sounds", "Max Click Alert",
 				"Complete Sound", "Complete Sound Pitch", "Complete Sound Volume"))
@@ -241,7 +227,7 @@ public final class ExperimentSolverModuleChecks {
 			requireMethod(session, "takeSuperpairsObservationDirty", boolean.class);
 			requireMethod(session, "drainSlotUpdates", List.class);
 			requireMethod(session, "snapshot", geiler.addons.client.enchanting.ExperimentSnapshot.class,
-				AbstractContainerScreen.class, boolean.class);
+				AbstractContainerScreen.class, ExperimentSolverModule.Session.SlotUpdate.class);
 			Class<?> slotUpdate = ExperimentSolverModule.Session.SlotUpdate.class;
 			requireMethod(slotUpdate, "kind", ExperimentSolverModule.Session.SlotUpdate.Kind.class);
 			requireMethod(slotUpdate, "slotId", int.class);

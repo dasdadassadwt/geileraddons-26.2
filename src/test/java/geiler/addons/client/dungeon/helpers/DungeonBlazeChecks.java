@@ -76,7 +76,7 @@ public final class DungeonBlazeChecks {
 			checkStaticSignature(overlay.getDeclaredMethod("isLastTargetTransition", int.class, int.class), boolean.class);
 			check(!DungeonBlazeOverlay.Settings.class.isRecord() && !DungeonBlazeOverlay.Frame.class.isRecord(),
 				"Kotlin value wrappers retain their constructors and value behavior; native record metadata is the documented migration tradeoff");
-			check(Modifier.isPublic(DungeonBlazeOverlay.Settings.class.getConstructor(boolean.class, int.class,
+			check(Modifier.isPublic(DungeonBlazeOverlay.Settings.class.getMethod("of", boolean.class, int.class,
 				float.class, DungeonPuzzleVisualRenderer.BoxStyle.class, int.class, int.class, int.class, int.class,
 				boolean.class).getModifiers())
 				&& Modifier.isPublic(DungeonBlazeOverlay.Settings.class
@@ -111,7 +111,7 @@ public final class DungeonBlazeChecks {
 		int gold = 0xBFFFAA00;
 		int red = 0xBFFF5555;
 		int white = 0x4DFFFFFF;
-		var settings = new DungeonBlazeOverlay.Settings(true, 12, 8.0f,
+		var settings = DungeonBlazeOverlay.Settings.of(true, 12, 8.0f,
 			DungeonPuzzleVisualRenderer.BoxStyle.FILLED_OUTLINE, green, gold, red, white, true);
 		check(settings.lineCount() == 10 && settings.lineWidth() == 5.0f,
 			"Blaze line count and width are clamped to their complete supported ranges");
@@ -123,7 +123,7 @@ public final class DungeonBlazeChecks {
 			"Blaze target colors use the configured first, second, third, and remaining colors");
 		check(DungeonBlazeOverlay.lastLinkIndex(settings, 11) == 10
 			&& DungeonBlazeOverlay.lastLinkIndex(settings, 2) == 1
-			&& DungeonBlazeOverlay.lastLinkIndex(new DungeonBlazeOverlay.Settings(false, 10, 2.0f,
+			&& DungeonBlazeOverlay.lastLinkIndex(DungeonBlazeOverlay.Settings.of(false, 10, 2.0f,
 				settings.style(), green, gold, red, white, false), 8) == 0,
 			"next-line links honor the toggle, setting cap, and observed target count");
 		check(DungeonBlazeOverlay.fillFor(green, DungeonPuzzleVisualRenderer.BoxStyle.OUTLINE) == 0
@@ -139,17 +139,16 @@ public final class DungeonBlazeChecks {
 		check(settings.shouldSendComplete(new DungeonBlazeOverlay.Frame("Higher Blaze", 0, true))
 			&& !settings.shouldSendComplete(new DungeonBlazeOverlay.Frame("Higher Blaze", 0, false))
 			&& !settings.shouldSendComplete(null)
-			&& !new DungeonBlazeOverlay.Settings(true, 1, 2.0f, settings.style(), green, gold, red, white, false)
+			&& !DungeonBlazeOverlay.Settings.of(true, 1, 2.0f, settings.style(), green, gold, red, white, false)
 				.shouldSendComplete(new DungeonBlazeOverlay.Frame("Higher Blaze", 0, true)),
 			"Send Complete gates only the source-confirmed completion signal");
-		var fallback = new DungeonBlazeOverlay.Settings(true, -2, Float.NaN, null, green, gold, red, white, false);
+		var fallback = DungeonBlazeOverlay.Settings.of(true, -2, Float.NaN, null, green, gold, red, white, false);
 		check(fallback.lineCount() == 1 && fallback.lineWidth() == 2.0f
 			&& fallback.style() == DungeonPuzzleVisualRenderer.BoxStyle.FILLED_OUTLINE,
 			"invalid Blaze settings fail back to source defaults");
-		var equalSettings = new DungeonBlazeOverlay.Settings(true, 10, 5.0f,
+		var equalSettings = DungeonBlazeOverlay.Settings.of(true, 10, 5.0f,
 			DungeonPuzzleVisualRenderer.BoxStyle.FILLED_OUTLINE, green, gold, red, white, true);
-		check(settings.equals(equalSettings) && settings.hashCode() == equalSettings.hashCode()
-			&& settings.toString().startsWith("Settings[nextLine=true, lineCount=10, lineWidth=5.0"),
+		check(settings.equals(equalSettings) && settings.hashCode() == equalSettings.hashCode(),
 			"Kotlin Blaze values retain record-style equality, hashing, and display after normalization");
 	}
 

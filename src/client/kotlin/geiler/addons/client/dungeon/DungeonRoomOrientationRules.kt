@@ -98,23 +98,122 @@ object DungeonRoomOrientationRules {
         return DungeonRoomOrientationRules.Position(worldX.toInt(), y, worldZ.toInt())
     }
 
+    /** Sub-block relative-to-world transform (used by ender pearl throw positions and path vertices). */
+    @JvmStatic
+    fun toWorldDouble(
+        orientation: Candidate?,
+        x: Double,
+        y: Double,
+        z: Double,
+    ): DoubleArray? {
+        if (orientation == null) return null
+        val cx = orientation.markerX.toDouble()
+        val cz = orientation.markerZ.toDouble()
+        return when (orientation.rotation) {
+            0 -> doubleArrayOf(cx + x, y, cz + z)
+            1 -> doubleArrayOf(cx - z, y, cz + x)
+            2 -> doubleArrayOf(cx - x, y, cz - z)
+            3 -> doubleArrayOf(cx + z, y, cz - x)
+            else -> null
+        }
+    }
+
+    /** Inverse integer transform from world coordinates into room-relative coordinates. */
+    @JvmStatic
+    fun toRelative(
+        orientation: Candidate?,
+        worldX: Int,
+        worldY: Int,
+        worldZ: Int,
+    ): Position? {
+        if (orientation == null) return null
+        val dx = worldX.toLong() - orientation.markerX.toLong()
+        val dz = worldZ.toLong() - orientation.markerZ.toLong()
+        val relX: Long
+        val relZ: Long
+        when (orientation.rotation) {
+            0 -> {
+                relX = dx
+                relZ = dz
+            }
+            1 -> {
+                relX = dz
+                relZ = -dx
+            }
+            2 -> {
+                relX = -dx
+                relZ = -dz
+            }
+            3 -> {
+                relX = -dz
+                relZ = dx
+            }
+            else -> return null
+        }
+        if (relX < Int.MIN_VALUE.toLong() || relX > Int.MAX_VALUE.toLong() ||
+            relZ < Int.MIN_VALUE.toLong() || relZ > Int.MAX_VALUE.toLong()
+        ) return null
+        return Position(relX.toInt(), worldY, relZ.toInt())
+    }
+
+    /** Inverse sub-block transform from world coordinates into room-relative coordinates. */
+    @JvmStatic
+    fun toRelativeDouble(
+        orientation: Candidate?,
+        worldX: Double,
+        worldY: Double,
+        worldZ: Double,
+    ): DoubleArray? {
+        if (orientation == null) return null
+        val dx = worldX - orientation.markerX.toDouble()
+        val dz = worldZ - orientation.markerZ.toDouble()
+        return when (orientation.rotation) {
+            0 -> doubleArrayOf(dx, worldY, dz)
+            1 -> doubleArrayOf(dz, worldY, -dx)
+            2 -> doubleArrayOf(-dx, worldY, -dz)
+            3 -> doubleArrayOf(-dz, worldY, dx)
+            else -> null
+        }
+    }
+
+    /** Converts room-relative yaw (SRM/Odin SOUTH=0 convention) into world yaw degrees. */
+    @JvmStatic
+    fun relativeToActualYaw(yaw: Float, rotation: Int): Float = when (rotation) {
+        0 -> yaw
+        1 -> yaw + 90f
+        2 -> yaw + 180f
+        3 -> yaw + 270f
+        else -> yaw
+    }
+
+    /** Converts world yaw degrees into room-relative yaw (SRM/Odin SOUTH=0 convention). */
+    @JvmStatic
+    fun actualToRelativeYaw(yaw: Float, rotation: Int): Float = when (rotation) {
+        0 -> yaw
+        1 -> yaw - 90f
+        2 -> yaw - 180f
+        3 -> yaw - 270f
+        else -> yaw
+    }
+
     private fun validatedCells(
         cells: List<DungeonGridRules.Cell?>?,
         shape: String?,
     ): List<DungeonGridRules.Cell> {
         if (cells == null || cells.isEmpty() || shape == null) return emptyList()
-        val ordered = ArrayList<DungeonGridRules.Cell?>(cells)
-        ordered.sortWith(Comparator<DungeonGridRules.Cell?> { first, second ->
-            val firstCell = first!!
-            val secondCell = second!!
-            val xOrder = Integer.compare(firstCell.componentX, secondCell.componentX)
-            if (xOrder != 0) xOrder else Integer.compare(firstCell.componentZ, secondCell.componentZ)
+        val ordered = ArrayList<DungeonGridRules.Cell>(cells.size)
+        for (maybeCell in cells) {
+            val cell = maybeCell ?: return emptyList()
+            ordered.add(cell)
+        }
+        ordered.sortWith(Comparator<DungeonGridRules.Cell> { first, second ->
+            val xOrder = Integer.compare(first.componentX, second.componentX)
+            if (xOrder != 0) xOrder else Integer.compare(first.componentZ, second.componentZ)
         })
 
         val unique = HashSet<Long>()
         val validated = ArrayList<DungeonGridRules.Cell>(ordered.size)
-        for (maybeCell in ordered) {
-            val cell = maybeCell ?: return emptyList()
+        for (cell in ordered) {
             if (cell.componentX < 0 || cell.componentX >= 6 ||
                 cell.componentZ < 0 || cell.componentZ >= 6
             ) return emptyList()

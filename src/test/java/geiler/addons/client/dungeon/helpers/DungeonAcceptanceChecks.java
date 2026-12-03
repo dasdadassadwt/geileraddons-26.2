@@ -10,7 +10,6 @@ import net.minecraft.server.Bootstrap;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /** Pure acceptance checks for Odin-style dungeon helper rules; invoked by the offline check runner. */
 public final class DungeonAcceptanceChecks {
@@ -55,32 +54,16 @@ public final class DungeonAcceptanceChecks {
 			"Lower Blaze ordering starts at the highest-health target");
 		require(DungeonPuzzleLogic.orderBlazes(blazes, false).getFirst().stableId().equals("a"),
 			"Higher Blaze ordering starts at the lowest-health target");
-		require(DungeonPuzzleLogic.solveLeverSubset(3, 4, state -> state == 7) == 3,
-			"lever search returns the clicked subset rather than the resulting board state");
 		require(DungeonWaterBoardSolver.standard(0, 5, List.of(1, 4, 2), 3).equals(List.of(0, 1)),
 			"standard Water Board search returns the shortest exact-state clicks");
 		require(DungeonWaterBoardSolver.optimized(0, List.of(1, 2, 3), 3, state -> state == 3)
 			.equals(List.of(2)), "optimized Water Board search chooses a single click that reaches the drain");
-		require(DungeonPuzzleLogic.shortestPath(3, 2, Set.of(new DungeonPuzzleLogic.Cell(1, 0)),
-			new DungeonPuzzleLogic.Cell(0, 0), new DungeonPuzzleLogic.Cell(2, 0)).size() == 5,
-			"grid pathing routes around observed obstacles");
 		List<DungeonPuzzleLogic.Cell> iceCells = List.of(new DungeonPuzzleLogic.Cell(0, 0),
 			new DungeonPuzzleLogic.Cell(1, 0), new DungeonPuzzleLogic.Cell(0, 1), new DungeonPuzzleLogic.Cell(1, 1));
 		List<DungeonPuzzleLogic.Cell> iceRoute = DungeonPuzzleLogic.solveIceFill(iceCells,
 			new DungeonPuzzleLogic.Cell(0, 0), new DungeonPuzzleLogic.Cell(1, 0), 1000);
 		require(iceRoute.size() == 4 && iceRoute.getLast().equals(new DungeonPuzzleLogic.Cell(1, 0)),
 			"Ice Fill path covers every observed cell and ends at the exit");
-		Set<DungeonPuzzleLogic.Cell> boulderGrid = Set.of(new DungeonPuzzleLogic.Cell(0, 0),
-			new DungeonPuzzleLogic.Cell(1, 0), new DungeonPuzzleLogic.Cell(2, 0), new DungeonPuzzleLogic.Cell(3, 0));
-		require(DungeonPuzzleLogic.solveBoulder(boulderGrid, new DungeonPuzzleLogic.Cell(0, 0),
-			new DungeonPuzzleLogic.Cell(1, 0), new DungeonPuzzleLogic.Cell(3, 0)).size() == 2,
-			"Boulder path yields the two required pushes in a corridor");
-		DungeonPuzzleLogic.Portal from = new DungeonPuzzleLogic.Portal(1, 7, 0, 0);
-		DungeonPuzzleLogic.Portal toward = new DungeonPuzzleLogic.Portal(2, 7, 0, 3);
-		require(DungeonPuzzleLogic.choosePortal(List.of(from, toward), 1, Set.of(), Set.of(2), 0).id() == 2,
-			"TP Maze chooses an observed viable portal in the current group");
-		require(DungeonPuzzleLogic.pairEndpoints(List.of(1, 2, 3, 4), (first, second) ->
-			Math.abs(first - second)).size() == 2, "beam matching pairs all observed endpoints");
 		require(ThreeWeirdosLogic.solve(List.of("A", "B", "C"), List.of(
 			"The reward is in my chest.", "The reward is in A's chest.", "B is lying.")).isEmpty(),
 			"Three Weirdos returns no chest when the parsed clues do not uniquely agree");
@@ -282,7 +265,7 @@ public final class DungeonAcceptanceChecks {
 			&& DungeonSoundRules.WEIRDOS_CORRECT_CLUE_PITCH == 1.0f,
 			"a correct Three Weirdos clue uses the large firework blast at volume 2 and pitch 1");
 
-		DungeonCreeperBeamsRules.Detection endpoints = new DungeonCreeperBeamsRules.Detection(0, List.of(
+		DungeonCreeperBeamsRules.Detection endpoints = DungeonCreeperBeamsRules.Detection.of(0, List.of(
 			new DungeonCreeperBeamsRules.Pair(new DungeonCreeperBeamsRules.Endpoint(1, 70, 1),
 				new DungeonCreeperBeamsRules.Endpoint(2, 70, 2)),
 			new DungeonCreeperBeamsRules.Pair(new DungeonCreeperBeamsRules.Endpoint(3, 70, 3),

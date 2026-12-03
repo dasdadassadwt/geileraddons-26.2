@@ -24,14 +24,12 @@ class SpiritLeapPovRenderAttempt<T> {
     private var failureStage = "none"
     private var failure: Throwable? = null
     private var fogBufferUpdateEntered = false
-    private var fogBuffer: T? = null
 
     fun execute(operations: Operations<T>) {
         stage = "none"
         failureStage = "none"
         failure = null
         fogBufferUpdateEntered = false
-        fogBuffer = null
         try {
             enter(operations, CAMERA_STAGE)
             operations.updateCamera()
@@ -43,7 +41,6 @@ class SpiritLeapPovRenderAttempt<T> {
             fogBufferUpdateEntered = true
             operations.updateFogBuffer()
             val currentFogBuffer = operations.readFogBuffer()
-            fogBuffer = currentFogBuffer
             enter(operations, EXTRACTION_STAGE)
             operations.updateRenderer()
             enter(operations, CONTEXT_PREPARATION_STAGE)

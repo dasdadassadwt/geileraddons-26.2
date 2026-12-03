@@ -16,6 +16,7 @@ import geiler.addons.client.module.TextSetting
 import geiler.addons.client.party.PartyListBackend
 import geiler.addons.client.party.PartyMember
 import geiler.addons.client.party.PartySnapshot
+import geiler.addons.client.utility.CoinFormat
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.ClickEvent
@@ -138,7 +139,7 @@ class AutoKickModule private constructor(settings: Settings = Settings()) : Modu
             trace("SKIP floor=${floor.name};reason=manual-retry-required")
             return
         }
-        if (!handled.add(key)) {
+        if (key in handled) {
             debug("Already evaluated %s for %s in party generation %d", member.name(), floor.displayName(), snapshot.generation())
             trace("SKIP floor=${floor.name};reason=already-evaluated")
             return
@@ -153,7 +154,6 @@ class AutoKickModule private constructor(settings: Settings = Settings()) : Modu
         )
 
         // Incomplete profile values remain unknown; they can never authorize enforcement.
-        handled.remove(key)
         val evaluation = policy.evaluate(member, snapshot, stats, floor)
         debug(
             "Evaluation for %s on %s: %s",
@@ -679,7 +679,7 @@ class AutoKickModule private constructor(settings: Settings = Settings()) : Modu
             if (requiredClassAverage > 0 && !stats.has(DungeonStats.DataField.CLASS_AVERAGE)) {
                 result.unknowns += "CA"
             } else if (requiredClassAverage > 0 && stats.classAverage() < requiredClassAverage) {
-                result.failures += "CA ${format(stats.classAverage())}/${format(requiredClassAverage)}"
+                result.failures += "CA ${CoinFormat.fixed(stats.classAverage())}/${CoinFormat.fixed(requiredClassAverage)}"
             }
             if (requiredSecrets > 0 && !stats.has(DungeonStats.DataField.SECRETS)) {
                 result.unknowns += "Secrets"
@@ -691,7 +691,7 @@ class AutoKickModule private constructor(settings: Settings = Settings()) : Modu
             ) {
                 result.unknowns += "SA"
             } else if (requiredSecretAverage > 0 && stats.secretAverage() < requiredSecretAverage) {
-                result.failures += "SA ${format(stats.secretAverage())}/${format(requiredSecretAverage)}"
+                result.failures += "SA ${CoinFormat.fixed(stats.secretAverage())}/${CoinFormat.fixed(requiredSecretAverage)}"
             }
             if (requiredMagicalPower > 0 && !stats.has(DungeonStats.DataField.MAGICAL_POWER)) {
                 result.unknowns += "MP"
@@ -723,9 +723,9 @@ class AutoKickModule private constructor(settings: Settings = Settings()) : Modu
         fun describeChecks(): String = buildList {
             minCata.intValue(0).coerceAtLeast(0).takeIf { it > 0 }?.let { add("Cata >= $it") }
             minClass.intValue(0).coerceAtLeast(0).takeIf { it > 0 }?.let { add("class >= $it") }
-            minClassAverage.doubleValue(0.0).coerceAtLeast(0.0).takeIf { it > 0 }?.let { add("CA >= ${format(it)}") }
+            minClassAverage.doubleValue(0.0).coerceAtLeast(0.0).takeIf { it > 0 }?.let { add("CA >= ${CoinFormat.fixed(it)}") }
             minSecrets.longValue(0L).coerceAtLeast(0L).takeIf { it > 0 }?.let { add("secrets >= $it") }
-            minSecretAverage.doubleValue(0.0).coerceAtLeast(0.0).takeIf { it > 0 }?.let { add("SA >= ${format(it)}") }
+            minSecretAverage.doubleValue(0.0).coerceAtLeast(0.0).takeIf { it > 0 }?.let { add("SA >= ${CoinFormat.fixed(it)}") }
             minMagicalPower.intValue(0).coerceAtLeast(0).takeIf { it > 0 }?.let { add("MP >= $it") }
             AutoKickRules.parsePersonalBestLimitSeconds(personalBestLimit.value()).takeIf { it > 0 }
                 ?.let { add("PB <= ${DungeonStatsService.formatTime(it.toLong())}") }
@@ -751,6 +751,5 @@ class AutoKickModule private constructor(settings: Settings = Settings()) : Modu
             }
         }
 
-        private fun format(value: Double): String = String.format(Locale.ROOT, "%.2f", value)
     }
 }

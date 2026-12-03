@@ -19,7 +19,7 @@ public final class ChatReplyDraftChecks {
 			"party transfer may be customised as a local action");
 
 		// Inline edits of an existing reply apply live; an invalid half-typed edit leaves the saved reply alone.
-		ChatReplyEntry saved = new ChatReplyEntry("id-1", "larp", ChatReplyEntry.Mode.TEXT_REPLY,
+		ChatReplyEntry saved = ChatReplyEntry.of("id-1", "larp", ChatReplyEntry.Mode.TEXT_REPLY,
 			"{sender} larps", "", "folder-1", true);
 		ChatReplyEntry reply = ChatReplyConfigRules.editedEntry(saved, "!", "larp", false, " new text ", false);
 		check(reply != null && reply.id().equals("id-1") && reply.response().equals("new text")

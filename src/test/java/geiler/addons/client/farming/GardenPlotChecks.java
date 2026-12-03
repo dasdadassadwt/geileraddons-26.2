@@ -345,13 +345,11 @@ public final class GardenPlotChecks {
 		check(!state.observePestsWidgetSnapshot(Set.of(3, 25), 20_100), "invalid full snapshots are rejected atomically");
 		check(status(state.snapshot(20_101, FRESH_FOR), 8).status() == GardenPlotState.Status.INFESTED,
 			"rejected snapshot leaves prior evidence unchanged");
-		check(state.observeGardenPestTotal(2, 20_200), "positive visible Garden total is accepted");
 		snapshot = state.snapshot(20_201, FRESH_FOR);
 		check(status(snapshot, 7).status() == GardenPlotState.Status.CLEAR,
 			"Garden-wide positive total does not guess a plot is infested");
 		check(status(snapshot, 8).status() == GardenPlotState.Status.INFESTED,
 			"positive total does not erase a specific infested observation");
-		check(state.observeGardenPestTotal(0, 20_300), "zero Garden total is accepted");
 		check(status(state.snapshot(20_301, FRESH_FOR), 8).status() == GardenPlotState.Status.INFESTED,
 			"Garden-wide zero total also leaves plot evidence unchanged");
 	}
@@ -448,7 +446,6 @@ public final class GardenPlotChecks {
 			&& cleaned.source() == GardenPlotState.Source.CLEAN_CHAT,
 			"an older listed infestation cannot override newer clean evidence");
 
-		check(state.observeGardenPestTotal(0, 23_000), "a whole-Garden zero total is accepted");
 		check(status(state.snapshot(23_001, FRESH_FOR), 9).status() == GardenPlotState.Status.INFESTED,
 			"a Garden-wide total has no per-plot effect");
 		state.refreshWidgetObservation(15_000);
@@ -495,7 +492,6 @@ public final class GardenPlotChecks {
 			"the Garden aggregate count can be parsed");
 		check(GardenPlotScoreboardParser.parseCurrentPlotCount("§aThe Garden §ex12").isEmpty(),
 			"the Garden aggregate is never attributed to a specific plot");
-		state.observeGardenPestTotal(gardenTotal.orElseThrow(), 30_002);
 		check(status(state.snapshot(30_003, FRESH_FOR), 16).status() == GardenPlotState.Status.UNKNOWN,
 			"a parsed Garden aggregate does not create per-plot evidence");
 	}

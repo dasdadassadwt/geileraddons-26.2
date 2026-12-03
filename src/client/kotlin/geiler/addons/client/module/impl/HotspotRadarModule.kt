@@ -6,7 +6,6 @@ import geiler.addons.client.fishing.ParticlePathFitter
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
-import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
@@ -36,7 +35,7 @@ class HotspotRadarModule private constructor(settings: Settings) : Module(
 ) {
     private val lineToHotspot = settings.lineToHotspot
 
-    private val diagnostics = ModuleDiagnostics(Category.FISHING, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.FISHING, 8, 100L, 300)
     private val fitter = ParticlePathFitter()
     private var hotspot: Vec3? = null
     private var lastAbilityNanos = Long.MIN_VALUE / 2
@@ -150,6 +149,7 @@ class HotspotRadarModule private constructor(settings: Settings) : Module(
         particles = 0
         rejectedGuesses = 0
         lastAbilityNanos = Long.MIN_VALUE / 2
+        lastParticleNanos = Long.MIN_VALUE / 2
     }
 
     /** Declared in `module-settings.json`; this module only binds behaviour to the setting ids. */

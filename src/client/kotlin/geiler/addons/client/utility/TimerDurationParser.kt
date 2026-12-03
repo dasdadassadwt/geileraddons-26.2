@@ -72,25 +72,5 @@ class TimerDurationParser private constructor() {
             }
             return if (found && text.substring(cursor).isBlank()) OptionalLong.of(total) else OptionalLong.empty()
         }
-
-        /** Omits zero units and never formats an hour or minute count above its normal range. */
-        @JvmStatic
-        fun formatSeconds(totalSeconds: Long): String {
-            val value = Math.max(0L, totalSeconds)
-            val hours = value / 3_600L
-            val minutes = value % 3_600L / 60L
-            val seconds = value % 60L
-            val result = StringBuilder()
-            if (hours > 0L) result.append(hours).append('h')
-            if (minutes > 0L) appendPart(result, minutes, 'm')
-            if (seconds > 0L || result.length == 0) appendPart(result, seconds, 's')
-            return result.toString()
-        }
-
-        @JvmStatic
-        private fun appendPart(result: StringBuilder, amount: Long, unit: Char) {
-            if (result.length != 0) result.append(' ')
-            result.append(amount).append(unit)
-        }
     }
 }

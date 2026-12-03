@@ -13,6 +13,7 @@ import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.Module
 import net.minecraft.ChatFormatting
 import java.util.regex.Pattern
+import java.util.Locale
 
 /**
  * Calls out Critter Safari encounters and milestones, and shares them with the party: Gemzie, Wumpa and Doomspiral
@@ -56,7 +57,7 @@ class CritterAlertsModule private constructor(private val s: Settings) : Module(
         private fun audience(name: String) = ChoiceSetting(name, "Nobody", "Nobody", "Party", "All")
     }
 
-    private val diagnostics = ModuleDiagnostics(Category.HUNTING, { name() }, 8, 100L, 480)
+    private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 100L, 480)
     private val lastFired = HashMap<String, Long>()
     private var gemzieRemaining = 0
     private var lastMacaw = 0L
@@ -68,6 +69,7 @@ class CritterAlertsModule private constructor(private val s: Settings) : Module(
     override fun inactiveReason(): String? = if (isEnabled() && !isActive()) "Not in the Critter Safari" else null
 
     override fun onEnable() {
+        resetTransientState()
         fired = 0
         posted = 0
         diagnostics.enable(
@@ -76,7 +78,16 @@ class CritterAlertsModule private constructor(private val s: Settings) : Module(
         )
     }
 
-    override fun onDisable() = diagnostics.disable()
+    override fun onDisable() {
+        resetTransientState()
+        diagnostics.disable()
+    }
+
+    private fun resetTransientState() {
+        lastFired.clear()
+        gemzieRemaining = 0
+        lastMacaw = 0L
+    }
 
     fun readsSharedTrades(): Boolean = s.readSharedTrades.value()
 
@@ -147,17 +158,16 @@ class CritterAlertsModule private constructor(private val s: Settings) : Module(
     }
 
     fun onTradeFound(offer: TradeOffer, spot: TradeSpot?) {
-        if (!isEnabled()) return
-        if (s.tradeOffer.value()) {
-            val where = spot?.let { " (${it.biome?.displayName() ?: "?"} ${it.x} ${it.y} ${it.z})" } ?: ""
-            say("${offer.npc}$where: ${offer.critter.name} Shard for ${offer.item}", ChatFormatting.AQUA)
-            banner("HUNTER: ${offer.critter.name.uppercase()}", offer.critter.rarity.argb, 1.5f, "for ${offer.item}")
-        }
+        // Hunter Trade Alert gates the whole trade alert, broadcast included, like Hotspot does for its own
+        if (!isEnabled() || !s.tradeOffer.value()) return
+        val where = spot?.let { " (${it.biome?.displayName() ?: "?"} ${it.x} ${it.y} ${it.z})" } ?: ""
+        say("${offer.npc}$where: ${offer.critter.name} Shard for ${offer.item}", ChatFormatting.AQUA)
+        banner("HUNTER: ${offer.critter.name.uppercase(Locale.ROOT)}", offer.critter.rarity.argb, 1.5f, "for ${offer.item}")
         send(s.tradesTo, TradeLines.announce(offer, spot), "trade")
     }
 
     fun onTradeTaken(critter: Critter) {
-        if (!isEnabled()) return
+        if (!isEnabled() || !s.tradeOffer.value()) return
         say("Trade taken: ${critter.name} Shard", ChatFormatting.GRAY)
         send(s.tradesTo, TradeLines.taken(critter), "trade-taken")
     }
@@ -198,7 +208,7 @@ class CritterAlertsModule private constructor(private val s: Settings) : Module(
         if (bird == CritterSpecies.MACAW) {
             onMacawSpawn(null)
         } else if (s.otherBirds.value() && bird.name in OTHER_BIRDS) {
-            banner("${bird.name.uppercase()}!", bird.rarity.argb, 1.4f, "at the Birdfeeder")
+            banner("${bird.name.uppercase(Locale.ROOT)}!", bird.rarity.argb, 1.4f, "at the Birdfeeder")
         }
     }
 
@@ -216,14 +226,14 @@ class CritterAlertsModule private constructor(private val s: Settings) : Module(
             Stage.STARTED -> 0xFFFF5555.toInt()
             Stage.DONE -> 0xFF55FF55.toInt()
         }
-        banner("${boss.uppercase()} $stage", color, pitch, detail)
-        say("${boss.uppercase()} $stage - $detail", ChatFormatting.YELLOW)
+        banner("${boss.uppercase(Locale.ROOT)} $stage", color, pitch, detail)
+        say("${boss.uppercase(Locale.ROOT)} $stage - $detail", ChatFormatting.YELLOW)
         val to = when (boss) {
             "Gemzie" -> s.gemzieTo
             "Wumpa" -> s.wumpaTo
             else -> s.doomspiralTo
         }
-        send(to, "$boss ${stage.name.lowercase()}", "encounter")
+        send(to, "$boss ${stage.name.lowercase(Locale.ROOT)}", "encounter")
     }
 
     /**
@@ -255,7 +265,7 @@ class CritterAlertsModule private constructor(private val s: Settings) : Module(
 
     private fun send(setting: ChoiceSetting, message: String, kind: String) {
         val to = audience(setting)
-        diagnostics.event("ALERT kind=$kind to=${to.name.lowercase()} fired=$fired")
+        diagnostics.event("ALERT kind=$kind to=${to.name.lowercase(Locale.ROOT)} fired=$fired")
         if (to == Audience.NOBODY) return
         posted++
         CritterSafari.post(to, message)

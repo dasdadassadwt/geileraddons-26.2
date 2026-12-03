@@ -32,7 +32,7 @@ class TickTimersModule private constructor(private val s: Settings) : Module(
     private var lastLevel: Any? = null
     private val tickPump = ServerTickPump()
     private var ticksApplied = 0L
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     override fun isSettingVisible(setting: Setting): Boolean =
         setting !== s.startTimer || s.goldorHud.value()

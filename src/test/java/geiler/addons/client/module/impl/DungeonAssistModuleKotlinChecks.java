@@ -10,7 +10,6 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
-import java.lang.reflect.RecordComponent;
 import java.util.Optional;
 
 /** Direct Java ABI checks for the Kotlin dungeon event and HUD adapter. */
@@ -25,7 +24,6 @@ public final class DungeonAssistModuleKotlinChecks {
 	public static void run() {
 		checkSingletonAndModuleIdentity();
 		checkJavaEntryPoints();
-		checkBlazeObservationRecord();
 		checkLeapDeathRule();
 	}
 
@@ -77,22 +75,6 @@ public final class DungeonAssistModuleKotlinChecks {
 		assertPublicStaticMethod("isLoadedLeapMemberDead", boolean.class, boolean.class, float.class);
 		assertPublicStaticMethod("dispatchSpiritLeapTarget", boolean.class, AbstractContainerMenu.class,
 			Optional.class, ExperimentSolverModule.SlotClickDispatcher.class);
-	}
-
-	private static void checkBlazeObservationRecord() {
-		Class<?> type = DungeonAssistModule.BlazeObservation.class;
-		check(type.isRecord(), "BlazeObservation retains Java record metadata");
-		RecordComponent[] components = type.getRecordComponents();
-		check(components.length == 2
-				&& "entityId".equals(components[0].getName())
-				&& components[0].getType() == String.class
-				&& "currentHealth".equals(components[1].getName())
-				&& components[1].getType() == int.class,
-			"BlazeObservation retains its component names, order, and types");
-		DungeonAssistModule.BlazeObservation observation =
-			new DungeonAssistModule.BlazeObservation(null, 20);
-		check(observation.entityId() == null && observation.currentHealth() == 20,
-			"BlazeObservation preserves nullable Java record values and accessors");
 	}
 
 	private static void checkLeapDeathRule() {

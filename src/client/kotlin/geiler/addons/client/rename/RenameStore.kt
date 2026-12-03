@@ -3,7 +3,7 @@ package geiler.addons.client.rename
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -74,19 +74,36 @@ class RenameStore {
         return GSON.toJson(root)
     }
 
+    @Volatile
+    private var loadFailed = false
+
     /** Replaces the contents from [file]; a missing or corrupt file leaves the store empty. */
     fun load(file: Path) {
         clear()
+        loadFailed = false
         try {
-            if (!Files.isRegularFile(file) || Files.size(file) > MAX_FILE_BYTES) return
+            if (!Files.isRegularFile(file)) return
+            if (Files.size(file) > MAX_FILE_BYTES) {
+                loadFailed = true
+                geiler.addons.client.utility.ClientJsonFile.backupCorruptFile(file)
+                return
+            }
             val root = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8))
-            if (!root.isJsonObject) return
+            if (!root.isJsonObject) {
+                loadFailed = true
+                geiler.addons.client.utility.ClientJsonFile.backupCorruptFile(file)
+                return
+            }
             readMap(root.asJsonObject.get("uuid"), byUuid, false)
             readMap(root.asJsonObject.get("type"), byType, true)
         } catch (_: IOException) {
             clear()
+            loadFailed = true
+            geiler.addons.client.utility.ClientJsonFile.backupCorruptFile(file)
         } catch (_: RuntimeException) {
             clear()
+            loadFailed = true
+            geiler.addons.client.utility.ClientJsonFile.backupCorruptFile(file)
         }
         any = size() > 0
     }
@@ -102,10 +119,14 @@ class RenameStore {
     }
 
     /** Writes the file synchronously (checks and shutdown); the game uses [saveAsync]. */
-    fun save(file: Path) = write(file, toJson())
+    fun save(file: Path) {
+        if (loadFailed) return
+        write(file, toJson())
+    }
 
     /** Snapshots now on the calling thread, writes later on the saver thread. */
     fun saveAsync(file: Path) {
+        if (loadFailed) return
         val json = toJson()
         SAVER.execute { write(file, json) }
     }
@@ -123,7 +144,7 @@ class RenameStore {
         val INSTANCE = RenameStore()
 
         @JvmStatic
-        fun file(): Path = FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("any-rename.json")
+        fun file(): Path = ModPaths.dir().resolve("any-rename.json")
 
         private fun write(file: Path, json: String) {
             try {

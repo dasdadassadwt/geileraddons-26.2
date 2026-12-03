@@ -429,7 +429,7 @@ public final class MacroPersistenceChecks {
 
 		MacroScript key = new MacroScript("legacy-key", MacroScript.Trigger.KEY_PRESS);
 		key.setCanvasPosition(0, 0);
-		key.setKeybind(new ModuleKeybind(InputConstants.getKey("key.keyboard.g"), 3));
+		key.setKeybind(ModuleKeybind.of(InputConstants.getKey("key.keyboard.g"), 3));
 		key.steps().add(new MacroStep.Chat("macro-first"));
 		MacroStep.UpdateVariable update = new MacroStep.UpdateVariable();
 		update.setOperation(MacroStep.UpdateVariable.Operation.SET);
@@ -540,7 +540,7 @@ public final class MacroPersistenceChecks {
 	}
 
 	private static Object configCore() throws ReflectiveOperationException {
-		Class<?> coreType = Class.forName("geiler.addons.client.config.ModConfigCore");
+		Class<?> coreType = Class.forName("geiler.addons.client.config.ModConfig");
 		Field instance = coreType.getField("INSTANCE");
 		return instance.get(null);
 	}

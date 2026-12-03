@@ -15,7 +15,7 @@ class MouseLockModule private constructor() : Module(
     false,
 ) {
     private var blocked = 0L
-    private val diagnostics = ModuleDiagnostics(Category.FARMING, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 240)
 
     override fun onEnable() {
         blocked = 0L
@@ -54,7 +54,7 @@ class VisitorMessageHiderModule private constructor() : Module(
     false,
 ) {
     private var hidden = 0L
-    private val diagnostics = ModuleDiagnostics(Category.FARMING, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 240)
 
     override fun onEnable() {
         hidden = 0L

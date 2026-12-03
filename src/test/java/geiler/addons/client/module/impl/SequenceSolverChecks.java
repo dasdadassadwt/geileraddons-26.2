@@ -46,18 +46,18 @@ final class SequenceSolverChecks {
 	}
 
 	private static void checkChronomatronEventConstruction() {
-		ChronomatronEvent board = new ChronomatronEvent(ChronomatronEvent.Kind.BOARD, 4,
+		ChronomatronEvent board = ChronomatronEvent.of(ChronomatronEvent.Kind.BOARD, 4,
 			"\u0001red\t", true, " \tTimer: 3s\t ");
 		require(board.value().equals("red") && board.status().equals("Timer: 3s"),
 			"Chronomatron event strings retain Java trim normalization");
-		ChronomatronEvent status = new ChronomatronEvent(ChronomatronEvent.Kind.STATUS, -4,
+		ChronomatronEvent status = ChronomatronEvent.of(ChronomatronEvent.Kind.STATUS, -4,
 			"\u2003", false, null);
 		require(status.slotId() == -4 && status.value().equals("\u2003") && status.status().isEmpty(),
 			"status events accept negative slots, retain Unicode above U+0020, and normalize null status");
 
 		boolean rejectsNullKind = false;
 		try {
-			new ChronomatronEvent(null, -1, null, false, null);
+			ChronomatronEvent.of(null, -1, null, false, null);
 		} catch (IllegalArgumentException expected) {
 			rejectsNullKind = "kind must not be null".equals(expected.getMessage());
 		}
@@ -65,7 +65,7 @@ final class SequenceSolverChecks {
 
 		boolean rejectsNegativeBoardSlot = false;
 		try {
-			new ChronomatronEvent(ChronomatronEvent.Kind.BOARD, -1, null, false, "");
+			ChronomatronEvent.of(ChronomatronEvent.Kind.BOARD, -1, null, false, "");
 		} catch (IllegalArgumentException expected) {
 			rejectsNegativeBoardSlot = "board events require a non-negative slot id".equals(expected.getMessage());
 		}
@@ -73,39 +73,39 @@ final class SequenceSolverChecks {
 	}
 
 	private static void checkExperimentCellValueLogic() {
-		require(!new ExperimentCell(1, null, -1, true, false, false).hasValue(),
+		require(!ExperimentCell.of(1, null, -1, true, false, false).hasValue(),
 			"null cell values are absent");
-		require(!new ExperimentCell(2, " \t ", -1, true, false, false).hasValue(),
+		require(!ExperimentCell.of(2, " \t ", -1, true, false, false).hasValue(),
 			"blank cell values are absent");
-		require(new ExperimentCell(3, "  ruby  ", -1, true, false, false).hasValue(),
+		require(ExperimentCell.of(3, "  ruby  ", -1, true, false, false).hasValue(),
 			"non-blank values remain present after record normalization");
 
-		require(new ExperimentCell(4, "not numeric", 7, true, false, false).numericValue() == 7,
+		require(ExperimentCell.of(4, "not numeric", 7, true, false, false).numericValue() == 7,
 			"a positive numeric field takes precedence over the display value");
-		require(new ExperimentCell(5, " 42 ", -1, true, false, false).numericValue() == 42,
+		require(ExperimentCell.of(5, " 42 ", -1, true, false, false).numericValue() == 42,
 			"fallback parsing accepts a trimmed positive integer");
-		require(new ExperimentCell(6, "0", 0, true, false, false).numericValue() == 0,
+		require(ExperimentCell.of(6, "0", 0, true, false, false).numericValue() == 0,
 			"a parsed zero fallback retains the Java record behavior");
-		require(new ExperimentCell(7, "-3", 0, true, false, false).numericValue() == -3,
+		require(ExperimentCell.of(7, "-3", 0, true, false, false).numericValue() == -3,
 			"a parsed negative fallback retains the Java record behavior");
-		require(new ExperimentCell(8, "not numeric", -1, true, false, false).numericValue() == -1,
+		require(ExperimentCell.of(8, "not numeric", -1, true, false, false).numericValue() == -1,
 			"a non-numeric fallback parses as unavailable");
-		require(new ExperimentCell(9, null, -1, true, false, false).numericValue() == -1,
+		require(ExperimentCell.of(9, null, -1, true, false, false).numericValue() == -1,
 			"a null fallback parses as unavailable");
-		require(new ExperimentCell(10, "   ", -1, true, false, false).numericValue() == -1,
+		require(ExperimentCell.of(10, "   ", -1, true, false, false).numericValue() == -1,
 			"a blank fallback parses as unavailable");
-		require(new ExperimentCell(11, "\u00a0", -1, true, false, false).hasValue(),
+		require(ExperimentCell.of(11, "\u00a0", -1, true, false, false).hasValue(),
 			"non-breaking spaces retain Java String.isBlank behavior");
-		require(new ExperimentCell(12, "\u200342\u2003", -1, true, false, false).numericValue() == -1,
+		require(ExperimentCell.of(12, "\u200342\u2003", -1, true, false, false).numericValue() == -1,
 			"numeric parsing does not trim Unicode whitespace that Java String.trim retains");
-		require(new ExperimentCell(13, "\u0001ruby\t", -1, true, false, false).value().equals("ruby"),
+		require(ExperimentCell.of(13, "\u0001ruby\t", -1, true, false, false).value().equals("ruby"),
 			"cell construction retains Java trim normalization");
-		require(new ExperimentCell(14, "\u2003", -1, true, false, false).value().equals("\u2003"),
+		require(ExperimentCell.of(14, "\u2003", -1, true, false, false).value().equals("\u2003"),
 			"cell construction preserves whitespace above U+0020");
 
 		boolean rejectsNegativeSlot = false;
 		try {
-			new ExperimentCell(-1, null, -1, true, false, false);
+			ExperimentCell.of(-1, null, -1, true, false, false);
 		} catch (IllegalArgumentException expected) {
 			rejectsNegativeSlot = "slotId must be non-negative".equals(expected.getMessage());
 		}
@@ -121,7 +121,7 @@ final class SequenceSolverChecks {
 			new SuperpairsBoard.Card(5, "ruby", SuperpairsBoard.CardState.MATCH)));
 		var sourcePairs = new java.util.LinkedHashMap<String, List<Integer>>();
 		sourcePairs.put("ruby", new ArrayList<>(List.of(1, 5)));
-		SuperpairsBoard.View view = new SuperpairsBoard.View(sourceCards, 1, 3, sourcePairs);
+		SuperpairsBoard.View view = SuperpairsBoard.View.of(sourceCards, 1, 3, sourcePairs);
 		sourceCards.clear();
 		sourcePairs.clear();
 		require(view.cards().size() == 5 && view.pairs().containsKey("ruby"),
@@ -146,7 +146,7 @@ final class SequenceSolverChecks {
 		}
 		require(immutableCards && immutablePairs, "view outer collections remain immutable");
 
-		SuperpairsBoard.View emptyFromNull = new SuperpairsBoard.View(null, -1, -1, null);
+		SuperpairsBoard.View emptyFromNull = SuperpairsBoard.View.of(null, -1, -1, null);
 		require(emptyFromNull.cards().isEmpty() && emptyFromNull.pairs().isEmpty()
 			&& emptyFromNull.knownCount() == 0 && emptyFromNull.resolvedCount() == 0
 			&& !emptyFromNull.waitingForReveal()
@@ -155,7 +155,7 @@ final class SequenceSolverChecks {
 
 		boolean rejectsNullCard = false;
 		try {
-			new SuperpairsBoard.View(Arrays.asList((SuperpairsBoard.Card) null), -1, -1, null);
+			SuperpairsBoard.View.of(Arrays.asList((SuperpairsBoard.Card) null), -1, -1, null);
 		} catch (NullPointerException expected) {
 			rejectsNullCard = true;
 		}
@@ -163,7 +163,7 @@ final class SequenceSolverChecks {
 		try {
 			var nullKeyPair = new java.util.HashMap<String, List<Integer>>();
 			nullKeyPair.put(null, List.of(1));
-			new SuperpairsBoard.View(List.of(), -1, -1, nullKeyPair);
+			SuperpairsBoard.View.of(List.of(), -1, -1, nullKeyPair);
 		} catch (NullPointerException expected) {
 			rejectsNullPairKey = true;
 		}
@@ -173,7 +173,7 @@ final class SequenceSolverChecks {
 
 	private static void checkSequenceStepConstruction() {
 		List<Integer> input = new ArrayList<>(Arrays.asList(5, null, 3, -1, 5));
-		SequenceStep normalized = new SequenceStep(4, "\u0001value\u0002", input);
+		SequenceStep normalized = SequenceStep.of(4, "\u0001value\u0002", input);
 		input.clear();
 		require(normalized.value().equals("value") && normalized.slotIds().equals(List.of(3, 5))
 			&& normalized.containsSlot(3) && !normalized.containsSlot(-1),
@@ -187,17 +187,17 @@ final class SequenceSolverChecks {
 		}
 		require(immutable, "sequence-step slot IDs remain immutable");
 
-		SequenceStep empty = new SequenceStep(0, null, null);
+		SequenceStep empty = SequenceStep.of(0, null, null);
 		require(empty.value().isEmpty() && empty.slotIds().isEmpty(),
 			"sequence steps normalize null value and slot list to empty defaults");
 		String emSpace = "\u2003";
-		SequenceStep unicode = new SequenceStep(1, emSpace + "value" + emSpace, List.of(2));
+		SequenceStep unicode = SequenceStep.of(1, emSpace + "value" + emSpace, List.of(2));
 		require(unicode.value().equals(emSpace + "value" + emSpace),
 			"sequence-step normalization preserves whitespace above U+0020");
 
 		boolean rejectsNegativeIndex = false;
 		try {
-			new SequenceStep(-1, "", List.of());
+			SequenceStep.of(-1, "", List.of());
 		} catch (IllegalArgumentException expected) {
 			rejectsNegativeIndex = "index must be non-negative".equals(expected.getMessage());
 		}
@@ -213,7 +213,7 @@ final class SequenceSolverChecks {
 		ExperimentCell laterHighlight = ExperimentCell.token(12, "later", true);
 		List<ExperimentCell> source = new ArrayList<>(List.of(
 			laterHighlight, blankHighlight, unhighlighted, firstHighlight, sameSlotLater));
-		ExperimentSnapshot snapshot = new ExperimentSnapshot(" \tChronomatron (High)\t ",
+		ExperimentSnapshot snapshot = ExperimentSnapshot.of(" \tChronomatron (High)\t ",
 			" \tRemember the pattern!\t ", source, "  I  ", 42L, true);
 
 		require(snapshot.title().equals("Chronomatron (High)"), "title uses Java trim normalization");
@@ -240,7 +240,7 @@ final class SequenceSolverChecks {
 		}
 		require(immutable, "snapshot cells are immutable");
 
-		ExperimentSnapshot minimal = new ExperimentSnapshot(null, null, null);
+		ExperimentSnapshot minimal = ExperimentSnapshot.of(null, null, null);
 		require(minimal.title().isEmpty() && minimal.status().isEmpty() && minimal.cells().isEmpty()
 			&& minimal.ultrasequencerPaneColor() == null && minimal.revision() == 0L && !minimal.statusEvent(),
 			"the short constructor preserves empty defaults");
@@ -249,30 +249,30 @@ final class SequenceSolverChecks {
 			"empty snapshots derive unknown solver metadata");
 		boolean rejectsNullCell = false;
 		try {
-			new ExperimentSnapshot("", "", Arrays.asList((ExperimentCell) null));
+			ExperimentSnapshot.of("", "", Arrays.asList((ExperimentCell) null));
 		} catch (NullPointerException expected) {
 			rejectsNullCell = true;
 		}
 		require(rejectsNullCell, "immutable snapshot copies continue rejecting null cells");
 
-		ExperimentSnapshot fiveArgument = new ExperimentSnapshot("Superpairs", "", List.of(), " BLUE ", 9L);
+		ExperimentSnapshot fiveArgument = ExperimentSnapshot.of("Superpairs", "", List.of(), " BLUE ", 9L);
 		require(fiveArgument.ultrasequencerPaneColor().equals("blue") && fiveArgument.revision() == 9L
 			&& !fiveArgument.statusEvent(), "the five-argument constructor defaults statusEvent to false");
-		ExperimentSnapshot legacy = new ExperimentSnapshot("Superpairs", "", List.of(), 90, 80, 70, 6L);
+		ExperimentSnapshot legacy = ExperimentSnapshot.of("Superpairs", "", List.of(), 90, 80, 70, 6L);
 		require(legacy.ultrasequencerPaneColor() == null && legacy.revision() == 6L && !legacy.statusEvent(),
 			"the deprecated compatibility constructor ignores progress fields");
 
 		Locale originalLocale = Locale.getDefault();
 		try {
 			Locale.setDefault(Locale.forLanguageTag("tr-TR"));
-			ExperimentSnapshot rooted = new ExperimentSnapshot("Superpairs", "", List.of(), " I ", 0L, false);
+			ExperimentSnapshot rooted = ExperimentSnapshot.of("Superpairs", "", List.of(), " I ", 0L, false);
 			require(rooted.ultrasequencerPaneColor().equals("i"), "pane color lowercasing uses Locale.ROOT");
 		} finally {
 			Locale.setDefault(originalLocale);
 		}
 
 		String emSpace = "\u2003";
-		ExperimentSnapshot unicodeWhitespace = new ExperimentSnapshot(emSpace + "Chronomatron (High)" + emSpace,
+		ExperimentSnapshot unicodeWhitespace = ExperimentSnapshot.of(emSpace + "Chronomatron (High)" + emSpace,
 			emSpace + "Remember the pattern!" + emSpace, List.of(), emSpace + "I" + emSpace, 1L, false);
 		require(unicodeWhitespace.title().equals(emSpace + "Chronomatron (High)" + emSpace)
 			&& unicodeWhitespace.status().equals(emSpace + "Remember the pattern!" + emSpace)
@@ -308,11 +308,9 @@ final class SequenceSolverChecks {
 			"displayedSequenceLength", "completedRoundThreshold", "maximumExtraClicks");
 		requireKotlinValueClass(ExperimentSnapshot.class, "title", "status", "cells", "ultrasequencerPaneColor",
 			"revision", "statusEvent");
-		requireKotlinValueClass(SequenceProbe.class, "lastStatus", "modelState", "openingClickOwed", "nextSlotId",
-			"solveWindowOpen");
 		requireKotlinValueClass(SequenceStep.class, "index", "value", "slotIds");
 		requireKotlinValueClass(SolverView.class, "type", "tier", "phase", "currentSequenceLength",
-			"completedRounds", "sequence", "authoritativeIndex", "predictedIndex", "visualIndex", "current",
+			"completedRounds", "sequence", "authoritativeIndex", "visualIndex", "current",
 			"next", "nextNext", "superpairs", "milestone", "milestoneReached");
 		requireKotlinValueClass(ExperimentSolverEngine.Configuration.class, "serumsConsumed");
 		requireKotlinValueClass(SuperpairsBoard.Card.class, "slotId", "value", "state");
@@ -322,66 +320,41 @@ final class SequenceSolverChecks {
 	}
 
 	private static void checkKotlinValueSemantics() {
-		requireSameValue(new ChronomatronEvent(ChronomatronEvent.Kind.BOARD, 1, "red", true, "Timer"),
-			new ChronomatronEvent(ChronomatronEvent.Kind.BOARD, 1, "red", true, "Timer"),
-			"ChronomatronEvent[kind=BOARD, slotId=1, value=red, highlighted=true, status=Timer]",
-			"ChronomatronEvent");
-		requireSameValue(new ClickDecision(1, true, true, false, false, "ok"),
-			new ClickDecision(1, true, true, false, false, "ok"),
-			"ClickDecision[slotId=1, recognized=true, expected=true, predicted=false, visualStateChanged=false, reason=ok]",
-			"ClickDecision");
-		requireSameValue(new ExperimentBoardGeometry(1, 2, List.of(3, 4)),
-			new ExperimentBoardGeometry(1, 2, List.of(3, 4)),
-			"ExperimentBoardGeometry[columns=1, rows=2, slotIds=[3, 4]]", "ExperimentBoardGeometry");
-		requireSameValue(new ExperimentCell(1, "red", -1, true, false, false),
-			new ExperimentCell(1, "red", -1, true, false, false),
-			"ExperimentCell[slotId=1, value=red, number=-1, revealed=true, highlighted=false, removed=false]",
-			"ExperimentCell");
-		requireSameValue(new ExperimentMilestone(ExperimentType.CHRONOMATRON, ExperimentTier.HIGH, 0, 2, 2, 0),
-			new ExperimentMilestone(ExperimentType.CHRONOMATRON, ExperimentTier.HIGH, 0, 2, 2, 0),
-			"ExperimentMilestone[type=CHRONOMATRON, tier=HIGH, serumsConsumed=0, displayedSequenceLength=2, "
-				+ "completedRoundThreshold=2, maximumExtraClicks=0]", "ExperimentMilestone");
-		requireSameValue(new ExperimentSnapshot("Superpairs", "", List.of(), null, 1L, false),
-			new ExperimentSnapshot("Superpairs", "", List.of(), null, 1L, false),
-			"ExperimentSnapshot[title=Superpairs, status=, cells=[], ultrasequencerPaneColor=null, revision=1, "
-				+ "statusEvent=false]", "ExperimentSnapshot");
-		requireSameValue(new SequenceProbe("x", "show", true, 17, true),
-			new SequenceProbe("x", "show", true, 17, true),
-			"SequenceProbe[lastStatus=x, modelState=show, openingClickOwed=true, nextSlotId=17, solveWindowOpen=true]",
-			"SequenceProbe");
-		requireSameValue(new SequenceStep(0, "1", List.of(17)), new SequenceStep(0, "1", List.of(17)),
-			"SequenceStep[index=0, value=1, slotIds=[17]]", "SequenceStep");
+		requireSameValue(ChronomatronEvent.of(ChronomatronEvent.Kind.BOARD, 1, "red", true, "Timer"),
+			ChronomatronEvent.of(ChronomatronEvent.Kind.BOARD, 1, "red", true, "Timer"), "ChronomatronEvent");
+		requireSameValue(ClickDecision.of(1, true, true, false, false, "ok"),
+			ClickDecision.of(1, true, true, false, false, "ok"), "ClickDecision");
+		requireSameValue(ExperimentBoardGeometry.of(1, 2, List.of(3, 4)),
+			ExperimentBoardGeometry.of(1, 2, List.of(3, 4)), "ExperimentBoardGeometry");
+		requireSameValue(ExperimentCell.of(1, "red", -1, true, false, false),
+			ExperimentCell.of(1, "red", -1, true, false, false), "ExperimentCell");
+		requireSameValue(ExperimentMilestone.of(ExperimentType.CHRONOMATRON, ExperimentTier.HIGH, 0, 2, 2, 0),
+			ExperimentMilestone.of(ExperimentType.CHRONOMATRON, ExperimentTier.HIGH, 0, 2, 2, 0), "ExperimentMilestone");
+		requireSameValue(ExperimentSnapshot.of("Superpairs", "", List.of(), null, 1L, false),
+			ExperimentSnapshot.of("Superpairs", "", List.of(), null, 1L, false), "ExperimentSnapshot");
+		requireSameValue(SequenceStep.of(0, "1", List.of(17)), SequenceStep.of(0, "1", List.of(17)), "SequenceStep");
 		SolverView idle = SolverView.idle();
-		requireSameValue(idle, new SolverView(null, ExperimentTier.UNKNOWN, ExperimentPhase.IDLE,
-			-1, -1, List.of(), 0, 0, 0, Optional.empty(), Optional.empty(), Optional.empty(),
-			SuperpairsBoard.View.empty(), Optional.empty(), false),
-			"SolverView[type=null, tier=UNKNOWN, phase=IDLE, currentSequenceLength=-1, completedRounds=-1, "
-				+ "sequence=[], authoritativeIndex=0, predictedIndex=0, visualIndex=0, current=Optional.empty, "
-				+ "next=Optional.empty, nextNext=Optional.empty, "
-				+ "superpairs=View[cards=[], selectedSlot=-1, awaitingRevealSlot=-1, pairs={}], "
-				+ "milestone=Optional.empty, milestoneReached=false]", "SolverView");
-		requireSameValue(new ExperimentSolverEngine.Configuration(0), new ExperimentSolverEngine.Configuration(0),
-			"Configuration[serumsConsumed=0]", "ExperimentSolverEngine.Configuration");
+		requireSameValue(idle, SolverView.of(null, ExperimentTier.UNKNOWN, ExperimentPhase.IDLE,
+			-1, -1, List.of(), 0, 0, Optional.empty(), Optional.empty(), Optional.empty(),
+			SuperpairsBoard.View.empty(), Optional.empty(), false), "SolverView");
+		requireSameValue(ExperimentSolverEngine.Configuration.of(0), ExperimentSolverEngine.Configuration.of(0), "ExperimentSolverEngine.Configuration");
 		SuperpairsBoard.Card card = new SuperpairsBoard.Card(1, "ruby", SuperpairsBoard.CardState.KNOWN);
-		requireSameValue(card, new SuperpairsBoard.Card(1, "ruby", SuperpairsBoard.CardState.KNOWN),
-			"Card[slotId=1, value=ruby, state=KNOWN]", "SuperpairsBoard.Card");
-		SuperpairsBoard.View view = new SuperpairsBoard.View(List.of(card), 1, -1, java.util.Map.of("ruby", List.of(1)));
+		requireSameValue(card, new SuperpairsBoard.Card(1, "ruby", SuperpairsBoard.CardState.KNOWN), "SuperpairsBoard.Card");
+		SuperpairsBoard.View view = SuperpairsBoard.View.of(List.of(card), 1, -1, java.util.Map.of("ruby", List.of(1)));
 		requireSameValue(view,
-			new SuperpairsBoard.View(List.of(new SuperpairsBoard.Card(1, "ruby", SuperpairsBoard.CardState.KNOWN)),
-				1, -1, java.util.Map.of("ruby", List.of(1))),
-			"View[cards=[Card[slotId=1, value=ruby, state=KNOWN]], selectedSlot=1, awaitingRevealSlot=-1, "
-				+ "pairs={ruby=[1]}]", "SuperpairsBoard.View");
+			SuperpairsBoard.View.of(List.of(new SuperpairsBoard.Card(1, "ruby", SuperpairsBoard.CardState.KNOWN)),
+				1, -1, java.util.Map.of("ruby", List.of(1))), "SuperpairsBoard.View");
 	}
 
-	private static void requireSameValue(Object first, Object equivalent, String expectedString, String label) {
+	private static void requireSameValue(Object first, Object equivalent, String label) {
 		require(first != equivalent && first.equals(equivalent) && equivalent.equals(first)
-			&& first.hashCode() == equivalent.hashCode() && first.toString().equals(expectedString),
-			label + " retains record-compatible equality, hashing, and string layout as a Kotlin class");
+			&& first.hashCode() == equivalent.hashCode(),
+			label + " retains value equality and hashing as a Kotlin data class");
 	}
 
 	private static void checkRemainingFacadeRecordBoundaries() {
 		List<Integer> sourceSlots = new ArrayList<>(List.of(17, 18, 26, 27));
-		ExperimentBoardGeometry geometry = new ExperimentBoardGeometry(2, 2, sourceSlots);
+		ExperimentBoardGeometry geometry = ExperimentBoardGeometry.of(2, 2, sourceSlots);
 		sourceSlots.clear();
 		require(geometry.slotIds().equals(List.of(17, 18, 26, 27)) && geometry.containsSlot(26)
 			&& geometry.column(26) == 0 && geometry.row(26) == 1 && geometry.slotId(1, 1) == 27,
@@ -395,20 +368,20 @@ final class SequenceSolverChecks {
 		require(immutableGeometry, "board geometry slot IDs remain immutable");
 		boolean rejectsBadDimensions = false;
 		try {
-			new ExperimentBoardGeometry(0, 1, List.of(17));
+			ExperimentBoardGeometry.of(0, 1, List.of(17));
 		} catch (IllegalArgumentException expected) {
 			rejectsBadDimensions = "Invalid board dimensions".equals(expected.getMessage());
 		}
 		boolean rejectsInvalidSlots = false;
 		try {
-			new ExperimentBoardGeometry(2, 1, Arrays.asList(17, null));
+			ExperimentBoardGeometry.of(2, 1, Arrays.asList(17, null));
 		} catch (IllegalArgumentException expected) {
 			rejectsInvalidSlots = "Invalid experiment board slots".equals(expected.getMessage());
 		}
 		require(rejectsBadDimensions && rejectsInvalidSlots,
 			"board geometry keeps dimension and null-slot validation messages");
 
-		ExperimentMilestone normalizedMilestone = new ExperimentMilestone(ExperimentType.CHRONOMATRON,
+		ExperimentMilestone normalizedMilestone = ExperimentMilestone.of(ExperimentType.CHRONOMATRON,
 			ExperimentTier.HIGH, 9, 2, 2, 0);
 		require(normalizedMilestone.serumsConsumed() == 3,
 			"milestone construction retains the three-serum clamp");
@@ -416,15 +389,15 @@ final class SequenceSolverChecks {
 			.orElseThrow().serumsConsumed() == 0,
 			"milestone factories retain the lower serum bound");
 
-		SolverView nullableView = new SolverView(null, ExperimentTier.UNKNOWN, ExperimentPhase.IDLE,
-			-1, -1, null, 0, 0, 0, null, null, null, null, null, false);
+		SolverView nullableView = SolverView.of(null, ExperimentTier.UNKNOWN, ExperimentPhase.IDLE,
+			-1, -1, null, 0, 0, null, null, null, null, null, false);
 		require(nullableView.sequence().isEmpty() && nullableView.current().isEmpty()
 			&& nullableView.next().isEmpty() && nullableView.nextNext().isEmpty()
 			&& nullableView.superpairs().equals(SuperpairsBoard.View.empty()) && nullableView.milestone().isEmpty(),
 			"solver views preserve null-to-empty collection and optional defaults");
-		List<SequenceStep> mutableSequence = new ArrayList<>(List.of(new SequenceStep(0, "one", List.of(17))));
-		SolverView copiedView = new SolverView(ExperimentType.CHRONOMATRON, ExperimentTier.HIGH,
-			ExperimentPhase.SOLVE, 1, 0, mutableSequence, 0, 0, 0, Optional.empty(), Optional.empty(),
+		List<SequenceStep> mutableSequence = new ArrayList<>(List.of(SequenceStep.of(0, "one", List.of(17))));
+		SolverView copiedView = SolverView.of(ExperimentType.CHRONOMATRON, ExperimentTier.HIGH,
+			ExperimentPhase.SOLVE, 1, 0, mutableSequence, 0, 0, Optional.empty(), Optional.empty(),
 			Optional.empty(), SuperpairsBoard.View.empty(), Optional.empty(), false);
 		mutableSequence.clear();
 		boolean immutableViewSequence = false;
@@ -436,56 +409,45 @@ final class SequenceSolverChecks {
 		require(copiedView.sequence().size() == 1 && immutableViewSequence,
 			"solver views keep a detached immutable sequence after Kotlin normalization");
 
-		ClickDecision nullReason = new ClickDecision(17, true, false, false, false, null);
+		ClickDecision nullReason = ClickDecision.of(17, true, false, false, false, null);
 		require(nullReason.reason().isEmpty(), "click decisions normalize a null reason to empty text");
-		ClickDecision whitespaceReason = new ClickDecision(17, true, false, false, false, " \t");
+		ClickDecision whitespaceReason = ClickDecision.of(17, true, false, false, false, " \t");
 		require(whitespaceReason.reason().equals(" \t"),
 			"click decision normalization preserves non-null reason whitespace");
 
-		SequenceProbe emptyProbe = new SequenceProbe(null, null, false, -1, false);
-		SequenceProbe activeProbe = new SequenceProbe("Timer: 3s", "show", true, 17, true);
-		SequenceProbe whitespaceProbe = new SequenceProbe("\u2003", " \t", false, -1, false);
-		require(emptyProbe.lastStatus().isEmpty() && emptyProbe.modelState().isEmpty()
-			&& emptyProbe.describe().equals("none")
-			&& activeProbe.describe().equals(
-				"status=\"Timer: 3s\" model=show openingClick=true nextSlot=17 solveWindow=true"),
-			"sequence probes preserve null normalization and diagnostic text");
-		require(whitespaceProbe.lastStatus().equals("\u2003") && whitespaceProbe.modelState().equals(" \t"),
-			"sequence probe normalization preserves Unicode and ASCII whitespace");
-
 		require(ExperimentSolverEngine.Configuration.defaults().serumsConsumed() == 0
-			&& new ExperimentSolverEngine.Configuration(-1).serumsConsumed() == 0
-			&& new ExperimentSolverEngine.Configuration(5).serumsConsumed() == 3,
+			&& ExperimentSolverEngine.Configuration.of(-1).serumsConsumed() == 0
+			&& ExperimentSolverEngine.Configuration.of(5).serumsConsumed() == 3,
 			"engine configuration keeps its default and serum bounds");
 
 		UltrasequencerSequenceExecutor.Decision normalizedDecision =
-			new UltrasequencerSequenceExecutor.Decision(null, -1, -1, null);
+			UltrasequencerSequenceExecutor.Decision.of(null, -1, -1, null);
 		require(normalizedDecision.action() == UltrasequencerSequenceExecutor.Action.WAIT
 			&& normalizedDecision.explanation().isEmpty(),
 			"executor decisions keep null action and explanation defaults");
 		UltrasequencerSequenceExecutor.Decision whitespaceDecision =
-			new UltrasequencerSequenceExecutor.Decision(null, -1, -1, " \t");
+			UltrasequencerSequenceExecutor.Decision.of(null, -1, -1, " \t");
 		require(whitespaceDecision.action() == UltrasequencerSequenceExecutor.Action.WAIT
 			&& whitespaceDecision.explanation().equals(" \t"),
 			"executor decision normalization preserves non-null explanation whitespace");
 		UltrasequencerSequenceExecutor.Solution emptySolution =
-			new UltrasequencerSequenceExecutor.Solution(null, -1, -1, -1, null);
+			UltrasequencerSequenceExecutor.Solution.of(null, -1, -1, -1, null);
 		require(emptySolution.tier() == ExperimentTier.UNKNOWN && emptySolution.sequence().isEmpty(),
 			"executor solutions keep unknown-tier and null-sequence defaults");
 		UltrasequencerSequenceExecutor.Solution boundedSolution =
-			new UltrasequencerSequenceExecutor.Solution(ExperimentTier.HIGH, 0, 2, -1,
-				List.of(new SequenceStep(0, "one", List.of(17)), new SequenceStep(1, "two", List.of(18))));
+			UltrasequencerSequenceExecutor.Solution.of(ExperimentTier.HIGH, 0, 2, -1,
+				List.of(SequenceStep.of(0, "one", List.of(17)), SequenceStep.of(1, "two", List.of(18))));
 		UltrasequencerSequenceExecutor.ExecutionProgress boundedProgress =
-			new UltrasequencerSequenceExecutor.ExecutionProgress(boundedSolution, 99, false, false, null);
+			UltrasequencerSequenceExecutor.ExecutionProgress.of(boundedSolution, 99, false, false, null);
 		require(boundedProgress.cursor() == 2 && boundedProgress.pauseReason().equals("none"),
 			"execution progress keeps cursor bounds and its null pause-reason default");
 		UltrasequencerSequenceExecutor.ExecutionProgress lowerBoundProgress =
-			new UltrasequencerSequenceExecutor.ExecutionProgress(boundedSolution, -4, false, false, " \t");
+			UltrasequencerSequenceExecutor.ExecutionProgress.of(boundedSolution, -4, false, false, " \t");
 		require(lowerBoundProgress.cursor() == 0 && lowerBoundProgress.pauseReason().equals(" \t"),
 			"execution progress clamps the lower cursor bound and preserves pause-reason whitespace");
 		List<SequenceStep> executorSource = new ArrayList<>(boundedSolution.sequence());
 		UltrasequencerSequenceExecutor.Solution copiedSolution =
-			new UltrasequencerSequenceExecutor.Solution(ExperimentTier.HIGH, 0, 2, -1, executorSource);
+			UltrasequencerSequenceExecutor.Solution.of(ExperimentTier.HIGH, 0, 2, -1, executorSource);
 		executorSource.clear();
 		boolean immutableSolution = false;
 		try {
@@ -497,7 +459,7 @@ final class SequenceSolverChecks {
 			"executor solutions keep a detached immutable sequence after Kotlin normalization");
 		boolean rejectsNullProgressSolution = false;
 		try {
-			new UltrasequencerSequenceExecutor.ExecutionProgress(null, 0, false, false, "none");
+			UltrasequencerSequenceExecutor.ExecutionProgress.of(null, 0, false, false, "none");
 		} catch (IllegalArgumentException expected) {
 			rejectsNullProgressSolution = "solution must not be null".equals(expected.getMessage());
 		}
@@ -506,8 +468,8 @@ final class SequenceSolverChecks {
 	}
 
 	private static void checkUltrasequencerSolutionAdapter() {
-		List<SequenceStep> steps = List.of(new SequenceStep(0, "1", List.of(30)),
-			new SequenceStep(1, "2", List.of(31)), new SequenceStep(2, "3", List.of(32)));
+		List<SequenceStep> steps = List.of(SequenceStep.of(0, "1", List.of(30)),
+			SequenceStep.of(1, "2", List.of(31)), SequenceStep.of(2, "3", List.of(32)));
 		SolverView firstResult = solverView(ExperimentType.ULTRASEQUENCER, ExperimentPhase.SOLVE,
 			steps, 0, steps.getFirst());
 		var solution = UltrasequencerSequenceExecutor.Solution.from(firstResult);
@@ -515,8 +477,8 @@ final class SequenceSolverChecks {
 		require(solution.orElseThrow().sequence().equals(steps),
 			"the adapter preserves the solver's exact ordered sequence and slot IDs");
 
-		SolverView incomplete = new SolverView(ExperimentType.ULTRASEQUENCER, ExperimentTier.HIGH,
-			ExperimentPhase.SOLVE, 4, 0, steps, 0, 0, 0, Optional.of(steps.getFirst()),
+		SolverView incomplete = SolverView.of(ExperimentType.ULTRASEQUENCER, ExperimentTier.HIGH,
+			ExperimentPhase.SOLVE, 4, 0, steps, 0, 0, Optional.of(steps.getFirst()),
 			Optional.empty(), Optional.empty(), SuperpairsBoard.View.empty(), Optional.empty(), false);
 		require(UltrasequencerSequenceExecutor.Solution.from(incomplete).isEmpty(),
 			"a sequence shorter than the solver's reported length is unavailable to Auto");
@@ -527,8 +489,8 @@ final class SequenceSolverChecks {
 
 	/** Auto replays one captured solution and waits for a fresh menu update between clicks. */
 	private static void checkAutoUltrasequencerDispatchProgress() {
-		List<SequenceStep> steps = List.of(new SequenceStep(0, "1", List.of(30)),
-			new SequenceStep(1, "2", List.of(31)), new SequenceStep(2, "3", List.of(32)));
+		List<SequenceStep> steps = List.of(SequenceStep.of(0, "1", List.of(30)),
+			SequenceStep.of(1, "2", List.of(31)), SequenceStep.of(2, "3", List.of(32)));
 		SolverView unchangedSolver = solverView(ExperimentType.ULTRASEQUENCER, ExperimentPhase.SOLVE,
 			steps, 0, steps.getFirst());
 		UltrasequencerSequenceExecutor executor = new UltrasequencerSequenceExecutor();
@@ -617,7 +579,7 @@ final class SequenceSolverChecks {
 			"a healthy complete solver sequence can start without an extra board parse");
 		changedSolution.dispatchFinished(true, start, nextDelay);
 		List<SequenceStep> changedSteps = List.of(steps.getFirst(),
-			new SequenceStep(1, "2", List.of(99)), steps.get(2));
+			SequenceStep.of(1, "2", List.of(99)), steps.get(2));
 		SolverView changedView = solverView(ExperimentType.ULTRASEQUENCER, ExperimentPhase.SOLVE,
 			changedSteps, 0, changedSteps.getFirst());
 		require(changedSolution.tick(screen, menu, 2, true, changedView,
@@ -652,8 +614,8 @@ final class SequenceSolverChecks {
 			"a lost active session pauses before dispatch");
 
 		UltrasequencerSequenceExecutor noClickMilestone = new UltrasequencerSequenceExecutor();
-		SolverView reachedMilestone = new SolverView(ExperimentType.ULTRASEQUENCER, ExperimentTier.HIGH,
-			ExperimentPhase.SOLVE, steps.size(), 0, steps, 0, 0, 0, Optional.of(steps.getFirst()),
+		SolverView reachedMilestone = SolverView.of(ExperimentType.ULTRASEQUENCER, ExperimentTier.HIGH,
+			ExperimentPhase.SOLVE, steps.size(), 0, steps, 0, 0, Optional.of(steps.getFirst()),
 			Optional.empty(), Optional.empty(), SuperpairsBoard.View.empty(), Optional.empty(), true);
 		require(noClickMilestone.tick(screen, menu, 6, true, reachedMilestone, start, 0L).action()
 			== UltrasequencerSequenceExecutor.Action.STOPPED,
@@ -670,10 +632,10 @@ final class SequenceSolverChecks {
 			start + 2, 0L).action() == UltrasequencerSequenceExecutor.Action.STOPPED,
 			"milestone close is requested once");
 
-		ExperimentMilestone sequenceLengthMilestone = new ExperimentMilestone(
+		ExperimentMilestone sequenceLengthMilestone = ExperimentMilestone.of(
 			ExperimentType.ULTRASEQUENCER, ExperimentTier.HIGH, 0, steps.size(), steps.size() - 1, 0);
-		SolverView targetLengthView = new SolverView(ExperimentType.ULTRASEQUENCER, ExperimentTier.HIGH,
-			ExperimentPhase.SOLVE, steps.size(), 0, steps, 0, 0, 0, Optional.of(steps.getFirst()),
+		SolverView targetLengthView = SolverView.of(ExperimentType.ULTRASEQUENCER, ExperimentTier.HIGH,
+			ExperimentPhase.SOLVE, steps.size(), 0, steps, 0, 0, Optional.of(steps.getFirst()),
 			Optional.empty(), Optional.empty(), SuperpairsBoard.View.empty(),
 			Optional.of(sequenceLengthMilestone), false);
 		UltrasequencerSequenceExecutor targetLength = new UltrasequencerSequenceExecutor();
@@ -696,8 +658,8 @@ final class SequenceSolverChecks {
 		require("Experimentation Solver".equals(ExperimentSolverModule.INSTANCE.name())
 			&& "Solver".equals(ExperimentSolverModule.INSTANCE.configName()),
 			"the visible module rename retains the legacy persisted module identity");
-		List<SequenceStep> steps = List.of(new SequenceStep(0, "1", List.of(30)),
-			new SequenceStep(1, "2", List.of(31)), new SequenceStep(2, "3", List.of(32)));
+		List<SequenceStep> steps = List.of(SequenceStep.of(0, "1", List.of(30)),
+			SequenceStep.of(1, "2", List.of(31)), SequenceStep.of(2, "3", List.of(32)));
 		SolverView view = solverView(ExperimentType.ULTRASEQUENCER, ExperimentPhase.SOLVE,
 			steps, 0, steps.getFirst());
 		UltrasequencerSequenceExecutor executor = new UltrasequencerSequenceExecutor();
@@ -736,7 +698,7 @@ final class SequenceSolverChecks {
 			"after vanilla dispatch, tile priorities advance to the next Auto slot while Solver stays unchanged");
 
 		List<SequenceStep> changedSteps = List.of(steps.getFirst(),
-			new SequenceStep(1, "2", List.of(99)), steps.get(2));
+			SequenceStep.of(1, "2", List.of(99)), steps.get(2));
 		SolverView changedView = solverView(ExperimentType.ULTRASEQUENCER, ExperimentPhase.SOLVE,
 			changedSteps, 0, changedSteps.getFirst());
 		require(executor.presentationProgress(screen, menu, generation, changedView).isEmpty(),
@@ -752,8 +714,8 @@ final class SequenceSolverChecks {
 
 	private static SolverView solverView(ExperimentType type, ExperimentPhase phase,
 		List<SequenceStep> sequence, int index, SequenceStep current) {
-		return new SolverView(type, ExperimentTier.HIGH, phase, sequence.size(), 0, sequence,
-			index, index, index, Optional.of(current), Optional.empty(), Optional.empty(),
+		return SolverView.of(type, ExperimentTier.HIGH, phase, sequence.size(), 0, sequence,
+			index, index, Optional.of(current), Optional.empty(), Optional.empty(),
 			SuperpairsBoard.View.empty(), Optional.empty(), false);
 	}
 
@@ -805,7 +767,7 @@ final class SequenceSolverChecks {
 		List<ExperimentCell> cells = List.of(ExperimentCell.number(30, 1),
 			ExperimentCell.number(31, 2), ExperimentCell.number(32, 3));
 		ExperimentSolverEngine engine = new ExperimentSolverEngine();
-		engine.observe(new ExperimentSnapshot(title, "Remember the pattern!", cells));
+		engine.observe(ExperimentSnapshot.of(title, "Remember the pattern!", cells));
 
 		require(engine.view().phase() == ExperimentPhase.WAITING,
 			"the round waits for its solve window after the memory notice");
@@ -817,7 +779,7 @@ final class SequenceSolverChecks {
 			"the vanilla click gate waits for the solver's solve phase");
 		require(!dispatched[0], "the pre-solve slot is not dispatched");
 
-		engine.observe(new ExperimentSnapshot(title, "Timer: 3s", cells));
+		engine.observe(ExperimentSnapshot.of(title, "Timer: 3s", cells));
 		require(engine.view().phase() == ExperimentPhase.SOLVE, "the timer opens the solve phase");
 		require(gate.dispatchSequenceClick(engine, 0, 30, true, id -> dispatched[0] = true),
 			"the expected first slot is dispatched after the solver opens the solve phase");
@@ -828,7 +790,7 @@ final class SequenceSolverChecks {
 
 		// Chronomatron has no opening click: its solve is announced, never inferred.
 		ExperimentSolverEngine chrono = new ExperimentSolverEngine();
-		chrono.observe(new ExperimentSnapshot("Chronomatron (High)", "Remember the pattern!",
+		chrono.observe(ExperimentSnapshot.of("Chronomatron (High)", "Remember the pattern!",
 			List.of(ExperimentCell.token(17, "red", true))));
 		require(!new ExperimentClickGate().dispatchSequenceClick(chrono, 0, 17, true, id -> { }),
 			"Chronomatron still requires its own solve result before any click");
@@ -882,14 +844,14 @@ final class SequenceSolverChecks {
 		ExperimentSolverEngine engine = new ExperimentSolverEngine();
 		String title = "Chronomatron (High)";
 		List<ExperimentCell> red = List.of(ExperimentCell.token(17, "red", true));
-		for (int i = 0; i < 20; i++) engine.observe(new ExperimentSnapshot(title, "Remember the pattern!", red));
+		for (int i = 0; i < 20; i++) engine.observe(ExperimentSnapshot.of(title, "Remember the pattern!", red));
 		require(engine.view().sequence().isEmpty(), "render frames cannot invent reveal events");
-		engine.observe(new ExperimentSnapshot(title, "Timer: 3s", red), ChronomatronEvent.board(17, "red", true));
+		engine.observe(ExperimentSnapshot.of(title, "Timer: 3s", red), ChronomatronEvent.board(17, "red", true));
 		require(engine.view().phase() == ExperimentPhase.WAITING, "board events cannot synthesize timer events");
-		engine.observe(new ExperimentSnapshot(title, "Timer: 3s", red), ChronomatronEvent.status("Timer: 3s"));
+		engine.observe(ExperimentSnapshot.of(title, "Timer: 3s", red), ChronomatronEvent.status("Timer: 3s"));
 		require(engine.view().phase() == ExperimentPhase.SOLVE, "real timer opens solve");
 		engine.confirmClick(17);
-		for (int i = 0; i < 20; i++) engine.observe(new ExperimentSnapshot(title, "Remember the pattern!", red));
+		for (int i = 0; i < 20; i++) engine.observe(ExperimentSnapshot.of(title, "Remember the pattern!", red));
 		require(engine.view().phase() == ExperimentPhase.ROUND_COMPLETE, "stale render cannot reopen click one");
 		require(engine.view().visualIndex() == 1, "render cannot rewind completed cursor");
 	}
@@ -960,8 +922,8 @@ final class SequenceSolverChecks {
 
 		model.reset();
 		model.observe("Remember the pattern!", List.of(
-			new ExperimentCell(20, "1", 4, true, false, false),
-			new ExperimentCell(21, "9", 5, true, false, false)), null);
+			ExperimentCell.of(20, "1", 4, true, false, false),
+			ExperimentCell.of(21, "9", 5, true, false, false)), null);
 		model.observe("Timer: 3s", List.of(), null);
 		require(model.click(20) && model.currentIndex() == 1, "Ultra uses saved stack count for successor");
 	}

@@ -1,6 +1,6 @@
 package geiler.addons.client.dungeon
 
-import geiler.addons.client.chat.ChatStringSemantics
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.ArrayList
 import kotlin.jvm.JvmStatic
 
@@ -65,10 +65,11 @@ class DungeonGuidePhaseTracker {
     fun observeCustomChat(message: String?, nowNanos: Long): Boolean {
         val activeFloor = floorValue ?: return false
         if (manualValue || message == null) return false
+        val normalizedMessage = geiler.addons.client.tree.ChatText.stripForMatch(message).lowercase(java.util.Locale.ROOT)
         for (segment in DungeonGuideStore.customSegments(activeFloor)) {
             if (segment.trigger != DungeonGuideCustomSegment.Trigger.CHAT_EVENT ||
-                ChatStringSemantics.isBlank(segment.eventText) ||
-                !ChatStringSemantics.trim(message).equals(segment.eventText, ignoreCase = true)
+                JavaStringSemantics.isBlank(segment.eventText) ||
+                normalizedMessage != geiler.addons.client.tree.ChatText.stripForMatch(segment.eventText).lowercase(java.util.Locale.ROOT)
             ) continue
             return enterCustom(segment, "Configured chat event", nowNanos)
         }

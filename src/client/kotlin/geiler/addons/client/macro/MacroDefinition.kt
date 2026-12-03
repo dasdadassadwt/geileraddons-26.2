@@ -2,6 +2,7 @@ package geiler.addons.client.macro
 
 import geiler.addons.client.location.Island
 import geiler.addons.client.module.ModuleKeybind
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.ArrayList
 import java.util.EnumSet
 
@@ -30,12 +31,12 @@ class MacroDefinition(id: Int) {
     fun id(): Int = idValue
     fun name(): String = nameValue
     fun setName(value: String?) {
-        nameValue = if (MacroJavaStrings.isBlank(value)) "Macro $idValue" else value!!.substring(0, minOf(48, value.length))
+        nameValue = if (JavaStringSemantics.isBlank(value)) "Macro $idValue" else value!!.substring(0, minOf(48, value.length))
     }
 
     fun folderId(): String? = folderIdValue
     fun setFolderId(value: String?) {
-        folderIdValue = if (MacroJavaStrings.isBlank(value)) null else value
+        folderIdValue = if (JavaStringSemantics.isBlank(value)) null else value
     }
 
     fun enabled(): Boolean = enabledValue

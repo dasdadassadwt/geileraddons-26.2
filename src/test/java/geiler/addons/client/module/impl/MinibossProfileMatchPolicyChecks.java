@@ -20,7 +20,7 @@ public final class MinibossProfileMatchPolicyChecks {
 		UUID localId = UUID.randomUUID();
 		UUID partyId = UUID.randomUUID();
 		UUID otherId = UUID.randomUUID();
-		var identities = new MinibossProfileMatchPolicy.IdentitySnapshot(localId, "LocalPlayer",
+		var identities = MinibossProfileMatchPolicy.IdentitySnapshot.of(localId, "LocalPlayer",
 			Set.of(partyId), Set.of("PartyMate"));
 		var appearance = MinibossProfileMatchPolicy.MatchSource.REVIEWED_APPEARANCE;
 		var exactName = MinibossProfileMatchPolicy.MatchSource.EXACT_PROFILE_NAME;

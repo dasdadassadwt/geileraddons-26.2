@@ -41,7 +41,7 @@ class ItemRarityBackgroundsModule private constructor(
         private val circle = ItemBackgrounds.circleRuns()
     }
 
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() })
+    private val diagnostics = moduleDiagnostics(Category.VISUAL)
     private var ticks = 0L
     private var drawn = 0
     private val slotGrace = SlotInfoGrace<Slot>(SLOT_GRACE_TICKS)
@@ -59,6 +59,9 @@ class ItemRarityBackgroundsModule private constructor(
 
     override fun onEnable() {
         ticks = 0L
+        drawn = 0
+        graceLogged = 0
+        idLogged = 0
         diagnostics.enable(
             "rarity=${settings.rarity.value()},legacy=${settings.legacyColors.value()},style=${settings.style.value()}," +
                 "opacity=${settings.opacity.intValue()},jacob=${settings.jacob.value()},attributes=${settings.attributes.value()}",
@@ -70,6 +73,9 @@ class ItemRarityBackgroundsModule private constructor(
         ItemBackgrounds.clearCache()
         ItemBackgrounds.clearMemory()
         slotGrace.clear()
+        drawn = 0
+        graceLogged = 0
+        idLogged = 0
         lastIdMemory = 0
         lastFallback = 0
     }

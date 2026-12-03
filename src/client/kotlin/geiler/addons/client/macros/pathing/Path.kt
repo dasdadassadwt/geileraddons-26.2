@@ -373,7 +373,10 @@ class Path private constructor(private val steps: List<Step>, private val length
                 val a = steps[i - 1]
                 val b = steps[i]
                 if (i <= GAP_LOOKAHEAD_STEPS && walking(b.move) && walking(a.move)) {
-                    val room = GapRules.Room { x, z, dx, dz -> terrain.sideRoom(Vec3(x, floorNear(terrain, x, z, a.position.y), z), dx, dz, GapRules.REACH) }
+                    val room = GapRules.Room { x, z, dx, dz ->
+                        val y = floorNear(terrain, x, z, a.position.y)
+                        if (y.isFinite()) terrain.sideRoom(Vec3(x, y, z), dx, dz, GapRules.REACH) else 0.0
+                    }
                     val walk = GapRules.Walk { fx, fz, tx, tz ->
                         val from = Vec3(fx, floorNear(terrain, fx, fz, a.position.y), fz)
                         val to = Vec3(tx, floorNear(terrain, tx, tz, a.position.y), tz)

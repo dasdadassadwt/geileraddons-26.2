@@ -20,11 +20,11 @@ public final class ZoomKeybindMigrationChecks {
 		ModuleKeybind mouse = ZoomKeybindMigration.resolve(false, "key.mouse.4");
 		check(mouse != null && mouse.isBound(), "a mouse button migrates too");
 
-		ModuleKeybind c = new ModuleKeybind(InputConstants.getKey("key.keyboard.c"), 0);
+		ModuleKeybind c = ModuleKeybind.of(InputConstants.getKey("key.keyboard.c"), 0);
 		check(ZoomKeybindMigration.held(c, true, false, false, false, false), "a plain bind is held when its key is down");
 		check(!ZoomKeybindMigration.held(c, false, false, false, false, false), "a released key is not held");
 		check(!ZoomKeybindMigration.held(c, true, true, false, false, false), "an extra modifier breaks a plain bind");
-		ModuleKeybind ctrlC = new ModuleKeybind(InputConstants.getKey("key.keyboard.c"), InputConstants.MOD_CONTROL);
+		ModuleKeybind ctrlC = ModuleKeybind.of(InputConstants.getKey("key.keyboard.c"), InputConstants.MOD_CONTROL);
 		check(ZoomKeybindMigration.held(ctrlC, true, false, true, false, false), "a combo is held with its modifier");
 		check(!ZoomKeybindMigration.held(ctrlC, true, false, false, false, false), "a combo needs its modifier");
 		check(!ZoomKeybindMigration.held(ModuleKeybind.NONE, true, false, false, false, false), "an unbound module never zooms");

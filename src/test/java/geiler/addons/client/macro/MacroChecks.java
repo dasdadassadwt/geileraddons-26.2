@@ -147,6 +147,27 @@ public final class MacroChecks {
 		assertEquals(MacroFlowRules.LevelChange.RESUME,
 			MacroFlowRules.levelChangeWithoutSwitch(true, false, Island.NONE, 0L),
 			"an unrestricted macro resumes at once");
+		assertEquals(MacroFlowRules.LevelChange.WAIT,
+			MacroFlowRules.levelChangeDecision(true, false, true, false, Island.NONE, 1_000_000_000L),
+			"unrestricted macro waits while player is null during a world transition");
+		assertEquals(MacroFlowRules.LevelChange.WAIT,
+			MacroFlowRules.levelChangeDecision(false, false, false, false, Island.NONE, 1_000_000_000L),
+			"missing level never resumes with null player/level");
+		assertEquals(MacroFlowRules.LevelChange.ABORT,
+			MacroFlowRules.levelChangeDecision(true, false, false, false, Island.NONE, 16_000_000_000L),
+			"waiting on a null player is still bounded by the 15-second timeout");
+		assertEquals(MacroFlowRules.LevelChange.RESUME,
+			MacroFlowRules.levelChangeDecision(true, true, true, false, Island.NONE, 0L),
+			"unrestricted macro resumes once both level and player are present");
+		assertTrue(geiler.addons.client.gui.ScratchMacroEditorScreen.canBindScript(
+				new MacroScript("s-key", MacroScript.Trigger.KEY_PRESS)),
+			"Scratch macro editor allows binding KEY_PRESS scripts");
+		assertTrue(geiler.addons.client.gui.ScratchMacroEditorScreen.canBindScript(
+				new MacroScript("s-chat", MacroScript.Trigger.CHAT)),
+			"Scratch macro editor allows binding CHAT replay hotkeys");
+		assertFalse(geiler.addons.client.gui.ScratchMacroEditorScreen.canBindScript(
+				new MacroScript("s-call", MacroScript.Trigger.ON_CALL)),
+			"Scratch macro editor does not bind ON_CALL scripts");
 		assertTrue(MacroFlowRules.runEndsOnIsland(false, false, false, Island.HUB),
 			"an island-restricted run that never changed world ends on a disallowed island");
 		assertFalse(MacroFlowRules.runEndsOnIsland(true, false, false, Island.HUB),
@@ -611,7 +632,7 @@ public final class MacroChecks {
 			MacroCondition.Variable.Operator.EQUALS, 1_000_000).threshold(),
 			"inventory-count thresholds clamp at the accepted maximum");
 
-		MacroValue localFallback = new MacroValue(null, true, null, MacroValue.Scope.NONE, null, null);
+		MacroValue localFallback = MacroValue.of(null, true, null, MacroValue.Scope.NONE, null, null);
 		assertSame(MacroValue.Type.TEXT, localFallback.type(), "variable values retain their null-type default");
 		assertSame(MacroValue.Scope.LOCAL, localFallback.scope(),
 			"variable references with NONE scope normalize to local scope");

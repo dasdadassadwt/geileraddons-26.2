@@ -8,7 +8,9 @@ import kotlin.math.sqrt
  * every event expires after its lifetime, and players that are no longer rendered are forgotten.
  * Render thread only. Positions are world coordinates; [TrailRig] turns them into the player's model space.
  */
-class TrailHistory {
+class TrailHistory @JvmOverloads constructor(
+    clock: () -> Long = System::nanoTime,
+) {
     /** One player's events, oldest first. Parallel arrays in a ring so nothing is allocated per event. */
     class Track {
         @JvmField var style: CosmeticStyle? = null
@@ -113,8 +115,7 @@ class TrailHistory {
         }
     }
 
-    private val tracks = HashMap<Int, Track>()
-    private var lastPrune = 0.0
+    private val tracks = EntityStateStore<Track>(FORGET_NANOS, MAX_PLAYERS, clock, PRUNE_INTERVAL_NANOS)
 
     /**
      * Records this frame's position of player [id] and returns their track. Call once per rendered frame with a
@@ -131,28 +132,18 @@ class TrailHistory {
         }
         track.seen = seconds
         track.move(style, seconds, x, y, z, onGround, seed, backBlocks)
-        if (seconds - lastPrune > PRUNE_INTERVAL || seconds < lastPrune) prune(seconds)
         return track
     }
 
     /** Marks a player as still rendered without recording (swimming, gliding): their events just keep aging. */
     fun touch(id: Int, seconds: Double) {
-        tracks[id]?.seen = seconds
+        tracks.touch(id)
+        tracks.get(id)?.seen = seconds
     }
 
-    fun players(): Int = tracks.size
+    fun players(): Int = tracks.size()
 
-    fun events(): Int = tracks.values.sumOf { it.size }
-
-    private fun prune(now: Double) {
-        lastPrune = now
-        tracks.values.removeIf { now - it.seen > FORGET_SECONDS || it.seen - now > FORGET_SECONDS }
-        // A crowd of players cannot grow the store without bound: keep the most recently seen ones.
-        while (tracks.size > MAX_PLAYERS) {
-            val oldest = tracks.entries.minByOrNull { it.value.seen } ?: break
-            tracks.remove(oldest.key)
-        }
-    }
+    fun events(): Int = tracks.values().sumOf { it.size }
 
     /** How a style spawns its events. */
     @JvmRecord
@@ -173,17 +164,22 @@ class TrailHistory {
         const val CAPACITY = 64
         const val MAX_PLAYERS = 24
         const val FORGET_SECONDS = 4.0
-        private const val PRUNE_INTERVAL = 2.0
+        private const val FORGET_NANOS = 4_000_000_000L
+        private const val PRUNE_INTERVAL_NANOS = 2_000_000_000L
         private const val MIN_MOVE = 1e-4f
         private const val MAX_PER_UPDATE = 4
         private const val TELEPORT = 10.0
 
-        private val FLAME = Spec(0.62f, 1.7f, true, true, 0.13f)
-        private val FLOWER = Spec(0.78f, 2.5f, true, true, 0.14f)
-        private val SPARKLE = Spec(0.15f, 1.4f, false, false, 0f)
-        private val BUBBLE = Spec(0.26f, 2.2f, false, false, 0f)
-        private val ENDER = Spec(0.19f, 1.9f, false, false, 0f)
-        private val RIBBON = Spec(0.2f, 1.75f, false, false, 0f)
+        /** The longest life comes from [TrailRig.lifeOf] (its random value at the top of the range), so the two cannot drift. */
+        private fun make(style: CosmeticStyle, spacing: Float, groundOnly: Boolean, alternates: Boolean, sideOffset: Float) =
+            Spec(spacing, TrailRig.lifeOf(style, 1f), groundOnly, alternates, sideOffset)
+
+        private val FLAME = make(CosmeticStyle.FLAME_FOOTPRINTS, 0.62f, true, true, 0.13f)
+        private val FLOWER = make(CosmeticStyle.FLOWER_STEPS, 0.78f, true, true, 0.14f)
+        private val SPARKLE = make(CosmeticStyle.SPARKLE_TRAIL, 0.15f, false, false, 0f)
+        private val BUBBLE = make(CosmeticStyle.BUBBLE_TRAIL, 0.26f, false, false, 0f)
+        private val ENDER = make(CosmeticStyle.ENDER_SPARKS, 0.19f, false, false, 0f)
+        private val RIBBON = make(CosmeticStyle.RAINBOW_RIBBON, 0.2f, false, false, 0f)
 
         @JvmStatic
         fun spec(style: CosmeticStyle): Spec = when (style) {

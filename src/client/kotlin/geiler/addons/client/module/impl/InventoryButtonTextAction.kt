@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.JavaStringSemantics
 import kotlin.jvm.JvmRecord
 import kotlin.jvm.JvmStatic
 
@@ -13,20 +14,13 @@ object InventoryButtonTextAction {
     @JvmStatic
     fun parse(raw: String?): Dispatch? {
         if (raw == null) return null
-        val value = javaTrim(raw)
+        val value = JavaStringSemantics.trim(raw)
         if (value.isEmpty()) return null
         if (value.startsWith("/")) {
-            val command = javaTrim(value.substring(1))
+            val command = JavaStringSemantics.trim(value.substring(1))
             return if (command.isEmpty()) null else Dispatch(Kind.COMMAND, command)
         }
         return Dispatch(Kind.CHAT, value)
     }
 
-    private fun javaTrim(value: String): String {
-        var start = 0
-        var end = value.length
-        while (start < end && value[start] <= ' ') start++
-        while (start < end && value[end - 1] <= ' ') end--
-        return value.substring(start, end)
-    }
 }

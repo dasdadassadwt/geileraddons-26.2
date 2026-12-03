@@ -1,6 +1,6 @@
 package geiler.addons.client.dungeon
 
-import geiler.addons.client.chat.ChatStringSemantics
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.ArrayList
 import java.util.function.ToIntFunction
 import java.util.regex.Pattern
@@ -20,7 +20,7 @@ object DungeonRoomMapLabel {
     /** Known unopened rooms start at zero even when the room catalog has no maximum. */
     @JvmStatic
     fun build(name: String?, foundSecrets: Int, maxSecrets: Int, mode: String?, unopened: Boolean): String {
-        var displayName = name?.stripJavaWhitespace() ?: ""
+        var displayName = JavaStringSemantics.stripOrNull(name) ?: ""
         if (displayName.equals("Unknown", ignoreCase = true)) displayName = ""
         val selectedMode = mode ?: "Both"
         if (selectedMode == "Off") return ""
@@ -50,12 +50,12 @@ object DungeonRoomMapLabel {
         val limit = max(1, maximumWidth)
         val lines = ArrayList<String>()
         for (paragraph in PARAGRAPH_BREAK.split(label, -1)) {
-            if (ChatStringSemantics.isBlank(paragraph)) {
+            if (JavaStringSemantics.isBlank(paragraph)) {
                 lines.add("")
                 continue
             }
             val line = StringBuilder()
-            for (word in WHITESPACE.split(ChatStringSemantics.trim(paragraph))) {
+            for (word in WHITESPACE.split(JavaStringSemantics.trim(paragraph))) {
                 val candidate = if (line.isEmpty()) word else "$line $word"
                 if (measure.applyAsInt(candidate) <= limit) {
                     line.setLength(0)
@@ -100,7 +100,7 @@ object DungeonRoomMapLabel {
     /** Returns a label whose measured width never exceeds maximumWidth. */
     @JvmStatic
     fun fit(label: String?, maximumWidth: Int, measure: ToIntFunction<String>?): String {
-        if (label == null || ChatStringSemantics.isBlank(label) || measure == null) return ""
+        if (label == null || JavaStringSemantics.isBlank(label) || measure == null) return ""
         val limit = max(0, maximumWidth)
         if (measure.applyAsInt(label) <= limit) return label
 
@@ -119,9 +119,9 @@ object DungeonRoomMapLabel {
     }
 
     private fun abbreviate(name: String?, limit: Int, measure: ToIntFunction<String>): String {
-        if (name == null || ChatStringSemantics.isBlank(name) || limit <= 0) return ""
+        if (name == null || JavaStringSemantics.isBlank(name) || limit <= 0) return ""
         if (measure.applyAsInt(name) <= limit) return name
-        val words = WHITESPACE.split(ChatStringSemantics.trim(name))
+        val words = WHITESPACE.split(JavaStringSemantics.trim(name))
         var longest = 1
         for (word in words) longest = max(longest, word.codePointCount(0, word.length))
         for (keep in longest - 1 downTo 1) {
@@ -141,8 +141,6 @@ object DungeonRoomMapLabel {
         }
         return ""
     }
-
-    private fun String.stripJavaWhitespace(): String = trim { Character.isWhitespace(it) }
 
     private fun String.stripTrailingJavaWhitespace(): String = trimEnd { Character.isWhitespace(it) }
 }

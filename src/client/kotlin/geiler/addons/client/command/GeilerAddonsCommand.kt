@@ -6,6 +6,7 @@ import geiler.addons.client.dungeon.DungeonStatsCommand
 import geiler.addons.client.gui.ClickGuiStyle
 import geiler.addons.client.module.impl.VisualModule
 import geiler.addons.client.macros.command.MacroCommands
+import geiler.addons.client.utility.ChatNotice
 import geiler.addons.client.waypoint.WaypointCommands
 import geiler.addons.client.gui.ConfigResetScreen
 import geiler.addons.client.gui.ConfigTransferScreen
@@ -122,7 +123,9 @@ object GeilerAddonsCommand {
             geiler.addons.client.module.impl.CrystalHollowsCommands.appendTo(root)
             geiler.addons.client.termsim.TermSimCommand.appendTo(root)
             geiler.addons.client.dungeon.CataCommand.appendTo(root)
+            geiler.addons.client.dungeon.secretroutes.SecretRouteCommands.appendTo(root)
             geiler.addons.client.module.impl.HuntingProfitTrackerModule.appendTo(root)
+            geiler.addons.client.module.impl.SlayerProfitTrackerModule.appendTo(root)
             for (name in listOf("hunt", "hunting")) root.then(
                 ClientCommands.literal(name)
                     .executes { geiler.addons.client.module.impl.HuntingMethodsModule.INSTANCE.openScreen(null); 1 }
@@ -132,6 +135,10 @@ object GeilerAddonsCommand {
                                 com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(it, "fortune"))
                             1
                         }),
+            )
+            for (name in listOf("fusion", "fuse")) root.then(
+                ClientCommands.literal(name).executes { geiler.addons.client.module.impl.ShardFusionModule.INSTANCE.openScreen("command"); 1 }
+                    .then(ClientCommands.literal("unpin").executes { geiler.addons.client.module.impl.ShardFusionModule.INSTANCE.unpin("command"); 1 }),
             )
             root.then(ClientCommands.literal("discord").executes { geiler.addons.client.module.impl.DiscordChatModule.INSTANCE.command() })
             geiler.addons.client.sim.DeviceSimCommand.appendTo(root)
@@ -178,16 +185,14 @@ object GeilerAddonsCommand {
 
     private fun exportConfig(name: String): Int {
         if (ConfigTransferService.isBusy()) return busyNotice()
-        Minecraft.getInstance().gui.hud.getChat()
-            .addClientSystemMessage(Component.literal("[GeilerAddons] Exporting configuration…"))
+        ChatNotice.send("Exporting configuration…")
         ConfigTransferService.exportProfile(name, ::reportResult)
         return 1
     }
 
     private fun saveConfig(): Int {
         if (ConfigTransferService.isBusy()) return busyNotice()
-        Minecraft.getInstance().gui.hud.getChat()
-            .addClientSystemMessage(Component.literal("[GeilerAddons] Saving configuration…"))
+        ChatNotice.send("Saving configuration…")
         ConfigTransferService.saveCurrent(::reportResult)
         return 1
     }
@@ -214,15 +219,13 @@ object GeilerAddonsCommand {
     }
 
     private fun busyNotice(): Int {
-        Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(
-            Component.literal("[GeilerAddons] A configuration operation is in progress; wait for it to finish first."),
-        )
+        ChatNotice.send("A configuration operation is in progress; wait for it to finish first.")
         return 0
     }
 
     private fun reportResult(result: ConfigTransferService.Result) {
         val chat = Minecraft.getInstance().gui.hud.getChat()
-        chat.addClientSystemMessage(Component.literal("[GeilerAddons] ${result.message()}"))
+        ChatNotice.send("${result.message()}")
         result.path()?.let { path ->
             val label = path.toAbsolutePath().toString()
             chat.addClientSystemMessage(

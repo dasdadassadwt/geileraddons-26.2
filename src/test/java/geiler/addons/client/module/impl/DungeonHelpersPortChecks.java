@@ -10,6 +10,32 @@ public final class DungeonHelpersPortChecks {
 		checkTerracotta();
 		checkSpringBoots();
 		checkRagnarock();
+		checkDungeonGuideLabelAndSpiritLeapPovWiring();
+	}
+
+	private static void checkDungeonGuideLabelAndSpiritLeapPovWiring() {
+		try {
+			String client = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler",
+				"addons", "client", "GeilerAddonsClient.kt"));
+			String helper = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler",
+				"addons", "client", "module", "impl", "DungeonHelperModule.kt"));
+			String pov = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler",
+				"addons", "client", "module", "impl", "SpiritLeapPovProfile.kt"));
+			check(client.contains("DungeonHelperModule.INSTANCE.renderHud(graphics)"),
+				"GeilerAddonsClient must wire DungeonHelperModule.renderHud for 3D guide step labels");
+			int hudRenderStart = helper.indexOf("override fun render(graphics: GuiGraphicsExtractor");
+			int hudRenderEnd = helper.indexOf("override fun renderPreview(", hudRenderStart);
+			check(hudRenderStart >= 0 && hudRenderEnd > hudRenderStart
+				&& !helper.substring(hudRenderStart, hudRenderEnd).contains("renderUpcomingLabels("),
+				"DungeonHelperModule HudElement.render must not draw projected 3D labels inside the scaled HUD panel");
+			int isActiveStart = pov.indexOf("fun SpiritLeapPovRenderer.isActive(client: Minecraft)");
+			int isActiveEnd = pov.indexOf("fun SpiritLeapPovRenderer.launchedMinecraftVersion(", isActiveStart);
+			check(isActiveStart >= 0 && isActiveEnd > isActiveStart
+				&& !pov.substring(isActiveStart, isActiveEnd).contains("acquireAfterValidatedRender("),
+				"SpiritLeapPovRenderer.isActive must stay side-effect-free and not clear transitionGuard early");
+		} catch (java.io.IOException error) {
+			throw new AssertionError("Could not read DungeonHelper/SpiritLeap wiring sources", error);
+		}
 	}
 
 	private static void checkGyroWand() {

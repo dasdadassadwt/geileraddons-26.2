@@ -1,6 +1,5 @@
 package geiler.addons.client.module.impl
 
-import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.cosmetics.BodyShape
 import geiler.addons.client.cosmetics.CosmeticLoadout
 import geiler.addons.client.cosmetics.CosmeticPiece
@@ -17,6 +16,7 @@ import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.presentation.PlayerPresentationProfileStore
 import geiler.addons.client.presentation.PlayerPresentationProfiles
+import geiler.addons.client.utility.ClientThread
 import net.minecraft.client.Minecraft
 import net.minecraft.world.entity.player.Player
 import java.util.Locale
@@ -35,8 +35,8 @@ class CosmeticsModule private constructor(private val settings: Settings) :
         false,
         *settings.all().toTypedArray(),
     ) {
-    private var diagnosticTick = 0L
-    private var diagnosticsStarted = false
+    // Always on, like Theme: there is no module switch to tie the trace to.
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 16, 200L, 256)
     private var lastLocalStatus: String? = null
     private var hostedSource: PlayerPresentationProfiles? = null
     private var hosted: Map<String, CosmeticLoadout> = emptyMap()
@@ -47,7 +47,7 @@ class CosmeticsModule private constructor(private val settings: Settings) :
     init {
         group(
             *(settings.slots.map { SettingGroup(it.slot.label, *it.all().toTypedArray()) } +
-                SettingGroup("Body", settings.chest, settings.waist) + SettingGroup("Other Players", settings.showHosted))
+                SettingGroup("Body", settings.chest, settings.waist, settings.belly) + SettingGroup("Other Players", settings.showHosted))
                 .toTypedArray(),
         )
     }
@@ -65,27 +65,31 @@ class CosmeticsModule private constructor(private val settings: Settings) :
 
     fun waistSetting(): NumberSetting = settings.waist
 
+    fun bellySetting(): NumberSetting = settings.belly
+
     fun showHostedSetting(): BooleanSetting = settings.showHosted
 
     fun tick() {
         if (settings.showHosted.value()) PlayerPresentationProfileStore.INSTANCE.refreshIfDue()
-        if (!diagnosticsStarted) {
-            // Always on, like Theme: there is no module switch to tie the trace to.
-            diagnosticsStarted = true
-            GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.VISUAL, name(), true)
+        if (!diagnostics.active) {
+            diagnostics.enable("hosted=${settings.showHosted.value()}")
+            geiler.addons.client.cosmetics.CustomCapeStore.ensureLoaded()
         }
-        diagnosticTick++
+        diagnostics.advance()
         val off = settings.slots.filter { it.isOff() }.joinToString(",") { it.slot.id }
         val local = "LOCAL ${localLoadout()} hosted=${settings.showHosted.value()} off=[$off]"
         if (local != lastLocalStatus) {
             lastLocalStatus = local
-            write(local)
+            diagnostics.event(local)
         }
-        if (diagnosticTick % HEARTBEAT_TICKS == 0L && (renderedPlayers > 0 || renderFailures > 0)) {
-            write("RENDER players=$renderedPlayers failures=$renderFailures hostedPlayers=${hosted.size}" +
-                geiler.addons.client.cosmetics.PizzaRodModelPose.drainSummary())
+        diagnostics.status { suppressed ->
+            val gpu = geiler.addons.client.cosmetics.CosmeticGpuTextures.cachedCount()
+            val gpuUp = geiler.addons.client.cosmetics.CosmeticGpuTextures.drainUploads()
+            val line = "RENDER players=$renderedPlayers failures=$renderFailures hostedPlayers=${hosted.size} texCache=$gpu uploads=$gpuUp" +
+                geiler.addons.client.cosmetics.PizzaRodModelPose.drainSummary() + " suppressedEvents=$suppressed"
             renderedPlayers = 0
             renderFailures = 0
+            line
         }
     }
 
@@ -127,17 +131,18 @@ class CosmeticsModule private constructor(private val settings: Settings) :
     }
 
     fun localLoadout(): CosmeticLoadout =
-        CosmeticLoadout.of(settings.slots.mapNotNull { it.piece() }, BodyShape(settings.chest.value(), settings.waist.value()))
+        CosmeticLoadout.of(settings.slots.mapNotNull { it.piece() }, BodyShape(settings.chest.value(), settings.waist.value(), settings.belly.value()))
 
     /** Menu equip toggle: wears [style], or takes it off if it is already worn. Returns whether it is now worn. */
     fun toggle(style: CosmeticStyle): Boolean {
         val wear = worn(style.slot) != style
         if (wear) slot(style.slot).style.setValue(style.id) else takeOff(style.slot)
-        write("UI ${if (wear) "EQUIP" else "UNEQUIP"} ${style.id}")
+        diagnostics.event("UI ${if (wear) "EQUIP" else "UNEQUIP"} ${style.id}")
         return wear
     }
 
-    fun note(line: String) = write(line)
+    /** May be called from a worker thread; the line is written on the client thread. */
+    fun note(line: String) = ClientThread.run { diagnostics.event(line) }
 
     fun noteRendered() {
         renderedPlayers++
@@ -147,7 +152,7 @@ class CosmeticsModule private constructor(private val settings: Settings) :
     fun noteRenderFailure(error: Throwable) {
         renderFailures++
         val key = "${error.javaClass.simpleName}: ${error.message}"
-        if (reportedFailures.size < MAX_REPORTED_FAILURES && reportedFailures.add(key)) write("RENDER_FAILURE $key")
+        if (reportedFailures.size < MAX_REPORTED_FAILURES && reportedFailures.add(key)) diagnostics.event("RENDER_FAILURE $key")
     }
 
     private fun hostedLoadouts(): Map<String, CosmeticLoadout> {
@@ -165,13 +170,8 @@ class CosmeticsModule private constructor(private val settings: Settings) :
         for ((name, loadout) in geiler.addons.client.cosmetics.BuiltInCosmetics.LOADOUTS) rebuilt.putIfAbsent(name, loadout)
         hostedSource = profiles
         hosted = rebuilt
-        write("HOSTED players=${rebuilt.size} problems=${problems.size} ${problems.joinToString("; ")}")
+        diagnostics.event("HOSTED players=${rebuilt.size} problems=${problems.size} ${problems.joinToString("; ")}")
         return rebuilt
-    }
-
-    private fun write(line: String) {
-        if (!diagnosticsStarted) return
-        GeilerAddonsLog.write(Category.VISUAL, name(), diagnosticTick, line.take(MAX_LINE))
     }
 
     /** One slot's settings: style, colors (the style's own unless overridden), size, offsets and speed. */
@@ -228,9 +228,10 @@ class CosmeticsModule private constructor(private val settings: Settings) :
         )
         val chest = NumberSetting("Body Chest", "Chest", 0f, 1f, 0f)
         val waist = NumberSetting("Body Waist", "Waist", 0f, 1f, 0f)
+        val belly = NumberSetting("Body Belly", "Belly", 0f, 1f, 0f)
         val showHosted = BooleanSetting("Show Hosted Cosmetics", "Show Hosted Cosmetics", true)
 
-        fun all(): List<Setting> = slots.flatMap { it.all() } + chest + waist + showHosted
+        fun all(): List<Setting> = slots.flatMap { it.all() } + chest + waist + belly + showHosted
     }
 
     companion object {
@@ -239,8 +240,6 @@ class CosmeticsModule private constructor(private val settings: Settings) :
 
         /** Switched off: hides the hosted piece for this slot too. */
         const val OFF = "off"
-        private const val HEARTBEAT_TICKS = 200L
-        private const val MAX_LINE = 256
         private const val MAX_REPORTED_FAILURES = 8
         private const val MAX_REPORTED_PROBLEMS = 8
 

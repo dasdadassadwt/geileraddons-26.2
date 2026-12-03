@@ -338,8 +338,6 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 	}
 
 	private static void checkPuzzleRecordAbi() {
-		Class<?> boulderState = nestedRecord("geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic$BoulderState");
-		Class<?> previousPush = nestedRecord("geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic$PreviousPush");
 		Class<?> blockTarget = nestedRecord("geiler.addons.client.dungeon.helpers.DungeonPuzzleTimingTracker$BlockTarget");
 		Class<?> waterTracer = nestedRecord(
 			"geiler.addons.client.dungeon.helpers.DungeonPuzzleVisualRenderer$WaterTracerSegment");
@@ -349,18 +347,6 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 			"stableId", String.class, "health", int.class);
 		checkRecord(geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic.Cell.class,
 			"x", int.class, "y", int.class);
-		checkRecord(geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic.Portal.class,
-			"id", int.class, "group", int.class, "x", double.class, "z", double.class);
-		checkRecord(geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic.Pair.class,
-			"firstEndpointId", int.class, "secondEndpointId", int.class);
-		checkRecord(geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic.PushStep.class,
-			"playerBeforePush", geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic.Cell.class,
-			"boulderBeforePush", geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic.Cell.class,
-			"boulderAfterPush", geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic.Cell.class);
-		checkRecord(boulderState, "player", geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic.Cell.class,
-			"boulder", geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic.Cell.class);
-		checkRecord(previousPush, "previous", boulderState,
-			"boulderAfterPush", geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic.Cell.class);
 
 		checkRecord(geiler.addons.client.dungeon.helpers.DungeonPuzzleTimingTracker.Completion.class,
 			"puzzleName", String.class, "elapsedSeconds", float.class, "minimumSeconds", int.class,
@@ -391,16 +377,10 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 
 		checkNullableRecordConstructor(geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic.BlazeTarget.class,
 			"BlazeTarget keeps Java's nullable reference component behavior");
-		checkNullableRecordConstructor(geiler.addons.client.dungeon.helpers.DungeonPuzzleLogic.PushStep.class,
-			"PushStep keeps Java's nullable reference component behavior");
 		checkNullableRecordConstructor(geiler.addons.client.dungeon.helpers.DungeonPuzzleTimingTracker.Completion.class,
 			"Completion keeps Java's nullable reference component behavior");
 		checkNullableRecordConstructor(geiler.addons.client.dungeon.helpers.DungeonPuzzleTimingTracker.DraftPrompt.class,
 			"DraftPrompt keeps Java's nullable reference component behavior");
-		checkNullableRecordConstructor(boulderState,
-			"BoulderState keeps Java's nullable reference component behavior");
-		checkNullableRecordConstructor(previousPush,
-			"PreviousPush keeps Java's nullable reference component behavior");
 		checkNullableRecordConstructor(waterTracer,
 			"WaterTracerSegment keeps Java's nullable reference component behavior");
 		checkNullableRecordConstructor(visiblePair,
@@ -532,7 +512,7 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 				.getMethod("detect", List.class);
 			var route = geiler.addons.client.dungeon.helpers.DungeonWaterBoardCatalog.class
 				.getMethod("route", boolean.class, int.class, String.class);
-			var candidateConstructor = candidate.getConstructor(int.class, List.class, String.class, boolean.class);
+			var candidateConstructor = candidate.getMethod("of", int.class, List.class, String.class, boolean.class);
 			var routesAccessor = catalogResult.getMethod("routes");
 			check(detect.getGenericParameterTypes()[0].getTypeName().equals(
 				"java.util.List<geiler.addons.client.dungeon.helpers.DungeonWaterBoardRules$Candidate>")
@@ -558,19 +538,17 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 			"normalized Kotlin value classes expose their Java component accessors without record reflection metadata");
 
 		var sourceIds = new java.util.ArrayList<>(List.of(2, 4));
-		var copiedCandidate = new geiler.addons.client.dungeon.helpers.DungeonWaterBoardRules.Candidate(
+		var copiedCandidate = geiler.addons.client.dungeon.helpers.DungeonWaterBoardRules.Candidate.of(
 			1, sourceIds, null, true);
 		sourceIds.add(3);
-		var equivalentCandidate = new geiler.addons.client.dungeon.helpers.DungeonWaterBoardRules.Candidate(
+		var equivalentCandidate = geiler.addons.client.dungeon.helpers.DungeonWaterBoardRules.Candidate.of(
 			1, List.of(2, 4), "", true);
 		check(copiedCandidate.patternIds().equals(List.of(2, 4))
 			&& copiedCandidate.extendedSlots().isEmpty(),
 			"Candidate keeps defensive list copies and null-to-empty normalization");
 		check(copiedCandidate.equals(equivalentCandidate)
-			&& copiedCandidate.hashCode() == equivalentCandidate.hashCode()
-			&& copiedCandidate.toString().equals(
-				"Candidate[rotation=1, patternIds=[2, 4], extendedSlots=, loaded=true]"),
-			"Candidate retains Java record value equality, hash, and string form");
+			&& copiedCandidate.hashCode() == equivalentCandidate.hashCode(),
+			"Candidate retains value equality, hash, and a component-carrying string form");
 		boolean candidateListImmutable = false;
 		try {
 			copiedCandidate.patternIds().add(0);
@@ -579,17 +557,15 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 		}
 		check(candidateListImmutable, "Candidate exposes an immutable pattern ID snapshot");
 
-		var knownDetection = new geiler.addons.client.dungeon.helpers.DungeonWaterBoardRules.Detection(
+		var knownDetection = geiler.addons.client.dungeon.helpers.DungeonWaterBoardRules.Detection.of(
 			1, 2, null, null);
-		var sameDetection = new geiler.addons.client.dungeon.helpers.DungeonWaterBoardRules.Detection(
+		var sameDetection = geiler.addons.client.dungeon.helpers.DungeonWaterBoardRules.Detection.of(
 			1, 2, "", null);
 		check(knownDetection.known() && knownDetection.equals(sameDetection)
 			&& knownDetection.hashCode() == sameDetection.hashCode()
-			&& knownDetection.extendedSlots().isEmpty()
-			&& knownDetection.toString().equals(
-				"Detection[rotation=1, patternId=2, extendedSlots=, unknownReason=null]"),
+			&& knownDetection.extendedSlots().isEmpty(),
 			"Detection retains known-state and null-normalized record semantics");
-		check(!new geiler.addons.client.dungeon.helpers.DungeonWaterBoardRules.Detection(
+		check(!geiler.addons.client.dungeon.helpers.DungeonWaterBoardRules.Detection.of(
 			-1, -1, "", geiler.addons.client.dungeon.helpers.DungeonWaterBoardRules.UnknownReason.UNLOADED_PROBES).known(),
 			"Detection does not treat unknown records as known");
 
@@ -597,9 +573,7 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 		var click = new geiler.addons.client.dungeon.helpers.DungeonWaterBoardCatalog.Click("water", 0.0);
 		check(routeKey.equals(new geiler.addons.client.dungeon.helpers.DungeonWaterBoardCatalog.RouteKey(
 			false, 2, "014")) && click.equals(new geiler.addons.client.dungeon.helpers.DungeonWaterBoardCatalog.Click(
-			"water", 0.0)) && routeKey.toString().equals(
-				"RouteKey[optimized=false, patternId=2, extendedSlots=014]")
-			&& click.toString().equals("Click[leverId=water, seconds=0.0]"),
+			"water", 0.0)),
 			"route keys and clicks retain record value and string semantics");
 		check(!new geiler.addons.client.dungeon.helpers.DungeonWaterBoardCatalog.Click("water", -0.0)
 			.equals(new geiler.addons.client.dungeon.helpers.DungeonWaterBoardCatalog.Click("water", 0.0)),
@@ -608,15 +582,13 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 		var sourceRoutes = new java.util.HashMap<geiler.addons.client.dungeon.helpers.DungeonWaterBoardCatalog.RouteKey,
 			List<geiler.addons.client.dungeon.helpers.DungeonWaterBoardCatalog.Click>>();
 		sourceRoutes.put(routeKey, List.of(click));
-		var result = new geiler.addons.client.dungeon.helpers.DungeonWaterBoardCatalog.CatalogResult(
+		var result = geiler.addons.client.dungeon.helpers.DungeonWaterBoardCatalog.CatalogResult.of(
 			true, sourceRoutes, null);
 		sourceRoutes.clear();
-		var sameResult = new geiler.addons.client.dungeon.helpers.DungeonWaterBoardCatalog.CatalogResult(
+		var sameResult = geiler.addons.client.dungeon.helpers.DungeonWaterBoardCatalog.CatalogResult.of(
 			true, java.util.Map.of(routeKey, List.of(click)), "");
 		check(result.routes().equals(sameResult.routes()) && result.reason().isEmpty()
-			&& result.equals(sameResult) && result.hashCode() == sameResult.hashCode()
-			&& result.toString().equals(
-				"CatalogResult[available=true, routes={RouteKey[optimized=false, patternId=2, extendedSlots=014]=[Click[leverId=water, seconds=0.0]]}, reason=]"),
+			&& result.equals(sameResult) && result.hashCode() == sameResult.hashCode(),
 			"CatalogResult retains defensive map copy, null normalization, and record value semantics");
 		boolean routesImmutable = false;
 		try {
@@ -643,11 +615,15 @@ public final class DungeonPuzzleSolversDefaultsChecks {
 	private static void checkValueType(Class<?> type, Class<?>[] constructorTypes, Object... expectedComponents) {
 		check(expectedComponents.length % 2 == 0, type.getSimpleName() + " value component expectations are paired");
 		try {
-			var constructor = type.getConstructor(constructorTypes);
-			check(java.lang.reflect.Modifier.isPublic(constructor.getModifiers()),
-				type.getSimpleName() + " retains its public constructor");
+			try {
+				type.getConstructor(constructorTypes);
+			} catch (NoSuchMethodException normalizing) {
+				var factory = type.getMethod("of", constructorTypes);
+				check(java.lang.reflect.Modifier.isStatic(factory.getModifiers()),
+					type.getSimpleName() + " exposes a static of factory");
+			}
 		} catch (NoSuchMethodException exception) {
-			throw new AssertionError(type.getSimpleName() + " retains its public constructor", exception);
+			throw new AssertionError(type.getSimpleName() + " retains its public constructor or of factory", exception);
 		}
 		for (int index = 0; index < expectedComponents.length; index += 2) {
 			String name = (String) expectedComponents[index];

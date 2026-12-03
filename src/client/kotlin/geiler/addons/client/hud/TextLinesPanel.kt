@@ -23,23 +23,34 @@ class TextLinesPanel(
     private val sample: List<HudLine>,
     private val islands: Set<Island> = emptySet(),
     private val background: Boolean = true,
-    /** Offered a click on the panel (chat open); returns true when the click was used. Null: the panel takes no clicks. */
-    private val onClick: ((button: Int) -> Boolean)? = null,
+    /**
+     * Offered a click on the panel (chat open) at panel point (localX, localY), in unscaled panel pixels; returns true
+     * when the click was used. Null: the panel takes no clicks.
+     */
+    private val onClick: ((localX: Double, localY: Double, button: Int) -> Boolean)? = null,
+    /** The islands when they depend on a setting that can change; overrides [islands] when set. */
+    private val islandsProvider: (() -> Set<Island>)? = null,
 ) : HudElement {
-    override fun mouseClicked(localX: Double, localY: Double, button: Int): Boolean = onClick?.invoke(button) ?: false
+    override fun mouseClicked(localX: Double, localY: Double, button: Int): Boolean = onClick?.invoke(localX, localY, button) ?: false
+
+    /** The inner margin and line height rows are drawn with, so a click handler can find a line. */
+    fun padding(): Int = pad()
     override fun id(): String = panelId
     override fun displayName(): String = title
     override fun module(): Module = owner
-    override fun hudIslands(): Set<Island> = islands
-    override fun visible(): Boolean = owner.isEnabled() && wanted() && content().isNotEmpty()
-    override fun width(font: Font?): Int = widthOf(font!!, content())
-    override fun height(font: Font?): Int = heightOf(font!!, content())
+    override fun hudIslands(): Set<Island> = islandsProvider?.invoke() ?: islands
+    /** `visible`, `width`, `height` and `render` each need the rows; build them once per draw pass (C-16). */
+    private val rows = HudFrameMemo(build = content)
+
+    override fun visible(): Boolean = owner.isEnabled() && wanted() && rows.get().isNotEmpty()
+    override fun width(font: Font?): Int = widthOf(font!!, rows.get())
+    override fun height(font: Font?): Int = heightOf(font!!, rows.get())
     override fun previewWidth(font: Font?): Int = widthOf(font!!, sample)
     override fun previewHeight(font: Font?): Int = heightOf(font!!, sample)
     override fun previewMode(): String = if (visible()) "live" else "sample"
-    override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) = draw(graphics, font, x, y, content())
+    override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) = draw(graphics, font, x, y, rows.get())
     override fun renderPreview(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) =
-        draw(graphics, font, x, y, if (visible()) content() else sample)
+        draw(graphics, font, x, y, if (visible()) rows.get() else sample)
 
     private fun pad(): Int = if (background) 4 else 0
 

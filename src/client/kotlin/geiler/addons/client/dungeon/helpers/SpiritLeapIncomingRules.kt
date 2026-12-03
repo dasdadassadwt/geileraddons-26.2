@@ -63,9 +63,16 @@ class SpiritLeapIncomingRules private constructor() {
             }
         }
 
+        private const val MAX_MENTION_PATTERNS = 32
+        private val mentionPatterns = java.util.concurrent.ConcurrentHashMap<String, Pattern>()
+
+        /** The compiled pattern is cached per local name: it was compiled for every party chat line (S11-19). */
         private fun containsToken(text: String?, name: String?): Boolean {
             if (text == null || !validName(name)) return false
-            val mention = Pattern.compile("(?i)(?<![a-z0-9_])${Pattern.quote(name!!)}(?![a-z0-9_])")
+            val mention = mentionPatterns[name!!] ?: run {
+                if (mentionPatterns.size >= MAX_MENTION_PATTERNS) mentionPatterns.clear()
+                Pattern.compile("(?i)(?<![a-z0-9_])${Pattern.quote(name)}(?![a-z0-9_])").also { mentionPatterns[name] = it }
+            }
             return mention.matcher(text).find()
         }
 

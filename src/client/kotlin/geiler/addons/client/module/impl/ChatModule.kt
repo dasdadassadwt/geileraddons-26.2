@@ -4,15 +4,12 @@ import geiler.addons.client.chat.ChatChannelsBackend
 import geiler.addons.client.chat.ChatChannelsLocalStore
 import geiler.addons.client.chat.ChatNativeSizeRules
 import geiler.addons.client.chat.ChatWindowLayoutRules
-import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.config.ModConfig
-import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
-import geiler.addons.client.module.TextSetting
 import geiler.addons.client.mixin.ChatComponentPresentationAccessor
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.components.ChatComponent
@@ -21,15 +18,13 @@ import kotlin.math.floor
 /** Extends Minecraft's native chat dimensions while retaining its renderer and interaction model. */
 class ChatModule private constructor(settings: Settings) : Module(
     "Chat",
-    "Extend native chat dimensions, copy messages, and handle direct messages.",
+    "Extend native chat dimensions and copy messages.",
     Category.MISCELLANEOUS,
     false,
     settings.extraWidth,
     settings.extraFocusedHeight,
     settings.extraUnfocusedHeight,
     settings.copyOnRightClick,
-    settings.chatHelper,
-    settings.chatHelperTrigger,
     settings.legacyWindowWidth,
     settings.legacyWindowHeight,
 ) {
@@ -39,14 +34,9 @@ class ChatModule private constructor(settings: Settings) : Module(
     private val legacyWindowWidth = settings.legacyWindowWidth
     private val legacyWindowHeight = settings.legacyWindowHeight
     private val copyOnRightClick = settings.copyOnRightClick
-    private val chatHelperSetting = settings.chatHelper
-    private val chatHelperTriggerSetting = settings.chatHelperTrigger
 
-    private var currentTick = 0L
-    private var lastStatusTick = Long.MIN_VALUE
-    private var eventTick = Long.MIN_VALUE
-    private var eventsThisTick = 0
-    private var suppressedEvents = 0
+    // Shared with Chat Channels: the log source stays open while either feature is on.
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 16, 100L, 1024)
     private var legacyMigrationPending = false
     private var lastSizedChat: ChatComponent? = null
     private var lastWrapWidth = Int.MIN_VALUE
@@ -58,7 +48,6 @@ class ChatModule private constructor(settings: Settings) : Module(
         group(
             SettingGroup("Size", extraWidth, extraFocusedHeight, extraUnfocusedHeight),
             SettingGroup("Messages", copyOnRightClick),
-            SettingGroup("Chat Helper", chatHelperSetting, chatHelperTriggerSetting),
         )
     }
 
@@ -69,8 +58,6 @@ class ChatModule private constructor(settings: Settings) : Module(
         val extraFocusedHeight = spec.slider("extraFocusedHeight")
         val extraUnfocusedHeight = spec.slider("extraUnfocusedHeight")
         val copyOnRightClick = spec.toggle("copyOnRightClick")
-        val chatHelper = spec.toggle("chatHelper")
-        val chatHelperTrigger = spec.text("chatHelperTrigger")
         val legacyWindowWidth = spec.slider("legacyWindowWidth")
         val legacyWindowHeight = spec.slider("legacyWindowHeight")
     }
@@ -80,14 +67,6 @@ class ChatModule private constructor(settings: Settings) : Module(
     override fun isSettingVisible(setting: Setting): Boolean =
         setting !== legacyWindowWidth && setting !== legacyWindowHeight && super.isSettingVisible(setting)
 
-    override fun settingTooltip(setting: Setting): String? = when (setting) {
-        chatHelperSetting ->
-            "On by default. Handles matching direct messages locally before they reach chat history. This switch is independent of the Chat module's master switch."
-        chatHelperTriggerSetting ->
-            "Exact direct-message body to handle. Surrounding spaces and letter case are ignored; leave it blank to disable matching."
-        else -> null
-    }
-
     fun extraWidth(): Int = ChatNativeSizeRules.clampExtra(extraWidth.intValue())
 
     fun extraFocusedHeight(): Int = ChatNativeSizeRules.clampExtra(extraFocusedHeight.intValue())
@@ -95,10 +74,6 @@ class ChatModule private constructor(settings: Settings) : Module(
     fun extraUnfocusedHeight(): Int = ChatNativeSizeRules.clampExtra(extraUnfocusedHeight.intValue())
 
     fun copyOnRightClick(): Boolean = copyOnRightClick.value()
-
-    fun chatHelper(): BooleanSetting = chatHelperSetting
-
-    fun chatHelperTrigger(): TextSetting = chatHelperTriggerSetting
 
     /** Defers saved-size conversion until the client options are initialized. */
     fun initializeAfterConfig() {
@@ -187,43 +162,22 @@ class ChatModule private constructor(settings: Settings) : Module(
 
     /** Automatic, bounded chat diagnostics; message text and player names are intentionally omitted. */
     fun tick(tick: Long) {
-        currentTick = tick
         val diagnosticsActive = isEnabled() || ChatChannelsModule.INSTANCE.isEnabled()
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.MISCELLANEOUS, name(), diagnosticsActive)
+        if (diagnosticsActive && !diagnostics.active) {
+            diagnostics.enable("chat=${isEnabled()} channels=${ChatChannelsModule.INSTANCE.isEnabled()}")
+        } else if (!diagnosticsActive && diagnostics.active) {
+            diagnostics.disable()
+        }
+        diagnostics.advance()
         initializeAfterOptions()
         refreshNativeChatLayout()
-        if (!diagnosticsActive ||
-            (lastStatusTick != Long.MIN_VALUE && tick - lastStatusTick < STATUS_INTERVAL_TICKS)
-        ) {
-            return
-        }
-        lastStatusTick = tick
+        if (!diagnosticsActive) return
+        diagnostics.status { suppressed -> statusLine(suppressed) }
+    }
 
+    private fun statusLine(suppressedEvents: Int): String {
         val mc = Minecraft.getInstance()
-        val options = mc.options
-        val scale = safeScale(options.chatScale().get())
-        val baseWidth = ChatComponent.getWidth(options.chatWidth().get())
-        val baseFocusedHeight = ChatComponent.getHeight(options.chatHeightFocused().get())
-        val baseUnfocusedHeight = ChatComponent.getHeight(options.chatHeightUnfocused().get())
-        val viewportWidth = mc.window.guiScaledWidth
-        val viewportHeight = mc.window.guiScaledHeight
-        val availableWidth = ChatNativeSizeRules.availableWidth(viewportWidth, scale)
-        val availableHeight = maxOf(1, viewportHeight - 40)
-        val effectiveWidth = if (isEnabled()) {
-            ChatNativeSizeRules.effectiveWidth(baseWidth, extraWidth(), availableWidth)
-        } else {
-            baseWidth
-        }
-        val effectiveFocusedHeight = if (isEnabled()) {
-            ChatNativeSizeRules.effectiveHeight(baseFocusedHeight, extraFocusedHeight(), availableHeight, scale)
-        } else {
-            baseFocusedHeight
-        }
-        val effectiveUnfocusedHeight = if (isEnabled()) {
-            ChatNativeSizeRules.effectiveHeight(baseUnfocusedHeight, extraUnfocusedHeight(), availableHeight, scale)
-        } else {
-            baseUnfocusedHeight
-        }
+        val layout = computeNativeChatLayout(mc)
         val gui = mc.gui
         val focused = gui != null && gui.hud.getChat().isChatFocused()
         val channel = if (ChatChannelsModule.INSTANCE.isEnabled()) {
@@ -231,24 +185,51 @@ class ChatModule private constructor(settings: Settings) : Module(
         } else {
             "all"
         }
-        val allMessages = ChatChannelsBackend.messages("all").size
-        GeilerAddonsLog.write(
-            Category.MISCELLANEOUS,
-            name(),
-            tick,
-            "STATUS enabled=${isEnabled()} channels=${ChatChannelsModule.INSTANCE.isEnabled()}" +
+        val allMessages = ChatChannelsBackend.capturedMessageCount()
+        return "enabled=${isEnabled()} channels=${ChatChannelsModule.INSTANCE.isEnabled()}" +
                 " channel=$channel messages=$allMessages focused=$focused" +
-                " chatScale=$scale viewport=${viewportWidth}x$viewportHeight" +
-                " available=${availableWidth}x$availableHeight" +
-                " vanillaWidth=$baseWidth extraWidth=${extraWidth.intValue()}" +
-                " effectiveWidth=$effectiveWidth" +
-                " vanillaFocusedHeight=$baseFocusedHeight extraFocusedHeight=${extraFocusedHeight.intValue()}" +
-                " effectiveFocusedHeight=${ChatNativeSizeRules.scaledHeight(effectiveFocusedHeight, scale)}" +
-                " vanillaUnfocusedHeight=$baseUnfocusedHeight" +
+                " chatScale=${layout.scale} viewport=${layout.viewportWidth}x${layout.viewportHeight}" +
+                " available=${layout.availableWidth}x${layout.availableHeight}" +
+                " vanillaWidth=${layout.baseWidth} extraWidth=${extraWidth.intValue()}" +
+                " effectiveWidth=${layout.effectiveWidth}" +
+                " vanillaFocusedHeight=${layout.baseFocusedHeight} extraFocusedHeight=${extraFocusedHeight.intValue()}" +
+                " effectiveFocusedHeight=${ChatNativeSizeRules.scaledHeight(layout.effectiveFocusedHeight, layout.scale)}" +
+                " vanillaUnfocusedHeight=${layout.baseUnfocusedHeight}" +
                 " extraUnfocusedHeight=${extraUnfocusedHeight.intValue()}" +
-                " effectiveUnfocusedHeight=${ChatNativeSizeRules.scaledHeight(effectiveUnfocusedHeight, scale)}" +
-                " copyOnRightClick=${copyOnRightClick.value()}",
-        )
+                " effectiveUnfocusedHeight=${ChatNativeSizeRules.scaledHeight(layout.effectiveUnfocusedHeight, layout.scale)}" +
+                " copyOnRightClick=${copyOnRightClick.value()}" +
+                " suppressedEvents=$suppressedEvents"
+    }
+
+    private class NativeChatLayout(
+        val scale: Double,
+        val viewportWidth: Int,
+        val viewportHeight: Int,
+        val availableWidth: Int,
+        val availableHeight: Int,
+        val baseWidth: Int,
+        val effectiveWidth: Int,
+        val baseFocusedHeight: Int,
+        val effectiveFocusedHeight: Int,
+        val baseUnfocusedHeight: Int,
+        val effectiveUnfocusedHeight: Int,
+    )
+
+    private fun computeNativeChatLayout(mc: Minecraft): NativeChatLayout {
+        val options = mc.options
+        val scale = safeScale(options.chatScale().get())
+        val viewportWidth = mc.window.guiScaledWidth
+        val viewportHeight = mc.window.guiScaledHeight
+        val availableWidth = ChatNativeSizeRules.availableWidth(viewportWidth, scale)
+        val availableHeight = maxOf(1, viewportHeight - 40)
+        val baseWidth = ChatComponent.getWidth(options.chatWidth().get())
+        val baseFocusedHeight = ChatComponent.getHeight(options.chatHeightFocused().get())
+        val baseUnfocusedHeight = ChatComponent.getHeight(options.chatHeightUnfocused().get())
+        val effectiveWidth = if (isEnabled()) ChatNativeSizeRules.effectiveWidth(baseWidth, extraWidth(), availableWidth) else baseWidth
+        val effectiveFocusedHeight = if (isEnabled()) ChatNativeSizeRules.effectiveHeight(baseFocusedHeight, extraFocusedHeight(), availableHeight, scale) else baseFocusedHeight
+        val effectiveUnfocusedHeight = if (isEnabled()) ChatNativeSizeRules.effectiveHeight(baseUnfocusedHeight, extraUnfocusedHeight(), availableHeight, scale) else baseUnfocusedHeight
+        return NativeChatLayout(scale, viewportWidth, viewportHeight, availableWidth, availableHeight,
+            baseWidth, effectiveWidth, baseFocusedHeight, effectiveFocusedHeight, baseUnfocusedHeight, effectiveUnfocusedHeight)
     }
 
     fun logTabSelection(channelId: String?) {
@@ -270,35 +251,11 @@ class ChatModule private constructor(settings: Settings) : Module(
         val mc = Minecraft.getInstance()
         val gui = mc.gui ?: return
         val chat = gui.hud.getChat()
-        val scale = safeScale(mc.options.chatScale().get())
-        val viewportWidth = mc.window.guiScaledWidth
-        val viewportHeight = mc.window.guiScaledHeight
-        val availableWidth = ChatNativeSizeRules.availableWidth(viewportWidth, scale)
-        val availableHeight = maxOf(1, viewportHeight - 40)
-        val baseWidth = ChatComponent.getWidth(mc.options.chatWidth().get())
-        val width = if (isEnabled()) {
-            ChatNativeSizeRules.effectiveWidth(baseWidth, extraWidth(), availableWidth)
-        } else {
-            baseWidth
-        }
-        val wrapWidth = maxOf(1, floor(width / scale).toInt())
-        val baseFocusedHeight = ChatComponent.getHeight(mc.options.chatHeightFocused().get())
-        val baseUnfocusedHeight = ChatComponent.getHeight(mc.options.chatHeightUnfocused().get())
-        val focusedHeight = if (isEnabled()) {
-            ChatNativeSizeRules.effectiveHeight(baseFocusedHeight, extraFocusedHeight(), availableHeight, scale)
-        } else {
-            baseFocusedHeight
-        }
-        val unfocusedHeight = if (isEnabled()) {
-            ChatNativeSizeRules.effectiveHeight(
-                baseUnfocusedHeight,
-                extraUnfocusedHeight(),
-                availableHeight,
-                scale,
-            )
-        } else {
-            baseUnfocusedHeight
-        }
+        val layout = computeNativeChatLayout(mc)
+        val scale = layout.scale
+        val wrapWidth = maxOf(1, floor(layout.effectiveWidth / scale).toInt())
+        val focusedHeight = layout.effectiveFocusedHeight
+        val unfocusedHeight = layout.effectiveUnfocusedHeight
         if (chat !== lastSizedChat || wrapWidth != lastWrapWidth ||
             focusedHeight != lastFocusedHeight || unfocusedHeight != lastUnfocusedHeight ||
             java.lang.Double.compare(scale, lastChatScale) != 0
@@ -321,32 +278,9 @@ class ChatModule private constructor(settings: Settings) : Module(
         }
     }
 
-    private fun logEvent(event: String) {
-        if (!isEnabled() && !ChatChannelsModule.INSTANCE.isEnabled()) return
-        if (eventTick != currentTick) {
-            if (suppressedEvents > 0) {
-                GeilerAddonsLog.write(
-                    Category.MISCELLANEOUS,
-                    name(),
-                    currentTick,
-                    "EVENTS_SUPPRESSED count=$suppressedEvents limit=$MAX_EVENTS_PER_TICK",
-                )
-            }
-            eventTick = currentTick
-            eventsThisTick = 0
-            suppressedEvents = 0
-        }
-        if (eventsThisTick >= MAX_EVENTS_PER_TICK) {
-            suppressedEvents++
-            return
-        }
-        eventsThisTick++
-        GeilerAddonsLog.write(Category.MISCELLANEOUS, name(), currentTick, "EVENT $event")
-    }
+    private fun logEvent(event: String) = diagnostics.event(event)
 
     companion object {
-        private const val STATUS_INTERVAL_TICKS = 100L
-        private const val MAX_EVENTS_PER_TICK = 16
 
         @JvmField
         val INSTANCE = ChatModule(Settings())

@@ -1,5 +1,7 @@
 package geiler.addons.client.module.impl;
 
+import geiler.addons.client.farming.CropFeverTimerState;
+
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -7,8 +9,11 @@ import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Focused parity and diagnostics checks for Crop Fever Timer. */
+/** Focused behavior and diagnostics checks for Crop Fever Timer. */
 public final class CropFeverTimerModuleChecks {
+	private static final String EXPECTED_START_MESSAGE = "WOAH! You caught a case of the CROP FEVER for 60 seconds!";
+	private static final String EXPECTED_END_MESSAGE = "GONE! Your CROP FEVER has been cured!";
+
 	private CropFeverTimerModuleChecks() { }
 
 	public static void main(String[] args) throws IOException {
@@ -21,43 +26,60 @@ public final class CropFeverTimerModuleChecks {
 			"CropFeverTimerModule.kt");
 		String state = read("src", "client", "kotlin", "geiler", "addons", "client", "farming",
 			"CropFeverTimerState.kt");
-		String legacyModule = read("..", "26.1.2", "src", "client", "java", "geiler", "addons", "client",
-			"module", "impl", "CropFeverTimerModule.java");
-		String legacyState = read("..", "26.1.2", "src", "client", "java", "geiler", "addons", "client",
-			"farming", "CropFeverTimerState.java");
 
-		checkStateParity(state, legacyState);
-		checkModuleParity(module, legacyModule);
+		checkStateBehavior();
+		checkStateRules(state);
+		checkModuleContract(module);
 		checkAutomaticDiagnosticsAndClientThread(module);
 	}
 
-	private static void checkStateParity(String state, String legacyState) {
-		check(extractStringConstant(state, "START_MESSAGE").equals(extractStringConstant(legacyState, "START_MESSAGE")),
-			"Crop Fever start chat text must match frozen 26.1.2 exactly");
-		check(extractStringConstant(state, "END_MESSAGE").equals(extractStringConstant(legacyState, "END_MESSAGE")),
-			"Crop Fever cure chat text must match frozen 26.1.2 exactly");
-		check(state.contains("60_000_000_000L") && legacyState.contains("60_000_000_000L"),
+	private static void checkStateBehavior() {
+		CropFeverTimerState timer = new CropFeverTimerState();
+		long t0 = 10_000_000_000L;
+		check(!timer.active(t0) && timer.remainingSeconds(t0) == 0.0,
+			"timer starts inactive");
+		check(timer.onChatMessage("\u00a7d\u00a7l" + EXPECTED_START_MESSAGE, t0) == CropFeverTimerState.Event.STARTED,
+			"formatted start message starts the 60-second timer");
+		check(timer.active(t0 + 15_000_000_000L)
+				&& Math.abs(timer.remainingSeconds(t0 + 15_000_000_000L) - 45.0) < 1e-6,
+			"timer counts down accurately");
+		check(!timer.active(t0 + CropFeverTimerState.DURATION_NANOS)
+				&& timer.remainingSeconds(t0 + CropFeverTimerState.DURATION_NANOS) == 0.0,
+			"timer expires at the 60-second deadline");
+		check(timer.onChatMessage(EXPECTED_END_MESSAGE, t0 + CropFeverTimerState.DURATION_NANOS)
+				== CropFeverTimerState.Event.NONE,
+			"cure message after expiry emits NONE");
+		check(timer.onChatMessage(EXPECTED_START_MESSAGE, t0) == CropFeverTimerState.Event.STARTED
+				&& timer.onChatMessage("\u00a7c" + EXPECTED_END_MESSAGE, t0 + 5_000_000_000L)
+					== CropFeverTimerState.Event.ENDED
+				&& !timer.active(t0 + 5_000_000_000L),
+			"cure message while active emits ENDED and clears timer");
+	}
+
+	private static void checkStateRules(String state) {
+		check(extractStringConstant(state, "START_MESSAGE").equals(EXPECTED_START_MESSAGE),
+			"Crop Fever start chat text must stay exact");
+		check(extractStringConstant(state, "END_MESSAGE").equals(EXPECTED_END_MESSAGE),
+			"Crop Fever cure chat text must stay exact");
+		check(state.contains("60_000_000_000L"),
 			"Crop Fever duration must remain exactly 60 seconds");
 
-		String[][] stateRules = {
-			{"ChatText.stripForMatch(message)", "ChatText.stripForMatch(message)"},
-			{"deadlineNanos = nowNanos + DURATION_NANOS", "deadlineNanos = nowNanos + DURATION_NANOS"},
-			{"val wasActive = active && deadlineNanos - nowNanos > 0L",
-				"boolean wasActive = active && deadlineNanos - nowNanos > 0L"},
-			{"val remainingNanos = deadlineNanos - nowNanos",
-				"long remainingNanos = deadlineNanos - nowNanos"},
-			{"if (!active || remainingNanos <= 0L)", "if (!active || remainingNanos <= 0L)"},
-			{"return remainingNanos / 1_000_000_000.0", "return remainingNanos / 1_000_000_000.0"},
-			{"deadlineNanos = 0L", "deadlineNanos = 0L"},
-			{"active = false", "active = false"},
-		};
-		for (String[] rule : stateRules) {
-			check(state.contains(rule[0]) && legacyState.contains(rule[1]),
-				"Crop Fever countdown semantics must match frozen 26.1.2: " + rule[0]);
+		List<String> stateRules = List.of(
+			"ChatText.stripForMatch(message)",
+			"deadlineNanos = nowNanos + DURATION_NANOS",
+			"val wasActive = active && deadlineNanos - nowNanos > 0L",
+			"val remainingNanos = deadlineNanos - nowNanos",
+			"if (!active || remainingNanos <= 0L)",
+			"return remainingNanos / 1_000_000_000.0",
+			"deadlineNanos = 0L",
+			"active = false");
+		for (String rule : stateRules) {
+			check(state.contains(rule),
+				"Crop Fever countdown semantics must stay intact: " + rule);
 		}
 	}
 
-	private static void checkModuleParity(String module, String legacyModule) {
+	private static void checkModuleContract(String module) {
 		List<String> persistedBehavior = List.of(
 			"Crop Fever Timer",
 			"Counts down the remaining time on Crop Fever.",
@@ -71,8 +93,8 @@ public final class CropFeverTimerModuleChecks {
 			"%.2fs",
 			"crop_fever_timer");
 		for (String value : persistedBehavior) {
-			check(module.contains(value) && legacyModule.contains(value),
-				"Crop Fever module identity, settings, or display must match frozen 26.1.2: " + value);
+			check(module.contains(value),
+				"Crop Fever module identity, settings, or display must stay intact: " + value);
 		}
 	}
 
@@ -92,11 +114,10 @@ public final class CropFeverTimerModuleChecks {
 				&& module.contains("if (suppressedDiagnosticDetails <= 0) return"),
 			"timer diagnostic events must remain gated and suppressed output must be bounded");
 
-		check(occurrences(module, "if (!mc.isSameThread)") == 3
-				&& module.contains("mc.execute { tick() }")
-				&& module.contains("mc.execute { onChatMessage(rawMessage) }")
-				&& module.contains("mc.execute { onWorldChanged() }"),
-			"tick, chat, and world reset callbacks must marshal to the Minecraft client thread");
+		check(!module.contains("isSameThread")
+				&& module.contains("ClientThread.here { onChatMessage(rawMessage) }")
+				&& module.contains("ClientThread.here { onWorldChanged() }"),
+			"chat and world reset callbacks must marshal to the Minecraft client thread (the central tick already runs there)");
 	}
 
 	private static String extractStringConstant(String source, String name) {
@@ -118,11 +139,6 @@ public final class CropFeverTimerModuleChecks {
 	private static String read(String... path) throws IOException {
 		Path sourcePath = Path.of(path[0]);
 		for (int index = 1; index < path.length; index++) sourcePath = sourcePath.resolve(path[index]);
-		// The frozen 26.1.2 baseline now lives under ../archive/.
-		if (!Files.exists(sourcePath) && path.length > 2 && path[0].equals("..") && path[1].equals("26.1.2")) {
-			sourcePath = Path.of("..", "archive");
-			for (int index = 1; index < path.length; index++) sourcePath = sourcePath.resolve(path[index]);
-		}
 		return Files.readString(sourcePath).replace("\r\n", "\n");
 	}
 

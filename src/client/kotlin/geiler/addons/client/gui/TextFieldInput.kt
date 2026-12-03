@@ -111,24 +111,49 @@ object TextFieldInput {
     @JvmStatic
     fun draw(graphics: net.minecraft.client.gui.GuiGraphicsExtractor, font: net.minecraft.client.gui.Font,
         model: TextFieldModel, x: Int, y: Int, width: Int, textColor: Int, selectionColor: Int, focused: Boolean,
-        shadow: Boolean = false): Int {
-        val slice = ClickGuiTextEditing.visibleSlice(font, model.text, if (focused) model.cursor else model.text.length, width)
+        shadow: Boolean = false): Int =
+        draw(graphics, font, model.text, model.cursor, model.anchor, x, y, width, textColor, selectionColor, focused, shadow)
+
+    /** Raw `(text, cursor, anchor)` overload for screens that manage cursor/anchor fields directly. */
+    @JvmStatic
+    @JvmOverloads
+    fun draw(
+        graphics: net.minecraft.client.gui.GuiGraphicsExtractor,
+        font: net.minecraft.client.gui.Font,
+        text: String,
+        cursor: Int,
+        anchor: Int,
+        x: Int,
+        y: Int,
+        width: Int,
+        textColor: Int,
+        selectionColor: Int,
+        focused: Boolean,
+        shadow: Boolean = false,
+        caretTop: Int = y - 1,
+        caretBottom: Int = y + font.lineHeight,
+        maxSelectionX: Int = Int.MAX_VALUE,
+    ): Int {
+        val slice = ClickGuiTextEditing.visibleSlice(font, text, if (focused) cursor else text.length, width)
         val top = y - 1
         val bottom = y + font.lineHeight
         if (focused) {
-            val range = model.selection()
+            val range = ClickGuiTextEditing.selection(text, cursor, anchor)
             if (!range.isEmpty() && slice.text.isNotEmpty()) {
                 val from = ClickGuiTextEditing.clampCursor(slice.text, range.start - slice.start)
                 val to = ClickGuiTextEditing.clampCursor(slice.text, range.end - slice.start)
-                if (to > from) graphics.fill(x + font.width(slice.text.substring(0, from)), top,
-                    x + font.width(slice.text.substring(0, to)), bottom, selectionColor)
+                if (to > from) {
+                    val fromX = x + font.width(slice.text.substring(0, from))
+                    val toX = minOf(maxSelectionX, x + font.width(slice.text.substring(0, to)))
+                    graphics.fill(fromX, top, toX, bottom, selectionColor)
+                }
             }
         }
         graphics.text(font, slice.text, x, y, textColor, shadow)
         if (focused && (System.currentTimeMillis() / 500L) % 2 == 0L) {
-            val inSlice = ClickGuiTextEditing.clampCursor(slice.text, model.cursor - slice.start)
+            val inSlice = ClickGuiTextEditing.clampCursor(slice.text, cursor - slice.start)
             val caretX = x + font.width(slice.text.substring(0, inSlice))
-            graphics.fill(caretX, top, caretX + 1, bottom, textColor)
+            graphics.fill(caretX, caretTop, caretX + 1, caretBottom, textColor)
         }
         return x + font.width(slice.text)
     }

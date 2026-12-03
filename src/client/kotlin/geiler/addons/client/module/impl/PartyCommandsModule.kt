@@ -126,6 +126,7 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
     private val commandPrefixSetting = settings.commandPrefix
     private val responseDelayTicksSetting = settings.responseDelayTicks
     private val presets = settings.presets
+    private val presetByCommand = settings.presetByCommand
     private val inviteAutoConfirmSetting = settings.inviteAutoConfirm
     private val replyControls = HashMap<String, ReplyControls>()
     private val folderControls = HashMap<String, BooleanSetting>()
@@ -192,21 +193,8 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
     fun responseDelayTicks(): NumberSetting = responseDelayTicksSetting
 
     /** Per-command switch for the built-in Odin-style presets; informational commands are always on. */
-    fun presetEnabled(command: ChatReplyCommandRules.Command?): Boolean = when (command) {
-        ChatReplyCommandRules.Command.PARTY_WARP -> presets[0].value()
-        ChatReplyCommandRules.Command.PARTY_ALLINVITE -> presets[1].value()
-        ChatReplyCommandRules.Command.PARTY_TRANSFER -> presets[2].value()
-        ChatReplyCommandRules.Command.PARTY_QUEUE_INSTANCE -> presets[3].value()
-        ChatReplyCommandRules.Command.PARTY_BOOP -> presets[4].value()
-        ChatReplyCommandRules.Command.PARTY_KICK -> presets[5].value()
-        ChatReplyCommandRules.Command.PARTY_KICK_OFFLINE -> presets[6].value()
-        ChatReplyCommandRules.Command.PARTY_PROMOTE -> presets[7].value()
-        ChatReplyCommandRules.Command.PARTY_DEMOTE -> presets[8].value()
-        ChatReplyCommandRules.Command.PRIVATE_INVITE -> presets[9].value()
-        ChatReplyCommandRules.Command.PARTY_DOWNTIME, ChatReplyCommandRules.Command.PARTY_UNDOWNTIME -> presets[10].value()
-        ChatReplyCommandRules.Command.PARTY_REINVITE -> presets[11].value()
-        else -> true
-    }
+    fun presetEnabled(command: ChatReplyCommandRules.Command?): Boolean =
+        command == null || presetByCommand[command]?.value() ?: true
 
     /** When off, a private `!inv` shows a clickable invite instead of inviting at once (Odin's default). */
     fun inviteAutoConfirm(): BooleanSetting = inviteAutoConfirmSetting
@@ -528,6 +516,7 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
         applyLiveReplyEdits(store)
 
         val liveFolders = HashSet<String>()
+        var renamed = false
         for (folder in store.replyFolderSnapshot()) {
             val folderId = folder.id!!
             liveFolders.add(folderId)
@@ -538,10 +527,44 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
             val rename = folderNames[folderId]
             if (rename != null && rename.value().isNotBlank() && rename.value() != folder.name &&
                 store.replyFolders().rename(folderId, rename.value())
-            ) store.persistReplyFolders()
+            ) {
+                store.persistReplyFolders()
+                renamed = true
+            }
         }
         folderControls.keys.retainAll(liveFolders)
         folderNames.keys.retainAll(liveFolders)
+        // Reply rows list folder names in their Folder choice: rebuild them (their edits were applied above), but
+        // keep the folder name fields so the one being typed in is not replaced mid-edit (M-46).
+        if (renamed) replyControls.clear()
+    }
+
+    /**
+     * The saved replies with the inline command, mode and text edits applied. An invalid edit is skipped (the saved
+     * reply is kept) unless [onInvalid] is given, which then receives the reason and aborts with null.
+     */
+    private fun editedReplies(store: ChatChannelsLocalStore, onInvalid: ((String) -> Unit)?): List<ChatReplyEntry>? {
+        val prefix = commandPrefixSetting.value()
+        val updated = ArrayList<ChatReplyEntry>()
+        for (entry in store.chatReplies()) {
+            val controls = replyControls[entry.id()]
+            if (controls == null) {
+                updated.add(entry)
+                continue
+            }
+            val localAction = controls.mode.value() == ChatReplyEntry.Mode.LOCAL_ACTION.name
+            val error = ChatReplyConfigRules.draftError(prefix, controls.command.value(), localAction, controls.payload.value())
+            if (error != null && onInvalid != null) {
+                onInvalid(error)
+                return null
+            }
+            updated.add(
+                ChatReplyConfigRules.editedEntry(
+                    entry, prefix, controls.command.value(), localAction, controls.payload.value(), controls.enabled.value(),
+                ) ?: entry,
+            )
+        }
+        return updated
     }
 
     /**
@@ -549,68 +572,13 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
      * yet a valid reply (or whose name is taken) is skipped silently and the saved reply keeps working.
      */
     private fun applyLiveReplyEdits(store: ChatChannelsLocalStore) {
-        val prefix = commandPrefixSetting.value()
-        val current = store.chatReplies()
-        var changed = false
-        val updated = ArrayList<ChatReplyEntry>(current.size)
-        for (entry in current) {
-            val controls = replyControls[entry.id()]
-            val edited = if (controls == null) null else ChatReplyConfigRules.editedEntry(
-                entry, prefix, controls.command.value(),
-                controls.mode.value() == ChatReplyEntry.Mode.LOCAL_ACTION.name,
-                controls.payload.value(), controls.enabled.value(),
-            )
-            if (edited != null && edited != entry) changed = true
-            updated.add(edited ?: entry)
-        }
-        if (changed && ChatReplyConfigRules.validReplacement(updated)) store.replaceChatReplies(updated)
+        val updated = editedReplies(store, null) ?: return
+        if (updated != store.chatReplies() && ChatReplyConfigRules.validReplacement(updated)) store.replaceChatReplies(updated)
     }
 
     private fun saveReplyEdits() {
         val store = ChatChannelsLocalStore.instance()
-        val updated = ArrayList<ChatReplyEntry>()
-        for (current in store.chatReplies()) {
-            val controls = replyControls[current.id()]
-            if (controls == null) {
-                updated.add(current)
-                continue
-            }
-            val command = ChatReplyConfigRules.normalizeCommand(controls.command.value())
-            val localAction = controls.mode.value() == ChatReplyEntry.Mode.LOCAL_ACTION.name
-            val payload = controls.payload.value().trim()
-            val response = if (localAction) current.response() else payload
-            val actionTemplate = if (localAction) {
-                ChatActionTemplateRules.normalize(payload)
-            } else {
-                current.actionTemplate()
-            }
-            val validPayload = if (localAction) {
-                ChatActionTemplateRules.isValid(actionTemplate)
-            } else {
-                ChatReplyConfigRules.validResponse(response)
-            }
-            if (command.isEmpty() || !validPayload) {
-                showFeedback("Choose Text Reply with one line of text, or Local Action with one /command {args} template.")
-                return
-            }
-            val prefix = ChatReplyCommandRules.normalizePrefix(commandPrefixSetting.value())
-            if (!localAction && prefix != null && response.startsWith(prefix)) {
-                showFeedback("A reply cannot start with the active command prefix.")
-                return
-            }
-            val mode = if (localAction) ChatReplyEntry.Mode.LOCAL_ACTION else ChatReplyEntry.Mode.TEXT_REPLY
-            updated.add(
-                ChatReplyEntry(
-                    current.id(),
-                    command,
-                    mode,
-                    response,
-                    actionTemplate,
-                    current.folderId(),
-                    controls.enabled.value(),
-                ),
-            )
-        }
+        val updated = editedReplies(store) { showFeedback(it) } ?: return
         if (!ChatReplyConfigRules.validReplacement(updated) || !store.replaceChatReplies(updated)) {
             showFeedback("Reply names must be unique and cannot shadow built-in commands.")
             return
@@ -627,20 +595,23 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
         val replyPrivateEnabled = BooleanSetting("Private", false)
         val replyCustomEnabled = BooleanSetting("Custom Channels", false)
         // Odin defaults: harmless party presets on; transfer, kick, promote and demote off.
-        val presets: List<BooleanSetting> = listOf(
-            BooleanSetting("Warp (!w)", true),
-            BooleanSetting("All Invite (!allinv)", true),
-            BooleanSetting("Transfer (!pt)", false),
-            BooleanSetting("Dungeon Queue (!f1-!t5)", true),
-            BooleanSetting("Boop (!boop)", true),
-            BooleanSetting("Kick (!kick)", false),
-            BooleanSetting("Kick Offline (!ko)", false),
-            BooleanSetting("Promote (!promote)", false),
-            BooleanSetting("Demote (!demote)", false),
-            BooleanSetting("Invite (!inv)", true),
-            BooleanSetting("Downtime (!dt)", true),
-            BooleanSetting("Reinvite (!reinvite)", false),
+        private val presetRows: List<Pair<BooleanSetting, List<ChatReplyCommandRules.Command>>> = listOf(
+            BooleanSetting("Warp (!w)", true) to listOf(ChatReplyCommandRules.Command.PARTY_WARP),
+            BooleanSetting("All Invite (!allinv)", true) to listOf(ChatReplyCommandRules.Command.PARTY_ALLINVITE),
+            BooleanSetting("Transfer (!pt)", false) to listOf(ChatReplyCommandRules.Command.PARTY_TRANSFER),
+            BooleanSetting("Dungeon Queue (!f1-!t5)", true) to listOf(ChatReplyCommandRules.Command.PARTY_QUEUE_INSTANCE),
+            BooleanSetting("Boop (!boop)", true) to listOf(ChatReplyCommandRules.Command.PARTY_BOOP),
+            BooleanSetting("Kick (!kick)", false) to listOf(ChatReplyCommandRules.Command.PARTY_KICK),
+            BooleanSetting("Kick Offline (!ko)", false) to listOf(ChatReplyCommandRules.Command.PARTY_KICK_OFFLINE),
+            BooleanSetting("Promote (!promote)", false) to listOf(ChatReplyCommandRules.Command.PARTY_PROMOTE),
+            BooleanSetting("Demote (!demote)", false) to listOf(ChatReplyCommandRules.Command.PARTY_DEMOTE),
+            BooleanSetting("Invite (!inv)", true) to listOf(ChatReplyCommandRules.Command.PRIVATE_INVITE),
+            BooleanSetting("Downtime (!dt)", true) to listOf(ChatReplyCommandRules.Command.PARTY_DOWNTIME, ChatReplyCommandRules.Command.PARTY_UNDOWNTIME),
+            BooleanSetting("Reinvite (!reinvite)", false) to listOf(ChatReplyCommandRules.Command.PARTY_REINVITE),
         )
+        val presets: List<BooleanSetting> = presetRows.map { it.first }
+        val presetByCommand: Map<ChatReplyCommandRules.Command, BooleanSetting> =
+            presetRows.flatMap { (setting, commands) -> commands.map { it to setting } }.toMap()
         val inviteAutoConfirm = BooleanSetting("Auto Confirm Invite", false)
         val commandPrefix = TextSetting("Command Prefix", "!", 4)
         val responseDelayTicks = NumberSetting("Reply Delay (Ticks)", 0f, 40f, 4f, true)
@@ -704,9 +675,9 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
         val text = form.value.value().trim()
         val id = java.util.UUID.randomUUID().toString()
         val entry = if (local) {
-            ChatReplyEntry(id, name, ChatReplyEntry.Mode.LOCAL_ACTION, "", ChatActionTemplateRules.normalize(text), null, true)
+            ChatReplyEntry.of(id, name, ChatReplyEntry.Mode.LOCAL_ACTION, "", ChatActionTemplateRules.normalize(text), null, true)
         } else {
-            ChatReplyEntry(id, name, ChatReplyEntry.Mode.TEXT_REPLY, text, "", null, true)
+            ChatReplyEntry.of(id, name, ChatReplyEntry.Mode.TEXT_REPLY, text, "", null, true)
         }
         if (!entry.isValid() || !ChatChannelsLocalStore.instance().addChatReply(entry)) {
             showFeedback("The name is already used, invalid, or the 16-entry limit is full.")
@@ -721,9 +692,24 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
     /** Pushes the Blocklist on/off switch into the store (the names themselves are edited through Block/Remove). */
     private fun syncFilters() {
         val store = ChatChannelsLocalStore.instance()
-        if (store.replyBlocklistEnabled() == form.block.value()) return
-        store.setReplyFilters(store.replyAllowlist(), store.replyAllowlistEnabled(), store.replyBlocklist(), form.block.value())
+        val switch = form.block.value()
+        val synced = syncedBlock ?: switch.also { syncedBlock = it }
+        if (switch != synced) {
+            // the switch was flipped here: the store follows it
+            syncedBlock = switch
+            if (store.replyBlocklistEnabled() != switch) {
+                store.setReplyFilters(store.replyAllowlist(), store.replyAllowlistEnabled(), store.replyBlocklist(), switch)
+            }
+        } else if (store.replyBlocklistEnabled() != switch) {
+            // changed elsewhere (reply screen, Block action, config import): the switch follows the store (M-46)
+            val stored = store.replyBlocklistEnabled()
+            syncedBlock = stored
+            form.block.setValue(stored)
+        }
     }
+
+    /** The Blocklist switch value last agreed with the store, so [syncFilters] can tell which side changed. */
+    private var syncedBlock: Boolean? = null
 
     private class ReplyControls(entry: ChatReplyEntry) {
         val enabled = BooleanSetting("Enabled", entry.enabled())

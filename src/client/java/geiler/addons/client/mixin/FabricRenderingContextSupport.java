@@ -1,6 +1,5 @@
 package geiler.addons.client.mixin;
 
-import net.fabricmc.loader.api.FabricLoader;
 
 /** Fail-closed version gate shared by the mixin plugin and Leap POV renderer. */
 public final class FabricRenderingContextSupport {
@@ -17,15 +16,7 @@ public final class FabricRenderingContextSupport {
 	private FabricRenderingContextSupport() { }
 
 	static void inspectInstalledVersion() {
-		String version;
-		try {
-			version = FabricLoader.getInstance().getModContainer(FABRIC_RENDERING_MOD_ID)
-				.map(container -> container.getMetadata().getVersion().getFriendlyString())
-				.orElse("absent");
-		} catch (RuntimeException | LinkageError unavailable) {
-			version = "unavailable";
-		}
-		recordInstalledVersion(version);
+		recordInstalledVersion(ModVersionGate.inspectModVersion(FABRIC_RENDERING_MOD_ID));
 	}
 
 	private static void recordInstalledVersion(String version) {

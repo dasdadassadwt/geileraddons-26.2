@@ -5,13 +5,6 @@ public final class PlayerPresentationPolicyChecks {
 	private PlayerPresentationPolicyChecks() { }
 
 	public static void run() {
-		require(PlayerPresentationPolicy.splitModuleEnable(null, true) == null,
-			"a legacy enabled combined module does not enable a missing split-module key");
-		require(Boolean.FALSE.equals(PlayerPresentationPolicy.splitModuleEnable(false, true)),
-			"an explicit saved off value wins over the legacy combined enabled state");
-		require(Boolean.TRUE.equals(PlayerPresentationPolicy.splitModuleEnable(true, false)),
-			"an explicit saved on value remains enabled");
-
 		require(PlayerPresentationPolicy.sizeMultiplier("Self", "self", true, 1.7f,
 			true, 1.2f) == 1.7f,
 			"the local self-size override wins over a hosted value for the local player");

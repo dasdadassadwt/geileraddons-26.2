@@ -1,16 +1,15 @@
 package geiler.addons.client.chat
 
-/** One filter in native chat history. Custom channels are built from saved rules. */
-class ChatChannel(id: String?, name: String?, commandPrefix: String?, custom: Boolean) {
-    private val idValue = id ?: ""
-    private val nameValue = if (name == null || ChatStringSemantics.isBlank(name)) idValue else name
-    private val commandPrefixValue = if (commandPrefix == null || ChatStringSemantics.isBlank(commandPrefix)) {
-        null
-    } else {
-        commandPrefix
-    }
-    private val customValue = custom
+import geiler.addons.client.utility.JavaStringSemantics
 
+/** One filter in native chat history. Custom channels are built from saved rules. */
+@ConsistentCopyVisibility
+data class ChatChannel private constructor(
+    private val idValue: String,
+    private val nameValue: String,
+    private val commandPrefixValue: String?,
+    private val customValue: Boolean,
+) {
     fun id(): String = idValue
 
     fun name(): String = nameValue
@@ -19,22 +18,19 @@ class ChatChannel(id: String?, name: String?, commandPrefix: String?, custom: Bo
 
     fun custom(): Boolean = customValue
 
-    override fun equals(other: Any?): Boolean = this === other || other is ChatChannel &&
-        idValue == other.idValue && nameValue == other.nameValue &&
-        commandPrefixValue == other.commandPrefixValue && customValue == other.customValue
-
-    override fun hashCode(): Int {
-        var result = idValue.hashCode()
-        result = 31 * result + nameValue.hashCode()
-        result = 31 * result + (commandPrefixValue?.hashCode() ?: 0)
-        result = 31 * result + customValue.hashCode()
-        return result
-    }
-
-    override fun toString(): String =
-        "ChatChannel[id=$idValue, name=$nameValue, commandPrefix=$commandPrefixValue, custom=$customValue]"
-
     companion object {
+        /** Null id becomes empty, a blank name falls back to the id, a blank prefix becomes null. */
+        @JvmStatic
+        fun of(id: String?, name: String?, commandPrefix: String?, custom: Boolean): ChatChannel {
+            val idValue = id ?: ""
+            return ChatChannel(
+                idValue,
+                if (name == null || JavaStringSemantics.isBlank(name)) idValue else name,
+                if (commandPrefix == null || JavaStringSemantics.isBlank(commandPrefix)) null else commandPrefix,
+                custom,
+            )
+        }
+
         @JvmField
         val ALL = ChatChannel("all", "All", "/ac", false)
 

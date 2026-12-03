@@ -57,14 +57,6 @@ enum class PestKind(
             return Optional.ofNullable(BY_TEXTURE[texture])
         }
 
-        /** Number of raw texture variants, including Earthworm and Firefly aliases. */
-        @JvmStatic
-        fun textureCount(): Int = BY_TEXTURE.size
-
-        // Kotlin has no package-private visibility; preserve these Java method descriptors with widened access.
-        @JvmStatic
-        fun knownTextures(): Set<String> = java.util.Set.copyOf(BY_TEXTURE.keys)
-
         private fun isJavaStringBlank(value: String): Boolean {
             var offset = 0
             while (offset < value.length) {

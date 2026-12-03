@@ -26,7 +26,7 @@ class BazaarBuyPresetsModule private constructor(private val spec: ModuleSetting
     false,
     *spec.settings.toTypedArray<Setting>(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 200)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 200)
     private val presets = spec.text("presets")
     private var limit = 0
     private var menuSeenAt = 0L
@@ -87,7 +87,7 @@ class BazaarBuyPresetsModule private constructor(private val spec: ModuleSetting
         ScreenEvents.AFTER_INIT.register { _, screen, width, _ ->
             if (screen !is AbstractSignEditScreen || !isEnabled()) return@register
             val accessor = screen as AbstractSignEditScreenAccessor
-            val lines = accessor.`geiler$messages`()
+            val lines = accessor.`geileraddons$messages`()
             val matches = BazaarPresetRules.isAmountSign(lines)
             val fresh = menuSeenAt != 0L && System.currentTimeMillis() - menuSeenAt <= MENU_MEMORY_MS
             diagnostics.event("SIGN match=$matches fromAmountMenu=$fresh limit=$limit " +
@@ -108,8 +108,8 @@ class BazaarBuyPresetsModule private constructor(private val spec: ModuleSetting
     }
 
     private fun fill(sign: AbstractSignEditScreenAccessor, amount: Int) {
-        sign.`geiler$messages`()[0] = amount.toString()
-        sign.`geiler$signField`()?.setCursorToEnd()
+        sign.`geileraddons$messages`()[0] = amount.toString()
+        sign.`geileraddons$signField`()?.setCursorToEnd()
         filled++
         diagnostics.event("FILL amount=$amount")
     }

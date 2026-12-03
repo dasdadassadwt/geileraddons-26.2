@@ -2,11 +2,9 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.hud.TitleAlertStack
 import geiler.addons.client.dungeon.helpers.ServerTickClock
-import com.mojang.authlib.properties.Property
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.dungeon.DungeonContextTracker
-import geiler.addons.client.dungeon.DungeonFloor
 import geiler.addons.client.dungeon.helpers.DungeonBloodCampTracker
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
@@ -27,7 +25,6 @@ import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.multiplayer.ClientPacketListener
-import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
 import net.minecraft.world.BossEvent
 import net.minecraft.world.entity.Entity
@@ -36,12 +33,8 @@ import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.monster.zombie.Zombie
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
-import net.minecraft.world.item.component.ResolvableProfile
 import net.minecraft.world.phys.Vec3
-import java.nio.charset.StandardCharsets
-import java.util.Base64
 import java.util.Locale
-import java.util.regex.Matcher
 import java.util.regex.Pattern
 
 /** Odin 0.3.2 Blood Camp behavior, with its Move HUD intentionally omitted. */
@@ -423,8 +416,11 @@ class DungeonBloodCampModule private constructor() : Module(
     /** Adds Odin's estimated Watcher health count to the vanilla boss bar. */
     fun applyWatcherBossBar(event: BossEvent?) {
         if (event == null) return
-        val plainName = ChatText.plain(event.getName().getString()).trim()
-        if (!plainName.matches(Regex("The Watcher(?:\\s+\\d+\\s*/\\s*\\d+)?"))) return
+        val rawName = event.getName().getString()
+        // Every boss bar passes here each frame, in every world: bail on the cheap test before any regex (S24-09).
+        if (!rawName.contains("The Watcher")) return
+        val plainName = ChatText.plain(rawName).trim()
+        if (!WATCHER_BAR_PATTERN.matches(plainName)) return
         if (!isEnabled() || !watcherBar.value() || !DungeonContextTracker.isMobEspPhase()) {
             if (plainName != "The Watcher") event.setName(Component.literal(WATCHER_BAR_NAME))
             return
@@ -455,7 +451,7 @@ class DungeonBloodCampModule private constructor() : Module(
         val trackerNowNanos = trackerTimeNanos()
         val size = boxSize.value().toDouble()
         val mobOffsetMillis = resolvedMobOffset(client)
-        val partialTick = client.getDeltaTracker().getGameTimeDeltaPartialTick(true)
+        val submittedBefore = positionBoxSubmissions + spawnBoxSubmissions + finalBoxSubmissions + lineSubmissions
         for (candidate in candidates) {
             val endpoint = interpolatedDestination(candidate, trackerNowNanos)
             val current = candidate.current!!
@@ -491,18 +487,10 @@ class DungeonBloodCampModule private constructor() : Module(
                 lineSubmissions++
             }
         }
-        if (candidates.isNotEmpty()) {
+        // Flush only when geometry was submitted. No per-frame detail line: it spent the 8-per-100-tick budget in
+        // 8 frames and dropped the real events; the submission counters are in the periodic STATUS line (S24-04).
+        if (positionBoxSubmissions + spawnBoxSubmissions + finalBoxSubmissions + lineSubmissions != submittedBefore) {
             GeilerAddonsRenderTypes.endBatches(buffers)
-            if (eventTick != diagnosticTick) {
-                eventTick = diagnosticTick
-                eventsThisTick = 0
-            }
-            if (detailsThisWindow < MAX_DETAIL_SAMPLES_PER_100_TICKS) {
-                detail(
-                    "render-submit candidates=${candidates.size},partial=${formatFloat(partialTick)}" +
-                        ",offsetMs=$mobOffsetMillis,timeOffsetMs=${offset.intValue()}",
-                )
-            }
         }
     }
 
@@ -743,25 +731,8 @@ class DungeonBloodCampModule private constructor() : Module(
     private fun position(entity: Entity): DungeonBloodCampTracker.Position =
         DungeonBloodCampTracker.Position(entity.x, entity.y, entity.z)
 
-    private fun textureHash(head: ItemStack?): String {
-        if (head == null || !head.`is`(Items.PLAYER_HEAD)) return ""
-        val profile: ResolvableProfile? = head.get(DataComponents.PROFILE)
-        if (profile == null) return ""
-        for (property in profile.partialProfile().properties().get("textures")) {
-            if (property == null || property.value() == null) continue
-            val encoded = property.value()
-            if (encoded.length > MAX_TEXTURE_PROPERTY_BYTES) continue
-            try {
-                val decoded = Base64.getDecoder().decode(encoded)
-                if (decoded.size > MAX_TEXTURE_PROPERTY_BYTES) continue
-                val matcher = TEXTURE_URL.matcher(String(decoded, StandardCharsets.UTF_8))
-                if (matcher.find()) return matcher.group(1).lowercase(Locale.ROOT)
-            } catch (_: IllegalArgumentException) {
-                // Invalid profile properties are not texture identities.
-            }
-        }
-        return ""
-    }
+    private fun textureHash(head: ItemStack?): String =
+        geiler.addons.client.utility.SkullTextures.textureHash(head)
 
     private fun timeColor(seconds: Float): Int {
         if (seconds > 1.5f) return POSITION_GREEN
@@ -779,7 +750,6 @@ class DungeonBloodCampModule private constructor() : Module(
     private fun formatDistance(distance: Double): String =
         if (java.lang.Double.isFinite(distance)) String.format(Locale.ROOT, "%.1f", distance) else "unknown"
 
-    private fun formatFloat(value: Float): String = String.format(Locale.ROOT, "%.2f", value)
 
     /** Blood Camp timings follow server ticks (Odin counts them too) so server lag does not skew predictions. */
     private fun trackerTimeNanos(): Long {
@@ -884,3 +854,5 @@ class DungeonBloodCampModule private constructor() : Module(
         val INSTANCE = DungeonBloodCampModule()
     }
 }
+
+private val WATCHER_BAR_PATTERN = Regex("The Watcher(?:\\s+\\d+\\s*/\\s*\\d+)?")

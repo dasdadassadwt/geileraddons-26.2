@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class SodiumTerrainRenderPassSpiritLeapMixin {
 	@Inject(method = "getTarget()Lcom/mojang/blaze3d/pipeline/RenderTarget;", remap = false,
 		require = 0, at = @At("RETURN"), cancellable = true)
-	private void geiler$routeLeapTerrainTarget(CallbackInfoReturnable<RenderTarget> cir) {
+	private void geileraddons$routeLeapTerrainTarget(CallbackInfoReturnable<RenderTarget> cir) {
 		SpiritLeapPovRenderer renderer = SpiritLeapPovRenderer.INSTANCE;
 		if (!renderer.isPrivateRenderTargetActive()) return;
 		boolean translucentBranch = renderer.isSodiumTranslucentBranch(this, Minecraft.getInstance().gameRenderer.gameRenderState().useShaderTransparency());

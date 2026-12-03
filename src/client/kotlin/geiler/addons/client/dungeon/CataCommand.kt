@@ -43,7 +43,7 @@ object CataCommand {
             return 0
         }
         say("§6[Cata] §7Looking up $player...")
-        DungeonStatsServiceCore.fetchCata(player) { lookup ->
+        DungeonStatsService.fetchCata(player) { lookup ->
             val profile = lookup.profile
             if (profile == null) {
                 say("§c[Cata] ${lookup.error ?: "Lookup failed"}")

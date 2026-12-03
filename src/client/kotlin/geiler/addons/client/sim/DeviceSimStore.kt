@@ -1,8 +1,8 @@
 package geiler.addons.client.sim
 
 import com.google.gson.JsonObject
-import geiler.addons.client.dungeon.ClientJsonFile
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ClientJsonFile
+import geiler.addons.client.utility.ModPaths
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import java.nio.file.Path
@@ -14,12 +14,20 @@ object DeviceSimStore {
     private const val MAX_SPOTS = 64
 
     private val path: Path by lazy {
-        FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("sim-positions.json")
+        ModPaths.dir().resolve("sim-positions.json")
     }
+
+    private var loadFailed = false
 
     private val spots: JsonObject by lazy {
         val result = ClientJsonFile.readResult(path, JsonObject::class.java)
-        result.value?.takeIf { result.valid() } ?: JsonObject()
+        if (result.exists && !result.valid()) {
+            loadFailed = true
+            JsonObject()
+        } else {
+            loadFailed = false
+            result.value ?: JsonObject()
+        }
     }
 
     fun get(key: String): Spot? {
@@ -41,6 +49,7 @@ object DeviceSimStore {
         entry.addProperty("z", spot.pos.z)
         entry.addProperty("facing", spot.facing.serializedName)
         spots.add(key, entry)
+        if (loadFailed) return
         ClientJsonFile.writeAsync(path, spots.toString())
     }
 }

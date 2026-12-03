@@ -2,10 +2,7 @@ package geiler.addons.client.module.impl;
 
 import geiler.addons.client.module.BooleanSetting;
 import geiler.addons.client.module.Category;
-import geiler.addons.client.module.ColorSetting;
-import geiler.addons.client.module.NumberSetting;
 import geiler.addons.client.module.Setting;
-import geiler.addons.client.module.SettingGroup;
 
 import java.util.List;
 

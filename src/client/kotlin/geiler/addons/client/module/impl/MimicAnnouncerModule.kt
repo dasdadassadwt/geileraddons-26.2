@@ -48,7 +48,7 @@ class MimicAnnouncerModule private constructor() : Module(
     private var batsKilled = 0
     private var wasInDungeon = false
     private var announced = 0L
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     override fun onEnable() {
         announced = 0L

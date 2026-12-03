@@ -39,10 +39,10 @@ public final class DungeonAutoSplitChecks {
 	/** exitsKnown=false is what the live map gives: door pixels are known, the full exit list never is. */
 	private static Room room(String id, DungeonMapGeometry.RoomType type, int x, int z, int secrets, boolean exitsKnown,
 			Direction... exits) {
-		Cell cell = new Cell(x, z, type, id);
+		Cell cell = Cell.of(x, z, type, id);
 		List<ObservedExit> list = new ArrayList<>();
-		for (Direction d : exits) list.add(new ObservedExit(cell, d));
-		return new Room(id, id, type, List.of(cell), list, exitsKnown, true, DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, secrets, "");
+		for (Direction d : exits) list.add(ObservedExit.of(cell, d));
+		return Room.of(id, id, type, List.of(cell), list, exitsKnown, true, DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, secrets, "");
 	}
 
 	public static void run() {
@@ -99,10 +99,10 @@ public final class DungeonAutoSplitChecks {
 
 	/** Puzzles cost their solve time on top of the room: Ice Fill (20 s x 0.6) costs more than Three Weirdos (5 s x 0.6). */
 	private static void puzzleTime() {
-		Cell cell = new Cell(0, 0, DungeonMapGeometry.RoomType.PUZZLE, "p");
-		Room ice = new Room("p", "Ice Fill", DungeonMapGeometry.RoomType.PUZZLE, List.of(cell), List.of(), false, true,
+		Cell cell = Cell.of(0, 0, DungeonMapGeometry.RoomType.PUZZLE, "p");
+		Room ice = Room.of("p", "Ice Fill", DungeonMapGeometry.RoomType.PUZZLE, List.of(cell), List.of(), false, true,
 			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, 0, "");
-		Room weirdos = new Room("p", "Three Weirdos", DungeonMapGeometry.RoomType.PUZZLE, List.of(cell), List.of(), false,
+		Room weirdos = Room.of("p", "Three Weirdos", DungeonMapGeometry.RoomType.PUZZLE, List.of(cell), List.of(), false,
 			true, DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, 0, "");
 		require(DungeonAutoSplit.weight(ice) == 15 && DungeonAutoSplit.weight(weirdos) == 6,
 			"puzzle time: " + DungeonAutoSplit.weight(ice) + " " + DungeonAutoSplit.weight(weirdos));

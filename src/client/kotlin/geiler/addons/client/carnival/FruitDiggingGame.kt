@@ -160,12 +160,7 @@ class FruitDiggingGame(private val solver: FruitDiggingSolver = FruitDiggingSolv
         dirty = false
         val grid = Array(GRID) { row -> Array(GRID) { col -> cell(row, col).toSolverInput() } }
         val last = lastDugFruit()
-        val multiplier = when (last) {
-            CarnivalFruit.POMEGRANATE -> 1.5
-            CarnivalFruit.DURIAN -> 0.5
-            else -> 1.0
-        }
-        recommendation = solver.recommend(grid, digsUsed, multiplier, last == CarnivalFruit.COCONUT)
+        recommendation = solver.recommend(grid, digsUsed, last.nextDigMultiplier(), last == CarnivalFruit.COCONUT)
         return true
     }
 

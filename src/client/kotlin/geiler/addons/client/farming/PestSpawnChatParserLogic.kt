@@ -19,7 +19,6 @@ object PestSpawnChatParser {
     private val cleanPlot = Pattern.compile("(?i)^Plot - (?<plot>.+) is now clean!$")
     private val plotSeparator = Pattern.compile("(?i)\\s*,\\s*|\\s+and\\s+")
     private val pestKill = Pattern.compile(killPattern(), Pattern.CASE_INSENSITIVE)
-    private val safePlotName = Pattern.compile("(?i)^[a-z0-9][a-z0-9 _-]{0,31}$")
 
     @JvmStatic
     fun parseSpawn(rawMessage: String): Optional<Spawn> {
@@ -45,7 +44,7 @@ object PestSpawnChatParser {
     @JvmStatic
     fun parseCleanPlot(rawMessage: String): Optional<String> {
         val matcher = cleanPlot.matcher(ChatText.stripForMatch(rawMessage))
-        return if (matcher.matches()) safePlotName(matcher.group("plot")) else Optional.empty()
+        return if (matcher.matches()) GardenPlotNames.normalize(matcher.group("plot")) else Optional.empty()
     }
 
     @JvmStatic
@@ -57,28 +56,16 @@ object PestSpawnChatParser {
         offline: Boolean,
     ): Optional<Spawn> {
         val safeNames = ArrayList<String>(plotNames.size)
-        for (plotName in plotNames) safePlotName(plotName).ifPresent { safeNames.add(it) }
+        for (plotName in plotNames) GardenPlotNames.normalize(plotName).ifPresent { safeNames.add(it) }
         if (safeNames.isEmpty()) return Optional.empty()
-        return Optional.of(Spawn(amount, java.util.List.copyOf(safeNames), offline))
+        return Optional.of(Spawn.of(amount, safeNames, offline))
     }
 
     private fun splitPlotNames(value: String): List<String> {
         val values = plotSeparator.split(value)
         val names = ArrayList<String>(values.size)
-        for (candidate in values) safePlotName(candidate).ifPresent { names.add(it) }
+        for (candidate in values) GardenPlotNames.normalize(candidate).ifPresent { names.add(it) }
         return java.util.List.copyOf(names)
-    }
-
-    private fun safePlotName(raw: String?): Optional<String> {
-        if (raw == null) return Optional.empty()
-        var name = ChatText.stripForMatch(raw).trim { it.code <= 0x20 }
-        val prefix = "Plot - "
-        if (name.regionMatches(0, prefix, 0, prefix.length, ignoreCase = true)) {
-            name = name.substring(prefix.length).trim { it.code <= 0x20 }
-        }
-        if (name.equals("The Barn", ignoreCase = true)) return Optional.of("The Barn")
-        if (!safePlotName.matcher(name).matches()) return Optional.empty()
-        return Optional.of(name)
     }
 
     private fun killPattern(): String {
@@ -90,24 +77,25 @@ object PestSpawnChatParser {
         return "^You received .+ for killing an? (?:$names)!$"
     }
 
-    data class Spawn(
-        val amount: Int,
-        private var plotNames: List<String>?,
-        val whileOffline: Boolean,
+    @ConsistentCopyVisibility
+    data class Spawn private constructor(
+        private val amountValue: Int,
+        private val plotNamesValue: List<String>,
+        private val whileOfflineValue: Boolean,
     ) {
-        init {
-            plotNames = plotNames?.let { java.util.List.copyOf(it) } ?: java.util.List.of()
+        fun amount(): Int = amountValue
+
+        fun plotNames(): List<String> = plotNamesValue
+
+        fun whileOffline(): Boolean = whileOfflineValue
+
+        fun knownAmount(): Int = maxOf(0, amountValue)
+
+        companion object {
+            /** Copies the plot names; a missing list becomes empty. */
+            @JvmStatic
+            fun of(amount: Int, plotNames: List<String>?, whileOffline: Boolean): Spawn =
+                Spawn(amount, plotNames?.let { java.util.List.copyOf(it) } ?: java.util.List.of(), whileOffline)
         }
-
-        fun amount(): Int = amount
-
-        fun plotNames(): List<String> = checkNotNull(plotNames)
-
-        fun whileOffline(): Boolean = whileOffline
-
-        fun knownAmount(): Int = maxOf(0, amount)
-
-        override fun toString(): String =
-            "Spawn[amount=$amount, plotNames=${plotNames()}, whileOffline=$whileOffline]"
     }
 }

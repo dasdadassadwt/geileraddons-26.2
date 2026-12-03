@@ -14,18 +14,22 @@ import java.util.concurrent.CompletionException
 /** Imports a locally owned TTF/OTF font into the current client profile. */
 class ScoreboardFontImportScreen(private val parent: Screen?) : Screen(Component.literal("Import Font")) {
     private var pathField: EditBox? = null
+    private var importButton: Button? = null
+    private var importing = false
     private var status = "Paste the full path to a local .ttf or .otf file."
 
     override fun init() {
+        val previousPath = pathField?.value ?: ""
         val fieldWidth = maxOf(1, minOf(500, width - 48))
         val left = (width - fieldWidth) / 2
         val field = EditBox(font, left, height / 2 - 18, fieldWidth, 20, Component.literal("Absolute font file path"))
         field.setMaxLength(1024)
+        field.value = previousPath
         pathField = addRenderableWidget(field)
-        addRenderableWidget(
-            Button.builder(Component.literal("Import")) { importFont() }
-                .bounds(width / 2 - 106, height / 2 + 18, 100, 20).build(),
-        )
+        val button = Button.builder(Component.literal("Import")) { importFont() }
+            .bounds(width / 2 - 106, height / 2 + 18, 100, 20).build()
+        button.active = !importing
+        importButton = addRenderableWidget(button)
         addRenderableWidget(
             Button.builder(Component.literal("Back")) { minecraft.gui.setScreen(parent) }
                 .bounds(width / 2 + 6, height / 2 + 18, 100, 20).build(),
@@ -33,16 +37,25 @@ class ScoreboardFontImportScreen(private val parent: Screen?) : Screen(Component
     }
 
     private fun importFont() {
-        val source = try {
-            Path.of(pathField?.value?.trim() ?: "")
-        } catch (_: RuntimeException) {
-            status = "That path could not be read."
-            rebuildWidgets()
+        if (importing) return
+        val rawPath = pathField?.value?.trim() ?: ""
+        if (rawPath.isEmpty()) {
+            status = "Paste the full path to a local .ttf or .otf file."
             return
         }
+        val source = try {
+            Path.of(rawPath)
+        } catch (_: RuntimeException) {
+            status = "That path could not be read."
+            return
+        }
+        importing = true
+        importButton?.active = false
         status = "Importing and refreshing the font pack…"
         ScoreboardFontService.importFont(source).whenComplete { message, error ->
             minecraft.execute {
+                importing = false
+                importButton?.active = true
                 if (error != null) {
                     val cause = if (error is CompletionException && error.cause != null) error.cause else error
                     status = cause?.message ?: "Font import failed."
@@ -51,10 +64,8 @@ class ScoreboardFontImportScreen(private val parent: Screen?) : Screen(Component
                     ScoreboardBackend.save()
                     ScoreboardModule.INSTANCE.refreshFontChoices()
                 }
-                rebuildWidgets()
             }
         }
-        rebuildWidgets()
     }
 
     override fun extractRenderState(
@@ -100,6 +111,7 @@ class ScoreboardFontImportScreen(private val parent: Screen?) : Screen(Component
             0xFF9DAAC0.toInt(),
         )
         graphics.centeredText(font, status, width / 2, height / 2 + 83, 0xFFFFFF80.toInt())
+        super.extractRenderState(graphics, mouseX, mouseY, partialTick)
     }
 
     override fun isPauseScreen(): Boolean = false

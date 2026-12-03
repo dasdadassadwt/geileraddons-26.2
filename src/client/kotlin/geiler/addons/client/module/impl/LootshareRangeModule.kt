@@ -35,7 +35,7 @@ class LootshareRangeModule private constructor(private val s: Settings) : Module
 ) {
     private class Target(val name: String, val label: Entity, val body: Entity)
 
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
     private val rareTracker = LabeledMobTracker(npcBodies = true) { name ->
         RareMob.fromNameTag(ChatText.plain(name.string), HypixelModApi.currentIsland())
     }
@@ -62,6 +62,8 @@ class LootshareRangeModule private constructor(private val s: Settings) : Module
     private fun reset() {
         targets.clear()
         marks.clear()
+        rareTracker.clear()
+        creatureTracker.clear()
         ticks = 0
     }
 
@@ -127,7 +129,7 @@ class LootshareRangeModule private constructor(private val s: Settings) : Module
         val buffer = WorldRenderBuffer.current()
         val drawn = ArrayList<Vec3>()
         for (target in targets) {
-            if (target.body.isRemoved) continue
+            if (target.body.isRemoved || !target.body.isAlive) continue
             val box = ProjectedLabelRenderer.entityBox(target.body)
             val center = Vec3((box.minX + box.maxX) / 2, box.minY, (box.minZ + box.maxZ) / 2)
             // A pack of rare mobs would otherwise stack spheres on one spot.
@@ -147,7 +149,7 @@ class LootshareRangeModule private constructor(private val s: Settings) : Module
         if (!isEnabled() || !s.hitMark.value() || targets.isEmpty() || mc.level == null || mc.gui.hud.isHidden()) return
         val camera = mc.gameRenderer.mainCamera()
         for (target in targets) {
-            if (target.body.isRemoved) continue
+            if (target.body.isRemoved || !target.body.isAlive) continue
             val box = ProjectedLabelRenderer.entityBox(target.body)
             val hit = hit(target)
             ProjectedLabelRenderer.draw(

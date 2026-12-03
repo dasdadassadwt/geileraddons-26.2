@@ -42,6 +42,10 @@ object PlayerInventorySlotGesture {
         return none()
     }
 
+    /** While binding is suspended (the Storage Overlay owns the screen) only slot locks still change. */
+    @JvmStatic
+    fun allowedWhileBindingSuspended(action: Action): Boolean = action == Action.TOGGLE_LOCK || action == Action.NONE
+
     private fun isPlayerSlot(slot: Int): Boolean =
         slot in 0 until PlayerInventoryControlsData.PLAYER_SLOT_COUNT
 

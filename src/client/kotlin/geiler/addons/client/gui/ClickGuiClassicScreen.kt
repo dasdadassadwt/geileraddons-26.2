@@ -7,7 +7,6 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.impl.GeneralModule
 import geiler.addons.client.module.impl.VisualModule
 import geiler.addons.client.update.ProjectLinks
-import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.ChatFormatting
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.ConfirmLinkScreen
@@ -210,6 +209,9 @@ class ClickGuiClassicScreen : Screen(Component.literal("GeilerAddons")) {
                 playClick()
                 ClickGuiState.setWorkspace(ClickGuiState.workspace().otherWorkspace())
                 searchField.reset("")
+                // The cached index belongs to the old workspace.
+                search.invalidate()
+                scrolls.clear()
                 ModConfig.markDirty()
                 return true
             }
@@ -320,9 +322,7 @@ class ClickGuiClassicScreen : Screen(Component.literal("GeilerAddons")) {
         minecraft.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f))
     }
 
-    private fun repositoryUrl(): String = FabricLoader.getInstance().getModContainer("geileraddons")
-        .flatMap { it.metadata.contact.get("sources") }
-        .orElse(ProjectLinks.GITHUB_URL)
+    private fun repositoryUrl(): String = ProjectLinks.repositoryUrl()
 
     /** The theme's translucent surface colours with enough opacity to read text on the blurred world. */
     private fun solid(color: Int, alpha: Int = SURFACE_ALPHA): Int = (alpha shl 24) or (color and 0x00FFFFFF)

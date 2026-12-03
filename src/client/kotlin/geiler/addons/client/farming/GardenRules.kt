@@ -1,5 +1,6 @@
 package geiler.addons.client.farming
 
+import geiler.addons.client.tree.ChatText
 import java.util.Locale
 
 /** The `RARE CROP!` drop lines, after SkyHanni's Burrowing Spores notifier (`VERY RARE CROP! Burrowing Spores`), generalised to any item. */
@@ -22,7 +23,6 @@ object RareCropRules {
 object ComposterRules {
     class Data(val organicMatter: Long?, val fuel: Long?, val timeLeft: String?, val stored: String?)
 
-    private val FORMATTING = Regex("§.")
     private val ROW = Regex("^(Organic Matter|Fuel|Time Left|Stored Compost):\\s*(.+)$")
     private const val MAX_ROWS = 6
 
@@ -79,5 +79,5 @@ object ComposterRules {
         "Stored Compost: §f${data.stored ?: "?"}",
     )
 
-    private fun clean(line: String): String = line.replace(FORMATTING, "").trim()
+    private fun clean(line: String): String = ChatText.stripSection(line).trim()
 }

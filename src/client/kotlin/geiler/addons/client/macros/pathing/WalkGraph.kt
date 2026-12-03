@@ -49,7 +49,8 @@ class WalkGraph private constructor(
         val maxFall: Double,
         val jumpHeight: Double,
         val sprint: Boolean,
-        val straightness: Double,
+        /** Jump cost weighs the graph's edges (Terrain.cost); straightness only shapes the A* walk, not the graph. */
+        val jumpCost: Double,
         val searchRadius: Int,
     )
 
@@ -187,9 +188,10 @@ class WalkGraph private constructor(
         for (x in focus.minX..focus.maxX) {
             for (z in focus.minZ..focus.maxZ) {
                 for (y in focus.minY..focus.maxY) {
+                    val id = idOf(x, y, z)
+                    if (id < 0) continue
                     val stand = terrain.standAt(x, y, z) ?: continue
-                    val id = idOf(stand)
-                    if (id >= 0 && goal.reached(terrain, stand)) found.add(id)
+                    if (goal.reached(terrain, stand)) found.add(id)
                 }
             }
         }

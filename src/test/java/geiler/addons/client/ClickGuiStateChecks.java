@@ -61,18 +61,6 @@ public final class ClickGuiStateChecks {
 		check(!ClickGuiState.isFavorite(module), "module favorite toggles remove the current stable ID");
 		ClickGuiState.setFavoriteModuleIds(List.of());
 
-		ClickGuiState.toggleCategoryExpanded(category);
-		check(ClickGuiState.isCategoryExpanded(category) && ClickGuiState.expandedCategories().contains(category),
-			"category expansion snapshots include the selected parent");
-		try {
-			ClickGuiState.expandedCategories().clear();
-			throw new AssertionError("expanded category snapshot is mutable");
-		} catch (UnsupportedOperationException expected) {
-			// Returned expansion snapshots cannot mutate the live state.
-		}
-		ClickGuiState.toggleCategoryExpanded(category);
-		check(!ClickGuiState.isCategoryExpanded(category), "category expansion toggles back to the folded state");
-
 		SettingGroup namedGroup = new SettingGroup("Parity Check");
 		SettingGroup unnamedGroup = new SettingGroup((String) null);
 		check(ClickGuiState.isCollapsed(module, namedGroup) && !ClickGuiState.isCollapsed(module, unnamedGroup),

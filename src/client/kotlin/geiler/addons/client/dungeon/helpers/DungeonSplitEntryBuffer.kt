@@ -7,6 +7,7 @@ import kotlin.jvm.JvmRecord
 class DungeonSplitEntryBuffer {
     private var pending: Pending? = null
 
+    @JvmOverloads
     fun capture(
         floor: DungeonFloor?,
         level: Any?,
@@ -14,16 +15,7 @@ class DungeonSplitEntryBuffer {
         nowNanos: Long,
         clientTick: Long,
         serverPingPackets: Long,
-    ): Boolean = capture(floor, level, connection, nowNanos, clientTick, serverPingPackets, 0L)
-
-    fun capture(
-        floor: DungeonFloor?,
-        level: Any?,
-        connection: Any?,
-        nowNanos: Long,
-        clientTick: Long,
-        serverPingPackets: Long,
-        serverTickCount: Long,
+        serverTickCount: Long = 0L,
     ): Boolean {
         if (floor == null || level == null || connection == null) return false
         // Odin starts a fresh run for each countdown, so only the newest buffered cue is authoritative.
@@ -77,24 +69,15 @@ class DungeonSplitEntryBuffer {
     }
 
     @JvmRecord
-    data class Pending(
+    data class Pending @JvmOverloads constructor(
         val floor: DungeonFloor?,
         val level: Any?,
         val connection: Any?,
         val capturedAtNanos: Long,
         val clientTick: Long,
         val serverPingPackets: Long,
-        val serverTickCount: Long,
+        val serverTickCount: Long = 0L,
     ) {
-        constructor(
-            floor: DungeonFloor?,
-            level: Any?,
-            connection: Any?,
-            capturedAtNanos: Long,
-            clientTick: Long,
-            serverPingPackets: Long,
-        ) : this(floor, level, connection, capturedAtNanos, clientTick, serverPingPackets, 0L)
-
         override fun toString() =
             "Pending[floor=$floor, level=$level, connection=$connection, capturedAtNanos=$capturedAtNanos, " +
                 "clientTick=$clientTick, serverPingPackets=$serverPingPackets, serverTickCount=$serverTickCount]"

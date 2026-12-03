@@ -9,10 +9,13 @@ import geiler.addons.client.mining.MiningPowderSession
 import geiler.addons.client.mining.MiningTabText
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Setting
+import geiler.addons.client.presentation.WeakIdentityCache
 import geiler.addons.client.utility.SkyblockItems
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.core.component.DataComponents
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.component.ItemLore
 
 /**
  * Mithril, Gemstone and Glacite powder from the tab-list Powders widget, with the amount gained this session and
@@ -46,19 +49,22 @@ class MiningPowderModule private constructor(settings: Settings) : MiningHudModu
         "gain=${showGain.value()};perHour=${showPerHour.value()};glacite=${showGlacite.value()};fuelBar=${drillFuelBar.value()}"
 
     override fun onEnable() {
+        lastIsland = null
         session.reset()
         readings = 0
         missing = 0
         super.onEnable()
     }
 
+    override fun onDisable() {
+        lastIsland = null
+        session.reset()
+        super.onDisable()
+    }
+
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         beginTick()
         tickCount++
         val island = HypixelModApi.currentIsland()
@@ -72,7 +78,7 @@ class MiningPowderModule private constructor(settings: Settings) : MiningHudModu
             report("outside-mining")
             return
         }
-        if (tickCount % REFRESH_TICKS != 0L && lines.isNotEmpty()) return
+        if (tickCount % REFRESH_TICKS != 0L) return
 
         val powders = MiningTabText.powders(MiningContext.tabLines())
         if (powders == null) {
@@ -92,12 +98,18 @@ class MiningPowderModule private constructor(settings: Settings) : MiningHudModu
     fun drawOnItem(graphics: GuiGraphicsExtractor, stack: ItemStack, x: Int, y: Int) {
         if (!isEnabled() || !drillFuelBar.value() || stack.isEmpty) return
         if (!SkyblockItems.skyBlockId(stack).contains("DRILL")) return
-        val fuel = MiningItemText.drillFuel(SkyblockItems.loreLines(stack)) ?: return
+        // Runs per visible slot per frame: parse the lore once per lore instance, not every frame (S28-12).
+        val lore = stack.get(DataComponents.LORE) ?: return
+        val fuel = (fuelByLore[lore] ?: FuelRead(MiningItemText.drillFuel(SkyblockItems.loreLines(stack))).also { fuelByLore[lore] = it }).fuel ?: return
         val fraction = fuel.fraction()
         val filled = Math.round(fraction * BAR_WIDTH).toInt().coerceIn(if (fuel.current > 0) 1 else 0, BAR_WIDTH)
         graphics.fill(x + 2, y + 13, x + 2 + BAR_WIDTH, y + 15, 0xFF000000.toInt())
         if (filled > 0) graphics.fill(x + 2, y + 13, x + 2 + filled, y + 14, MiningHudFormat.fuelColor(fraction))
     }
+
+    private class FuelRead(val fuel: MiningItemText.Fuel?)
+
+    private val fuelByLore = WeakIdentityCache<ItemLore, FuelRead>(MAX_CACHED_LORE)
 
     private fun report(state: String) {
         diagnostics.statusOnChange {
@@ -118,6 +130,7 @@ class MiningPowderModule private constructor(settings: Settings) : MiningHudModu
     companion object {
         private const val REFRESH_TICKS = 10L
         private const val BAR_WIDTH = 13
+        private const val MAX_CACHED_LORE = 256
 
         @JvmField
         val INSTANCE = MiningPowderModule(Settings())

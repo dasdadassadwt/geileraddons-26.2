@@ -3,7 +3,6 @@ package geiler.addons.client.farming
 import geiler.addons.GeilerAddons
 import geiler.addons.client.access.PlayerTabOverlayAccess
 import geiler.addons.client.presentation.PlayerTabNameSource
-import java.util.ArrayList
 import java.util.Optional
 import java.util.function.Supplier
 import net.minecraft.client.Minecraft
@@ -43,18 +42,17 @@ class PestWidgetReader {
 
         /** Reads the vanilla-rendered order; callers must stay on the client thread. */
         @JvmStatic
-        fun currentTabList(): List<String> {
+        fun currentTabList(): List<String> = currentTabInfos().map { PlayerTabNameSource.rawLine(it) }
+
+        /** The tab entries in vanilla draw order (for styled names and faces); callers must stay on the client thread. */
+        @JvmStatic
+        fun currentTabInfos(): List<PlayerInfo> {
             val minecraft = Minecraft.getInstance()
             val player = minecraft.player ?: return emptyList()
             if (player.connection == null) return emptyList()
             val gui = minecraft.gui ?: return emptyList()
             val overlay = gui.hud.getTabList() ?: return emptyList()
-            val listed = orderedPlayers(overlay)
-            if (listed.isEmpty()) return emptyList()
-
-            val lines = ArrayList<String>(listed.size)
-            for (info in listed) lines.add(PlayerTabNameSource.rawLine(info))
-            return lines
+            return orderedPlayers(overlay)
         }
 
         /**

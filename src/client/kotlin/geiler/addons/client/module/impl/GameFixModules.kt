@@ -19,7 +19,7 @@ class AnimationFixModule private constructor() : Module(
     false,
     *spec.settings.toTypedArray(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
     private var dropped = 0L
 
     override fun onEnable() {
@@ -74,7 +74,7 @@ class DoubleUseFixModule private constructor() : Module(
     false,
     *spec.settings.toTypedArray(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
     private var cancelledDagger = 0L
     private var redirectedRod = 0L
 
@@ -147,7 +147,7 @@ class DisconnectFixModule private constructor() : Module(
     Category.MISCELLANEOUS,
     false,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
     private var caught = 0L
 
     override fun onEnable() {

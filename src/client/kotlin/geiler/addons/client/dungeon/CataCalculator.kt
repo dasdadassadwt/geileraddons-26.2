@@ -78,8 +78,8 @@ object CataCalculator {
     /** Total Catacombs XP at [level]; levels past 50 are the overflow levels. */
     @JvmStatic
     fun totalXpFor(level: Int): Long =
-        if (level <= 50) DungeonStatsServiceCore.catacombsXpAt(level)
-        else DungeonStatsServiceCore.catacombsXpAt(50) + (level - 50) * OVERFLOW_PER_LEVEL
+        if (level <= 50) DungeonStatsService.catacombsXpAt(level)
+        else DungeonStatsService.catacombsXpAt(50) + (level - 50) * OVERFLOW_PER_LEVEL
 
     /** The level including the fraction toward the next one. */
     @JvmStatic

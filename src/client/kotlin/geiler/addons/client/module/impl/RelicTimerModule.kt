@@ -23,7 +23,7 @@ class RelicTimerModule private constructor() : Module(
 ), HudElement {
     private val logic = RelicTimerLogic()
     private var lastLevel: Any? = null
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     private fun now(): Long = ServerTickClock.count()
 

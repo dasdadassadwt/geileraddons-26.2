@@ -18,7 +18,7 @@ class NoLoadingScreenModule private constructor() : Module(
         val INSTANCE = NoLoadingScreenModule()
     }
 
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() })
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS)
     private var skipped = 0
 
     override fun onEnable() {

@@ -5,36 +5,43 @@ import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.MutableComponent
 import net.minecraft.network.chat.TextColor
 
-/** Routes short module alerts through Minecraft's fixed-position title line. */
+/**
+ * Routes short module alerts through Minecraft's fixed-position title line. The last submitting source owns the
+ * line, so [clearSource] only erases a title its own source put there and never another module's alert.
+ */
 object TitleAlertStack {
-    /** Each new alert replaces the current title, matching vanilla title behavior. */
-    @Suppress("UNUSED_PARAMETER")
-    fun submit(source: String?, text: String?, durationTicks: Int, colorArgb: Int) {
-        if (text.isNullOrBlank()) return
-        val client = Minecraft.getInstance()
+    /** Source of the title currently on the line; null when none, or when an untracked caller replaced it. */
+    @JvmStatic
+    var owner: String? = null
+        private set
 
-        val duration = durationTicks.coerceIn(1, 1200)
-        var title: MutableComponent = Component.literal(text)
-        if ((colorArgb ushr 24) != 0 || (colorArgb and 0x00FFFFFF) != 0x00FFFFFF) {
-            title = title.withStyle { style -> style.withColor(TextColor.fromRgb(colorArgb and 0x00FFFFFF)) }
-        }
-        client.gui.hud.setTimes(0, duration, 0)
-        client.gui.hud.setTitle(title)
+    /** Records who now owns the title line. Split from the HUD calls so ownership is checkable headless. */
+    @JvmStatic
+    fun claim(source: String?) {
+        owner = source
+    }
+
+    /** Each new alert replaces the current title, matching vanilla title behavior. */
+    fun submit(source: String?, text: String?, durationTicks: Int, colorArgb: Int) =
+        submitLine(source, text, durationTicks, colorArgb, subtitle = false)
+
+    /** The text, tinted unless the color is the opaque default white. */
+    private fun styled(text: String, colorArgb: Int): MutableComponent {
+        val component = Component.literal(text)
+        if ((colorArgb ushr 24) == 0 && (colorArgb and 0x00FFFFFF) == 0x00FFFFFF) return component
+        return component.withStyle { style -> style.withColor(TextColor.fromRgb(colorArgb and 0x00FFFFFF)) }
     }
 
     /** Countdown overlays intentionally use the subtitle line beneath Minecraft's title. */
-    @Suppress("UNUSED_PARAMETER")
-    fun submitSubtitle(source: String?, text: String?, durationTicks: Int, colorArgb: Int) {
-        if (text.isNullOrBlank()) return
-        val client = Minecraft.getInstance()
+    fun submitSubtitle(source: String?, text: String?, durationTicks: Int, colorArgb: Int) =
+        submitLine(source, text, durationTicks, colorArgb, subtitle = true)
 
-        val duration = durationTicks.coerceIn(1, 1200)
-        var subtitle: MutableComponent = Component.literal(text)
-        if ((colorArgb ushr 24) != 0 || (colorArgb and 0x00FFFFFF) != 0x00FFFFFF) {
-            subtitle = subtitle.withStyle { style -> style.withColor(TextColor.fromRgb(colorArgb and 0x00FFFFFF)) }
-        }
-        client.gui.hud.setTimes(0, duration, 0)
-        client.gui.hud.setSubtitle(subtitle)
+    private fun submitLine(source: String?, text: String?, durationTicks: Int, colorArgb: Int, subtitle: Boolean) {
+        if (text.isNullOrBlank()) return
+        val hud = Minecraft.getInstance().gui.hud
+        claim(source)
+        hud.setTimes(0, durationTicks.coerceIn(1, 1200), 0)
+        if (subtitle) hud.setSubtitle(styled(text, colorArgb)) else hud.setTitle(styled(text, colorArgb))
     }
 
     /**
@@ -44,6 +51,7 @@ object TitleAlertStack {
     fun submitCountdown(source: String?, title: String?, subtitle: String?, stayTicks: Int, colorArgb: Int) {
         if (title.isNullOrBlank()) return
         val hud = Minecraft.getInstance().gui.hud
+        claim(source)
         hud.setTimes(0, stayTicks.coerceIn(1, 1200), 0)
         hud.setTitle(Component.literal(title).withStyle { it.withColor(TextColor.fromRgb(colorArgb and 0x00FFFFFF)) })
         hud.setSubtitle(Component.literal(subtitle.orEmpty()).withStyle { it.withColor(TextColor.fromRgb(colorArgb and 0x00FFFFFF)) })
@@ -57,14 +65,24 @@ object TitleAlertStack {
     @JvmOverloads
     fun show(title: Component, subtitle: Component? = null, stayTicks: Int, fadeInTicks: Int = 0, fadeOutTicks: Int = 0) {
         val gui = Minecraft.getInstance().gui ?: return
+        claim(null)
         gui.hud.setTimes(fadeInTicks, stayTicks.coerceIn(1, 1200), fadeOutTicks)
         gui.hud.setTitle(title)
         if (subtitle != null) gui.hud.setSubtitle(subtitle)
     }
 
-    /** Clear requests are intentionally ignored because clearing could erase another module's alert. */
-    @Suppress("UNUSED_PARAMETER")
-    fun clearSource(source: String?) { }
+    /** Clears the title only while [source] still owns the line. Returns true when it cleared. */
+    @JvmStatic
+    fun clearSource(source: String?): Boolean {
+        if (source == null || source != owner) return false
+        clear()
+        return true
+    }
 
-    fun clear() { }
+    /** Clears the title line whoever owns it. */
+    @JvmStatic
+    fun clear() {
+        owner = null
+        Minecraft.getInstance()?.gui?.hud?.clearTitles()
+    }
 }

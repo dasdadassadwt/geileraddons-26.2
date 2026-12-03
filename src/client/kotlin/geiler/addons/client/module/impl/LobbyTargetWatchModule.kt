@@ -31,7 +31,7 @@ class LobbyTargetWatchModule private constructor(private val ui: Settings) : Mod
     private val legacyWatchedPlayers = ui.watchedPlayers
     private val watchState = LobbyTargetWatchState()
 
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { MODULE_NAME })
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS)
     private val rows = LinkedHashMap<String, PlayerRow>()
     private val playerNameField = ui.playerName
     private var lastConnection: Any? = null
@@ -112,8 +112,11 @@ class LobbyTargetWatchModule private constructor(private val ui: Settings) : Mod
         diagnostics.disable()
     }
 
+    private var scanTick = 0
+
     /** Call once per client tick; names come from verified online profiles and matching player entities. */
     fun tick() {
+        if (!isEnabled()) return
         val client = Minecraft.getInstance()
         if (!client.isSameThread) {
             client.execute(this::tick)
@@ -124,12 +127,7 @@ class LobbyTargetWatchModule private constructor(private val ui: Settings) : Mod
 
         val store = LobbySniperStore.INSTANCE
         store.importLegacyTargets(legacyWatchedPlayers.value())
-        if (!isEnabled()) {
-            watchState.reset()
-            lastConnection = null
-            lastLevel = null
-            return
-        }
+        if (scanTick++ % 5 != 0) return
 
         val player = client.player
         val level = client.level
@@ -230,7 +228,7 @@ class LobbyTargetWatchModule private constructor(private val ui: Settings) : Mod
         )
     }
 
-    fun onWorldChanged() {
+    override fun onWorldChanged() {
         val client = Minecraft.getInstance()
         if (!client.isSameThread) {
             client.execute(this::onWorldChanged)

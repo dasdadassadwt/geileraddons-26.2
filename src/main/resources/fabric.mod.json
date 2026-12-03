@@ -13,7 +13,7 @@
 		"issues": "https://github.com/dasdadassadwt/geileraddons-26.2/issues",
 		"discord": "https://discord.gg/VmHPgB5Jyc"
 	},
-	"license": "CC0-1.0",
+	"license": "LGPL-3.0-only",
 	"icon": "assets/geileraddons/icon.png",
 	"environment": "client",
 	"entrypoints": {
@@ -25,6 +25,9 @@
 		],
 		"client": [
 			"geiler.addons.client.GeilerAddonsClient"
+		],
+		"preLaunch": [
+			"geiler.addons.client.config.ConfigSyncPreLaunch"
 		]
 	},
 	"mixins": [

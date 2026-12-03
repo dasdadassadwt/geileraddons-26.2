@@ -5,8 +5,6 @@ import geiler.addons.client.dungeon.helpers.SpiritLeapRoster
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.multiplayer.ClientLevel
-import net.minecraft.client.player.AbstractClientPlayer
-import java.util.HashMap
 import java.util.HashSet
 import java.util.Locale
 import java.util.UUID
@@ -59,12 +57,8 @@ class SpiritLeapCameraHud private constructor() {
     private fun loadedPlayerIds(level: ClientLevel): Map<String, UUID> {
         val tick = level.gameTime
         if (lookupLevel === level && lookupTick == tick) return loadedIds
-        val next = HashMap<String, UUID>()
-        val players: List<AbstractClientPlayer?> = level.players()
-        for (player in players) {
-            if (player != null) next.putIfAbsent(normalize(player.gameProfile.name), player.uuid)
-        }
-        if (lookupLevel !== level || next != loadedIds) loadedIds = java.util.Map.copyOf(next)
+        val next = SpiritLeapPovRenderer.INSTANCE.loadedPlayerIds(level)
+        if (lookupLevel !== level || next != loadedIds) loadedIds = next
         lookupLevel = level
         lookupTick = tick
         return loadedIds

@@ -27,7 +27,7 @@ class DungeonMimicChestDetector private constructor() {
             val room = core.data ?: return emptyList()
             if (core.highestBlock <= 0) return emptyList()
 
-            val catalog = DungeonWaypointCatalog.bundled()
+            val catalog = DungeonWaypointCatalog.current()
             if (!catalog.available()) return emptyList()
             val roomChests = catalog.find(room.name(), "chest")
             if (roomChests.isEmpty()) return emptyList()

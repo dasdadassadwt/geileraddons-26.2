@@ -6,6 +6,8 @@ import geiler.addons.client.cosmetics.CosmeticIcons
 import geiler.addons.client.cosmetics.CosmeticPiece
 import geiler.addons.client.cosmetics.CosmeticSlot
 import geiler.addons.client.cosmetics.CosmeticStyle
+import geiler.addons.client.cosmetics.CustomCapeStore
+import java.nio.file.Path
 import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.impl.CosmeticsModule
@@ -59,7 +61,7 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
     private var turning = false
     private val icons = HashMap<CosmeticStyle, Icon>()
 
-    private class Icon(val id: Identifier, val texture: DynamicTexture, var piece: CosmeticPiece?)
+    private class Icon(val id: Identifier, val texture: DynamicTexture, var piece: CosmeticPiece?, var customGen: Long = -1L)
 
     private data class Rect(val x: Int, val y: Int, val w: Int, val h: Int) {
         fun contains(px: Double, py: Double): Boolean = px >= x && px < x + w && py >= y && py < y + h
@@ -69,6 +71,9 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
 
     /** Hit targets collected while drawing, so clicks match exactly what is on screen. */
     private val targets = ArrayList<Pair<Rect, () -> Unit>>()
+
+    /** Index of the first target drawn inside the scissored content box; those only take clicks inside it. */
+    private var contentTargetsFrom = 0
     private val sliders = ArrayList<Pair<Rect, NumberSetting>>()
 
     override fun isPauseScreen(): Boolean = false
@@ -107,6 +112,9 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
 
         drawPreview(graphics, previewBox(panel), mouseX, mouseY)
         val content = contentBox(panel)
+        // Clamp with last frame's height before drawing, so a resize or slot switch never draws one frame past the end.
+        scroll = scroll.coerceIn(0, max(0, contentHeight - content.h))
+        contentTargetsFrom = targets.size
         graphics.enableScissor(content.x, content.y, content.right, content.bottom)
         val editingSlot = editing
         contentHeight = if (editingSlot == null) drawCards(graphics, content, mouseX, mouseY)
@@ -192,6 +200,7 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         y += 16
         y = slider(graphics, box, y, module.chestSetting(), "Chest", mouseX, mouseY)
         y = slider(graphics, box, y, module.waistSetting(), "Waist", mouseX, mouseY)
+        y = slider(graphics, box, y, module.bellySetting(), "Belly", mouseX, mouseY)
         return y + scroll - box.y + 4
     }
 
@@ -268,6 +277,51 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
             x += placed.w + 6
         }
         y += 22
+        // Custom Cape editor button in Cape settings
+        if (slot == CosmeticSlot.CAPE) {
+            val btn = Rect(box.x, y, box.w, 18)
+            val hovered = btn.contains(mouseX.toDouble(), mouseY.toDouble())
+            GuiTheme.roundedRectBordered(graphics, btn.x, btn.y, btn.w, btn.h, 4,
+                if (hovered) GuiTheme.SLIDER_FILL else GuiTheme.CARD_BG,
+                if (hovered) GuiTheme.SLIDER_FILL else GuiTheme.CARD_BG, GuiTheme.BORDER)
+            val label = "Upload / Edit Custom Cape… (${CustomCapeStore.list().size} saved)"
+            graphics.centeredText(font, label, btn.x + btn.w / 2, btn.y + 5,
+                if (hovered) GuiTheme.TEXT_ON_ACCENT else GuiTheme.TEXT_PRIMARY)
+            targets.add(btn to {
+                click()
+                minecraft.gui.setScreen(CustomCapeEditorScreen(this))
+            })
+            y += 24
+        }
+        // Quick 1-click color presets (Dragon Cloak Obsidian/Ice/Fire, Kitsune Neon/Blossom, Neon Dragon Wings)
+        val presets = worn?.presets().orEmpty()
+        if (presets.isNotEmpty()) {
+            graphics.text(font, "Color Presets", box.x, y + 2, GuiTheme.TEXT_SECONDARY, false)
+            y += 14
+            var px = box.x
+            for (preset in presets) {
+                val chipW = font.width(preset.label) + 22
+                if (px + chipW > box.right) {
+                    px = box.x
+                    y += 18
+                }
+                val chip = Rect(px, y, chipW, 14)
+                val hovered = chip.contains(mouseX.toDouble(), mouseY.toDouble())
+                GuiTheme.roundedRect(graphics, chip.x, chip.y, chip.w, chip.h, 4,
+                    if (hovered) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG)
+                graphics.fill(chip.x + 4, chip.y + 3, chip.x + 12, chip.y + 11, (0xFF shl 24) or preset.color2)
+                graphics.text(font, preset.label, chip.x + 16, chip.y + 3, GuiTheme.TEXT_PRIMARY, false)
+                targets.add(chip to {
+                    settings.styleColors.setValue(false)
+                    settings.color.set((preset.color shr 16) and 0xFF, (preset.color shr 8) and 0xFF, preset.color and 0xFF, 255)
+                    settings.color2.set((preset.color2 shr 16) and 0xFF, (preset.color2 shr 8) and 0xFF, preset.color2 and 0xFF, 255)
+                    module.note("UI PRESET ${slot.id}=${preset.label}")
+                    click()
+                })
+                px += chipW + 6
+            }
+            y += 20
+        }
         val row = Rect(box.x, y, box.w, 14)
         graphics.text(font, "Use Style Colors", row.x, row.y + 3, GuiTheme.TEXT_SECONDARY, false)
         GuiTheme.toggleSwitch(graphics, row.right - 22, row.y + 1, 20, 12, settings.styleColors.value())
@@ -319,18 +373,20 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
     private fun icon(style: CosmeticStyle): Icon {
         val piece = module.slot(style.slot).piece(style)
         val existing = icons[style]
-        if (existing != null && existing.piece == piece) return existing
+        val gen = if (style == CosmeticStyle.CUSTOM_CAPE) CustomCapeStore.generation else -1L
+        if (existing != null && existing.piece == piece && existing.customGen == gen) return existing
         val icon = existing ?: run {
             val id = Identifier.fromNamespaceAndPath("geileraddons", "cosmetics/card_${style.id}")
             val texture = DynamicTexture({ "GeilerAddons cosmetic card ${style.id}" }, NativeImage(ICON_SIZE, ICON_SIZE, true))
             minecraft.textureManager.register(id, texture)
-            Icon(id, texture, null).also { icons[style] = it }
+            Icon(id, texture, null, -1L).also { icons[style] = it }
         }
         val pixels = CosmeticIcons.pixels(piece, ICON_SIZE, 0.6f)
         val image = icon.texture.pixels
         for (y in 0 until ICON_SIZE) for (x in 0 until ICON_SIZE) image.setPixel(x, y, pixels[y * ICON_SIZE + x])
         icon.texture.upload()
         icon.piece = piece
+        icon.customGen = gen
         return icon
     }
 
@@ -377,7 +433,10 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
                     return true
                 }
             }
-            for ((rect, action) in targets) {
+            val inContent = contentBox(panel()).contains(event.x(), event.y())
+            for ((index, target) in targets.withIndex()) {
+                val (rect, action) = target
+                if (index >= contentTargetsFrom && !inContent) continue
                 if (rect.contains(event.x(), event.y())) {
                     action()
                     return true
@@ -454,6 +513,16 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
             return true
         }
         return super.keyPressed(event)
+    }
+
+    override fun onFilesDrop(paths: List<Path>) {
+        val file = paths.firstOrNull() ?: return
+        CustomCapeStore.importFileAsync(file) { entry, _ ->
+            if (entry != null) {
+                module.slot(CosmeticSlot.CAPE).style.setValue(CosmeticStyle.CUSTOM_CAPE.id)
+                minecraft.gui.setScreen(CustomCapeEditorScreen(this))
+            }
+        }
     }
 
     override fun onClose() {

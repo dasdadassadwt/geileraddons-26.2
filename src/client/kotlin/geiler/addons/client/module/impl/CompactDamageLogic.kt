@@ -68,7 +68,7 @@ object CompactDamageLogic {
         val siblings = name.siblings
         if (siblings.isEmpty()) return null
         val crit = matcher.group(1).isNotEmpty()
-        val digits = text.replace(Regex("\\D"), "")
+        val digits = text.filter { it in '0'..'9' }
         val damage = digits.toLongOrNull() ?: return null
         val sourceColor = siblings.first().style.color
 

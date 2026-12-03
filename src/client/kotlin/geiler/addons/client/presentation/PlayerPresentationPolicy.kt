@@ -2,9 +2,6 @@ package geiler.addons.client.presentation
 
 /** Pure migration and size-resolution rules shared by the split presentation modules. */
 object PlayerPresentationPolicy {
-    @JvmStatic
-    fun splitModuleEnable(savedTargetValue: Boolean?, legacyCombinedValue: Boolean?): Boolean? = savedTargetValue
-
     /** Own local size applies only to the local player; other players can use hosted sizes. */
     @JvmStatic
     fun sizeMultiplier(

@@ -48,7 +48,7 @@ class SimonSaysModule private constructor() : Module(
     private var missing = 0
     private var lastLevel: Any? = null
     private val tickPump = ServerTickPump()
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     override fun onEnable() {
         state.reset()

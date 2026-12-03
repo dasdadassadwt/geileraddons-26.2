@@ -10,6 +10,7 @@ import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.visual.ZoomRules
 import net.minecraft.client.Minecraft
 import org.lwjgl.glfw.GLFW
+import java.util.Locale
 
 /**
  * Hold the module keybind (C on a fresh install) to zoom: the field of view is divided by the zoom, scrolling changes it, and releasing the key zooms back out.
@@ -22,7 +23,7 @@ class ZoomModule private constructor() : Module(
     false,
     mode, initialZoom, maxZoom, scrollSpeed, smoothSpeed, cinematic,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 300)
     private var holding = false
     private var level = 1.0
     private var current = 1.0
@@ -65,6 +66,7 @@ class ZoomModule private constructor() : Module(
         holding = false
         level = 1.0
         current = 1.0
+        lastFrameNanos = 0L
         presses = 0
         scrolls = 0
         diagnostics.enable("bind=${keybind().diagnosticName()};mode=${mode.value()};initial=${initialZoom.value()};max=${maxZoom.value()};scrollSpeed=${scrollSpeed.value()};" +
@@ -74,6 +76,7 @@ class ZoomModule private constructor() : Module(
     override fun onDisable() {
         holding = false
         current = 1.0
+        lastFrameNanos = 0L
         applyCinematic(false)
         diagnostics.disable()
     }
@@ -89,16 +92,19 @@ class ZoomModule private constructor() : Module(
                 level = ZoomRules.initial(initialZoom.value().toDouble(), maxZoom.value().toDouble())
                 presses++
             }
-            diagnostics.event(if (now) "ZOOM start level=${"%.2f".format(level)} mode=${mode.value()}" else "ZOOM end")
+            diagnostics.event(if (now) "ZOOM start level=${"%.2f".format(Locale.ROOT, level)} mode=${mode.value()}" else "ZOOM end")
         }
         if (holding) level = level.coerceIn(1.0, maxOf(1.0, maxZoom.value().toDouble()))
         applyCinematic(holding && cinematic.value())
-        diagnostics.statusOnChange { "holding=$holding level=${"%.2f".format(level)} current=${"%.2f".format(current)} presses=$presses scrolls=$scrolls" }
+        diagnostics.statusOnChange { "holding=$holding level=${"%.2f".format(Locale.ROOT, level)} current=${"%.2f".format(Locale.ROOT, current)} presses=$presses scrolls=$scrolls" }
     }
 
     /** Called every frame by the camera; eases the zoom toward its target and returns the factor for the field of view. */
     fun fovScale(): Double {
-        if (!isEnabled() && current == 1.0) return 1.0
+        if (!isEnabled() && current == 1.0) {
+            lastFrameNanos = 0L
+            return 1.0
+        }
         val now = System.nanoTime()
         val dt = if (lastFrameNanos == 0L) 0.0 else (now - lastFrameNanos) / 1_000_000_000.0
         lastFrameNanos = now
@@ -130,7 +136,7 @@ class ZoomModule private constructor() : Module(
         const val MODE_SMOOTH = "SMOOTH"
         const val MODE_INSTANT = "INSTANT"
 
-        private val DEFAULT_KEYBIND = ModuleKeybind(InputConstants.getKey("key.keyboard.c"), 0)
+        private val DEFAULT_KEYBIND = ModuleKeybind.of(InputConstants.getKey("key.keyboard.c"), 0)
         private val mode = ChoiceSetting(
             "Mode", MODE_SMOOTH, mapOf(MODE_SMOOTH to "Smooth", MODE_INSTANT to "Instant"), MODE_SMOOTH, MODE_INSTANT,
         )

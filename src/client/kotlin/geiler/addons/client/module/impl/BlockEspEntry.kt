@@ -9,6 +9,7 @@ import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Collections
 import java.util.EnumMap
 
@@ -55,7 +56,7 @@ class BlockEspEntry internal constructor(private val entryId: Int) {
 
     fun folderId(): String? = selectedFolderId
     fun setFolderId(value: String?) {
-        selectedFolderId = value?.takeUnless(BlockEspStringSemantics::isJavaBlank)
+        selectedFolderId = value?.takeUnless(JavaStringSemantics::isBlank)
     }
 
     fun enabled(): BooleanSetting = enabledSetting
@@ -87,9 +88,9 @@ class BlockEspEntry internal constructor(private val entryId: Int) {
 
     internal fun group(): SettingGroup {
         val displayName = displayNameSetting.value()
-        val title = if (BlockEspStringSemantics.isJavaBlank(displayName)) "Block ESP #$entryId"
+        val title = if (JavaStringSemantics.isBlank(displayName)) "Block ESP #$entryId"
         else "#$entryId $displayName"
-        val blockLabel = if (BlockEspStringSemantics.isJavaBlank(selectedBlockId)) {
+        val blockLabel = if (JavaStringSemantics.isBlank(selectedBlockId)) {
             "Block: Not selected"
         } else {
             "Block: $selectedBlockId"

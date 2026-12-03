@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import geiler.addons.client.utility.DurationText;
 
 /** Offline checks for the Item List: repository parsers, the recipe index, search, aliases and the calculator. */
 public final class ItemListChecks {
@@ -286,7 +287,7 @@ public final class ItemListChecks {
 		require(drops.getOutputs().size() == 2 && drops.getOutputs().get(1).getLabel().equals("5%") && drops.getOutputs().get(0).getX() == 2, "drops layout with chances");
 		Layout kat = RecipeLayout.of(parsed(BEE).getRecipes().get(0));
 		require(kat.getInputs().size() == 2 && kat.getLines().contains("Cost: 1,000,000 coins"), "kat layout");
-		require(RecipeLayout.duration(3725.0).equals("1h 2m 5s") && RecipeLayout.duration(0.0).equals("0s"), "durations");
+		require(DurationText.words(3725L).equals("1h 2m 5s") && DurationText.words(0L).equals("0s"), "durations");
 		java.util.Map<String, geiler.addons.client.pricing.BazaarProduct> bz = java.util.Map.of(
 			"ENCHANTED_DIAMOND", new geiler.addons.client.pricing.BazaarProduct("ENCHANTED_DIAMOND", 1000.0, 900.0));
 		geiler.addons.client.pricing.PriceSnapshot snapshot = new geiler.addons.client.pricing.PriceSnapshot(

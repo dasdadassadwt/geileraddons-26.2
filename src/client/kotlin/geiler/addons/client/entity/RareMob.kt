@@ -1,6 +1,7 @@
 package geiler.addons.client.entity
 
 import geiler.addons.client.location.Island
+import geiler.addons.client.tree.ChatText
 
 /**
  * The preset rare mobs. [title] is the name on the Hypixel name tag; names and the non-name-tag rules (Special Zealot,
@@ -34,8 +35,56 @@ enum class RareMob(
 
     fun common(): Boolean = common
 
+    /** Hypixel confirms this mob's spawn in chat only to the player who spawned it; other players' copies stay quiet. */
+    fun personal(): Boolean = ownSpawnLine(this) != null
+
+    /**
+     * Chat confirmations that a [personal] mob is the player's own, matched to the first sighting within
+     * [WINDOW_NANOS] either side. Each confirmation covers one mob.
+     */
+    class OwnSpawnClaims {
+        private val claims = java.util.EnumMap<RareMob, Long>(RareMob::class.java)
+
+        fun claim(mob: RareMob, now: Long) {
+            claims[mob] = now
+        }
+
+        /** Uses up the claim for [mob] when it was made within the window of [now]; a stale claim is dropped. */
+        fun take(mob: RareMob, now: Long): Boolean {
+            val at = claims.remove(mob) ?: return false
+            return Math.abs(now - at) <= WINDOW_NANOS
+        }
+
+        fun clear() = claims.clear()
+    }
+
     companion object {
-        private val COLOR_CODE = Regex("§.")
+        const val WINDOW_NANOS = 10_000_000_000L
+
+        private val SPECIAL_ZEALOT_LINE = Regex("""^A special Zealot has spawned nearby!$""")
+        private val VANQUISHER_LINE = Regex("""^A Vanquisher is spawning nearby!$""")
+        private val SCATHA_LINE = Regex("""^You hear the sound of something approaching\.\.\.$""")
+        private val DUG_OUT = Regex("""^(?:[A-Za-z ]+! )?You dug out (?:a |an )?(.+?)!$""")
+
+        /** Own-spawn chat lines (plain text), after SkyHanni's spawn patterns. Scatha shares its line with Worm. */
+        private fun ownSpawnLine(mob: RareMob): Regex? = when (mob) {
+            SPECIAL_ZEALOT -> SPECIAL_ZEALOT_LINE
+            VANQUISHER -> VANQUISHER_LINE
+            SCATHA -> SCATHA_LINE
+            MINOS_INQUISITOR, KING_MINOS, MANTICORE, SPHINX -> DUG_OUT
+            else -> null
+        }
+
+        /** The personal mob whose own-spawn line [plain] is, or null. */
+        @JvmStatic
+        fun ownSpawnFromChat(plain: String): RareMob? {
+            val line = plain.trim()
+            DUG_OUT.find(line)?.let { match ->
+                val name = match.groupValues[1]
+                return entries.firstOrNull { ownSpawnLine(it) === DUG_OUT && it.title == name }
+            }
+            return entries.firstOrNull { ownSpawnLine(it)?.matches(line) == true }
+        }
         private val LEVEL = Regex("""\[Lv\d+]""")
         private val HEALTH = Regex("""^ [\d.,]+[kKMB]?(?:/[\d.,]+[kKMB]?)?\s*❤""")
         private val PREFIXES = listOf("Runic ", "Corrupted ")
@@ -44,7 +93,7 @@ enum class RareMob(
         @JvmStatic
         fun fromNameTag(raw: String, island: Island): RareMob? {
             if ('❤' !in raw) return null
-            var text = raw.replace(COLOR_CODE, "").replace(LEVEL, "").trimStart { !it.isLetter() }
+            var text = ChatText.stripSection(raw).replace(LEVEL, "").trimStart { !it.isLetter() }
             for (prefix in PREFIXES) text = text.removePrefix(prefix)
             return entries.firstOrNull {
                 it.nameTag && it.island == island && text.startsWith(it.title) &&

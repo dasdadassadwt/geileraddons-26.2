@@ -52,6 +52,8 @@ object ChatNativeSizeRules {
     @JvmStatic
     fun clampExtra(extraGuiPixels: Int): Int = maxOf(0, minOf(MAX_EXTRA_PIXELS, extraGuiPixels))
 
-    private fun safeScale(scale: Double): Double =
+    /** A usable chat scale: finite and positive, else 1. */
+    @JvmStatic
+    fun safeScale(scale: Double): Double =
         if (scale.isFinite() && scale > 0.0) scale else 1.0
 }

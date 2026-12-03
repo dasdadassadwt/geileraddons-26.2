@@ -14,20 +14,14 @@ object HypixelModApi {
     /** The island named by the latest valid location event, or [Island.NONE] if unknown. */
     @JvmStatic
     fun currentIsland(): Island {
-        if (!ModConfig.hypixelModApi()) {
-            state.reset()
-            return Island.NONE
-        }
+        if (!ModConfig.hypixelModApi()) return Island.NONE
         return state.currentIsland()
     }
 
     /** Whether the official API has supplied a location event for the current connection. */
     @JvmStatic
     fun hasLocation(): Boolean {
-        if (!ModConfig.hypixelModApi()) {
-            state.reset()
-            return false
-        }
+        if (!ModConfig.hypixelModApi()) return false
         return state.hasLocation()
     }
 
@@ -38,10 +32,7 @@ object HypixelModApi {
     /** Why the player is not on [wanted], or null if they are. */
     @JvmStatic
     fun reasonNotOn(wanted: Island?): String? {
-        if (!ModConfig.hypixelModApi()) {
-            state.reset()
-            return "Island detection is off in the config"
-        }
+        if (!ModConfig.hypixelModApi()) return "Island detection is off in the config"
         if (state.currentIsland() == wanted) return null
         if (!state.hasLocation()) return "Waiting for the server to name the island"
         return "Not ${wanted!!.displayName()}"

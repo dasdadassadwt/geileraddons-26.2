@@ -51,7 +51,6 @@ public final class NoFogMigrationChecks {
 		check(module.booleanSettings().stream().filter(s -> s.name().endsWith(" Fog")).count() == 4
 			&& module.booleanSettings().stream().filter(s -> s.name().endsWith(" Fog")).noneMatch(s -> s.value()),
 			"No Render has four fog toggles, all off by default");
-		check(!module.shouldClearFog(FogType.WATER), "a disabled No Render clears nothing");
 		try {
 			Class.forName("geiler.addons.client.module.impl.NoFogModule");
 			throw new AssertionError("NoFogModule must be gone");

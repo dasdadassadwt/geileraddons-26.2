@@ -1,7 +1,11 @@
 package geiler.addons.client.spotify
 
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import geiler.addons.client.utility.int
+import geiler.addons.client.utility.long
+import geiler.addons.client.utility.obj
+import geiler.addons.client.utility.str
+import java.util.Locale
 
 /**
  * What is playing, from either source. Progress is interpolated locally between reports, so the bar moves smoothly
@@ -86,10 +90,6 @@ class SpotifyPlayback(
             )
         }
 
-        private fun JsonObject.obj(key: String): JsonObject? = get(key)?.takeIf { it.isJsonObject }?.asJsonObject
-        private fun JsonObject.str(key: String): String? = get(key)?.takeIf { it.isJsonPrimitive }?.asString
-        private fun JsonObject.long(key: String): Long? = get(key)?.takeIf { it.isJsonPrimitive }?.asLong
-        private fun JsonObject.int(key: String): Int? = get(key)?.takeIf { it.isJsonPrimitive }?.asInt
     }
 }
 
@@ -101,7 +101,7 @@ object SpotifyBlocklist {
         if (entries.isEmpty()) return false
         if ("track:${playback.key}" in entries) return true
         if (playback.artistIds.any { "artist:$it" in entries }) return true
-        return playback.artists.any { "artist:${it.lowercase()}" in entries }
+        return playback.artists.any { "artist:${it.lowercase(Locale.ROOT)}" in entries }
     }
 
     @JvmStatic
@@ -110,5 +110,5 @@ object SpotifyBlocklist {
     /** Artist ids from the Web API; with only a name (Windows), the lowercase name. */
     @JvmStatic
     fun artistEntry(playback: SpotifyPlayback): String? =
-        playback.artistIds.firstOrNull()?.let { "artist:$it" } ?: playback.artists.firstOrNull()?.let { "artist:${it.lowercase()}" }
+        playback.artistIds.firstOrNull()?.let { "artist:$it" } ?: playback.artists.firstOrNull()?.let { "artist:${it.lowercase(Locale.ROOT)}" }
 }

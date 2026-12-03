@@ -1,6 +1,6 @@
 package geiler.addons.client.module.impl;
 
-import geiler.addons.client.chat.ChatStringSemantics;
+import geiler.addons.client.utility.JavaStringSemantics;
 import geiler.addons.client.module.BooleanSetting;
 import geiler.addons.client.module.Category;
 import geiler.addons.client.module.ColorSetting;
@@ -118,8 +118,8 @@ public final class DungeonKeyPickupModuleChecks {
 	}
 
 	private static void checkSoundSettingTrimParity() {
-		Identifier controlPadded = Identifier.tryParse(ChatStringSemantics.INSTANCE.trim("\u0001entity.experience_orb.pickup\u0001"));
-		Identifier unicodePadded = Identifier.tryParse(ChatStringSemantics.INSTANCE.trim("\u2003entity.experience_orb.pickup"));
+		Identifier controlPadded = Identifier.tryParse(JavaStringSemantics.trim("\u0001entity.experience_orb.pickup\u0001"));
+		Identifier unicodePadded = Identifier.tryParse(JavaStringSemantics.trim("\u2003entity.experience_orb.pickup"));
 		Identifier expected = Identifier.tryParse("entity.experience_orb.pickup");
 		if (expected == null || !expected.equals(controlPadded) ||
 			unicodePadded != null) {

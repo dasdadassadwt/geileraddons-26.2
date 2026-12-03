@@ -95,7 +95,7 @@ object CritterSafariWorld {
                 }
             }
             for (i in perchPos.indices) {
-                if (!SafariVisibility.canSee(perchPos[i])) continue
+                if (!level.hasChunkAt(perchPos[i]) || !SafariVisibility.canSee(perchPos[i])) continue
                 perchSeen[i] = true
                 val centre = Vec3.atCenterOf(perchPos[i])
                 perchOccupied[i] = sightings.any {

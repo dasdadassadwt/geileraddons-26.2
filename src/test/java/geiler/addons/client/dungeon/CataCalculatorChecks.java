@@ -50,7 +50,7 @@ public final class CataCalculatorChecks {
 			+ "\"inventory\":{\"bag_contents\":{\"talisman_bag\":{\"data\":\"" + item("CATACOMBS_EXPERT_RING", 0) + "\"}},"
 			+ "\"inv_armor\":{\"data\":\"" + item("DIAMOND_HEAD", 7) + "\"},"
 			+ "\"ender_chest_contents\":{\"data\":\"" + item("CATACOMBS_EXPERT_RING", 9) + "\"}}}").getAsJsonObject();
-		CataCalculator.Profile profile = DungeonStatsServiceCore.INSTANCE.parseCataForChecks(member, 20000L);
+		CataCalculator.Profile profile = DungeonStatsService.INSTANCE.parseCataForChecks(member, 20000L);
 		equal(1000, profile.getExperience(), "experience");
 		equal(12, profile.completions(CataCalculator.Floor.F7), "normal completions");
 		equal(3, profile.completions(m7), "master completions");
@@ -58,9 +58,9 @@ public final class CataCalculatorChecks {
 		equal(Boolean.TRUE, profile.getExpertRing(), "ring in the accessory bag");
 		equal(9, profile.getHecatomb(), "highest Hecatomb on any item");
 		equal(7, profile.getExplorerLevel(), "16 shards are level 7");
-		equal(5, DungeonStatsServiceCore.INSTANCE.parseCataForChecks(member, 20001L).getDailyRunsLeft(), "a new day resets");
+		equal(5, DungeonStatsService.INSTANCE.parseCataForChecks(member, 20001L).getDailyRunsLeft(), "a new day resets");
 
-		CataCalculator.Profile bare = DungeonStatsServiceCore.INSTANCE.parseCataForChecks(
+		CataCalculator.Profile bare = DungeonStatsService.INSTANCE.parseCataForChecks(
 			JsonParser.parseString("{\"dungeons\":{\"dungeon_types\":{\"catacombs\":{\"experience\":5}}}}").getAsJsonObject(), 1L);
 		equal(null, bare.getExpertRing(), "inventory API off is unknown, not no");
 		equal(null, bare.getHecatomb(), "Hecatomb unknown");

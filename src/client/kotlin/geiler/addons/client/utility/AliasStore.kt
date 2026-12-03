@@ -1,14 +1,13 @@
 package geiler.addons.client.utility
 
-import geiler.addons.client.dungeon.ClientJsonFile
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ClientJsonFile
 import java.nio.file.Path
 import java.util.LinkedHashMap
 import java.util.Locale
 
 /** Saved chat aliases: a short message that is replaced by a command before it reaches the server. */
 class AliasStore private constructor(private val file: Path) {
-    constructor() : this(FabricLoader.getInstance().configDir.resolve("geileraddons/aliases.json"))
+    constructor() : this(ModPaths.dir().resolve("aliases.json"))
 
     /** Immutable alias value. The command is stored without a leading slash. */
     data class Entry(private val aliasText: String, private val commandText: String, private val on: Boolean) {
@@ -36,11 +35,21 @@ class AliasStore private constructor(private val file: Path) {
 
     private val entries = LinkedHashMap<String, Entry>()
     private var loaded = false
+    private var revision = 0L
+    private var cachedSorted: List<Entry>? = null
+
+    @Synchronized
+    fun version(): Long {
+        loadIfNeeded()
+        return revision
+    }
 
     @Synchronized
     fun entries(): List<Entry> {
         loadIfNeeded()
-        return entries.values.sortedBy { key(it.alias()) }
+        val cached = cachedSorted
+        if (cached != null) return cached
+        return entries.values.sortedBy { key(it.alias()) }.also { cachedSorted = it }
     }
 
     /** The command for an enabled alias that equals the whole input (ignoring case, spaces and a leading slash). */
@@ -61,6 +70,8 @@ class AliasStore private constructor(private val file: Path) {
         val key = key(cleanAlias)
         if (!entries.containsKey(key) && entries.size >= MAX_ENTRIES) return false
         entries[key] = Entry(cleanAlias, cleanCommand, enabled)
+        revision++
+        cachedSorted = null
         save()
         return true
     }
@@ -69,6 +80,8 @@ class AliasStore private constructor(private val file: Path) {
     fun remove(alias: String?): Boolean {
         loadIfNeeded()
         if (alias == null || entries.remove(key(alias.trim().removePrefix("/"))) == null) return false
+        revision++
+        cachedSorted = null
         save()
         return true
     }
@@ -77,10 +90,18 @@ class AliasStore private constructor(private val file: Path) {
         alias.isNotEmpty() && alias.length <= MAX_ALIAS && alias.none { it.isWhitespace() || Character.isISOControl(it) } &&
             command.isNotEmpty() && command.length <= MAX_COMMAND && command.none { Character.isISOControl(it) }
 
+    private var loadFailed = false
+
     private fun loadIfNeeded() {
         if (loaded) return
         loaded = true
-        val data = ClientJsonFile.readResult(file, Data::class.java).value ?: return
+        val result = ClientJsonFile.readResult(file, Data::class.java)
+        if (result.exists && !result.valid()) {
+            loadFailed = true
+            return
+        }
+        loadFailed = false
+        val data = result.value ?: return
         for (saved in data.aliases ?: return) {
             val alias = saved?.alias?.trim() ?: continue
             val command = saved.command?.trim() ?: continue
@@ -90,6 +111,7 @@ class AliasStore private constructor(private val file: Path) {
     }
 
     private fun save() {
+        if (loadFailed) return
         val data = Data()
         data.aliases = entries.values.map { entry ->
             EntryData().also {

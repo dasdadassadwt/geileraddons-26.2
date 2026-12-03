@@ -36,6 +36,12 @@ object DojoRules {
     @JvmStatic
     fun forceNegative(tag: String): Boolean = tag.contains("-")
 
+    private val SIGNED_NUMBER = Regex("[+-]?\\d+")
+
+    /** Force: the signed points a zombie's tag shows, 0 when it shows none. */
+    @JvmStatic
+    fun forcePoints(tag: String): Int = SIGNED_NUMBER.find(tag)?.value?.toIntOrNull() ?: 0
+
     /** Discipline: the sword (SkyBlock id) each zombie tag asks for, and the box color Skyblocker uses for it. */
     private val SWORD_MATERIAL = mapOf("WOOD_SWORD" to "Wood", "IRON_SWORD" to "Iron", "GOLD_SWORD" to "Gold", "DIAMOND_SWORD" to "Diamond")
     private val SWORD_COLOR = mapOf("WOOD_SWORD" to 0xFFA52A2A.toInt(), "IRON_SWORD" to 0xFFC0C0C0.toInt(),
@@ -48,6 +54,10 @@ object DojoRules {
         val words = tag.trim().split(' ')
         return words.lastOrNull() == material && words.size <= 2
     }
+
+    /** The sword (SkyBlock id) a Discipline zombie's tag asks for, or null. */
+    @JvmStatic
+    fun disciplineSword(tag: String): String? = SWORD_MATERIAL.keys.firstOrNull { disciplineMatches(it, tag) }
 
     @JvmStatic
     fun disciplineColor(heldSkyblockId: String): Int = SWORD_COLOR[heldSkyblockId] ?: 0

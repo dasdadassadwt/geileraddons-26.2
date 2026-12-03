@@ -9,5 +9,5 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 @Mixin(LevelRenderer.class)
 public interface LevelRendererInvoker {
 	@Invoker("getTransparencyChain")
-	PostChain geiler$getTransparencyChain();
+	PostChain geileraddons$getTransparencyChain();
 }

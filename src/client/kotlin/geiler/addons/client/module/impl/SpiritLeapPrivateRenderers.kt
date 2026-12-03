@@ -54,7 +54,7 @@ object SpiritLeapPrivateRenderers {
         // Registered before the extractor exists: setLevel must already be treated as secondary.
         entries.add(entry)
         try {
-            (renderer as LevelRenderStateSpiritLeapAccessor).`geiler$setLevelRenderState`(state)
+            (renderer as LevelRenderStateSpiritLeapAccessor).`geileraddons$setLevelRenderState`(state)
             entry.extractor = LevelExtractor(client, state, renderer)
             entry.extractor.setLevel(level)
         } catch (failure: Throwable) {
@@ -72,8 +72,8 @@ object SpiritLeapPrivateRenderers {
         if (entry.seeded) return
         val main = graph(Minecraft.getInstance().levelRenderer)
         val target: SectionOcclusionGraph = entry.renderer.sectionOcclusionGraph()
-        target.updateLoadedChunks(LongOpenHashSet(main.`geiler$loadedChunks`()), LongOpenHashSet())
-        target.updateEmptySections(LongOpenHashSet(main.`geiler$emptySections`()), LongOpenHashSet())
+        target.updateLoadedChunks(LongOpenHashSet(main.`geileraddons$loadedChunks`()), LongOpenHashSet())
+        target.updateEmptySections(LongOpenHashSet(main.`geileraddons$emptySections`()), LongOpenHashSet())
         target.invalidate()
         entry.seeded = true
     }
@@ -95,7 +95,7 @@ object SpiritLeapPrivateRenderers {
         if (entries.isEmpty() || source !== Minecraft.getInstance().levelExtractor) return
         for (entry in entries) {
             if (entry.seeded) {
-                (entry.extractor as Any as LevelExtractorSpiritLeapAccessor).`geiler$setSectionDirty`(x, y, z, fromPlayer)
+                (entry.extractor as Any as LevelExtractorSpiritLeapAccessor).`geileraddons$setSectionDirty`(x, y, z, fromPlayer)
             }
         }
     }

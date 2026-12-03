@@ -1,5 +1,6 @@
 package geiler.addons.client.macro
 
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Locale
 import java.util.random.RandomGenerator
 
@@ -48,6 +49,20 @@ object MacroFlowRules {
             LevelChange.RESUME
         waitedNanos > LEVEL_CHANGE_WAIT_NANOS -> LevelChange.ABORT
         else -> LevelChange.WAIT
+    }
+
+    /** Never resumes a macro while the client level or player is still absent during a world transition. */
+    @JvmStatic
+    fun levelChangeDecision(
+        hasLevel: Boolean,
+        hasPlayer: Boolean,
+        detectionEnabled: Boolean,
+        islandRestricted: Boolean,
+        current: geiler.addons.client.location.Island?,
+        waitedNanos: Long,
+    ): LevelChange = when {
+        !hasLevel || !hasPlayer -> if (waitedNanos > LEVEL_CHANGE_WAIT_NANOS) LevelChange.ABORT else LevelChange.WAIT
+        else -> levelChangeWithoutSwitch(detectionEnabled, islandRestricted, current, waitedNanos)
     }
 
     /**
@@ -118,7 +133,7 @@ object MacroFlowRules {
     /** Comma-separated names are alternatives; an item matches when any non-empty name matches. */
     @JvmStatic
     fun itemNameMatchesAny(actual: String?, wanted: String?, partial: Boolean): Boolean {
-        if (wanted == null || MacroJavaStrings.isBlank(wanted)) return false
+        if (wanted == null || JavaStringSemantics.isBlank(wanted)) return false
         return wanted.split(',')
             .asSequence()
             .map { normalize(it) }
@@ -133,5 +148,5 @@ object MacroFlowRules {
         return if (min == max) min else random.nextInt(min, max + 1)
     }
 
-    private fun normalize(value: String?): String = MacroJavaStrings.trim(value)?.lowercase(Locale.ROOT) ?: ""
+    private fun normalize(value: String?): String = JavaStringSemantics.trimOrNull(value)?.lowercase(Locale.ROOT) ?: ""
 }

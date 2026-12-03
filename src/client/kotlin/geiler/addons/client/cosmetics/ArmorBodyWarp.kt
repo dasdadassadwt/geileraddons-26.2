@@ -108,20 +108,16 @@ object ArmorBodyWarp {
         val w = Array(4) { FloatArray(3) }
         for (i in 0 until 4) BodyShapeGeometry.warp(shape, inflate, corners[i][0], corners[i][1], corners[i][2], w[i])
         // Normal from the bent corners, turned to face the same way as the original face.
-        val ox = (corners[2][1] - corners[0][1]) * (corners[3][2] - corners[1][2]) - (corners[2][2] - corners[0][2]) * (corners[3][1] - corners[1][1])
-        val oy = (corners[2][2] - corners[0][2]) * (corners[3][0] - corners[1][0]) - (corners[2][0] - corners[0][0]) * (corners[3][2] - corners[1][2])
-        val oz = (corners[2][0] - corners[0][0]) * (corners[3][1] - corners[1][1]) - (corners[2][1] - corners[0][1]) * (corners[3][0] - corners[1][0])
-        var nx = (w[2][1] - w[0][1]) * (w[3][2] - w[1][2]) - (w[2][2] - w[0][2]) * (w[3][1] - w[1][1])
-        var ny = (w[2][2] - w[0][2]) * (w[3][0] - w[1][0]) - (w[2][0] - w[0][0]) * (w[3][2] - w[1][2])
-        var nz = (w[2][0] - w[0][0]) * (w[3][1] - w[1][1]) - (w[2][1] - w[0][1]) * (w[3][0] - w[1][0])
-        val length = sqrt(nx * nx + ny * ny + nz * nz)
+        val o = RigMath.crossDiagonals(corners)
+        val n = RigMath.crossDiagonals(w)
+        val length = sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
         if (length < 1e-6f) return
-        val sign = if (nx * ox + ny * oy + nz * oz < 0f) -1f else 1f
-        nx = nx / length * sign
-        ny = ny / length * sign
-        nz = nz / length * sign
+        val sign = if (n[0] * o[0] + n[1] * o[1] + n[2] * o[2] < 0f) -1f else 1f
+        val nx = n[0] / length * sign
+        val ny = n[1] / length * sign
+        val nz = n[2] / length * sign
         // Then make sure the normal points out of the body, whatever the face winding.
-        val outward = outwardSign(corners)
+        val outward = outwardSign(corners, o)
         for (i in 0 until 4) {
             out.add(w[i][0]); out.add(w[i][1]); out.add(w[i][2]); out.add(corners[i][3]); out.add(corners[i][4])
         }
@@ -129,14 +125,11 @@ object ArmorBodyWarp {
     }
 
     /** +1 when the original corners' cross product points away from the body center, else -1. */
-    private fun outwardSign(c: Array<FloatArray>): Float {
-        val nx = (c[2][1] - c[0][1]) * (c[3][2] - c[1][2]) - (c[2][2] - c[0][2]) * (c[3][1] - c[1][1])
-        val ny = (c[2][2] - c[0][2]) * (c[3][0] - c[1][0]) - (c[2][0] - c[0][0]) * (c[3][2] - c[1][2])
-        val nz = (c[2][0] - c[0][0]) * (c[3][1] - c[1][1]) - (c[2][1] - c[0][1]) * (c[3][0] - c[1][0])
+    private fun outwardSign(c: Array<FloatArray>, o: FloatArray): Float {
         val mx = (c[0][0] + c[1][0] + c[2][0] + c[3][0]) / 4f
         val my = (c[0][1] + c[1][1] + c[2][1] + c[3][1]) / 4f - 6f
         val mz = (c[0][2] + c[1][2] + c[2][2] + c[3][2]) / 4f
-        return if (nx * mx + ny * my + nz * mz < 0f) -1f else 1f
+        return if (o[0] * mx + o[1] * my + o[2] * mz < 0f) -1f else 1f
     }
 
     private fun emitAll(quads: FloatArray, pose: PoseStack.Pose, consumer: VertexConsumer, light: Int, overlay: Int, color: Int) {

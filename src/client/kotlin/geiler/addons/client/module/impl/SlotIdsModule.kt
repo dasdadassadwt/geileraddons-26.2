@@ -6,7 +6,6 @@ import geiler.addons.client.module.Category
 import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
-import geiler.addons.client.module.SettingGroup
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
@@ -25,7 +24,7 @@ class SlotIdsModule private constructor(settings: Settings) : Module(
 ), HudElement {
     private val labelTextColorSetting = settings.labelTextColor
 
-    private val diagnostics = ModuleDiagnostics(Category.DEV, { name() })
+    private val diagnostics = moduleDiagnostics(Category.DEV)
     private var hasObservedContext = false
     private var lastObservedScreen: Screen? = null
     private var lastObservedMenu: AbstractContainerMenu? = null

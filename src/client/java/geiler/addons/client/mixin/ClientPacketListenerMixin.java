@@ -7,14 +7,12 @@ import geiler.addons.client.module.impl.CroesusModule;
 import geiler.addons.client.module.impl.RagnarockModule;
 import geiler.addons.client.module.impl.SafariFloorDropsModule;
 import geiler.addons.client.module.impl.SpringBootsModule;
-import geiler.addons.client.module.impl.TerracottaTimerModule;
 import geiler.addons.client.module.impl.TikiHelperModule;
 import geiler.addons.client.module.impl.DungeonMobEspModule;
 import geiler.addons.client.module.impl.DungeonAssistModule;
 import geiler.addons.client.module.impl.DungeonBloodCampModule;
 import geiler.addons.client.module.impl.DungeonKeyPickupModule;
-import geiler.addons.client.module.impl.SecretWaypointsModule;
-import geiler.addons.client.dungeon.DungeonDoorTracker;
+import geiler.addons.client.module.impl.SecretRoutesModule;
 import geiler.addons.client.dungeon.DungeonDoorBlockOverlayController;
 import geiler.addons.client.dungeon.DungeonMapRoomDetector;
 import geiler.addons.client.dungeon.helpers.DungeonPlayerRoster;
@@ -72,19 +70,22 @@ import java.util.function.BiConsumer;
 
 @Mixin(ClientPacketListener.class)
 public abstract class ClientPacketListenerMixin {
+	/** Hooks go after this call: before it, a handler first runs on the network thread and then again on the client thread. */
+	private static final String ENSURE_RUNNING =
+		"Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V";
 	@Shadow private ClientLevel level;
 	@Unique private Vec3 geileraddons$tpMazePositionBefore;
 	@Unique private BlockPos geileraddons$blockUpdatePositionBefore;
 	@Unique private BlockState geileraddons$blockUpdateStateBefore;
 
 	/** Any Rename rewrites received stacks before vanilla stores them; each hook is a no-op without overrides. */
-	@Inject(method = "handleContainerSetSlot", at = @At("HEAD"))
+	@Inject(method = "handleContainerSetSlot", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
 	private void geileraddons$renameSlot(net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket packet,
 		CallbackInfo ci) {
 		geiler.addons.client.module.impl.AnyRenameModule.INSTANCE.onStack(packet.getItem());
 	}
 
-	@Inject(method = "handleContainerContent", at = @At("HEAD"))
+	@Inject(method = "handleContainerContent", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
 	private void geileraddons$renameContent(net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket packet,
 		CallbackInfo ci) {
 		var module = geiler.addons.client.module.impl.AnyRenameModule.INSTANCE;
@@ -92,13 +93,13 @@ public abstract class ClientPacketListenerMixin {
 		module.onStack(packet.carriedItem());
 	}
 
-	@Inject(method = "handleSetPlayerInventory", at = @At("HEAD"))
+	@Inject(method = "handleSetPlayerInventory", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
 	private void geileraddons$renamePlayerInventory(net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket packet,
 		CallbackInfo ci) {
 		geiler.addons.client.module.impl.AnyRenameModule.INSTANCE.onStack(packet.contents());
 	}
 
-	@Inject(method = "handleSetCursorItem", at = @At("HEAD"))
+	@Inject(method = "handleSetCursorItem", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
 	private void geileraddons$renameCursor(net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket packet,
 		CallbackInfo ci) {
 		geiler.addons.client.module.impl.AnyRenameModule.INSTANCE.onStack(packet.contents());
@@ -126,7 +127,17 @@ public abstract class ClientPacketListenerMixin {
 		DungeonBloodCampModule.INSTANCE.onWorldChanged("respawn");
 	}
 
-	@Inject(method = "handleMovePlayer", at = @At("HEAD"))
+	@Inject(method = "handleMovePlayer", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
+	private void geileraddons$dojoMacroBeforeServerMove(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
+		geiler.addons.client.macros.dojo.DojoMacro.beforeServerMove();
+	}
+
+	@Inject(method = "handleMovePlayer", at = @At("TAIL"))
+	private void geileraddons$dojoMacroAfterServerMove(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
+		geiler.addons.client.macros.dojo.DojoMacro.afterServerMove();
+	}
+
+	@Inject(method = "handleMovePlayer", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
 	private void geileraddons$captureTpMazePositionBefore(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
 		geileraddons$tpMazePositionBefore = DungeonAssistModule.INSTANCE.captureTpMazeCorrectionStart();
 	}
@@ -155,9 +166,13 @@ public abstract class ClientPacketListenerMixin {
 
 	@Inject(method = "close", at = @At("TAIL"))
 	private void geileraddons$clearDungeonMapRosterOnDisconnect(CallbackInfo ci) {
-		DungeonPlayerRoster.onDisconnect();
-		ChatTpsTracker.reset();
-		DungeonBloodCampModule.INSTANCE.onWorldChanged("disconnect");
+		Runnable clear = () -> {
+			DungeonPlayerRoster.onDisconnect();
+			ChatTpsTracker.reset();
+			DungeonBloodCampModule.INSTANCE.onWorldChanged("disconnect");
+		};
+		Minecraft client = Minecraft.getInstance();
+		if (client.isSameThread()) clear.run(); else client.execute(clear);
 	}
 
 	/** Drop client-only door projections before the connection begins disconnect teardown. */
@@ -223,7 +238,8 @@ public abstract class ClientPacketListenerMixin {
 		"Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V",
 		shift = At.Shift.AFTER))
 	private void geileraddons$confirmSecretItemPickup(ClientboundTakeItemEntityPacket packet, CallbackInfo ci) {
-		SecretWaypointsModule.INSTANCE.onSecretPickupPacket(packet);
+		SecretRoutesModule.INSTANCE.onTakeItemPacket(packet);
+		geiler.addons.client.dungeon.SecretClickedFeedback.INSTANCE.onTakeItem(packet);
 		DungeonKeyPickupModule.INSTANCE.onItemPickupPacket(packet);
 	}
 
@@ -253,7 +269,6 @@ public abstract class ClientPacketListenerMixin {
 		"Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V",
 		shift = At.Shift.AFTER))
 	private void geileraddons$observePuzzleBlockEvent(ClientboundBlockEventPacket packet, CallbackInfo ci) {
-		SecretWaypointsModule.INSTANCE.onSecretBlockEvent(packet);
 		DungeonAssistModule.INSTANCE.onPuzzleBlockEvent(packet);
 	}
 
@@ -277,20 +292,8 @@ public abstract class ClientPacketListenerMixin {
 		Minecraft client = Minecraft.getInstance();
 		if (client.isSameThread() && client.level != null)
 			DungeonDoorBlockOverlayController.onServerBlockState(client.level, packet.getPos(), packet.getBlockState());
-		geiler.addons.client.dungeon.helpers.DungeonLividHighlight.onMarkerBlockUpdate(packet.getPos(), packet.getBlockState());
-		I4HelperModule.INSTANCE.onBlockChange(packet.getPos(), packet.getBlockState());
-		TikiHelperModule.INSTANCE.onBlockChange(packet.getPos(), packet.getBlockState());
-		DungeonDoorTracker.onBlockChange(packet.getPos());
-		geiler.addons.client.module.impl.WitherDragonsModule.INSTANCE.onBlockUpdate(packet.getPos().getX(),
-			packet.getPos().getY(), packet.getPos().getZ(), packet.getBlockState().isAir());
-		TerracottaTimerModule.INSTANCE.onBlockChange(packet.getPos(), packet.getBlockState());
-		geiler.addons.client.module.impl.PowderChestModule.INSTANCE.onBlockChange(packet.getPos(),
-			geileraddons$blockUpdateStateBefore, packet.getBlockState());
-		geiler.addons.client.module.impl.CrystalHollowsHelperModule.INSTANCE.onBlockChange(packet.getPos(), packet.getBlockState());
-		SecretWaypointsModule.INSTANCE.onSecretBlockUpdate(geileraddons$blockUpdatePositionBefore,
-			geileraddons$blockUpdateStateBefore, packet.getBlockState());
-		DungeonAssistModule.INSTANCE.onPuzzleBlockChange(geileraddons$blockUpdatePositionBefore,
-			geileraddons$blockUpdateStateBefore, packet.getPos(), packet.getBlockState());
+		geiler.addons.client.utility.BlockChangeBus.onServerBlockChange(
+			packet.getPos(), geileraddons$blockUpdateStateBefore, packet.getBlockState(), geileraddons$blockUpdatePositionBefore);
 		geileraddons$blockUpdatePositionBefore = null;
 		geileraddons$blockUpdateStateBefore = null;
 	}
@@ -312,17 +315,8 @@ public abstract class ClientPacketListenerMixin {
 			changes.add(new BlockChange(pos.immutable(), oldState, state));
 		});
 		for (BlockChange change : changes) {
-			geiler.addons.client.dungeon.helpers.DungeonLividHighlight.onMarkerBlockUpdate(change.position(), change.state());
-			I4HelperModule.INSTANCE.onBlockChange(change.position(), change.state());
-			TikiHelperModule.INSTANCE.onBlockChange(change.position(), change.state());
-			DungeonDoorTracker.onBlockChange(change.position());
-			SecretWaypointsModule.INSTANCE.onSecretBlockUpdate(change.position(), change.oldState(), change.state());
-			TerracottaTimerModule.INSTANCE.onBlockChange(change.position(), change.state());
-			geiler.addons.client.module.impl.PowderChestModule.INSTANCE.onBlockChange(change.position(), change.oldState(),
-				change.state());
-			geiler.addons.client.module.impl.CrystalHollowsHelperModule.INSTANCE.onBlockChange(change.position(), change.state());
-			DungeonAssistModule.INSTANCE.onPuzzleBlockChange(change.position(), change.oldState(),
-				change.position(), change.state());
+			geiler.addons.client.utility.BlockChangeBus.onServerBlockChange(
+				change.position(), change.oldState(), change.state());
 		}
 	}
 
@@ -360,13 +354,13 @@ public abstract class ClientPacketListenerMixin {
 	}
 
 	/** Terminal Solver replaces the terminal-complete pling while a terminal is open. */
-	@Inject(method = "handleSoundEvent", at = @At("HEAD"), cancellable = true)
+	@Inject(method = "handleSoundEvent", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER), cancellable = true)
 	private void geileraddons$cancelTerminalPling(ClientboundSoundPacket packet, CallbackInfo ci) {
 		if (geiler.addons.client.module.impl.TerminalSolverModule.INSTANCE.shouldCancelPling(packet)) ci.cancel();
 	}
 
 	/** Hide F7 Boss Sounds: drops (or caps) the loud boss-room sounds before they are played. */
-	@Inject(method = "handleSoundEvent", at = @At("HEAD"), cancellable = true)
+	@Inject(method = "handleSoundEvent", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER), cancellable = true)
 	private void geileraddons$hideF7BossSounds(ClientboundSoundPacket packet, CallbackInfo ci) {
 		if (geiler.addons.client.module.impl.HideF7BossSoundsModule.INSTANCE.onSound(packet)
 			|| geiler.addons.client.module.impl.HeatAndColdModule.INSTANCE.onSound(packet)) ci.cancel();
@@ -379,7 +373,8 @@ public abstract class ClientPacketListenerMixin {
 			packet.getVolume(), packet.getPitch());
 		String soundId = packet.getSound().unwrapKey().map(key -> key.identifier().toString())
 			.orElseGet(() -> packet.getSound().value().location().toString());
-		SecretWaypointsModule.INSTANCE.onBatDeathSound(soundId, packet.getX(), packet.getY(), packet.getZ());
+		SecretRoutesModule.INSTANCE.onSoundPacket(soundId, packet.getX(), packet.getY(), packet.getZ());
+		geiler.addons.client.dungeon.SecretClickedFeedback.INSTANCE.onSound(soundId, packet.getVolume(), packet.getX(), packet.getY(), packet.getZ());
 		geiler.addons.client.module.impl.PowderChestModule.INSTANCE.onSound(soundId, packet.getVolume(), packet.getPitch());
 		SpringBootsModule.INSTANCE.onSound("minecraft:block.note_block.pling".equals(soundId),
 			"minecraft:entity.firework_rocket.launch".equals(soundId), packet.getPitch());
@@ -403,7 +398,7 @@ public abstract class ClientPacketListenerMixin {
 		hud.setTitle(replacement == null ? title : Component.literal(replacement));
 	}
 
-	@Inject(method = "setSubtitleText", at = @At("HEAD"), cancellable = true)
+	@Inject(method = "setSubtitleText", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER), cancellable = true)
 	private void geileraddons$onSubtitle(ClientboundSetSubtitleTextPacket packet, CallbackInfo ci) {
 		if (I4HelperModule.INSTANCE.onSubtitle(packet.text().getString())) {
 			ci.cancel();

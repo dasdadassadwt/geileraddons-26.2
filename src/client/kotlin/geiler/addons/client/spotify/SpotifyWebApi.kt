@@ -36,7 +36,11 @@ class SpotifyWebApi(private val clientId: () -> String) {
         polling = true
         worker.execute {
             try {
-                val response = send("GET", "/me/player", null) ?: return@execute
+                val response = send("GET", "/me/player", null)
+                if (response == null) {
+                    playback = null
+                    return@execute
+                }
                 when (response.statusCode()) {
                     200 -> {
                         val next = SpotifyPlayback.parseWebApi(response.body(), System.currentTimeMillis())
@@ -45,6 +49,7 @@ class SpotifyWebApi(private val clientId: () -> String) {
                         if (next?.trackId != null && next.trackId != likedFor) refreshLiked(next.trackId)
                     }
                     204 -> playback = null
+                    else -> if (response.statusCode() == 401 || response.statusCode() >= 500) playback = null
                 }
             } finally {
                 polling = false

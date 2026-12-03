@@ -36,7 +36,7 @@ object PvNetworth {
                 if (extra.isEmpty) continue
                 val value = NetworthSupport.estimate(extra, tag.getByteOr("Count", 1).toInt().coerceAtLeast(1), price)
                 add(category, value)
-                if (PvItems.soulbound(tag)) soulbound += value
+                if (PvItems.soulbound(tag) && value.isFinite() && value > 0) soulbound += value
             }
         }
         for ((key, data) in pr.inventories) {

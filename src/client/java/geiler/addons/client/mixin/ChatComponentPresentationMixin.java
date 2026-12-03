@@ -38,8 +38,7 @@ public abstract class ChatComponentPresentationMixin {
 	private void geileraddons$refreshPresentedChatLines(GuiGraphicsExtractor graphics, Font font,
 		int x, int y, int width, ChatComponent.DisplayMode displayMode, boolean focused, CallbackInfo ci) {
 		ChatChannelsBackend.refreshVisibleMessageFilter((ChatComponent) (Object) this);
-		if (ChatChannelsBackend.isWindowOpen()
-			|| Minecraft.getInstance().options.chatVisibility().get() == ChatVisiblity.HIDDEN) return;
+		if (Minecraft.getInstance().options.chatVisibility().get() == ChatVisiblity.HIDDEN) return;
 		PlayerPresentationModule presentation = PlayerPresentationModule.INSTANCE;
 		long revision = presentation.chatComponentPresentationRevision() * 31L
 			+ ChatChannelsBackend.nativeFilterRevision();
@@ -58,8 +57,8 @@ public abstract class ChatComponentPresentationMixin {
 		int scroll = focused ? Math.max(0, access.geileraddons$scrollbarPosition()) : 0;
 		int pageStart = Math.min(scroll, lines.size());
 		int pageEnd = Math.min(lines.size(), pageStart + Math.max(0, access.geileraddons$linesPerPage()));
-		Set<GuiMessage> affected = Collections.newSetFromMap(new IdentityHashMap<>());
-		Set<GuiMessage> currentlyPresented = Collections.newSetFromMap(new IdentityHashMap<>());
+		Set<GuiMessage> affected = null;
+		Set<GuiMessage> currentlyPresented = null;
 		for (int index = pageStart; index < pageEnd; index++) {
 			GuiMessage message = lines.get(index).parent();
 			if (geileraddons$processedMessages.contains(message)) continue;
@@ -70,13 +69,17 @@ public abstract class ChatComponentPresentationMixin {
 			boolean wasPresented = geileraddons$presentedMessages.contains(message);
 			if (hasPresentation) {
 				geileraddons$rememberMessage(message, geileraddons$presentedMessages, geileraddons$presentedOrder);
+				if (currentlyPresented == null) currentlyPresented = Collections.newSetFromMap(new IdentityHashMap<>());
+				if (affected == null) affected = Collections.newSetFromMap(new IdentityHashMap<>());
 				currentlyPresented.add(message);
 				affected.add(message);
 			} else if (wasPresented) {
+				if (affected == null) affected = Collections.newSetFromMap(new IdentityHashMap<>());
 				affected.add(message);
 			}
 		}
-		if (affected.isEmpty()) return;
+		if (affected == null || affected.isEmpty()) return;
+		if (currentlyPresented == null) currentlyPresented = Collections.emptySet();
 
 		double scale = access.geileraddons$scale();
 		if (!Double.isFinite(scale) || scale <= 0.0) return;

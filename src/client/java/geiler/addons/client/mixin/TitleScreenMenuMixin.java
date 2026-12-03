@@ -4,7 +4,6 @@ import com.llamalad7.mixinextras.injector.WrapWithCondition;
 import geiler.addons.client.module.impl.CustomMainMenuModule;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.LogoRenderer;
 import net.minecraft.client.gui.components.PlainTextButton;
 import net.minecraft.client.gui.components.SplashRenderer;
@@ -16,8 +15,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Custom Main Menu on the title screen: hides the logo, splash, version line and copyright, adds a settings button. */
+/** Custom Main Menu on the title screen: hides the logo, splash, version line and copyright, and the Realms notification icons. */
 @Mixin(TitleScreen.class)
 public abstract class TitleScreenMenuMixin extends Screen {
 	private TitleScreenMenuMixin(Component title) {
@@ -34,8 +34,12 @@ public abstract class TitleScreenMenuMixin extends Screen {
 				if (child instanceof PlainTextButton button) button.visible = false;
 			}
 		}
-		AbstractButton settings = module.settingsButton(width, height);
-		if (settings != null) addRenderableWidget(settings);
+	}
+
+	/** The news and invite icons hang off the Realms button, so they go with it (draw, tick and clicks). */
+	@Inject(method = "realmsNotificationsEnabled", at = @At("HEAD"), cancellable = true, require = 0)
+	private void geileraddons$realmsNotifications(CallbackInfoReturnable<Boolean> cir) {
+		if (!CustomMainMenuModule.INSTANCE.showExtraButtons()) cir.setReturnValue(false);
 	}
 
 	@WrapWithCondition(method = "extractRenderState", require = 0, at = @At(value = "INVOKE",

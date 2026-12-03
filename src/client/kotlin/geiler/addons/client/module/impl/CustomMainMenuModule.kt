@@ -13,22 +13,30 @@ import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Module
 import geiler.addons.client.render.PanoramaRenderer
 import geiler.addons.client.visual.PanoramaMath
+import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
+import net.fabricmc.fabric.api.client.screen.v1.Screens
+import net.fabricmc.fabric.api.event.Event
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.client.Screenshot
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractButton
+import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.Button
+import net.minecraft.client.gui.components.FriendsButton
+import net.minecraft.client.gui.components.PlainTextButton
 import net.minecraft.client.gui.components.Tooltip
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.client.gui.screens.options.OptionsScreen
 import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.network.chat.Component
+import net.minecraft.network.chat.contents.TranslatableContents
 import net.minecraft.resources.Identifier
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.math.roundToInt
+import java.util.Locale
 
 /**
  * The menus outside a world: the player's own photo or a flying 3D golden-hour desert behind them,
@@ -76,8 +84,9 @@ class CustomMainMenuModule private constructor() : Module(
     LOGO,
     VERSION,
     COPYRIGHT,
+    EXTRA_BUTTONS,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 200L, 300)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 200L, 300)
     private val startNanos = System.nanoTime()
     private var lastDrawNanos = 0L
     private var desertFrames = 0L
@@ -86,6 +95,7 @@ class CustomMainMenuModule private constructor() : Module(
     private var hiddenLogoFrames = 0L
     private var hiddenVersionFrames = 0L
     private var titleInits = 0L
+    private var hiddenButtons = 0
     private var windowFrames = 0
     private var windowNanos = 0L
     private var windowMaxNanos = 0L
@@ -138,6 +148,7 @@ class CustomMainMenuModule private constructor() : Module(
         LOGO -> "The Minecraft logo, the Java Edition banner and the yellow splash text on the title screen."
         VERSION -> "The version line in the title screen's bottom-left corner, including mod counts other mods add."
         COPYRIGHT -> "The Mojang copyright line in the title screen's bottom-right corner."
+        EXTRA_BUTTONS -> "Minecraft Realms (and its notification icons), friends, language and accessibility buttons on the title screen. Off removes them and closes the gaps."
         else -> null
     }
 
@@ -166,7 +177,7 @@ class CustomMainMenuModule private constructor() : Module(
             "title=${TITLE.value()} menus=${MENUS.value()} buttons=${BUTTONS.value()} resolution=${RESOLUTION.value()} " +
                 "animate=${ANIMATE.value()} scene=${SCENE.value()} dunes=${DUNES.value()} height=${DUNE_HEIGHT.value()} " +
                 "sand=#${hex(SAND_DARK.argb())}/#${hex(SAND_LIGHT.argb())} sky=#${hex(SKY.argb())} sunset=#${hex(SUNSET.argb())} " +
-                "logo=${LOGO.value()} version=${VERSION.value()} copyright=${COPYRIGHT.value()} photo=${photoPath()} " +
+                "logo=${LOGO.value()} version=${VERSION.value()} copyright=${COPYRIGHT.value()} extraButtons=${EXTRA_BUTTONS.value()} photo=${photoPath()} " +
                 "sceneLook=${sceneSummary()}",
         )
     }
@@ -207,10 +218,10 @@ class CustomMainMenuModule private constructor() : Module(
             diagnostics.event("PHOTO state=$photo")
         }
         diagnostics.status {
-            "desertFrames=$desertFrames photoFrames=$photoFrames desertFps=$lastFps gameFps=${Minecraft.getInstance().fps} cpuMsAvg=${"%.3f".format(lastAvgMs)} " +
-                "cpuMsMax=${"%.3f".format(lastMaxMs)} gpuMs=${"%.2f".format(PanoramaRenderer.gpuMillis)} target=${PanoramaRenderer.lastTargetWidth}x${PanoramaRenderer.lastTargetHeight} " +
-                "scale=${PanoramaMath.resolutionScale(RESOLUTION.value())} cameraY=${"%.1f".format(PanoramaRenderer.lastCameraHeight)} " +
-                "clearance=${"%.1f".format(PanoramaRenderer.lastClearance)} fluidMs=${"%.2f".format(PanoramaRenderer.fluidMillis)} photo=$photo styledButtons=$styledButtons titleInits=$titleInits " +
+            "desertFrames=$desertFrames photoFrames=$photoFrames desertFps=$lastFps gameFps=${Minecraft.getInstance().fps} cpuMsAvg=${"%.3f".format(Locale.ROOT, lastAvgMs)} " +
+                "cpuMsMax=${"%.3f".format(Locale.ROOT, lastMaxMs)} gpuMs=${"%.2f".format(Locale.ROOT, PanoramaRenderer.gpuMillis)} target=${PanoramaRenderer.lastTargetWidth}x${PanoramaRenderer.lastTargetHeight} " +
+                "scale=${PanoramaMath.resolutionScale(RESOLUTION.value())} cameraY=${"%.1f".format(Locale.ROOT, PanoramaRenderer.lastCameraHeight)} " +
+                "clearance=${"%.1f".format(Locale.ROOT, PanoramaRenderer.lastClearance)} fluidMs=${"%.2f".format(Locale.ROOT, PanoramaRenderer.fluidMillis)} photo=$photo styledButtons=$styledButtons titleInits=$titleInits hiddenButtons=$hiddenButtons " +
                 "hiddenLogoFrames=$hiddenLogoFrames hiddenVersionFrames=$hiddenVersionFrames failure=${failure ?: "none"} suppressedEvents=$it"
         }
     }
@@ -218,10 +229,10 @@ class CustomMainMenuModule private constructor() : Module(
     /** Called instead of the vanilla panorama; true means it was drawn and vanilla must be skipped. */
     fun drawPanorama(screen: Screen, graphics: GuiGraphicsExtractor): Boolean {
         if (!isEnabled()) return false
+        if (screen !is TitleScreen && MENUS.value() == "Vanilla") return false
         val now = System.nanoTime()
         lastDrawNanos = now
         val time = if (ANIMATE.value()) PanoramaMath.loopTime((now - startNanos) / 1e9) else STILL_TIME
-        if (screen !is TitleScreen && MENUS.value() == "Vanilla") return false
         // The photo covers every menu the desert would, not only the title screen.
         if (TITLE.value() == "Photo" &&
             PanoramaRenderer.drawPhoto(graphics, screen.width, screen.height, photoPath(), time, ANIMATE.value())
@@ -303,6 +314,36 @@ class CustomMainMenuModule private constructor() : Module(
 
     fun showCopyright(): Boolean = !isEnabled() || COPYRIGHT.value()
 
+    fun showExtraButtons(): Boolean = !isEnabled() || EXTRA_BUTTONS.value()
+
+    /**
+     * Runs after other mods have laid out the title screen: Mod Menu moves every lower widget down, which
+     * pushed the settings button off the window.
+     */
+    fun register() {
+        ScreenEvents.AFTER_INIT.addPhaseOrdering(Event.DEFAULT_PHASE, LAYOUT_PHASE)
+        ScreenEvents.AFTER_INIT.register(LAYOUT_PHASE) { _, screen, width, height ->
+            if (screen !is TitleScreen || !isEnabled()) return@register
+            val widgets = Screens.getWidgets(screen)
+            if (!showExtraButtons()) removeExtraButtons(widgets)
+            settingsButton(width, height)?.let { widgets.add(it) }
+        }
+    }
+
+    private fun removeExtraButtons(widgets: MutableList<AbstractWidget>) {
+        // The copyright line stays at the bottom of the window.
+        val shown = widgets.filter { it.visible && it !is PlainTextButton }
+        val hidden = BooleanArray(shown.size) { isExtraButton(shown[it]) }
+        val moved = closeGaps(IntArray(shown.size) { shown[it].y }, IntArray(shown.size) { shown[it].height }, hidden)
+        shown.forEachIndexed { index, widget -> if (!hidden[index]) widget.y = moved[index] }
+        widgets.removeAll(shown.filterIndexed { index, _ -> hidden[index] }.toSet())
+        hiddenButtons = hidden.count { it }
+        diagnostics.event("TITLE BUTTONS removed=$hiddenButtons of=${shown.size}")
+    }
+
+    private fun isExtraButton(widget: AbstractWidget): Boolean =
+        widget is FriendsButton || (widget.message.contents as? TranslatableContents)?.key in EXTRA_KEYS
+
     /** The bottom-right settings button for a freshly laid-out title screen, or null when the module is off. */
     fun settingsButton(screenWidth: Int, screenHeight: Int): AbstractButton? {
         if (!isEnabled()) return null
@@ -378,7 +419,7 @@ class CustomMainMenuModule private constructor() : Module(
     }
 
     private fun probeShot(client: Minecraft, name: String) {
-        diagnostics.event("PROBE $name fps=${client.fps} gpuMs=${"%.2f".format(PanoramaRenderer.gpuMillis)} " +
+        diagnostics.event("PROBE $name fps=${client.fps} gpuMs=${"%.2f".format(Locale.ROOT, PanoramaRenderer.gpuMillis)} " +
             "target=${PanoramaRenderer.lastTargetWidth}x${PanoramaRenderer.lastTargetHeight} photo=${PanoramaRenderer.photoState} failure=${PanoramaRenderer.failure ?: "none"}")
         Screenshot.grab(client.gameDirectory, "panorama-probe-$name.png", client.gameRenderer.mainRenderTarget(), 1) {}
     }
@@ -400,20 +441,27 @@ class CustomMainMenuModule private constructor() : Module(
         }
     }
 
+    private var cachedPhotoPath: Path? = null
+
     /** `panorama.png`, or a `.jpg`/`.jpeg` of the same name; the file content decides the format. */
-    private fun photoPath(): Path {
+    private fun photoPath(): Path = cachedPhotoPath ?: resolvePhotoPath().also { cachedPhotoPath = it }
+
+    private fun resolvePhotoPath(): Path {
         val dir = ConfigTransferService.configDirectory()
         return PHOTO_FILES.map(dir::resolve).firstOrNull(Files::isRegularFile) ?: dir.resolve(PHOTO_FILES[0])
     }
 
     private fun photoStamp(): String = try {
-        val path = photoPath()
+        val path = resolvePhotoPath()
+        cachedPhotoPath = path
         if (Files.isRegularFile(path)) "${Files.size(path)}:${Files.getLastModifiedTime(path).toMillis()}" else "missing"
     } catch (_: java.io.IOException) {
         "unreadable"
     }
 
     companion object {
+        private val LAYOUT_PHASE: Identifier = Identifier.fromNamespaceAndPath("geileraddons", "main_menu_layout")
+        private val EXTRA_KEYS = setOf("menu.online", "options.language", "options.accessibility", "accessibility.onboarding.accessibility.button")
         private val PHOTO_FILES = listOf("panorama.png", "panorama.jpg", "panorama.jpeg")
         /** A still view with the sun low over a long ridge field. */
         private const val STILL_TIME = 40f
@@ -463,6 +511,20 @@ class CustomMainMenuModule private constructor() : Module(
         private val LOGO = BooleanSetting("Minecraft logo", false)
         private val VERSION = BooleanSetting("Version text", false)
         private val COPYRIGHT = BooleanSetting("Copyright", false)
+        private val EXTRA_BUTTONS = BooleanSetting("Realms and icon buttons", true)
+
+        /**
+         * New top of every widget after the [hidden] ones go: a row with nothing left in it is closed, and
+         * everything below moves up by the distance to the next row. A shared row stays.
+         */
+        @JvmStatic
+        fun closeGaps(tops: IntArray, heights: IntArray, hidden: BooleanArray): IntArray {
+            val kept = tops.indices.filterNot { hidden[it] }
+            val gaps = tops.indices.filter { hidden[it] }.map { tops[it] to heights[it] }.distinctBy { it.first }
+                .filter { (top, height) -> kept.none { tops[it] < top + height && top < tops[it] + heights[it] } }
+                .mapNotNull { (top, _) -> tops.filter { it > top }.minOrNull()?.let { next -> top to next - top } }
+            return IntArray(tops.size) { i -> tops[i] - gaps.filter { it.first < tops[i] }.sumOf { it.second } }
+        }
 
         /**
          * A Click GUI button body: the theme background colour, see-through, no border. Hover tints it toward

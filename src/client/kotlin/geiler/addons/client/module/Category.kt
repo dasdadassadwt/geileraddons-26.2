@@ -37,7 +37,8 @@ enum class Category(private val label: String, val workspace: Workspace = Worksp
     FAVORITES("Favorites"),
     ENGINE("Engine", Workspace.MACROS),
     AREA_KILLER("Area Killer", Workspace.MACROS),
-    SIM("Sim", Workspace.MACROS);
+    SIM("Sim", Workspace.MACROS),
+    CRIMSON_ISLE("Crimson Isles", Workspace.MACROS);
 
     fun displayName(): String = label
 

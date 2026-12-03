@@ -29,7 +29,7 @@ class TriggerBotModule private constructor() : Module(
     false,
     holdKey, minCps, maxCps, reactionMin, reactionMax, waitCooldown,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 4, 200L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 4, 200L, 300)
     private val schedule = ClickTimingRules.Schedule()
     private val rnd = Random()
     private var targetId = -1

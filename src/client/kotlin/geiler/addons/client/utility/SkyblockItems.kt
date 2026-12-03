@@ -4,6 +4,7 @@ import net.minecraft.nbt.CompoundTag
 import net.minecraft.world.item.component.CustomData
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
+import geiler.addons.client.presentation.WeakIdentityCache
 import net.minecraft.core.component.DataComponents
 import net.minecraft.world.item.ItemStack
 
@@ -14,7 +15,31 @@ object SkyblockItems {
     fun skyBlockId(stack: ItemStack): String = if (stack.isEmpty) "" else skyBlockId(stack.get(DataComponents.CUSTOM_DATA))
 
     @JvmStatic
-    fun skyBlockId(data: CustomData?): String = if (data == null || data.isEmpty) "" else skyBlockId(data.copyTag())
+    fun skyBlockId(data: CustomData?): String = if (data == null || data.isEmpty) "" else skyBlockId(readTag(data)!!)
+
+    /**
+     * The custom data as a tag that is **read only**: `CustomData.copyTag()` deep-copies the whole NBT on every call,
+     * so inventory scans and per-frame slot overlays copied it once per stack per frame. A stack keeps the same
+     * `CustomData` instance until its data changes, so the copy is made once per instance and reused (C-17). Never
+     * mutate the result; null when the stack has no custom data. Safe from any thread.
+     */
+    @JvmStatic
+    fun readTag(data: CustomData?): CompoundTag? {
+        if (data == null) return null
+        synchronized(tagCache) {
+            tagCache[data]?.let { return it }
+            val copy = data.copyTag()
+            tagCache[data] = copy
+            return copy
+        }
+    }
+
+    /** [readTag] of the stack's custom data component. */
+    @JvmStatic
+    fun readTag(stack: ItemStack): CompoundTag? = if (stack.isEmpty) null else readTag(stack.get(DataComponents.CUSTOM_DATA))
+
+    private const val MAX_CACHED_TAGS = 1024
+    private val tagCache = WeakIdentityCache<CustomData, CompoundTag>(MAX_CACHED_TAGS)
 
     /** Top-level `id` (26.x Hypixel items), falling back to the legacy `ExtraAttributes.id`. Reads the tag, never its text. */
     @JvmStatic
@@ -28,7 +53,7 @@ object SkyblockItems {
     /** The Hypixel per-item `uuid` from the stack's custom data, or an empty string. */
     @JvmStatic
     fun itemUuid(stack: ItemStack): String =
-        if (stack.isEmpty) "" else stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getStringOr("uuid", "") ?: ""
+        readTag(stack)?.getStringOr("uuid", "") ?: ""
 
     /** The item's display name as the server sent it; Any Rename overrides never leak into name-based logic. */
     @JvmStatic

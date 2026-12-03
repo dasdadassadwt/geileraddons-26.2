@@ -3,6 +3,7 @@ package geiler.addons.client.module.impl
 import geiler.addons.client.chat.ChatTpsTracker
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.hud.HudElement
+import geiler.addons.client.hud.HudFrameMemo
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.ChoiceSetting
@@ -11,7 +12,6 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.performance.PerformanceHudRules
 import geiler.addons.client.performance.PingTracker
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -36,12 +36,11 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
     private val style = settings.style
     private val textColor = settings.textColor
 
-    private val diagnostics = ModuleDiagnostics(
-        Category.MISCELLANEOUS, { name() }, MAX_DIAGNOSTIC_EVENTS_PER_TICK, STATUS_INTERVAL_TICKS, MAX_DIAGNOSTIC_LINE_CHARS,
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, MAX_DIAGNOSTIC_EVENTS_PER_TICK, STATUS_INTERVAL_TICKS, MAX_DIAGNOSTIC_LINE_CHARS,
     )
     private var renderedCallsSinceStatus = 0
     private var pingRequestsSinceStatus = 0
-    private var lastLines = "none"
+    private var lastRendered: List<String> = emptyList()
 
     override fun id(): String = "performance_hud"
 
@@ -69,7 +68,7 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
         draw(graphics, font, x, y, lines)
         if (isEnabled()) {
             if (renderedCallsSinceStatus < MAX_DIAGNOSTIC_COUNT) renderedCallsSinceStatus++
-            lastLines = lines.joinToString(" | ").take(MAX_DIAGNOSTIC_TEXT_CHARS).ifEmpty { "none" }
+            lastRendered = lines
         }
     }
 
@@ -80,7 +79,8 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
 
     override fun onEnable() {
         renderedCallsSinceStatus = 0
-        lastLines = "none"
+        lastRendered = emptyList()
+        frameLines.invalidate()
         diagnostics.enable(diagnosticState())
     }
 
@@ -88,7 +88,7 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
         diagnostics.disable()
     }
 
-    private fun tick() {
+    fun tick() {
         if (!isEnabled()) return
         val connection = Minecraft.getInstance().connection
         if (showPing.value() && PingTracker.request(connection, System.nanoTime())) {
@@ -108,7 +108,12 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
 
     private fun panelStyle(): Boolean = style.value() == STYLE_PANEL
 
-    private fun lines(): List<String> {
+    /** `width`, `height`, `render` and the panel draw all need the rows; build them once per draw pass (S28-13). */
+    private val frameLines = HudFrameMemo { buildLines() }
+
+    private fun lines(): List<String> = frameLines.get()
+
+    private fun buildLines(): List<String> {
         val client = Minecraft.getInstance()
         val now = System.nanoTime()
         val tps = ChatTpsTracker.metrics(now).currentTps
@@ -147,7 +152,11 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
 
     private fun diagnosticState(liveRenderCalls: Int = renderedCallsSinceStatus): String =
         "enabled=${isEnabled()} style=${style.value()} ping=${showPing.value()} tps=${showTps.value()} " +
-            "fps=${showFps.value()} memory=${showMemory.value()} liveRenderCalls=$liveRenderCalls lastLines=$lastLines previewCalls=excluded"
+            "fps=${showFps.value()} memory=${showMemory.value()} liveRenderCalls=$liveRenderCalls lastLines=$lastLinesText previewCalls=excluded"
+
+    /** Formatted only when a status line is written, not on every rendered frame. */
+    private val lastLinesText: String
+        get() = lastRendered.joinToString(" | ").take(MAX_DIAGNOSTIC_TEXT_CHARS).ifEmpty { "none" }
 
     /** Declared in `module-settings.json`; this module only binds behaviour to the setting ids. */
     private class Settings {
@@ -173,9 +182,5 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
 
         @JvmField
         val INSTANCE = PerformanceHudModule(Settings())
-
-        init {
-            ClientTickEvents.END_CLIENT_TICK.register { INSTANCE.tick() }
-        }
     }
 }

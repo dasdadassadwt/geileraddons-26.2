@@ -3,6 +3,7 @@ package geiler.addons.client.module.impl
 import geiler.addons.client.dungeon.DungeonClassTab
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.hud.HudElement
+import geiler.addons.client.hud.HudFrameMemo
 import geiler.addons.client.inventory.ItemBackgrounds
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
@@ -35,7 +36,7 @@ class ItemCooldownsModule private constructor() : Module(
 
     private val tracker = ItemCooldownTracker()
     private val icons = HashMap<String, ItemStack>()
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 400)
     private var started = 0L
     private var ignoredRunning = 0L
     private var actionBars = 0L
@@ -66,6 +67,8 @@ class ItemCooldownsModule private constructor() : Module(
         drops.clear()
         tracker.clear()
         icons.clear()
+        cachedMultiplier = 1.0
+        multiplierTick = Long.MIN_VALUE
         diagnostics.enable("mode=${mode.value()} readyCheck=${readyCheck.value()} checkSeconds=${checkSeconds.intValue()}")
     }
 
@@ -74,6 +77,8 @@ class ItemCooldownsModule private constructor() : Module(
         diagnostics.disable()
         tracker.clear()
         icons.clear()
+        cachedMultiplier = 1.0
+        multiplierTick = Long.MIN_VALUE
     }
 
     override fun isSettingVisible(setting: Setting): Boolean =
@@ -232,7 +237,10 @@ class ItemCooldownsModule private constructor() : Module(
         return cachedMultiplier
     }
 
-    private fun boxRows(): List<ItemCooldownTracker.Reading> = tracker.readings(nowMs(), checkMs())
+    /** `visible`, `width`, `height` and `render` each read the rows; build them once per draw pass (S27-25). */
+    private val frameRows = HudFrameMemo { tracker.readings(nowMs(), checkMs()) }
+
+    private fun boxRows(): List<ItemCooldownTracker.Reading> = frameRows.get()
 
     // --- HudElement ---------------------------------------------------------------------------------------------
 

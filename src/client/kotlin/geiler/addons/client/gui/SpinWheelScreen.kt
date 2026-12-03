@@ -39,6 +39,8 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
     private var scroll = 0
 
     private var editRow = -1
+    private var dragTextX = 0
+    private var dragTextWidth = 0
     private var editChance = false
     private val field = TextFieldModel(SpinWheelRules.MAX_NAME)
 
@@ -115,8 +117,9 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
 
     private fun drawField(graphics: GuiGraphicsExtractor, x: Int, y: Int, w: Int, index: Int, chance: Boolean, value: String) {
         val focused = editRow == index && editChance == chance
-        GuiTheme.roundedRectBordered(graphics, x, y, w, 14, 3, GuiTheme.CARD_BG, GuiTheme.CARD_BG,
-            if (focused) GuiTheme.SELECTION_OUTLINE else GuiTheme.BORDER)
+        // Fill, then outline: a bordered rect would show a solid border colour through the faint card fill.
+        GuiTheme.roundedRect(graphics, x, y, w, 14, 3, GuiTheme.CARD_BG)
+        GuiTheme.roundedRectOutline(graphics, x, y, w, 14, 3, if (focused) GuiTheme.SELECTION_OUTLINE else GuiTheme.BORDER)
         if (focused) {
             TextFieldInput.draw(graphics, font, field, x + 3, y + 3, w - 6, GuiTheme.TEXT_PRIMARY, SELECTION, true)
         } else {
@@ -131,8 +134,16 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
             if (hover) GuiTheme.TEXT_ON_ACCENT else GuiTheme.TEXT_PRIMARY)
     }
 
-    private fun segmentColors(): IntArray = if (pastel()) PASTEL else intArrayOf(
-        GuiTheme.opaque(GuiTheme.SWITCH_ON), GuiTheme.opaque(GuiTheme.CARD_BG), GuiTheme.opaque(GuiTheme.BUTTON_BG), GuiTheme.opaque(GuiTheme.PANEL_TOP))
+    /** The colour of every entry's segment, in entry order. */
+    private fun segmentColors(): IntArray {
+        val panel = GuiTheme.opaque(GuiTheme.PANEL_TOP)
+        val colors = if (pastel()) PASTEL else intArrayOf(
+            GuiTheme.SWITCH_ON, GuiTheme.compositeOver(GuiTheme.CARD_BG, panel), GuiTheme.BUTTON_BG, panel)
+        val used = IntArray(entries.size) { colors[it % colors.size] }
+        // With 5, 9, ... entries the last would match its neighbour, the first.
+        if (entries.size > 1 && (entries.size - 1) % colors.size == 0) used[entries.size - 1] = colors[1]
+        return used
+    }
 
     private fun drawWheel(graphics: GuiGraphicsExtractor, layout: Layout) {
         val cx = layout.centerX
@@ -152,7 +163,8 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
         graphics.blit(RenderPipelines.GUI_TEXTURED, wheel, -radius, -radius, 0f, 0f, size, size, size, size)
         pose.popMatrix()
 
-        val textColor = if (pastel()) PASTEL_TEXT else GuiTheme.opaque(GuiTheme.TEXT_PRIMARY)
+        val textColor = if (pastel()) PASTEL_TEXT else GuiTheme.TEXT_PRIMARY
+        val colors = cachedSegmentColors()
         val inner = (radius * HUB_SHARE).toInt()
         for ((index, entry) in entries.withIndex()) {
             // A segment too thin for a line of text stays unlabeled.
@@ -162,7 +174,7 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
             pose.translate(cx.toFloat(), cy.toFloat())
             pose.rotate(Math.toRadians(middle.mod(360.0)).toFloat())
             val label = GuiTheme.fit(font, entry.name, radius - inner - 10)
-            graphics.text(font, label, inner + (radius - inner - font.width(label)) / 2, -font.lineHeight / 2 + 1, textColor, false)
+            graphics.text(font, label, inner + (radius - inner - font.width(label)) / 2, -font.lineHeight / 2 + 1, GuiTheme.readableOn(textColor, colors[index]), false)
             pose.popMatrix()
         }
 
@@ -172,7 +184,7 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
             val under = SpinWheelRules.entryAtPointer(entries, rotation)
             if (under >= 0) graphics.centeredText(font, entries[under].name, cx, cy + radius + 6, TEXT_WHITE)
         } else {
-            drawCurvedHint(graphics, cx, cy, radius * 0.5)
+            drawCurvedHint(graphics, cx, cy, radius + HINT_GAP)
             entries.getOrNull(result)?.let { graphics.centeredText(font, "Winner: ${it.name}", cx, cy + radius + 6, TEXT_WHITE) }
         }
     }
@@ -187,10 +199,9 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
         }
     }
 
-    /** "Tap to spin" along an arc over the top half of the wheel. */
+    /** "Tap to spin" along an arc just above the wheel, clear of the entry labels. */
     private fun drawCurvedHint(graphics: GuiGraphicsExtractor, cx: Int, cy: Int, radius: Double) {
         val text = "Tap to spin"
-        val color = if (pastel()) PASTEL_TEXT else GuiTheme.opaque(GuiTheme.TEXT_PRIMARY)
         val halfArc = font.width(text) * HINT_SCALE / 2.0 / radius
         var angle = -Math.PI / 2 - halfArc
         val pose = graphics.pose()
@@ -202,7 +213,7 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
             pose.translate((cx + kotlin.math.cos(at) * radius).toFloat(), (cy + kotlin.math.sin(at) * radius).toFloat())
             pose.rotate((at + Math.PI / 2).toFloat())
             pose.scale(HINT_SCALE.toFloat(), HINT_SCALE.toFloat())
-            graphics.text(font, letter, -font.width(letter) / 2, -font.lineHeight / 2, color, false)
+            graphics.text(font, letter, -font.width(letter) / 2, -font.lineHeight / 2, TEXT_WHITE, true)
             pose.popMatrix()
             angle += step
         }
@@ -210,30 +221,45 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
 
     // ---- textures ----
 
+    private var dataVersion = 0
+    private var cachedColorsVersion = -1
+    private var cachedColors: IntArray = IntArray(0)
+    private var lastTexturePixels = -1
+    private var lastTextureHubColor = 0
+    private var lastTextureVersion = -1
+
+    private fun cachedSegmentColors(): IntArray {
+        if (cachedColorsVersion != dataVersion || cachedColors.size != entries.size) {
+            cachedColors = segmentColors()
+            cachedColorsVersion = dataVersion
+        }
+        return cachedColors
+    }
+
     private fun ensureTextures(radius: Int) {
         val guiScale = minecraft.window.guiScale.toDouble()
         val pixels = (radius * 2 * guiScale).roundToInt().coerceIn(64, 1024)
-        val colors = segmentColors()
         val hubColor = if (pastel()) WHITE else GuiTheme.opaque(GuiTheme.PANEL_BOTTOM)
-        val key = "$pixels/${colors.joinToString()}/$hubColor/${entries.joinToString { it.chance.toString() }}"
-        if (key == textureKey && wheelTexture != null) return
+        if (pixels == lastTexturePixels && hubColor == lastTextureHubColor &&
+            dataVersion == lastTextureVersion && wheelTexture != null
+        ) return
+        val colors = cachedSegmentColors()
         releaseTextures()
-        textureKey = key
+        lastTexturePixels = pixels
+        lastTextureHubColor = hubColor
+        lastTextureVersion = dataVersion
         val ends = DoubleArray(entries.size)
         var total = 0.0
         for ((index, entry) in entries.withIndex()) {
             total += entry.chance * 3.6
             ends[index] = total
         }
-        val used = IntArray(entries.size) { colors[it % colors.size] }
-        // With 5, 9, ... entries the last would match its neighbour, the first.
-        if (entries.size > 1 && (entries.size - 1) % colors.size == 0) used[entries.size - 1] = colors[1]
         wheelTexture = register("spin_wheel", disc(pixels) { dx, dy, distance ->
             if (distance > pixels / 2.0) return@disc 0
             val angle = Math.toDegrees(atan2(dy, dx)).mod(360.0)
             var index = 0
             while (index < ends.size - 1 && angle >= ends[index]) index++
-            used[index]
+            colors[index]
         })
         val hubRadius = pixels / 2.0 * HUB_SHARE
         hubTexture = register("spin_hub", disc(pixels) { _, _, distance -> if (distance <= hubRadius) hubColor else 0 })
@@ -328,7 +354,15 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
             editChance = chance
             field.reset(if (chance) percent(entries[index].chance).removeSuffix("%") else entries[index].name)
         }
-        TextFieldInput.mousePressed(field, font, event.x(), event.y(), textX, textWidth, false)
+        dragTextX = textX
+        dragTextWidth = textWidth
+        TextFieldInput.mousePressed(field, font, event.x(), event.y(), textX, textWidth, event.hasShiftDown())
+        return true
+    }
+
+    override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean {
+        if (editRow < 0 || event.button() != 0) return super.mouseDragged(event, dragX, dragY)
+        TextFieldInput.mouseDragged(field, font, event.x(), dragTextX, dragTextWidth)
         return true
     }
 
@@ -339,7 +373,7 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
         val entry = entries.getOrNull(index) ?: return
         if (editChance) {
             val value = field.text.trim().removeSuffix("%").replace(',', '.').toDoubleOrNull() ?: return
-            if (percent(value) == percent(entry.chance)) return
+            if (!value.isFinite() || entries.size <= 1 || percent(value) == percent(entry.chance)) return
             SpinWheelRules.setChance(entries, index, value)
         } else {
             val name = field.text.trim()
@@ -350,6 +384,7 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
     }
 
     private fun changed(what: String) {
+        dataVersion++
         result = -1
         SpinWheelStore.save(data)
         diagnostics.event("$what entries=${entries.size} chances=${entries.joinToString(",") { percent(it.chance) }}")
@@ -394,6 +429,7 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
         commit()
         releaseTextures()
         diagnostics.disable()
+        super.removed()
     }
 
     private fun inside(mouseX: Double, mouseY: Double, x: Int, y: Int, w: Int, h: Int): Boolean =
@@ -412,6 +448,7 @@ class SpinWheelScreen : Screen(Component.literal("Lucky Wheel")) {
         const val SPIN_TURNS = 6
         const val HUB_SHARE = 0.24
         const val HINT_SCALE = 1.3
+        const val HINT_GAP = 10.0
         const val PASTEL_STYLE = "Pastel"
         const val CLICK_GUI = "Click GUI"
         const val SELECTION = 0x804080FF.toInt()

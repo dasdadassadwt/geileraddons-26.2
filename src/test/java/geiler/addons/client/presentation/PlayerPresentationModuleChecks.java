@@ -37,7 +37,6 @@ public final class PlayerPresentationModuleChecks {
 			"nullable player lookups remain direct delegates");
 		check(module.chatLayoutPresentationRevision() == PlayerNamesModule.INSTANCE.chatLayoutPresentationRevision()
 			&& module.chatComponentPresentationRevision() == PlayerNamesModule.INSTANCE.chatComponentPresentationRevision()
-			&& module.chatAnimationFrameRevision() == PlayerNamesModule.INSTANCE.chatAnimationFrameRevision()
 			&& module.chatMessagePresentationRevision(null)
 				== PlayerNamesModule.INSTANCE.chatMessagePresentationRevision(null)
 			&& module.chatMessageHasNamePresentation(null)

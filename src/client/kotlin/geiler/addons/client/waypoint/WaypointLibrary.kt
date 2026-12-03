@@ -8,7 +8,7 @@ import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
-import geiler.addons.client.utility.PlayerAlerts
+import geiler.addons.client.utility.ChatNotice
 import net.minecraft.client.Minecraft
 import java.util.IdentityHashMap
 import kotlin.math.roundToInt
@@ -21,9 +21,8 @@ import kotlin.math.roundToInt
 object WaypointLibrary {
     const val ANY_LABEL = "Any island"
     private const val NAME_LENGTH = 48
-    private const val MAX_GROUPS = 500
-    private const val MAX_WAYPOINTS_PER_GROUP = 2000
-    private const val PREFIX = "§6[GeilerAddons] "
+    internal const val MAX_GROUPS = 500
+    internal const val MAX_WAYPOINTS_PER_GROUP = 2000
 
     /** Receives one short line per library edit; the module points it at its diagnostics. */
     @JvmStatic
@@ -104,7 +103,7 @@ object WaypointLibrary {
 
     private fun idOf(obj: Any): Int = ids.getOrPut(obj) { ids.size + 1 }
 
-    private fun say(message: String) = PlayerAlerts.chat(PREFIX + message)
+    private fun say(message: String) = ChatNotice.sendGold(message)
 
     // ---------- model <-> settings ----------
 
@@ -117,6 +116,8 @@ object WaypointLibrary {
     /** Copies edited shadow settings into the saved model and saves once if anything changed. Cheap while nothing is open. */
     @JvmStatic
     fun sync() {
+        if (groupControls.isEmpty() && entryControls.isEmpty() && islandToggles.isEmpty()) return
+        if (Minecraft.getInstance().gui.screen() == null) return
         var changed = false
         for ((g, c) in groupControls) {
             if (g.enabled != c.enabled.value()) { g.enabled = c.enabled.value(); changed = true }
@@ -166,6 +167,11 @@ object WaypointLibrary {
         liveGroups.addAll(all)
         groupControls.keys.retainAll(liveGroups)
         entryControls.keys.retainAll(liveEntries)
+        // Ids of deleted groups and waypoints would keep them reachable forever.
+        val live = java.util.Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+        live.addAll(liveGroups)
+        live.addAll(liveEntries)
+        ids.keys.removeIf { it !in live }
 
         val current = HypixelModApi.currentIsland()
         val keys = LinkedHashSet(islandKeys(current))
@@ -256,10 +262,9 @@ object WaypointLibrary {
         sync()
         val result = WaypointShare.decode(Minecraft.getInstance().keyboardHandler.clipboard)
         if (result.error != null) return say("§c${result.error}")
-        val room = MAX_GROUPS - WaypointStore.all().size
-        result.groups.take(room.coerceAtLeast(0)).forEach { WaypointStore.add(it) }
-        trace("IMPORT groups=${result.groups.size} waypoints=${result.groups.sumOf { it.waypoints.size }}")
-        say("Imported ${result.groups.size} group(s) with ${result.groups.sumOf { it.waypoints.size }} waypoint(s).")
+        val kept = result.groups.take(WaypointStore.addAll(result.groups))
+        trace("IMPORT groups=${kept.size} waypoints=${kept.sumOf { it.waypoints.size }}")
+        say("Imported ${kept.size} group(s) with ${kept.sumOf { it.waypoints.size }} waypoint(s).")
     }
 
     private fun export(groups: List<WaypointGroup>) {

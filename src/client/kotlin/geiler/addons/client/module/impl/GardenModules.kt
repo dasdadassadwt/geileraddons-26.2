@@ -24,7 +24,7 @@ class RareCropTitleModule private constructor() : Module(
     false,
 ) {
     private var shown = 0L
-    private val diagnostics = ModuleDiagnostics(Category.FARMING, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 240)
 
     override fun onEnable() {
         shown = 0L
@@ -67,7 +67,7 @@ class ComposterDisplayModule private constructor() : Module(
 ), HudElement {
     private val organicMin = spec.slider("lowOrganicMatter")
     private val fuelMin = spec.slider("lowFuel")
-    private val diagnostics = ModuleDiagnostics(Category.FARMING, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 240)
     private var data: ComposterRules.Data? = null
     private var ticks = 0
     private var warnedAt = 0L

@@ -49,9 +49,9 @@ object OrderedWaypointRules {
         val previous = (current - 1 + count) % count
         val next = (current + 1) % count
         return when (index) {
-            previous -> PREVIOUS
-            next -> NEXT
             current -> CURRENT
+            next -> NEXT
+            previous -> PREVIOUS
             else -> NONE
         }
     }

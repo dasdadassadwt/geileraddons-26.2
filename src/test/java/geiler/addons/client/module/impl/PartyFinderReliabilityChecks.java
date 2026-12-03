@@ -50,7 +50,7 @@ public final class PartyFinderReliabilityChecks {
 			"party members preserve the Java record's nullable constructor and record-style text");
 
 		List<PartyMember> source = new ArrayList<>(List.of(member));
-		PartySnapshot snapshot = new PartySnapshot(source, "Leader", true, 12L);
+		PartySnapshot snapshot = PartySnapshot.of(source, "Leader", true, 12L);
 		source.clear();
 		boolean immutable = false;
 		try {
@@ -58,18 +58,16 @@ public final class PartyFinderReliabilityChecks {
 		} catch (UnsupportedOperationException expected) {
 			immutable = true;
 		}
-		PartySnapshot equalSnapshot = new PartySnapshot(List.of(member), "Leader", true, 12L);
+		PartySnapshot equalSnapshot = PartySnapshot.of(List.of(member), "Leader", true, 12L);
 		check(snapshot.members().equals(List.of(member)) && immutable
 			&& snapshot.isLeader("leader") && snapshot.equals(equalSnapshot)
-			&& snapshot.hashCode() == equalSnapshot.hashCode()
-			&& snapshot.toString().equals("PartySnapshot[members=[" + member
-				+ "], leaderName=Leader, inParty=true, generation=12]"),
+			&& snapshot.hashCode() == equalSnapshot.hashCode(),
 			"party snapshots retain their defensive immutable copy and record-style value behavior");
-		check(throwsNullPointer(() -> new PartySnapshot(null, null, false, 0L)),
+		check(throwsNullPointer(() -> PartySnapshot.of(null, null, false, 0L)),
 			"party snapshots reject a null member list like List.copyOf");
 		List<PartyMember> nullMemberList = new ArrayList<>();
 		nullMemberList.add(null);
-		check(throwsNullPointer(() -> new PartySnapshot(nullMemberList, null, false, 0L)),
+		check(throwsNullPointer(() -> PartySnapshot.of(nullMemberList, null, false, 0L)),
 			"party snapshots reject null members like List.copyOf");
 	}
 
@@ -89,7 +87,7 @@ public final class PartyFinderReliabilityChecks {
 
 	private static void checkPartySnapshotInterop() {
 		try {
-			var constructor = PartySnapshot.class.getConstructor(List.class, String.class, boolean.class, long.class);
+			var constructor = PartySnapshot.class.getMethod("of", List.class, String.class, boolean.class, long.class);
 			check(Modifier.isFinal(PartySnapshot.class.getModifiers()) && Modifier.isPublic(constructor.getModifiers())
 				&& PartySnapshot.class.getMethod("members").getReturnType() == List.class
 				&& PartySnapshot.class.getMethod("leaderName").getReturnType() == String.class

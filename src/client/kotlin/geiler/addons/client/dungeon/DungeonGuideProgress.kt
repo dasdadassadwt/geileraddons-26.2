@@ -186,67 +186,38 @@ class DungeonGuideProgress {
         }
     }
 
-    /** Record-style value view; a class is needed to normalize and copy compact-constructor inputs. */
-    class RouteStep(
-        id: String?,
-        phase: String?,
-        label: String?,
-        x: Int,
-        y: Int,
-        z: Int,
-        visibilityDistance: Int,
-        size: Float,
-        rotation: Float,
-        color: Int,
-        fillColor: Int,
-        labelColor: Int,
-        labelScale: Float,
-        shape: DungeonGuideNode.Shape?,
-        ringCount: Int,
-        ringHeight: Float,
-        ringRadius: Float,
-        ringSpeed: Float,
-        ringWidth: Float,
-        ringFill: Boolean,
-        conditions: Set<DungeonGuideNode.Condition>?,
-        conditionRule: DungeonGuideNode.ConditionRule?,
-        triggerRadius: Float,
-        triggerSeconds: Float,
-        eventText: String?,
-        macroId: Int,
-        skipAhead: Boolean,
-        chatMatch: DungeonGuideNode.ChatMatch?,
+    /** Value view of one route step; [of] normalizes the condition set, event text and chat match. */
+    @ConsistentCopyVisibility
+    data class RouteStep private constructor(
+        private val idValue: String?,
+        private val phaseValue: String?,
+        private val labelValue: String?,
+        private val xValue: Int,
+        private val yValue: Int,
+        private val zValue: Int,
+        private val visibilityDistanceValue: Int,
+        private val sizeValue: Float,
+        private val rotationValue: Float,
+        private val colorValue: Int,
+        private val fillColorValue: Int,
+        private val labelColorValue: Int,
+        private val labelScaleValue: Float,
+        private val shapeValue: DungeonGuideNode.Shape?,
+        private val ringCountValue: Int,
+        private val ringHeightValue: Float,
+        private val ringRadiusValue: Float,
+        private val ringSpeedValue: Float,
+        private val ringWidthValue: Float,
+        private val ringFillValue: Boolean,
+        private val conditionsValue: Set<DungeonGuideNode.Condition>,
+        private val conditionRuleValue: DungeonGuideNode.ConditionRule?,
+        private val triggerRadiusValue: Float,
+        private val triggerSecondsValue: Float,
+        private val eventTextValue: String,
+        private val macroIdValue: Int,
+        private val skipAheadValue: Boolean,
+        private val chatMatchValue: DungeonGuideNode.ChatMatch,
     ) {
-        private val idValue = id
-        private val phaseValue = phase
-        private val labelValue = label
-        private val xValue = x
-        private val yValue = y
-        private val zValue = z
-        private val visibilityDistanceValue = visibilityDistance
-        private val sizeValue = size
-        private val rotationValue = rotation
-        private val colorValue = color
-        private val fillColorValue = fillColor
-        private val labelColorValue = labelColor
-        private val labelScaleValue = labelScale
-        private val shapeValue = shape
-        private val ringCountValue = ringCount
-        private val ringHeightValue = ringHeight
-        private val ringRadiusValue = ringRadius
-        private val ringSpeedValue = ringSpeed
-        private val ringWidthValue = ringWidth
-        private val ringFillValue = ringFill
-        private val conditionsValue: Set<DungeonGuideNode.Condition> =
-            conditions?.let { java.util.Set.copyOf(it) } ?: emptySet()
-        private val conditionRuleValue = conditionRule
-        private val triggerRadiusValue = triggerRadius
-        private val triggerSecondsValue = triggerSeconds
-        private val eventTextValue = eventText ?: ""
-        private val macroIdValue = macroId
-        private val skipAheadValue = skipAhead
-        private val chatMatchValue = chatMatch ?: DungeonGuideNode.ChatMatch.EXACT
-
         fun id(): String? = idValue
         fun phase(): String? = phaseValue
         fun label(): String? = labelValue
@@ -276,80 +247,68 @@ class DungeonGuideProgress {
         fun skipAhead(): Boolean = skipAheadValue
         fun chatMatch(): DungeonGuideNode.ChatMatch = chatMatchValue
 
-        override fun equals(other: Any?): Boolean {
-            if (this === other) return true
-            if (other !is RouteStep) return false
-            return idValue == other.idValue &&
-                phaseValue == other.phaseValue &&
-                labelValue == other.labelValue &&
-                xValue == other.xValue &&
-                yValue == other.yValue &&
-                zValue == other.zValue &&
-                visibilityDistanceValue == other.visibilityDistanceValue &&
-                java.lang.Float.compare(sizeValue, other.sizeValue) == 0 &&
-                java.lang.Float.compare(rotationValue, other.rotationValue) == 0 &&
-                colorValue == other.colorValue &&
-                fillColorValue == other.fillColorValue &&
-                labelColorValue == other.labelColorValue &&
-                java.lang.Float.compare(labelScaleValue, other.labelScaleValue) == 0 &&
-                shapeValue == other.shapeValue &&
-                ringCountValue == other.ringCountValue &&
-                java.lang.Float.compare(ringHeightValue, other.ringHeightValue) == 0 &&
-                java.lang.Float.compare(ringRadiusValue, other.ringRadiusValue) == 0 &&
-                java.lang.Float.compare(ringSpeedValue, other.ringSpeedValue) == 0 &&
-                java.lang.Float.compare(ringWidthValue, other.ringWidthValue) == 0 &&
-                ringFillValue == other.ringFillValue &&
-                conditionsValue == other.conditionsValue &&
-                conditionRuleValue == other.conditionRuleValue &&
-                java.lang.Float.compare(triggerRadiusValue, other.triggerRadiusValue) == 0 &&
-                java.lang.Float.compare(triggerSecondsValue, other.triggerSecondsValue) == 0 &&
-                eventTextValue == other.eventTextValue &&
-                macroIdValue == other.macroIdValue &&
-                skipAheadValue == other.skipAheadValue &&
-                chatMatchValue == other.chatMatchValue
+        companion object {
+            @JvmStatic
+            fun of(
+                id: String?,
+                phase: String?,
+                label: String?,
+                x: Int,
+                y: Int,
+                z: Int,
+                visibilityDistance: Int,
+                size: Float,
+                rotation: Float,
+                color: Int,
+                fillColor: Int,
+                labelColor: Int,
+                labelScale: Float,
+                shape: DungeonGuideNode.Shape?,
+                ringCount: Int,
+                ringHeight: Float,
+                ringRadius: Float,
+                ringSpeed: Float,
+                ringWidth: Float,
+                ringFill: Boolean,
+                conditions: Set<DungeonGuideNode.Condition>?,
+                conditionRule: DungeonGuideNode.ConditionRule?,
+                triggerRadius: Float,
+                triggerSeconds: Float,
+                eventText: String?,
+                macroId: Int,
+                skipAhead: Boolean,
+                chatMatch: DungeonGuideNode.ChatMatch?,
+            ): RouteStep =
+                RouteStep(
+                    id,
+                    phase,
+                    label,
+                    x,
+                    y,
+                    z,
+                    visibilityDistance,
+                    size,
+                    rotation,
+                    color,
+                    fillColor,
+                    labelColor,
+                    labelScale,
+                    shape,
+                    ringCount,
+                    ringHeight,
+                    ringRadius,
+                    ringSpeed,
+                    ringWidth,
+                    ringFill,
+                    conditions?.let { java.util.Set.copyOf(it) } ?: emptySet(),
+                    conditionRule,
+                    triggerRadius,
+                    triggerSeconds,
+                    eventText ?: "",
+                    macroId,
+                    skipAhead,
+                    chatMatch ?: DungeonGuideNode.ChatMatch.EXACT,
+                )
         }
-
-        override fun hashCode(): Int {
-            var result = idValue?.hashCode() ?: 0
-            result = 31 * result + (phaseValue?.hashCode() ?: 0)
-            result = 31 * result + (labelValue?.hashCode() ?: 0)
-            result = 31 * result + xValue
-            result = 31 * result + yValue
-            result = 31 * result + zValue
-            result = 31 * result + visibilityDistanceValue
-            result = 31 * result + java.lang.Float.hashCode(sizeValue)
-            result = 31 * result + java.lang.Float.hashCode(rotationValue)
-            result = 31 * result + colorValue
-            result = 31 * result + fillColorValue
-            result = 31 * result + labelColorValue
-            result = 31 * result + java.lang.Float.hashCode(labelScaleValue)
-            result = 31 * result + (shapeValue?.hashCode() ?: 0)
-            result = 31 * result + ringCountValue
-            result = 31 * result + java.lang.Float.hashCode(ringHeightValue)
-            result = 31 * result + java.lang.Float.hashCode(ringRadiusValue)
-            result = 31 * result + java.lang.Float.hashCode(ringSpeedValue)
-            result = 31 * result + java.lang.Float.hashCode(ringWidthValue)
-            result = 31 * result + java.lang.Boolean.hashCode(ringFillValue)
-            result = 31 * result + conditionsValue.hashCode()
-            result = 31 * result + (conditionRuleValue?.hashCode() ?: 0)
-            result = 31 * result + java.lang.Float.hashCode(triggerRadiusValue)
-            result = 31 * result + java.lang.Float.hashCode(triggerSecondsValue)
-            result = 31 * result + eventTextValue.hashCode()
-            result = 31 * result + macroIdValue
-            result = 31 * result + java.lang.Boolean.hashCode(skipAheadValue)
-            result = 31 * result + chatMatchValue.hashCode()
-            return result
-        }
-
-        override fun toString(): String =
-            "RouteStep[id=$idValue, phase=$phaseValue, label=$labelValue, x=$xValue, y=$yValue, z=$zValue, " +
-                "visibilityDistance=$visibilityDistanceValue, size=$sizeValue, rotation=$rotationValue, " +
-                "color=$colorValue, fillColor=$fillColorValue, labelColor=$labelColorValue, " +
-                "labelScale=$labelScaleValue, shape=$shapeValue, ringCount=$ringCountValue, " +
-                "ringHeight=$ringHeightValue, ringRadius=$ringRadiusValue, ringSpeed=$ringSpeedValue, " +
-                "ringWidth=$ringWidthValue, ringFill=$ringFillValue, conditions=$conditionsValue, " +
-                "conditionRule=$conditionRuleValue, triggerRadius=$triggerRadiusValue, " +
-                "triggerSeconds=$triggerSecondsValue, eventText=$eventTextValue, macroId=$macroIdValue, " +
-                "skipAhead=$skipAheadValue, chatMatch=$chatMatchValue]"
     }
 }

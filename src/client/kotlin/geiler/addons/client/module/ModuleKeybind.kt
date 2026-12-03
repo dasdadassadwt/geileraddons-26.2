@@ -4,10 +4,11 @@ import com.mojang.blaze3d.platform.InputConstants
 import net.minecraft.client.input.KeyEvent
 
 /** A keyboard or mouse key and the modifier mask required to activate it. */
-class ModuleKeybind(key: InputConstants.Key?, modifiers: Int) {
-    private val keyValue = normalizeKey(key)
-    private val modifiersValue = normalizeModifiers(keyValue, modifiers)
-
+@ConsistentCopyVisibility
+data class ModuleKeybind private constructor(
+    private val keyValue: InputConstants.Key,
+    private val modifiersValue: Int,
+) {
     /** Java record-compatible component accessor used by config and module callers. */
     fun key(): InputConstants.Key = keyValue
 
@@ -44,13 +45,6 @@ class ModuleKeybind(key: InputConstants.Key?, modifiers: Int) {
         return result.toString()
     }
 
-    override fun equals(other: Any?): Boolean = other is ModuleKeybind &&
-        keyValue == other.keyValue && modifiersValue == other.modifiersValue
-
-    override fun hashCode(): Int = 31 * keyValue.hashCode() + modifiersValue
-
-    override fun toString(): String = "ModuleKeybind[key=$keyValue, modifiers=$modifiersValue]"
-
     companion object {
         private val MATCHED_MODIFIERS = InputConstants.MOD_SHIFT or InputConstants.MOD_CONTROL or
             InputConstants.MOD_ALT or InputConstants.MOD_SUPER
@@ -58,10 +52,17 @@ class ModuleKeybind(key: InputConstants.Key?, modifiers: Int) {
         @JvmField
         val NONE = ModuleKeybind(InputConstants.UNKNOWN, 0)
 
+        /** Normalizes an unbound or Escape key to [NONE] and keeps only the matched modifier bits. */
+        @JvmStatic
+        fun of(key: InputConstants.Key?, modifiers: Int): ModuleKeybind {
+            val normalized = normalizeKey(key)
+            return ModuleKeybind(normalized, normalizeModifiers(normalized, modifiers))
+        }
+
         @JvmStatic
         fun from(event: KeyEvent?): ModuleKeybind {
             if (event == null) return NONE
-            return ModuleKeybind(
+            return of(
                 InputConstants.getKey(event),
                 effectiveModifiers(event.key(), event.modifiers()),
             )
@@ -70,7 +71,7 @@ class ModuleKeybind(key: InputConstants.Key?, modifiers: Int) {
         @JvmStatic
         fun fromMouse(button: Int, modifiers: Int): ModuleKeybind {
             if (button !in 0..7) return NONE
-            return ModuleKeybind(InputConstants.Type.MOUSE.getOrCreate(button), modifiers)
+            return of(InputConstants.Type.MOUSE.getOrCreate(button), modifiers)
         }
 
         private fun normalizeKey(key: InputConstants.Key?): InputConstants.Key =

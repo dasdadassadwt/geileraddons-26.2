@@ -1,30 +1,17 @@
 package geiler.addons.client.module.impl
 
-import geiler.addons.client.render.ProjectedLabelRenderer
-import com.mojang.blaze3d.vertex.PoseStack
-import geiler.addons.client.entity.Nameplates
 import geiler.addons.client.fishing.SeaCreatureRules
 import geiler.addons.client.hud.TitleAlertStack
-import geiler.addons.client.location.HypixelModApi
-import geiler.addons.client.location.Island
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.party.PartyListBackend
-import geiler.addons.client.render.EspRenderer
-import geiler.addons.client.render.GeilerAddonsRenderTypes
-import geiler.addons.client.render.WorldRenderBuffer
 import geiler.addons.client.tree.ChatText
 import geiler.addons.client.utility.SkyblockItems
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
-import net.minecraft.world.entity.Entity
-import net.minecraft.world.entity.EntityType
-import net.minecraft.world.entity.EntityTypes
-import net.minecraft.world.level.entity.EntityTypeTest
-import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 
 /**
@@ -53,9 +40,11 @@ class SeaCreatureAlertModule private constructor(settings: Settings) : Module(
     private val highlight = settings.highlight
     private val highlightColor = settings.highlightColor
 
-    private val diagnostics = ModuleDiagnostics(Category.FISHING, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.FISHING, 8, 100L, 300)
     private val seen = SeaCreatureRules.SeenSet(SEEN_TTL_NANOS)
-    private val sightings = ArrayList<Sighting>()
+    private val tracker = LabeledMobTracker<SeaCreatureRules.Creature>(npcBodies = false) { label ->
+        SeaCreatureRules.byNametag(ChatText.plain(label.string))
+    }
 
     private var lastCatchNanos = Long.MIN_VALUE
     private var lastDoubleHookNanos = Long.MIN_VALUE
@@ -65,8 +54,6 @@ class SeaCreatureAlertModule private constructor(settings: Settings) : Module(
     private var ownCatches = 0
     private var nearbyAlerts = 0
 
-    private class Sighting(val creature: SeaCreatureRules.Creature, val body: Entity)
-
     override fun isActive(): Boolean = isEnabled() && eligible()
 
     override fun inactiveReason(): String? {
@@ -74,11 +61,7 @@ class SeaCreatureAlertModule private constructor(settings: Settings) : Module(
         return if (!SkyblockItems.inSkyblock()) "Not on SkyBlock" else "Off in dungeons and Kuudra"
     }
 
-    private fun eligible(): Boolean {
-        if (!SkyblockItems.inSkyblock()) return false
-        val island = HypixelModApi.currentIsland()
-        return island != Island.CATACOMBS && island != Island.KUUDRA
-    }
+    private fun eligible(): Boolean = geiler.addons.client.utility.SkyblockEligibility.isOpenWorldSkyblock()
 
     override fun onEnable() {
         reset()
@@ -123,7 +106,7 @@ class SeaCreatureAlertModule private constructor(settings: Settings) : Module(
         val level = client.level
         val player = client.player
         if (!eligible() || level == null || player == null) {
-            if (sightings.isNotEmpty() || seen.size() > 0) reset()
+            reset()
             return
         }
         if (level !== lastLevel) {
@@ -133,38 +116,24 @@ class SeaCreatureAlertModule private constructor(settings: Settings) : Module(
 
         val hook = player.fishing
         if (hook != null && !hook.isRemoved) lastBobberPos = hook.position()
-        sightings.removeIf { it.body.isRemoved }
+        tracker.prune()
 
         if (++ticksSinceScan >= SCAN_TICKS) {
             ticksSinceScan = 0
             scan(level, player)
         }
         diagnostics.status {
-            "enabled=true active=${isActive()} sightings=${sightings.size} seen=${seen.size()} " +
+            "enabled=true active=${isActive()} sightings=${tracker.sightings.size} seen=${seen.size()} " +
                 "ownCatches=$ownCatches nearbyAlerts=$nearbyAlerts suppressedEvents=$it"
         }
     }
 
     private fun scan(level: ClientLevel, player: LocalPlayer) {
-        val area = AABB.ofSize(player.position(), SCAN_RANGE * 2, SCAN_RANGE * 2, SCAN_RANGE * 2)
-        val nearby = level.getEntities(EntityTypeTest.forClass(Entity::class.java), area) { it !== player }
-        val labels = ArrayList<Pair<Entity, SeaCreatureRules.Creature>>()
-        val bodies = ArrayList<Entity>()
-        for (entity in nearby) {
-            val label = entity.customName
-            val creature = if (label != null) SeaCreatureRules.byNametag(ChatText.plain(label.string)) else null
-            if (creature != null) {
-                labels.add(entity to creature)
-                continue
-            }
-            if (isMobLike(entity)) bodies.add(entity)
-        }
-
-        sightings.clear()
+        tracker.scan(level, player, SCAN_RANGE)
         val now = System.nanoTime()
-        for ((label, creature) in labels) {
-            val body = pair(bodies, label) ?: continue
-            sightings.add(Sighting(creature, body))
+        for (sighting in tracker.sightings) {
+            val creature = sighting.tag
+            val label = sighting.label
             if (!seen.firstSight(label.id, now)) continue
             val bobber = lastBobberPos
             val own = bobber != null && SeaCreatureRules.isOwn(lastCatchNanos, now, bobber.distanceTo(label.position()))
@@ -176,31 +145,6 @@ class SeaCreatureAlertModule private constructor(settings: Settings) : Module(
         }
     }
 
-    /** Scaffolding, players and items are never the creature's body. */
-    private fun isMobLike(entity: Entity): Boolean {
-        val type: EntityType<*> = entity.getType()
-        return type !== EntityTypes.ARMOR_STAND &&
-            type !== EntityTypes.INTERACTION &&
-            type !== EntityTypes.ITEM_DISPLAY &&
-            type !== EntityTypes.BLOCK_DISPLAY &&
-            type !== EntityTypes.TEXT_DISPLAY &&
-            type !== EntityTypes.PLAYER &&
-            type !== EntityTypes.ITEM &&
-            Nameplates.hasBody(entity)
-    }
-
-    private fun pair(bodies: List<Entity>, label: Entity): Entity? {
-        var best: Entity? = null
-        var bestDistance = LABEL_TO_MOB_RADIUS * LABEL_TO_MOB_RADIUS
-        for (body in bodies) {
-            val distance = body.position().distanceToSqr(label.position())
-            if (distance >= bestDistance) continue
-            bestDistance = distance
-            best = body
-        }
-        return best ?: if (Nameplates.hasBody(label)) label else null
-    }
-
     private fun alert(title: String, ticks: Int) {
         TitleAlertStack.submit("sea_creature_alerts", title, ticks, WHITE)
         if (playSound.value()) ModuleSounds.play("minecraft:entity.experience_orb.pickup")
@@ -208,30 +152,16 @@ class SeaCreatureAlertModule private constructor(settings: Settings) : Module(
 
     /** Boxes the creatures within 30 blocks, through walls. */
     fun render(context: LevelRenderContext) {
-        if (!isActive() || !highlight.value() || sightings.isEmpty()) return
-        val client = Minecraft.getInstance()
-        val player = client.player ?: return
-        val camPos = client.gameRenderer.mainCamera().position()
-        val poseStack: PoseStack = context.poseStack()
-        val buffer = WorldRenderBuffer.current()
+        if (!isActive() || !highlight.value() || tracker.sightings.isEmpty()) return
         val argb = highlightColor.argb()
-        var drawn = 0
-        for (sighting in sightings) {
-            if (sighting.body.isRemoved || player.distanceTo(sighting.body) > HIGHLIGHT_RANGE) continue
-            val box = ProjectedLabelRenderer.entityBox(sighting.body)
-            EspRenderer.renderBox(
-                poseStack, buffer,
-                box.minX - camPos.x, box.minY - camPos.y, box.minZ - camPos.z,
-                box.xsize, box.ysize, box.zsize,
-                argb, argb, BOX_LINE_WIDTH,
-            )
-            drawn++
-        }
-        if (drawn > 0) GeilerAddonsRenderTypes.endBatches(buffer)
+        tracker.render(
+            context, tracker.sightings, tracer = false, maxRange = HIGHLIGHT_RANGE, lineWidth = BOX_LINE_WIDTH,
+            fillColor = { argb }, outlineColor = { argb },
+        )
     }
 
     private fun reset() {
-        sightings.clear()
+        tracker.clear()
         seen.clear()
         lastCatchNanos = Long.MIN_VALUE
         lastDoubleHookNanos = Long.MIN_VALUE

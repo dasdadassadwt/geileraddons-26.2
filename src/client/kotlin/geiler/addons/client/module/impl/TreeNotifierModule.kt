@@ -10,11 +10,7 @@ import geiler.addons.client.tree.ChatSuppressor
 import geiler.addons.client.tree.TreeFelled
 import geiler.addons.client.tree.TreeType
 import net.minecraft.client.Minecraft
-import net.minecraft.client.resources.sounds.SimpleSoundInstance
-import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
-import net.minecraft.sounds.SoundEvent
 
 /**
  * Flashes a title when a tree gives a gift, and a separate one when a tree comes down.
@@ -55,7 +51,7 @@ class TreeNotifierModule private constructor(settings: Settings) : Module(
     private var lastGiftTitle = 0L
     /** Remembered so a felled line, which never names a tree, can still fill in the tree placeholder. */
     private var lastTree: TreeType? = null
-    private val diagnostics = ModuleDiagnostics(Category.FORAGING, { name() }, 16, 100L, 1024)
+    private val diagnostics = moduleDiagnostics(Category.FORAGING, 16, 100L, 1024)
 
     init {
         // Each trigger's section leads with the toggle that switches it on, the same way Tiki
@@ -186,11 +182,7 @@ class TreeNotifierModule private constructor(settings: Settings) : Module(
 
     private fun playSound(sound: TextSetting, pitch: NumberSetting): String {
         if (!playSound.value()) return "disabled"
-        val id = Identifier.tryParse(sound.value().trim()) ?: return "invalid-id"
-        val event: SoundEvent = BuiltInRegistries.SOUND_EVENT.getValue(id) ?: return "unregistered"
-        Minecraft.getInstance().getSoundManager()
-            .play(SimpleSoundInstance.forUI(event, pitch.value(), volume.value()))
-        return "played"
+        return ModuleSounds.outcome(sound.value(), volume.value(), pitch.value())
     }
 
     private fun substitute(text: String, type: TreeType?): String {

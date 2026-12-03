@@ -9,9 +9,7 @@ import java.util.Locale
  * chest is one of 39 fixed spots around a base point, and the spots at exactly that distance are the candidates.
  */
 object MetalDetectorRules {
-    class Pos(val x: Int, val y: Int, val z: Int) {
-        override fun equals(other: Any?): Boolean = other is Pos && other.x == x && other.y == y && other.z == z
-        override fun hashCode(): Int = 31 * (31 * x + y) + z
+    data class Pos(val x: Int, val y: Int, val z: Int) {
         override fun toString(): String = "$x,$y,$z"
         fun plus(dx: Int, dy: Int, dz: Int): Pos = Pos(x + dx, y + dy, z + dz)
     }
@@ -59,7 +57,7 @@ object MetalDetectorRules {
         val out = ArrayList<Pos>()
         for (offset in offsets) {
             val spot = Pos(base.x - offset.x, base.y - offset.y, base.z - offset.z)
-            if (spot == ignore) return out
+            if (spot == ignore) continue
             val dx = spot.x - px
             val dy = spot.y + 1 - py
             val dz = spot.z - pz

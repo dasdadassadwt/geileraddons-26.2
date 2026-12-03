@@ -20,7 +20,7 @@ class BlessingDisplayModule private constructor() : DungeonTextHudModule(
     private val wisdom = spec.toggle("wisdom")
 
     private var levels: Map<BlessingRules.Blessing, Int> = emptyMap()
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     override fun previewLines(): List<String> = listOf("§4Power: §a19§r", "§5Time: §a19§r")
 

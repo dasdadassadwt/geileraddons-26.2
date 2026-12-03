@@ -1,5 +1,6 @@
 package geiler.addons.client.presentation
 
+import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
 import net.minecraft.network.chat.MutableComponent
@@ -33,7 +34,7 @@ object PlayerNameTextTransform {
 
     @JvmStatic
     fun replace(source: Component?, playerName: String?, alias: String?): Component? {
-        if (source == null || playerName == null || alias == null || isJavaBlank(alias)
+        if (source == null || playerName == null || alias == null || JavaStringSemantics.isBlank(alias)
             || playerName.equals(alias, ignoreCase = true)
         ) return source
         return replaceKnown(source) { text -> if (text.equals(playerName, ignoreCase = true)) alias else null }
@@ -166,7 +167,7 @@ object PlayerNameTextTransform {
         if (source == null || aliasForText == null) return source
         return rewriteForDisplay(source, { text ->
             val alias = aliasForText.apply(text)
-            if (alias == null || isJavaBlank(alias) || text.equals(alias, ignoreCase = true)) null
+            if (alias == null || JavaStringSemantics.isBlank(alias) || text.equals(alias, ignoreCase = true)) null
             else Replacement(alias, null)
         }, 0L)
     }
@@ -205,7 +206,7 @@ object PlayerNameTextTransform {
             val end = tokenEnd(text, start)
             val token = text.substring(start, end)
             val alias = aliasForText.apply(token)
-            if (alias != null && !isJavaBlank(alias) && !token.equals(alias, ignoreCase = true)) {
+            if (alias != null && !JavaStringSemantics.isBlank(alias) && !token.equals(alias, ignoreCase = true)) {
                 val firstPoint = codePointIndexAt(text, start)
                 val afterLastPoint = codePointIndexAt(text, end)
                 val sourcePointCount = afterLastPoint - firstPoint
@@ -236,8 +237,6 @@ object PlayerNameTextTransform {
     }
 
     private fun codePointIndexAt(text: String, offset: Int): Int = text.codePointCount(0, offset)
-
-    private fun isJavaBlank(text: String): Boolean = text.codePoints().allMatch { Character.isWhitespace(it) }
 
     private fun legacyFormattingLength(text: String, offset: Int): Int {
         if (offset + 1 >= text.length || text[offset] != '\u00a7') return 0
@@ -404,7 +403,7 @@ object PlayerNameTextTransform {
         applyStyle: Boolean,
     ): Replacement? {
         var alias = if (replaceName) entry.alias() else null
-        if (alias != null && (isJavaBlank(alias) || original.equals(alias, ignoreCase = true))) alias = null
+        if (alias != null && (JavaStringSemantics.isBlank(alias) || original.equals(alias, ignoreCase = true))) alias = null
         val style = if (applyStyle && entry.hasNameStyle()) entry else null
         return if (alias == null && style == null) null else Replacement(alias ?: original, style)
     }

@@ -76,7 +76,7 @@ object DungeonCreeperBeamsCatalogLogic {
             if (pairs.size < DungeonCreeperBeamsRules.REQUIRED_MIN_PAIRS) {
                 unavailable("pair catalog has too few distinct endpoint pairs")
             } else {
-                CatalogResult(true, JavaList.copyOf(pairs), "")
+                CatalogResult.of(true, JavaList.copyOf(pairs), "")
             }
         } catch (error: RuntimeException) {
             unavailable(error.message ?: error.javaClass.simpleName)
@@ -100,5 +100,5 @@ object DungeonCreeperBeamsCatalogLogic {
         return value.asBigDecimal.intValueExact()
     }
 
-    private fun unavailable(reason: String): CatalogResult = CatalogResult(false, JavaList.of(), reason)
+    private fun unavailable(reason: String): CatalogResult = CatalogResult.of(false, JavaList.of(), reason)
 }

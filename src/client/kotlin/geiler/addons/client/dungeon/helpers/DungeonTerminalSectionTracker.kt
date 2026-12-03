@@ -1,7 +1,6 @@
 package geiler.addons.client.dungeon.helpers
 
 import java.util.ArrayList
-import java.util.Locale
 import java.util.regex.Pattern
 import kotlin.jvm.JvmRecord
 
@@ -18,16 +17,11 @@ class DungeonTerminalSectionTracker {
     private val newlyFinished = ArrayList<Reading>()
     private var activeIndex = -1
     private var started = false
-    private var startedNanos = 0L
-    private var startedTick = 0L
-    private var startedPingPackets = 0L
-    private var startedServerTicks = 0L
+    private var startMark = Mark.ZERO
 
     /** Starts S1 at the observed Goldor domain or first terminal-task signal. */
-    fun begin(nowNanos: Long, clientTick: Long, serverPingPackets: Long): Boolean =
-        begin(nowNanos, clientTick, serverPingPackets, 0L)
-
-    fun begin(nowNanos: Long, clientTick: Long, serverPingPackets: Long, serverTickCount: Long): Boolean {
+    @JvmOverloads
+    fun begin(nowNanos: Long, clientTick: Long, serverPingPackets: Long, serverTickCount: Long = 0L): Boolean {
         if (started) return false
         reset()
         started = true
@@ -37,26 +31,23 @@ class DungeonTerminalSectionTracker {
     }
 
     /** Applies one exact client chat observation and advances only when the source requirements pass. */
-    fun observeChat(plainMessage: String?, nowNanos: Long, clientTick: Long, serverPingPackets: Long): Boolean =
-        observeChat(plainMessage, nowNanos, clientTick, serverPingPackets, 0L)
-
+    @JvmOverloads
     fun observeChat(
         plainMessage: String?,
         nowNanos: Long,
         clientTick: Long,
         serverPingPackets: Long,
-        serverTickCount: Long,
+        serverTickCount: Long = 0L,
     ): Boolean {
         if (activeIndex < 0 || plainMessage == null) return false
         val section = sections[activeIndex]
         if (plainMessage == "The gate has been destroyed!") {
             section.gateDestroyed = true
         } else {
-            val matcher = TASK.matcher(plainMessage)
-            if (!matcher.matches()) return false
-            val player = matcher.group(1)
-            val type = matcher.group(2).lowercase(Locale.ROOT)
-            val index = matcher.group(3).toInt()
+            val parsed = geiler.addons.client.dungeon.f7.TerminalTaskLine.parse(plainMessage) ?: return false
+            val player = parsed.player
+            val type = parsed.kind
+            val index = parsed.done
             applyTask(activeIndex, player, type, index)
             section.lastPlayer = player
             section.lastIndex = index
@@ -75,24 +66,20 @@ class DungeonTerminalSectionTracker {
     }
 
     /** Goldor's observed Core opening stops Devonian's nested terminal sequence. */
-    fun stopAtCore(nowNanos: Long, clientTick: Long, serverPingPackets: Long): Boolean =
-        stopAtCore(nowNanos, clientTick, serverPingPackets, 0L)
-
-    fun stopAtCore(nowNanos: Long, clientTick: Long, serverPingPackets: Long, serverTickCount: Long): Boolean {
+    @JvmOverloads
+    fun stopAtCore(nowNanos: Long, clientTick: Long, serverPingPackets: Long, serverTickCount: Long = 0L): Boolean {
         if (activeIndex < 0) return false
         closeActive(nowNanos, clientTick, serverPingPackets, serverTickCount)
         activeIndex = -1
         return true
     }
 
-    fun snapshot(nowNanos: Long, clientTick: Long, serverPingPackets: Long): List<Reading> =
-        snapshot(nowNanos, clientTick, serverPingPackets, 0L)
-
+    @JvmOverloads
     fun snapshot(
         nowNanos: Long,
         clientTick: Long,
         serverPingPackets: Long,
-        serverTickCount: Long,
+        serverTickCount: Long = 0L,
     ): List<Reading> {
         val rows = ArrayList(finished)
         if (activeIndex >= 0) {
@@ -114,10 +101,7 @@ class DungeonTerminalSectionTracker {
         newlyFinished.clear()
         activeIndex = -1
         started = false
-        startedNanos = 0L
-        startedTick = 0L
-        startedPingPackets = 0L
-        startedServerTicks = 0L
+        startMark = Mark.ZERO
     }
 
     fun active(): Boolean = activeIndex >= 0
@@ -169,10 +153,7 @@ class DungeonTerminalSectionTracker {
     }
 
     private fun startAt(nowNanos: Long, clientTick: Long, serverPingPackets: Long, serverTickCount: Long) {
-        startedNanos = nowNanos
-        startedTick = clientTick
-        startedPingPackets = serverPingPackets
-        startedServerTicks = serverTickCount
+        startMark = Mark(nowNanos, clientTick, serverPingPackets, serverTickCount)
     }
 
     private fun closeActive(nowNanos: Long, clientTick: Long, serverPingPackets: Long, serverTickCount: Long) {
@@ -193,10 +174,10 @@ class DungeonTerminalSectionTracker {
         return Reading(
             id,
             id,
-            maxOf(0L, nowNanos - startedNanos),
-            maxOf(0L, clientTick - startedTick),
-            maxOf(0L, serverPingPackets - startedPingPackets),
-            maxOf(0L, serverTickCount - startedServerTicks),
+            maxOf(0L, nowNanos - startMark.nanos),
+            maxOf(0L, clientTick - startMark.ticks),
+            maxOf(0L, serverPingPackets - startMark.pingPackets),
+            maxOf(0L, serverTickCount - startMark.serverTicks),
             complete,
         )
     }

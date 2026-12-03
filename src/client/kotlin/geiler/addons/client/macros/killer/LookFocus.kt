@@ -1,7 +1,6 @@
 package geiler.addons.client.macros.killer
 
 import kotlin.math.abs
-import kotlin.math.atan2
 
 /**
  * Whether the view is on the target. The target is looked at, at any distance, whenever it can be seen and is inside the
@@ -34,10 +33,8 @@ class LookFocus {
             val dx = tx - px
             val dz = tz - pz
             if (dx * dx + dz * dz < 1.0E-12) return 0.0
-            val bearing = Math.toDegrees(atan2(-dx, dz))
-            var d = (bearing - viewYaw) % 360.0
-            if (d > 180.0) d -= 360.0 else if (d < -180.0) d += 360.0
-            return abs(d)
+            val bearing = geiler.addons.client.utility.ClientMath.yawTo(dx, dz)
+            return abs(geiler.addons.client.utility.ClientMath.wrapDegrees(bearing - viewYaw))
         }
     }
 }

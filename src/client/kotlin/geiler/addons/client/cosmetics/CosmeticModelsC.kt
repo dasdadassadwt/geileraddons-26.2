@@ -91,7 +91,10 @@ object CosmeticModelsC {
         }
     }
 
-    /** Darkening for the outermost voxel layer, from the distance to the surface (pixels). */
+    /**
+     * Returns `-amount` for a voxel within 0.6 pixels of the surface [d] and 0 deeper in. Every caller subtracts it from
+     * the shade (`shade - rim(d)`), so the outermost layer is lightened by [amount], not darkened (Q-03: kept on purpose).
+     */
     private fun rim(d: Float, amount: Float = 0.08f): Float = if (d < 0.6f) -amount else 0f
 
     /** A smooth normal from a center, in voxel units (the mesh smoothing hook gets voxel coordinates). */

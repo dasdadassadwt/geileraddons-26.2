@@ -1,6 +1,7 @@
 package geiler.addons.client.chat
 
 import geiler.addons.client.collections.FolderTree
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.HashSet
 import java.util.Locale
 import java.util.regex.Pattern
@@ -14,35 +15,27 @@ object ChatReplyConfigRules {
 
     private val COMMAND = Pattern.compile("[a-z][a-z0-9_-]{0,23}")
     private val USERNAME = ChatStringSemantics.MINECRAFT_USERNAME
-    private val RESERVED_COMMANDS = setOf(
-        "help", "h", "coords", "co", "cf", "8ball", "dice", "ping", "tps", "fps", "time",
-        "lobby", "location", "inv", "invite", "holding", "pt", "ptme", "transfer", "warp", "w", "allinvite", "allinv", "boop",
-        "kick", "k", "promote", "demote", "kickoffline", "ko", "dt", "downtime", "undt", "undowntime", "reinv", "reinvite",
-        "f1", "f2", "f3", "f4", "f5", "f6", "f7",
-        "m1", "m2", "m3", "m4", "m5", "m6", "m7",
-        "t1", "t2", "t3", "t4", "t5",
-    )
     private val PARTY_TRANSFER_NAMES = setOf("pt", "ptme", "transfer")
 
     @JvmStatic
     fun normalizeCommand(value: String?): String {
         if (value == null) return ""
-        val normalized = value.javaTrim().lowercase(Locale.ROOT)
+        val normalized = JavaStringSemantics.trim(value).lowercase(Locale.ROOT)
         return if (normalized.length <= MAX_COMMAND_LENGTH && COMMAND.matcher(normalized).matches()) normalized else ""
     }
 
     @JvmStatic
     fun isReservedCommand(command: String?): Boolean =
-        command != null && RESERVED_COMMANDS.contains(command.javaTrim().lowercase(Locale.ROOT))
+        command != null && ChatReplyCommandRules.isBuiltinName(JavaStringSemantics.trim(command).lowercase(Locale.ROOT))
 
     @JvmStatic
     fun isPartyTransferName(command: String?): Boolean =
-        command != null && PARTY_TRANSFER_NAMES.contains(command.javaTrim().lowercase(Locale.ROOT))
+        command != null && PARTY_TRANSFER_NAMES.contains(JavaStringSemantics.trim(command).lowercase(Locale.ROOT))
 
     @JvmStatic
     fun validResponse(value: String?): Boolean {
         if (value == null) return false
-        val trimmed = value.javaTrim()
+        val trimmed = JavaStringSemantics.trim(value)
         if (trimmed.isEmpty() || trimmed.length > MAX_RESPONSE_LENGTH) return false
         for (current in trimmed) {
             val type = Character.getType(current)
@@ -57,7 +50,7 @@ object ChatReplyConfigRules {
     @JvmStatic
     fun draftError(prefix: String?, command: String?, localAction: Boolean, payload: String?): String? {
         val name = normalizeCommand(command)
-        val value = ChatStringSemantics.trim(payload ?: "")
+        val value = JavaStringSemantics.trim(payload ?: "")
         val valid = if (localAction) ChatActionTemplateRules.isValid(ChatActionTemplateRules.normalize(value)) else validResponse(value)
         if (name.isEmpty() || !valid) {
             return if (localAction) "Enter one /command with exactly one {args} placeholder." else "Enter one line of reply text. ${ChatReplyTags.HELP}"
@@ -83,14 +76,14 @@ object ChatReplyConfigRules {
         enabled: Boolean,
     ): ChatReplyEntry? {
         if (draftError(prefix, command, localAction, payload) != null) return null
-        val text = ChatStringSemantics.trim(payload ?: "")
+        val text = JavaStringSemantics.trim(payload ?: "")
         return if (localAction) {
-            ChatReplyEntry(
+            ChatReplyEntry.of(
                 current.id(), normalizeCommand(command), ChatReplyEntry.Mode.LOCAL_ACTION, "",
                 ChatActionTemplateRules.normalize(text), current.folderId(), enabled,
             )
         } else {
-            ChatReplyEntry(
+            ChatReplyEntry.of(
                 current.id(), normalizeCommand(command), ChatReplyEntry.Mode.TEXT_REPLY, text, "",
                 current.folderId(), enabled,
             )
@@ -122,7 +115,7 @@ object ChatReplyConfigRules {
         folderEnabled: Map<String, Boolean>?,
         folderId: String?,
     ): Boolean {
-        if (tree == null || folderId == null || javaIsBlank(folderId)) return true
+        if (tree == null || folderId == null || JavaStringSemantics.isBlank(folderId)) return true
         val visited = HashSet<String>()
         var currentId: String? = folderId
         while (currentId != null && visited.add(currentId)) {
@@ -142,7 +135,7 @@ object ChatReplyConfigRules {
         for (value in names) {
             if (result.size >= MAX_FILTER_NAMES) break
             if (value == null) continue
-            val name = value.javaTrim()
+            val name = JavaStringSemantics.trim(value)
             if (!USERNAME.matcher(name).matches()) continue
             val key = name.lowercase(Locale.ROOT)
             if (seen.add(key)) result.add(key)
@@ -155,8 +148,8 @@ object ChatReplyConfigRules {
         if (names == null) return true
         var count = 0
         for (value in names) {
-            if (value == null || javaIsBlank(value)) continue
-            if (!USERNAME.matcher(value.javaTrim()).matches()) return false
+            if (value == null || JavaStringSemantics.isBlank(value)) continue
+            if (!USERNAME.matcher(JavaStringSemantics.trim(value)).matches()) return false
             count++
             if (count > MAX_FILTER_NAMES) return false
         }
@@ -166,7 +159,7 @@ object ChatReplyConfigRules {
     /** The blocklist with [name] added (normalized), or null when it is invalid, already listed, or the list is full. */
     @JvmStatic
     fun blocklistWith(current: List<String?>?, name: String?): List<String>? {
-        val trimmed = name?.javaTrim() ?: return null
+        val trimmed = JavaStringSemantics.trimOrNull(name) ?: return null
         if (!USERNAME.matcher(trimmed).matches()) return null
         val list = normalizeUsernames(current)
         val key = trimmed.lowercase(Locale.ROOT)
@@ -177,7 +170,7 @@ object ChatReplyConfigRules {
     /** The blocklist without [name] (case-insensitive); unchanged when it was not listed. */
     @JvmStatic
     fun blocklistWithout(current: List<String?>?, name: String?): List<String> =
-        normalizeUsernames(current).filter { !it.equals(name?.javaTrim(), ignoreCase = true) }
+        normalizeUsernames(current).filter { !it.equals(JavaStringSemantics.trimOrNull(name), ignoreCase = true) }
 
     /** Old files had implicit list activation; preserve that behavior when migrating the nullable toggle. */
     @JvmStatic
@@ -193,23 +186,13 @@ object ChatReplyConfigRules {
         blocklistEnabled: Boolean,
         blocklist: List<String?>?,
     ): Boolean {
-        if (sender == null || javaIsBlank(sender)) return false
-        val trimmed = sender.javaTrim()
+        if (sender == null || JavaStringSemantics.isBlank(sender)) return false
+        val trimmed = JavaStringSemantics.trim(sender)
         if (!USERNAME.matcher(trimmed).matches()) return false
         val normalized = trimmed.lowercase(Locale.ROOT)
         if (blocklistEnabled && normalizeUsernames(blocklist).contains(normalized)) return false
         return !allowlistEnabled || normalizeUsernames(allowlist).contains(normalized)
     }
-
-    /** Remote commands with client-side effects require an enabled allowlist entry; an enabled blocklist vetoes. */
-    @JvmStatic
-    fun remoteActionAllowed(
-        sender: String?,
-        allowlistEnabled: Boolean,
-        allowlist: List<String?>?,
-        blocklistEnabled: Boolean,
-        blocklist: List<String?>?,
-    ): Boolean = allowlistEnabled && senderAllowed(sender, true, allowlist, blocklistEnabled, blocklist)
 
     /** Party requests are open to otherwise-valid senders by default; other routes need their toggle. */
     @JvmStatic
@@ -232,7 +215,4 @@ object ChatReplyConfigRules {
         }
     }
 
-    private fun String.javaTrim(): String = ChatStringSemantics.trim(this)
-
-    private fun javaIsBlank(value: String): Boolean = ChatStringSemantics.isBlank(value)
 }

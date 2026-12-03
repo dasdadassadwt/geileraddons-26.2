@@ -16,7 +16,6 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
-import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.inventory.ChestMenu
@@ -50,7 +49,7 @@ class FancyAuctionHouseModule private constructor(
 
     private class Target(val rect: Rect, val slot: Int, val what: String)
 
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 300)
     private val targets = ArrayList<Target>()
     private var currentScreen: AbstractContainerScreen<*>? = null
     private var bypassContainer = -1
@@ -65,12 +64,26 @@ class FancyAuctionHouseModule private constructor(
     private var loggedArrowTitle = ""
 
     override fun onEnable() {
+        bypassContainer = -1
+        currentScreen = null
+        targets.clear()
         diagnostics.enable("bazaar=${bazaar.value()} cheapBin=${cheapBin.value()}")
     }
 
     override fun onDisable() {
+        bypassContainer = -1
+        currentScreen = null
+        targets.clear()
         diagnostics.event("COUNTS clicks=$clicks")
         diagnostics.disable()
+    }
+
+    override fun onClose(screen: AbstractContainerScreen<*>) {
+        if (screen.menu.containerId == bypassContainer) bypassContainer = -1
+        if (currentScreen === screen) {
+            currentScreen = null
+            targets.clear()
+        }
     }
 
     /** A diagnostics line from the sign overlay. */
@@ -85,8 +98,7 @@ class FancyAuctionHouseModule private constructor(
             AuctionMenus.isBrowser(title) && (screen.menu as ChestMenu).rowCount == 6 -> Kind.BROWSER
             AuctionMenus.isView(title) -> Kind.VIEW
             bazaar.value() && BazaarMenus.isBazaar(title, names(screen)) -> Kind.BAZAAR
-            BazaarMenus.isGeneric(title, backLore(screen), System.currentTimeMillis() - contextMs < CONTEXT_MS)
-                && (bazaar.value() || !backLore(screen).orEmpty().lowercase(Locale.ROOT).startsWith("to bazaar")) -> Kind.GENERIC
+            BazaarMenus.isGeneric(title, backLore(screen), System.currentTimeMillis() - contextMs < CONTEXT_MS, bazaar.value()) -> Kind.GENERIC
             else -> null
         }
         if (kind != lastKind || title != lastTitle) {
@@ -130,7 +142,9 @@ class FancyAuctionHouseModule private constructor(
     }
 
     private fun panel(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, w: Int, h: Int): Rect {
-        val r = Rect((screen.width - w) / 2, max(6, (screen.height - h) / 2), w, min(h, screen.height - 12))
+        val pw = min(w, max(120, screen.width - 8))
+        val ph = min(h, max(80, screen.height - 12))
+        val r = Rect(max(4, (screen.width - pw) / 2), max(6, (screen.height - ph) / 2), pw, ph)
         GuiTheme.roundedRectBordered(graphics, r.x, r.y, r.w, r.h, GuiTheme.RADIUS_SMALL, GuiTheme.PANEL_TOP, GuiTheme.PANEL_BOTTOM, GuiTheme.BORDER)
         return r
     }
@@ -178,30 +192,33 @@ class FancyAuctionHouseModule private constructor(
             itemCell(graphics, icon, r.x + 3, r.y + 3, mouseX, mouseY)
             targets.add(Target(r, slot, "category"))
         }
-        // Listings, 6 by 4.
+        // Listings, 6 by 4, scaled to fit above the footer so narrow/short viewports never overlap buttons.
         val prices = PriceDisplayModule.INSTANCE.prices().threeDayAverage
         val gx = p.x + 38
-        val cw = (p.w - 46) / 6
-        val ch = 46
+        val cw = max(24, (p.w - 46) / 6)
+        val gridBottom = p.y + p.h - 24
+        val ch = min(46, max(24, (gridBottom - (p.y + 24)) / 4))
+        graphics.enableScissor(p.x + 4, p.y + 22, p.x + p.w - 4, max(p.y + 22, gridBottom))
         for ((i, slot) in AuctionMenus.listingSlots(6).withIndex()) {
             val stack = stack(screen, slot)
             val r = Rect(gx + (i % 6) * cw, p.y + 24 + (i / 6) * ch, cw - 3, ch - 3)
             graphics.fill(r.x, r.y, r.x + r.w, r.y + r.h, GuiTheme.CARD_BG)
             if (stack.isEmpty || BazaarMenus.isFiller(id(stack), SkyblockItems.realName(stack))) continue
             val listing = AuctionMenus.listing(SkyblockItems.loreLines(stack))
-            val hover = r.contains(mouseX.toDouble(), mouseY.toDouble())
+            val hover = r.contains(mouseX.toDouble(), mouseY.toDouble()) && mouseY < gridBottom
             if (hover) graphics.fill(r.x, r.y, r.x + r.w, r.y + r.h, GuiTheme.CARD_BG_HOVER)
             if (cheapBin.value() && listing.bin && listing.price != null && prices != null) {
-                val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()
+                val tag = SkyblockItems.readTag(stack)
                 val avg = tag?.let { prices[SkyblockItemIds.neuName(it)] }
                 if (avg != null && listing.price < avg) graphics.outline(r.x, r.y, r.w, r.h, CHEAP)
             }
             graphics.rarityItem(stack, r.x + (r.w - 16) / 2, r.y + 3)
             graphics.centeredText(font, (if (listing.bin) "§6" else "§e") + (listing.price?.let { coins(it) } ?: "?"), r.x + r.w / 2, r.y + 22, GuiTheme.TEXT_PRIMARY)
-            listing.ends?.let { graphics.centeredText(font, "§8" + GuiTheme.fit(font, AuctionMenus.shortTime(it), r.w - 2), r.x + r.w / 2, r.y + 32, GuiTheme.TEXT_MUTED) }
+            if (ch >= 42) listing.ends?.let { graphics.centeredText(font, "§8" + GuiTheme.fit(font, AuctionMenus.shortTime(it), r.w - 2), r.x + r.w / 2, r.y + 32, GuiTheme.TEXT_MUTED) }
             if (hover) graphics.setTooltipForNextFrame(font, stack, mouseX, mouseY)
-            targets.add(Target(r, slot, "listing"))
+            if (r.y + r.h <= gridBottom) targets.add(Target(r, slot, "listing"))
         }
+        graphics.disableScissor()
         pageProgress(screen, graphics, Rect(p.x + p.w - 6, p.y + 24, 3, 4 * ch - 3))
         // Footer: pages and filters.
         val fy = p.y + p.h - 20

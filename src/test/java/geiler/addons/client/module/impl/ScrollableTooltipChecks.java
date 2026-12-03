@@ -51,6 +51,18 @@ public final class ScrollableTooltipChecks {
 		state.reset();
 		check(state.getScale() == 1f && state.getX() == 0f && state.getY() == 0f, "reset restores scale 1 and zero offset");
 		check(state.effectiveScale() == 1f, "effective scale of a neutral state is 1");
+
+		// audit C-05 (S29-04): reset forgets the hovered slot, so the closed screen's slot is not kept alive and the
+		// same slot hovered again after a reset starts fresh; the scale stays in a sane range
+		state.hover(a, true);
+		state.reset();
+		state.scroll(1.0, false, false, false, true, true, true);
+		state.hover(a, true);
+		check(state.getY() == 0f, "reset forgets the last slot, so hovering it again resets the offset");
+		for (int i = 0; i < 200; i++) state.scroll(1.0, true, false, false, true, true, true);
+		check(state.getScale() <= ScrollableTooltipState.MAX_SCALE, "scaling up stops at MAX_SCALE");
+		for (int i = 0; i < 400; i++) state.scroll(-1.0, true, false, false, true, true, true);
+		check(state.getScale() >= ScrollableTooltipState.MIN_SCALE, "scaling down stops at MIN_SCALE");
 	}
 
 	private static void check(boolean condition, String message) {

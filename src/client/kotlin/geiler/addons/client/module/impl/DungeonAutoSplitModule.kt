@@ -29,8 +29,9 @@ class DungeonAutoSplitModule private constructor(
     false,
     dim, sharedBorders, hideOthers, classBorders,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 400)
     private var lastRooms: List<DungeonRoomOverlayGeometry.Room>? = null
+    private var lastGrid: Pair<Int, Int>? = null
     private var split: Map<String, Set<DungeonClass>> = emptyMap()
     private var cellKeys: Map<Pair<Int, Int>, String> = emptyMap()
     private var lastClass: DungeonClass? = null
@@ -45,6 +46,7 @@ class DungeonAutoSplitModule private constructor(
 
     override fun onEnable() {
         lastRooms = null
+        lastGrid = null
         pins = emptyMap()
         pinRun = null
         diagnostics.enable("dim=${dim.value()} sharedBorders=${sharedBorders.value()} hideOthers=${hideOthers.value()} " +
@@ -52,6 +54,13 @@ class DungeonAutoSplitModule private constructor(
     }
 
     override fun onDisable() {
+        lastRooms = null
+        lastGrid = null
+        split = emptyMap()
+        cellKeys = emptyMap()
+        pins = emptyMap()
+        pinRun = null
+        lastClass = null
         diagnostics.disable()
     }
 
@@ -191,8 +200,10 @@ class DungeonAutoSplitModule private constructor(
             lastClass = mine
             diagnostics.event("CLASS class=$mine")
         }
-        if (rooms == lastRooms) return
+        val grid = gridSize(rooms)
+        if (rooms == lastRooms && grid == lastGrid) return
         lastRooms = rooms
+        lastGrid = grid
         // A new world or entrance is a new run: drop the pins.
         val entrance = rooms.firstOrNull { it.type() == DungeonMapGeometry.RoomType.ENTRANCE }
             ?.footprint()?.firstOrNull()?.let { "${it.x()},${it.z()}" }
@@ -203,7 +214,6 @@ class DungeonAutoSplitModule private constructor(
             pins = emptyMap()
             pinRun = run
         }
-        val grid = gridSize(rooms)
         split = DungeonAutoSplit.split(rooms, pins, grid.first, grid.second)
         val keys = HashMap<Pair<Int, Int>, String>()
         for (room in rooms) {
@@ -217,7 +227,7 @@ class DungeonAutoSplitModule private constructor(
         val stacked = split.entries.filter { it.value.size == 2 && DungeonClass.TANK in it.value }.joinToString("|") { it.key }
         // Pin only a finished split: real blood known, no unseen cells left, and every clearer has rooms. Until then
         // the split may still change (a partly loaded map once gave Archer and Healer nothing and was kept).
-        val everyoneHasRooms = listOf(DungeonClass.BERSERK, DungeonClass.TANK, DungeonClass.ARCHER, DungeonClass.HEALER)
+        val everyoneHasRooms = DungeonAutoSplit.CLEARERS
             .all { c -> split.values.any { c in it } }
         if (pins.isEmpty() && rooms.any { it.type() == DungeonMapGeometry.RoomType.BLOOD } && unseen == 0 &&
             everyoneHasRooms

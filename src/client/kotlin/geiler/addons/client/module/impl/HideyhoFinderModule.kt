@@ -1,7 +1,7 @@
 package geiler.addons.client.module.impl
 
 import com.mojang.blaze3d.vertex.PoseStack
-import geiler.addons.client.config.GeilerAddonsLog
+import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.entity.Nameplates
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
@@ -51,12 +51,9 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
     private var wasActive = false
     private var lastLevel: ClientLevel? = null
 
-    private var diagnosticTick = 0L
-    private var lastDiagnosticTick = Long.MIN_VALUE
-    private var lastDiagnosticState = ""
-    private var suppressedDiagnosticChanges = 0
-    private var detailsThisTick = 0
-    private var suppressedDetails = 0
+    private val diagnostics = moduleDiagnostics(
+        Category.HUNTING, MAX_DIAGNOSTIC_EVENTS_PER_TICK, DIAGNOSTIC_HEARTBEAT_TICKS, MAX_DIAGNOSTIC_LINE_LENGTH,
+    )
     private var scansSinceStatus = 0
     private var lastScan = "not-run"
     private var lastRender = "not-rendered"
@@ -76,25 +73,18 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
     }
 
     override fun onEnable() {
-        diagnosticTick = 0L
-        lastDiagnosticTick = Long.MIN_VALUE
-        lastDiagnosticState = ""
-        suppressedDiagnosticChanges = 0
-        detailsThisTick = 0
-        suppressedDetails = 0
         scansSinceStatus = 0
         lastScan = "not-run"
         lastRender = "not-rendered"
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.HUNTING, name(), true)
-        writeDiagnostic("FEATURE_ENABLED ${diagnosticSettings()}")
+        diagnostics.enable(diagnosticSettings())
     }
 
     override fun onDisable() {
         val hadFound = found != null
         val candidateCount = candidates.size
         reset()
-        writeDiagnostic("FEATURE_DISABLED clearedFound=$hadFound clearedDebugCandidates=$candidateCount")
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.HUNTING, name(), false)
+        diagnostics.event("CLEARED found=$hadFound debugCandidates=$candidateCount")
+        diagnostics.disable()
     }
 
     private fun reset() {
@@ -115,8 +105,7 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
         }
 
         val gate = readGate()
-        if (diagnosticTick < Long.MAX_VALUE) diagnosticTick++
-        detailsThisTick = 0
+        diagnostics.advance()
 
         if (!gate.active) {
             if (wasActive) {
@@ -290,55 +279,30 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
     }
 
     private fun reportDiagnostics(gate: Gate, level: ClientLevel?, player: LocalPlayer?) {
-        val minecraft = Minecraft.getInstance()
-        val renderDistanceChunks = minecraft.options.getEffectiveRenderDistance()
-        val range = minOf(renderDistanceChunks * 16.0, MAX_RANGE.toDouble())
-        val currentFound = found
-        val state = "enabled=true,active=${gate.active},island=${gate.island?.name ?: "unknown"}" +
-            ",biome=${if (gate.biomeRead) gate.biome?.name ?: "unknown" else "not-read"}" +
-            ",level=${level != null},player=${player != null},renderDistanceChunks=$renderDistanceChunks" +
-            ",rangeBlocks=${oneDecimal(range)},maxRangeBlocks=$MAX_RANGE" +
-            ",scanIntervalTicks=${scanInterval.intValue()},ticksSinceScan=$ticksSinceScan" +
-            ",debugMode=${debugMode.value()},debugCandidates=${candidates.size}" +
-            ",colorArgb=${argbHex(color.argb())},found=${currentFound != null}" +
-            ",scansSinceStatus=$scansSinceStatus,lastScan={$lastScan},lastRender={$lastRender}"
-        val changed = state != lastDiagnosticState
-        val heartbeat = lastDiagnosticTick == Long.MIN_VALUE ||
-            diagnosticTick - lastDiagnosticTick >= DIAGNOSTIC_HEARTBEAT_TICKS
-        if (!changed && !heartbeat) return
-        if (changed && lastDiagnosticTick != Long.MIN_VALUE &&
-            diagnosticTick - lastDiagnosticTick < DIAGNOSTIC_MIN_INTERVAL_TICKS
-        ) {
-            suppressedDiagnosticChanges = incrementBounded(suppressedDiagnosticChanges)
-            return
+        fun state(): String {
+            val minecraft = Minecraft.getInstance()
+            val renderDistanceChunks = minecraft.options.getEffectiveRenderDistance()
+            val range = minOf(renderDistanceChunks * 16.0, MAX_RANGE.toDouble())
+            return "enabled=true,active=${gate.active},island=${gate.island?.name ?: "unknown"}" +
+                ",biome=${if (gate.biomeRead) gate.biome?.name ?: "unknown" else "not-read"}" +
+                ",level=${level != null},player=${player != null},renderDistanceChunks=$renderDistanceChunks" +
+                ",rangeBlocks=${oneDecimal(range)},maxRangeBlocks=$MAX_RANGE" +
+                ",scanIntervalTicks=${scanInterval.intValue()},ticksSinceScan=$ticksSinceScan" +
+                ",debugMode=${debugMode.value()},debugCandidates=${candidates.size}" +
+                ",colorArgb=${argbHex(color.argb())},found=${found != null}" +
+                ",scansSinceStatus=$scansSinceStatus,lastScan={$lastScan},lastRender={$lastRender}"
         }
-
-        writeDiagnostic(
-            "STATUS $state,suppressedChanges=$suppressedDiagnosticChanges," +
-                "suppressedDetails=$suppressedDetails,lineLimit=$MAX_DIAGNOSTIC_LINE_LENGTH",
-        )
-        lastDiagnosticState = state
-        lastDiagnosticTick = diagnosticTick
-        suppressedDiagnosticChanges = 0
-        suppressedDetails = 0
-        scansSinceStatus = 0
+        diagnostics.statusOnChangeBy(DIAGNOSTIC_MIN_INTERVAL_TICKS, { state() }) {
+            val text = state()
+            scansSinceStatus = 0
+            text
+        }
     }
 
     private fun diagnosticSettings(): String =
         "scanIntervalTicks=${scanInterval.intValue()},debugMode=${debugMode.value()},colorArgb=${argbHex(color.argb())}"
 
-    private fun recordDetail(line: String) {
-        if (detailsThisTick >= MAX_DIAGNOSTIC_EVENTS_PER_TICK) {
-            suppressedDetails = incrementBounded(suppressedDetails)
-            return
-        }
-        detailsThisTick++
-        writeDiagnostic("EVENT $line")
-    }
-
-    private fun writeDiagnostic(line: String) {
-        GeilerAddonsLog.write(Category.HUNTING, name(), diagnosticTick, line.take(MAX_DIAGNOSTIC_LINE_LENGTH))
-    }
+    private fun recordDetail(line: String) = diagnostics.event(line)
 
     private fun incrementBounded(value: Int): Int = (value + 1).coerceAtMost(MAX_DIAGNOSTIC_COUNTER)
 
@@ -392,7 +356,7 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
             entity: Entity,
             argb: Int,
         ) {
-            val bounds = entity.getBoundingBox()
+            val bounds = ProjectedLabelRenderer.entityBox(entity)
             EspRenderer.renderBox(
                 poseStack,
                 bufferSource,

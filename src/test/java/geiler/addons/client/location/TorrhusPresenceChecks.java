@@ -8,7 +8,6 @@ public final class TorrhusPresenceChecks {
 	private TorrhusPresenceChecks() { }
 
 	public static void run() throws ReflectiveOperationException {
-		checkStaticMethod("tick", void.class);
 		checkStaticMethod("isPresent", boolean.class);
 		checkStaticMethod("reason", String.class);
 	}

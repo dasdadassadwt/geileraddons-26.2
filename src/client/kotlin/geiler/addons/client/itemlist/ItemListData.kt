@@ -7,6 +7,9 @@ import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
 import geiler.addons.client.inventory.SkyblockRarity
 import geiler.addons.client.pricing.Recipe
+import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.str
+import java.util.Locale
 
 /** One listed thing: a SkyBlock item, pet, enchanted book, mob, NPC or vanilla item. [lore] keeps colour codes. */
 class Entry(
@@ -24,7 +27,7 @@ class Entry(
     val plainName: String = ItemListData.plain(name)
 
     /** Lowercase name for sorting. */
-    val sortName: String = plainName.lowercase()
+    val sortName: String = plainName.lowercase(Locale.ROOT)
 
     /** The rarity's background color, worked out once here so drawing never parses text; null when the entry has no rarity. */
     val rarityColor: SkyblockRarity? = SkyblockRarity.entries.firstOrNull { it.display == rarity }
@@ -97,7 +100,6 @@ object ItemListData {
     const val CAT_NPC = "NPC"
     const val CAT_VANILLA = "VANILLA"
 
-    private val COLOURS = Regex("§[0-9a-fk-orA-FK-OR]")
     private val RARITIES = listOf(
         "VERY SPECIAL", "SPECIAL", "COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC", "DIVINE", "ULTIMATE", "SUPREME",
     )
@@ -105,7 +107,7 @@ object ItemListData {
     private val MOB_SUFFIXES = listOf("_MONSTER", "_ANIMAL", "_BOSS", "_MINIBOSS", "_SEA_CREATURE", "_MOB")
 
     @JvmStatic
-    fun plain(text: String): String = COLOURS.replace(text, "")
+    fun plain(text: String): String = ChatText.stripSection(text)
 
     @JvmStatic
     fun parseItem(json: String): Parsed? {
@@ -116,15 +118,15 @@ object ItemListData {
         }
         if (!root.isJsonObject) return null
         val item = root.asJsonObject
-        val id = item.string("internalname") ?: return null
+        val id = item.str("internalname") ?: return null
         val lore = item.get("lore")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { if (it.isJsonPrimitive) it.asString else null } ?: emptyList()
         val (rarity, type) = rarityAndType(lore.lastOrNull()?.let { plain(it) } ?: "")
         val wiki = item.get("info")?.takeIf { it.isJsonArray }?.asJsonArray
             ?.firstNotNullOfOrNull { e -> if (e.isJsonPrimitive && e.asString.startsWith("http")) e.asString else null }
         val entry = Entry(
-            id, item.string("displayname") ?: id, lore, item.string("itemid") ?: "minecraft:barrier",
+            id, item.str("displayname") ?: id, lore, item.str("itemid") ?: "minecraft:barrier",
             item.get("damage")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: 0,
-            item.string("nbttag") ?: "", rarity, type, "", wiki,
+            item.str("nbttag") ?: "", rarity, type, "", wiki,
         )
         val recipes = ArrayList<ItemRecipe>()
         item.get("recipe")?.takeIf { it.isJsonObject }?.let { grid(id, it.asJsonObject) }?.let { recipes.add(it) }
@@ -149,7 +151,7 @@ object ItemListData {
     /** "LEGENDARY DUNGEON SWORD" gives ("LEGENDARY", "DUNGEON SWORD"); a line that is no rarity gives two blanks. */
     @JvmStatic
     fun rarityAndType(line: String): Pair<String, String> {
-        val text = line.trim().uppercase()
+        val text = line.trim().uppercase(Locale.ROOT)
         for (rarity in RARITIES) {
             if (text == rarity) return rarity to ""
             if (text.startsWith("$rarity ")) return rarity to text.substring(rarity.length + 1).trim()
@@ -157,9 +159,8 @@ object ItemListData {
         return "" to ""
     }
 
-    private fun JsonObject.string(key: String): String? = get(key)?.takeIf { it.isJsonPrimitive }?.asString
 
-    private fun recipe(output: String, json: JsonObject): ItemRecipe? = when (json.string("type")) {
+    private fun recipe(output: String, json: JsonObject): ItemRecipe? = when (json.str("type")) {
         CRAFTING -> grid(output, json)
         FORGE -> forge(output, json)
         NPC_SHOP -> shop(NPC_SHOP, json.get("cost"), json.get("result"))
@@ -170,10 +171,10 @@ object ItemListData {
     }
 
     private fun grid(id: String, json: JsonObject): ItemRecipe? {
-        val cells = listOf("A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3").map { json.string(it) ?: "" }
+        val cells = listOf("A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3").map { json.str(it) ?: "" }
         val inputs = cells.mapNotNull { ingredient(JsonPrimitive(it)) }
         if (inputs.isEmpty()) return null
-        return ItemRecipe(CRAFTING, merge(inputs), listOf(Ingredient(json.string("overrideOutputId") ?: id, count(json))), mapOf("grid" to cells.joinToString(",")))
+        return ItemRecipe(CRAFTING, merge(inputs), listOf(Ingredient(json.str("overrideOutputId") ?: id, count(json))), mapOf("grid" to cells.joinToString(",")))
     }
 
     private fun forge(id: String, json: JsonObject): ItemRecipe? {
@@ -181,7 +182,7 @@ object ItemListData {
         if (inputs.isEmpty()) return null
         val extra = HashMap<String, String>()
         json.get("duration")?.takeIf { it.isJsonPrimitive }?.let { extra["duration"] = it.asString }
-        return ItemRecipe(FORGE, merge(inputs), listOf(Ingredient(json.string("overrideOutputId") ?: id, count(json))), extra)
+        return ItemRecipe(FORGE, merge(inputs), listOf(Ingredient(json.str("overrideOutputId") ?: id, count(json))), extra)
     }
 
     private fun shop(type: String, cost: JsonElement?, result: JsonElement?): ItemRecipe? {
@@ -202,12 +203,12 @@ object ItemListData {
             val ingredient = if (drop.isJsonObject) ingredient(drop.asJsonObject.get("id")) else ingredient(drop)
             if (ingredient == null) continue
             outputs.add(ingredient)
-            chances.add(if (drop.isJsonObject) drop.asJsonObject.string("chance") ?: "" else "")
+            chances.add(if (drop.isJsonObject) drop.asJsonObject.str("chance") ?: "" else "")
         }
         if (outputs.isEmpty()) return null
         val extra = HashMap<String, String>()
         extra["chances"] = chances.joinToString(",")
-        for (key in listOf("level", "coins", "xp", "combat_xp", "name")) json.string(key)?.let { extra[key] = it }
+        for (key in listOf("level", "coins", "xp", "combat_xp", "name")) json.str(key)?.let { extra[key] = it }
         return ItemRecipe(DROPS, listOf(Ingredient(mob, 1.0)), outputs, extra)
     }
 
@@ -216,8 +217,8 @@ object ItemListData {
         val output = ingredient(json.get("output")) ?: return null
         val items = (json.get("items")?.takeIf { it.isJsonArray }?.asJsonArray ?: JsonArray()).mapNotNull { ingredient(it) }
         val extra = HashMap<String, String>()
-        json.string("coins")?.let { extra["coins"] = it }
-        json.string("time")?.let { extra["time"] = it }
+        json.str("coins")?.let { extra["coins"] = it }
+        json.str("time")?.let { extra["time"] = it }
         return ItemRecipe(KAT, listOf(input) + items, listOf(output), extra)
     }
 
@@ -234,7 +235,7 @@ object ItemListData {
         for ((id, value) in root.asJsonObject.entrySet()) {
             if (!value.isJsonObject) continue
             val entry = value.asJsonObject
-            val essence = "ESSENCE_" + (entry.string("type") ?: continue).uppercase()
+            val essence = "ESSENCE_" + (entry.str("type") ?: continue).uppercase(Locale.ROOT)
             val items = entry.get("items")?.takeIf { it.isJsonObject }?.asJsonObject
             for (star in 1..15) {
                 val cost = entry.get(star.toString())?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble ?: continue

@@ -77,31 +77,49 @@ class CosmeticsRenderLayer(parent: RenderLayerParent<AvatarRenderState, PlayerMo
             LiveCosmetics.append(placements, loadout, motion, state, player)
             for (placement in placements) {
                 pose.pushPose()
-                when (placement.anchor) {
-                    CosmeticRig.Anchor.HEAD -> model.head.translateAndRotate(pose)
-                    // Trail particles are positioned in the player's model space directly (they stay put in the world).
-                    CosmeticRig.Anchor.WORLD -> Unit
-                    // Vanilla pushes the cape out a little when a chestplate is worn, before the body's own pose.
-                    CosmeticRig.Anchor.CAPE_ARMOR -> {
-                        pose.translate(0f, -0.053125f, 0.06875f)
-                        model.body.translateAndRotate(pose)
+                try {
+                    when (placement.anchor) {
+                        CosmeticRig.Anchor.HEAD -> model.head.translateAndRotate(pose)
+                        // Trail particles are positioned in the player's model space directly (they stay put in the world).
+                        CosmeticRig.Anchor.WORLD -> Unit
+                        // Vanilla pushes the cape out a little when a chestplate is worn, before the body's own pose.
+                        CosmeticRig.Anchor.CAPE_ARMOR -> {
+                            pose.translate(0f, -0.053125f, 0.06875f)
+                            model.body.translateAndRotate(pose)
+                        }
+                        else -> model.body.translateAndRotate(pose)
                     }
-                    else -> model.body.translateAndRotate(pose)
+                    pose.scale(PIXEL, PIXEL, PIXEL)
+                    pose.mulPose(placement.transform)
+                    val tex = placement.textured
+                    val faceLight = if (placement.kind == CosmeticRig.Kind.GLOW) FULL_BRIGHT else light
+                    if (tex != null) {
+                        val texId = CosmeticGpuTextures.resolve(placement)
+                        val type = when (placement.kind) {
+                            CosmeticRig.Kind.SOLID -> RenderTypes.entityCutout(texId)
+                            CosmeticRig.Kind.TRANSLUCENT -> RenderTypes.entityTranslucent(texId)
+                            CosmeticRig.Kind.GLOW -> RenderTypes.entityTranslucentEmissive(texId)
+                        }
+                        val tintRgb = placement.effectiveTexturedTint()
+                        val argb = ((placement.alpha.coerceIn(0, 255)) shl 24) or (tintRgb and 0xFFFFFF)
+                        collector.submitCustomGeometry(pose, type) { last, consumer ->
+                            emitTexturedMesh(tex, last, consumer, argb, faceLight)
+                        }
+                    } else {
+                        val mesh = placement.mesh
+                        val color = placement.color
+                        val color2 = placement.color2
+                        val alpha = placement.alpha
+                        val type = when (placement.kind) {
+                            CosmeticRig.Kind.SOLID -> SOLID
+                            CosmeticRig.Kind.TRANSLUCENT -> TRANSLUCENT
+                            CosmeticRig.Kind.GLOW -> GLOW
+                        }
+                        collector.submitCustomGeometry(pose, type) { last, consumer -> emit(mesh, last, consumer, color, color2, alpha, faceLight) }
+                    }
+                } finally {
+                    pose.popPose()
                 }
-                pose.scale(PIXEL, PIXEL, PIXEL)
-                pose.mulPose(placement.transform)
-                val mesh = placement.mesh
-                val color = placement.color
-                val color2 = placement.color2
-                val alpha = placement.alpha
-                val type = when (placement.kind) {
-                    CosmeticRig.Kind.SOLID -> SOLID
-                    CosmeticRig.Kind.TRANSLUCENT -> TRANSLUCENT
-                    CosmeticRig.Kind.GLOW -> GLOW
-                }
-                val faceLight = if (placement.kind == CosmeticRig.Kind.GLOW) FULL_BRIGHT else light
-                collector.submitCustomGeometry(pose, type) { last, consumer -> emit(mesh, last, consumer, color, color2, alpha, faceLight) }
-                pose.popPose()
             }
             module.noteRendered()
         } catch (error: RuntimeException) {
@@ -115,19 +133,22 @@ class CosmeticsRenderLayer(parent: RenderLayerParent<AvatarRenderState, PlayerMo
         val skin = state.skin.body().texturePath()
         val overlay = LivingEntityRenderer.getOverlayCoords(state, 0f)
         pose.pushPose()
-        model.body.translateAndRotate(pose)
-        pose.scale(PIXEL, PIXEL, PIXEL)
-        val base = BodyShapeGeometry.cached(body, false)
-        collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(skin)) { last, consumer ->
-            emitTextured(base, last, consumer, light, overlay)
-        }
-        if (state.showJacket) {
-            val jacket = BodyShapeGeometry.cached(body, true)
+        try {
+            model.body.translateAndRotate(pose)
+            pose.scale(PIXEL, PIXEL, PIXEL)
+            val base = BodyShapeGeometry.cached(body, false)
             collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(skin)) { last, consumer ->
-                emitTextured(jacket, last, consumer, light, overlay)
+                emitTextured(base, last, consumer, light, overlay)
             }
+            if (state.showJacket) {
+                val jacket = BodyShapeGeometry.cached(body, true)
+                collector.submitCustomGeometry(pose, RenderTypes.entityTranslucent(skin)) { last, consumer ->
+                    emitTextured(jacket, last, consumer, light, overlay)
+                }
+            }
+        } finally {
+            pose.popPose()
         }
-        pose.popPose()
     }
 
     companion object {
@@ -185,6 +206,33 @@ class CosmeticsRenderLayer(parent: RenderLayerParent<AvatarRenderState, PlayerMo
                         .setLight(light)
                         .setNormal(last, nx, ny, nz)
                     base += 3
+                }
+            }
+        }
+
+        private fun emitTexturedMesh(
+            mesh: TexturedMesh, last: PoseStack.Pose, consumer: VertexConsumer, argb: Int, light: Int,
+        ) {
+            val positions = mesh.positions
+            val uvs = mesh.uvs
+            val normals = mesh.normals
+            val count = mesh.quadCount()
+            for (q in 0 until count) {
+                val nb = q * 3
+                val nx = normals[nb]
+                val ny = normals[nb + 1]
+                val nz = normals[nb + 2]
+                var pb = q * 12
+                var ub = q * 8
+                for (corner in 0 until 4) {
+                    consumer.addVertex(last, positions[pb], positions[pb + 1], positions[pb + 2])
+                        .setColor(argb)
+                        .setUv(uvs[ub], uvs[ub + 1])
+                        .setOverlay(OverlayTexture.NO_OVERLAY)
+                        .setLight(light)
+                        .setNormal(last, nx, ny, nz)
+                    pb += 3
+                    ub += 2
                 }
             }
         }

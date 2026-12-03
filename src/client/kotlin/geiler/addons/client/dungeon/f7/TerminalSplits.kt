@@ -49,9 +49,9 @@ class TerminalSplits {
             val summary = Summary(ArrayList(times), seconds(phaseStart, now))
             return Observation(null, summary)
         }
-        val match = TASK.matchEntire(message) ?: return NONE
-        val current = match.groupValues[1].toInt()
-        val of = match.groupValues[2].toInt()
+        val match = TerminalTaskLine.parse(message) ?: return NONE
+        val current = match.done
+        val of = match.total
         val split = Split(seconds(sectionStart, now), seconds(phaseStart, now))
         if ((current == of && gateBlown) || current < completed) {
             resetSection(now)

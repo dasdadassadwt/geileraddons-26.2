@@ -3,6 +3,7 @@ package geiler.addons.client.rename
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import geiler.addons.client.module.impl.AnyRenameModule
+import geiler.addons.client.utility.ChatNotice
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 import net.minecraft.client.Minecraft
@@ -30,7 +31,7 @@ object AnyRenameCommand {
     private fun held(action: (ItemStack) -> Unit): Int {
         val stack = Minecraft.getInstance().player?.mainHandItem
         if (stack == null || stack.isEmpty) {
-            AnyRenameModule.INSTANCE.say("Hold the item first.")
+            ChatNotice.send("Hold the item first.")
             return 0
         }
         action(stack)
@@ -39,31 +40,31 @@ object AnyRenameCommand {
 
     private fun reset(stack: ItemStack) {
         val removed = AnyRenameModule.INSTANCE.reset(stack, true)
-        AnyRenameModule.INSTANCE.say(if (removed) "Override removed." else "That item has no override.")
+        ChatNotice.send(if (removed) "Override removed." else "That item has no override.")
     }
 
     private fun list(): Int {
-        AnyRenameModule.INSTANCE.say("${RenameStore.INSTANCE.size()} override(s) saved in ${RenameStore.file()}")
+        ChatNotice.send("${RenameStore.INSTANCE.size()} override(s) saved in ${RenameStore.file()}")
         return 1
     }
 
     private fun export(stack: ItemStack) {
         val existing = AnyRenameModule.INSTANCE.existing(stack)
         if (existing == null) {
-            AnyRenameModule.INSTANCE.say("That item has no override to export.")
+            ChatNotice.send("That item has no override to export.")
             return
         }
         Minecraft.getInstance().keyboardHandler.clipboard = RenameStore.export(existing)
-        AnyRenameModule.INSTANCE.say("Override copied to the clipboard.")
+        ChatNotice.send("Override copied to the clipboard.")
     }
 
     private fun import(stack: ItemStack, data: String) {
         val imported = RenameStore.importOverride(data)
         if (imported == null) {
-            AnyRenameModule.INSTANCE.say("That is not a valid Any Rename string.")
+            ChatNotice.send("That is not a valid Any Rename string.")
             return
         }
         AnyRenameModule.INSTANCE.save(stack, imported)
-        AnyRenameModule.INSTANCE.say("Override imported.")
+        ChatNotice.send("Override imported.")
     }
 }

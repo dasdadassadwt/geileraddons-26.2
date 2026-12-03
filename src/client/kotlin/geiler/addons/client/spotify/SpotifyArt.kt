@@ -19,8 +19,4 @@ object SpotifyArt {
 
     /** Same for raw image bytes (the Windows thumbnail). */
     fun fromBytes(key: String, bytes: ByteArray): Identifier? = cache.fromBytes(key, bytes)?.id
-
-    /** Decodes JPEG/PNG and scales to 64×64 (nearest sample; the HUD draws it at most 64 px). */
-    @JvmStatic
-    fun decode(bytes: ByteArray): NativeImage? = cache.decode(bytes)
 }

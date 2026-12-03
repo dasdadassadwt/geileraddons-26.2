@@ -5,6 +5,7 @@ import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
+import geiler.addons.client.utility.ClientThread
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.minecraft.client.Minecraft
 import java.util.Locale
@@ -61,10 +62,7 @@ class DungeonTerminalTitlesModule private constructor() : Module(
     @Synchronized
     private fun sampleDiagnostics(client: Minecraft) {
         if (!isEnabled()) return
-        if (!client.isSameThread) {
-            client.execute { sampleDiagnostics(client) }
-            return
-        }
+        if (!ClientThread.here { sampleDiagnostics(client) }) return
 
         if (sampleCounter < Long.MAX_VALUE) sampleCounter++
         val level = client.level

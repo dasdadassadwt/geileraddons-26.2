@@ -22,40 +22,26 @@ class DungeonTpMazeRenderGeometry private constructor() {
     companion object {
         /** Odin's pad colors distinguish visited pads from one or several remaining view candidates. */
         @JvmStatic
-        fun padStyle(visited: Boolean, candidate: Boolean, remainingCandidates: Int): PadStyle =
-            DungeonTpMazeRenderGeometryCore.padStyle(visited, candidate, remainingCandidates)
+        fun padStyle(visited: Boolean, candidate: Boolean, remainingCandidates: Int): PadStyle = when {
+            visited -> PadStyle.VISITED
+            !candidate || remainingCandidates <= 0 -> PadStyle.UNKNOWN
+            remainingCandidates == 1 -> PadStyle.SINGLE_CANDIDATE
+            else -> PadStyle.MULTIPLE_CANDIDATES
+        }
 
+        /** Only the confirmed single route is drawn through walls; hints and visited pads stay occluded. */
         @JvmStatic
-        fun depthTested(style: PadStyle?): Boolean = DungeonTpMazeRenderGeometryCore.depthTested(style)
+        fun depthTested(style: PadStyle?): Boolean = style != PadStyle.SINGLE_CANDIDATE
 
+        /** The cyan camera-to-pad hint remains occluded; only the green single-candidate pad is through-wall. */
         @JvmStatic
-        fun tracerDepthTested(): Boolean = DungeonTpMazeRenderGeometryCore.tracerDepthTested()
-
-        @JvmStatic
-        fun shouldRender(
-            activePuzzle: Boolean,
-            completeLoadedScan: Boolean,
-            sameLevel: Boolean,
-            sameRoom: Boolean,
-            endpointsStillLoadedAsPortals: Boolean,
-            links: List<DungeonTpMazeGraph.Edge?>?,
-        ): Boolean = DungeonTpMazeRenderGeometryCore.shouldRender(
-            activePuzzle,
-            completeLoadedScan,
-            sameLevel,
-            sameRoom,
-            endpointsStillLoadedAsPortals,
-            links,
-        )
-
-        /** Projects observed portal centers directly; no room-template rotation or external coordinates apply. */
-        @JvmStatic
-        fun segment(from: DungeonTpMazeGraph.Position?, to: DungeonTpMazeGraph.Position?): Segment? =
-            DungeonTpMazeRenderGeometryCore.segment(from, to)
+        fun tracerDepthTested(): Boolean = true
 
         /** Keeps the camera endpoint on its view ray; the caller supplies the portal target height. */
         @JvmStatic
-        fun cameraToPadTracer(from: DungeonTpMazeGraph.Position?, to: DungeonTpMazeGraph.Position?): Segment? =
-            DungeonTpMazeRenderGeometryCore.cameraToPadTracer(from, to)
+        fun cameraToPadTracer(from: DungeonTpMazeRules.Position?, to: DungeonTpMazeRules.Position?): Segment? {
+            if (from == null || to == null || !from.finite() || !to.finite()) return null
+            return Segment(Point(from.x, from.y, from.z), Point(to.x, to.y, to.z))
+        }
     }
 }

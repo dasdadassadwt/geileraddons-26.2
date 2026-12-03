@@ -29,7 +29,6 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.core.BlockPos
-import net.minecraft.core.component.DataComponents
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
@@ -51,6 +50,7 @@ import net.minecraft.world.phys.Vec3
 import java.time.LocalDate
 import java.time.ZoneOffset
 import java.util.Optional
+import java.util.Locale
 
 /**
  * SkyHanni's Carnival features (LGPL-2.1, `features/event/carnival` and `CarnivalShopHelper`): the Fruit Digging solver,
@@ -74,13 +74,14 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
 
     private class ShootoutZombie(val entity: Zombie, val type: ZombieType)
 
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
     private val game = FruitDiggingGame()
     private val store = CarnivalStore()
     private val revealedStands = HashSet<Int>()
     private val anchorItems = HashSet<Int>()
 
     private var inArea = false
+    private var lastLevel: Any? = null
     private var areaPollTicks = 0
     private var tickCount = 0L
 
@@ -163,12 +164,14 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
         lampPos = null
         openShop = null
         lastScreenKey = null
+        inArea = false
+        areaPollTicks = AREA_POLL_TICKS
     }
 
-    fun onWorldChanged() {
+    override fun onWorldChanged() {
+        lastLevel = null
         if (!isEnabled()) return
         reset()
-        inArea = false
         diagnostics.event("WORLD_CHANGED")
     }
 
@@ -182,6 +185,10 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
         tickCount++
         val mc = Minecraft.getInstance()
         val level = mc.level ?: return
+        if (level !== lastLevel) {
+            lastLevel = level
+            reset()
+        }
         if (areaPollTicks++ >= AREA_POLL_TICKS) {
             areaPollTicks = 0
             val now = HypixelModApi.currentIsland() == Island.HUB && sidebarInCarnival(SlayerSidebar.read(level.scoreboard))
@@ -302,8 +309,9 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
             if (name.isBlank()) continue
             val row = FruitDiggingGame.rowOf(stand.z)
             val col = FruitDiggingGame.colOf(stand.x)
-            if (!FruitDiggingGame.valid(row, col) || !CarnivalPatterns.REVEAL.matches(name)) continue
-            if (CarnivalFruit.fromName(CarnivalPatterns.REVEAL.matchEntire(name)!!.groups["name"]!!.value) == null) continue
+            if (!FruitDiggingGame.valid(row, col)) continue
+            val match = CarnivalPatterns.REVEAL.matchEntire(name) ?: continue
+            if (CarnivalFruit.fromName(match.groups["name"]!!.value) == null) continue
             revealedStands.add(stand.id)
             game.onReveal(row, col, name)
             reveals++
@@ -338,9 +346,11 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
         if (!s.ticketReminder.value()) return
         val now = System.currentTimeMillis()
         if (now < nextReminderMs) return
-        nextReminderMs = now + REMINDER_INTERVAL_MS
+        // Not on an island yet, or the mayor fetch still running: check again next tick instead of waiting 5 minutes.
         if (HypixelModApi.currentIsland() == Island.NONE) return
         CarnivalStore.refreshMayor()
+        if (CarnivalStore.mayorFetching()) return
+        nextReminderMs = now + REMINDER_INTERVAL_MS
         if (!CarnivalStore.carnivalPerkActive()) return
         if (store.claimedOn(LocalDate.now(ZoneOffset.UTC))) return
         val mc = Minecraft.getInstance()
@@ -364,7 +374,7 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
         val title = ChatText.plain(screen.title.string).trim()
         val slots = screen.menu.slots
         // Contents arrive a few ticks after the screen; re-read while the item set changes.
-        val key = title + "|" + slots.sumOf { if (it.hasItem()) it.item.hashCode() else 0 }
+        val key = title + "|" + slots.sumOf { if (it.hasItem()) it.item.let { stack -> stack.item.hashCode() * 31 + stack.count } else 0 }
         if (key == lastScreenKey) return
         lastScreenKey = key
         if (inArea && s.showGoals.value() && title == CarnivalPatterns.GOALS_INVENTORY) readGoals(slots.map { it.item })
@@ -393,7 +403,7 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
         val shops = TokenShopProgress.shops()
         val shop = shops.firstOrNull { it.name.equals(title, ignoreCase = true) }
         if (shop == null) {
-            if (shops.isEmpty()) TokenShopProgress.requestShops()
+            if (shops.isEmpty() && inArea) TokenShopProgress.requestShops()
             openShop = null
             return
         }
@@ -477,20 +487,20 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
             lines.add(HudLine("All upgrades purchased!", 0xFF55FF55.toInt()))
         } else {
             remaining.forEach {
-                lines.add(HudLine("  ${it.name} ${it.currentLevel} -> ${it.maxLevel}: ${"%,d".format(it.remainingCosts.sum())}", 0xFF55FF55.toInt()))
+                lines.add(HudLine("  ${it.name} ${it.currentLevel} -> ${it.maxLevel}: ${"%,d".format(Locale.ROOT, it.remainingCosts.sum())}", 0xFF55FF55.toInt()))
             }
             val total = progress.remainingSum
-            lines.add(HudLine("Total Tokens Needed: ${"%,d".format(total)}", 0xFFAAAAAA.toInt()))
-            if (tokensOwned > 0) lines.add(HudLine("Tokens Owned: ${"%,d".format(tokensOwned)}", 0xFFAAAAAA.toInt()))
+            lines.add(HudLine("Total Tokens Needed: ${"%,d".format(Locale.ROOT, total)}", 0xFFAAAAAA.toInt()))
+            if (tokensOwned > 0) lines.add(HudLine("Tokens Owned: ${"%,d".format(Locale.ROOT, tokensOwned)}", 0xFFAAAAAA.toInt()))
             val need = total - tokensOwned
-            lines.add(if (need > 0) HudLine("Additional Tokens Needed: ${"%,d".format(need)}", 0xFFAAAAAA.toInt())
+            lines.add(if (need > 0) HudLine("Additional Tokens Needed: ${"%,d".format(Locale.ROOT, need)}", 0xFFAAAAAA.toInt())
                 else HudLine("You have enough tokens", 0xFFFFFF55.toInt()))
         }
         val overview = TokenShopProgress.shops().map { s2 ->
             val saved = store.shopProgress(s2.name) ?: return@map HudLine("${s2.name}: open shop to load...", 0xFFFF5555.toInt())
             val sum = TokenShopProgress.progress(s2, saved).remainingSum
             if (sum == 0) HudLine("${s2.name}: all upgrades purchased!", 0xFF55FF55.toInt())
-            else HudLine("${s2.name}: ${"%,d".format(sum)} tokens needed", 0xFFAAAAAA.toInt())
+            else HudLine("${s2.name}: ${"%,d".format(Locale.ROOT, sum)} tokens needed", 0xFFAAAAAA.toInt())
         }
         if (overview.size > 1) {
             lines.add(HudLine("", 0))
@@ -538,7 +548,7 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
                 }
                 for (zombie in drawnZombies()) {
                     if (zombie.entity.isRemoved) continue
-                    val box = ProjectedLabelRenderer.entityBox(zombie.entity).inflate(0.1, 0.05, 0.0).move(0.0, 0.05, 0.0)
+                    val box = ProjectedLabelRenderer.entityBox(zombie.entity).inflate(0.1, 0.05, 0.1).move(0.0, 0.05, 0.0)
                     EspRenderer.renderBox(context.poseStack(), buffers, box.minX - camera.x, box.minY - camera.y, box.minZ - camera.z,
                         box.xsize, box.ysize, box.zsize, 0, zombie.type.argb, 3f, false)
                     drew = true

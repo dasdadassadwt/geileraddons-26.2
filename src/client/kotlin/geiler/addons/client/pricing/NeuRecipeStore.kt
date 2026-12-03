@@ -2,9 +2,8 @@ package geiler.addons.client.pricing
 
 import com.google.gson.JsonObject
 import geiler.addons.GeilerAddons
-import geiler.addons.client.dungeon.ClientJsonFile
-import net.fabricmc.loader.api.FabricLoader
-import java.io.FilterInputStream
+import geiler.addons.client.utility.ClientJsonFile
+import geiler.addons.client.utility.ModPaths
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
@@ -25,7 +24,8 @@ object NeuRecipeStore {
     const val MAX_RECIPES = 60_000
     private const val MAX_ZIP_BYTES = 200L * 1024 * 1024
     private const val MAX_ENTRY_BYTES = 1 shl 20
-    private val PATH: Path = FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("neu-recipes.json")
+    // lazy: touching the store (or its pure decode) must not need a running Fabric loader
+    private val PATH: Path by lazy { ModPaths.dir().resolve("neu-recipes.json") }
 
     class Loaded(val recipes: Map<String, Recipe>, val ageMillis: Long)
 
@@ -51,13 +51,18 @@ object NeuRecipeStore {
         for ((id, value) in json.entrySet()) {
             if (!value.isJsonObject) continue
             val entry = value.asJsonObject
-            val output = entry.get("o")?.asDouble ?: continue
+            val output = number(entry.get("o")) ?: continue
             val inputs = LinkedHashMap<String, Double>()
-            for ((input, amount) in entry.getAsJsonObject("i")?.entrySet() ?: continue) inputs[input] = amount.asDouble
+            val given = entry.get("i")?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            for ((input, amount) in given.entrySet()) inputs[input] = number(amount) ?: continue
             if (output > 0 && inputs.isNotEmpty()) result[id] = Recipe(output, inputs)
         }
         return result
     }
+
+    /** A finite number, else null: one bad row in the cache is skipped instead of failing the whole read. */
+    private fun number(element: com.google.gson.JsonElement?): Double? =
+        element?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble?.takeIf { it.isFinite() }
 
     @JvmStatic
     fun encode(recipes: Map<String, Recipe>): JsonObject {
@@ -93,7 +98,7 @@ object NeuRecipeStore {
     @JvmStatic
     fun parse(stream: InputStream): Map<String, Recipe> {
         val recipes = HashMap<String, Recipe>()
-        ZipInputStream(CappedInputStream(stream, MAX_ZIP_BYTES)).use { zip ->
+        ZipInputStream(geiler.addons.client.utility.HttpFetch.CappedInputStream(stream, MAX_ZIP_BYTES)).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 val name = entry.name
@@ -105,24 +110,5 @@ object NeuRecipeStore {
             }
         }
         return recipes
-    }
-
-    internal class CappedInputStream(input: InputStream, private val limit: Long) : FilterInputStream(input) {
-        private var read = 0L
-
-        override fun read(): Int {
-            val value = super.read()
-            if (value >= 0 && ++read > limit) throw IOException("download too large")
-            return value
-        }
-
-        override fun read(b: ByteArray, off: Int, len: Int): Int {
-            val count = super.read(b, off, len)
-            if (count > 0) {
-                read += count
-                if (read > limit) throw IOException("download too large")
-            }
-            return count
-        }
     }
 }

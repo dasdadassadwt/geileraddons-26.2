@@ -6,15 +6,19 @@ import geiler.addons.client.misc.InventoryCaptureRules
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
+import geiler.addons.client.utility.AtomicFiles
+import geiler.addons.client.utility.ClientThread
 import geiler.addons.client.utility.PlayerAlerts
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
-import java.nio.charset.StandardCharsets
-import java.nio.file.Files
+import java.nio.file.Path
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * A debug key that saves every slot of the open container, and of your own inventory, to a text file in
@@ -29,7 +33,7 @@ class InventoryCaptureModule private constructor() : Module(
 ) {
     private val captureKey = spec.text("captureKey")
     private var captures = 0L
-    private val diagnostics = ModuleDiagnostics(Category.DEV, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.DEV, 8, 100L, 300)
 
     // No group(): the settings data declares no groups, and an empty list hid the capture key entirely.
 
@@ -70,22 +74,47 @@ class InventoryCaptureModule private constructor() : Module(
         val directory = ConfigTransferService.configDirectory().resolve("captures")
         val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
         val file = directory.resolve(InventoryCaptureRules.fileName(stamp))
-        return try {
-            Files.createDirectories(directory)
-            Files.write(file, lines, StandardCharsets.UTF_8)
+        val text = lines.joinToString(System.lineSeparator(), postfix = System.lineSeparator())
+        val slots = lines.size - 1
+        // Everything above read Minecraft state; only plain text goes to the worker, which owns the disk write.
+        try {
+            worker.execute {
+                val failure = try {
+                    AtomicFiles.writeString(file, text)
+                    null
+                } catch (error: java.io.IOException) {
+                    error
+                }
+                ClientThread.run { finishCapture(file, slots, failure) }
+            }
+        } catch (_: RejectedExecutionException) {
+            diagnostics.event("CAPTURE_FAILED busy")
+            PlayerAlerts.chat("§cThe previous inventory captures are still being saved.")
+        }
+        return true
+    }
+
+    private fun finishCapture(file: Path, slots: Int, failure: java.io.IOException?) {
+        if (failure == null) {
             captures++
-            diagnostics.event("CAPTURE slots=${lines.size - 1} file=${file.fileName}")
+            diagnostics.event("CAPTURE slots=$slots file=${file.fileName}")
             PlayerAlerts.chat("§aInventory saved: ${file.toAbsolutePath()}")
-            true
-        } catch (error: java.io.IOException) {
-            diagnostics.event("CAPTURE_FAILED ${error.javaClass.simpleName}")
-            PlayerAlerts.chat("§cCould not save the inventory capture: ${error.message}")
-            true
+        } else {
+            diagnostics.event("CAPTURE_FAILED ${failure.javaClass.simpleName}")
+            PlayerAlerts.chat("§cCould not save the inventory capture: ${failure.message}")
         }
     }
 
     companion object {
         private val spec = ModuleSettingsSpec.of("Inventory Capture")
+        private const val MAX_PENDING_WRITES = 4
+
+        /** One daemon thread writes the files; at most [MAX_PENDING_WRITES] captures wait, a further press is refused. */
+        private val worker = ThreadPoolExecutor(
+            1, 1, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue(MAX_PENDING_WRITES),
+            { task -> Thread(task, "GeilerAddons inventory capture").apply { isDaemon = true } },
+            ThreadPoolExecutor.AbortPolicy(),
+        )
 
         @JvmField
         val INSTANCE = InventoryCaptureModule()

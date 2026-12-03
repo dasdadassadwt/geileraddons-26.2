@@ -3,7 +3,7 @@ package geiler.addons.client.presentation;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import geiler.addons.client.dungeon.ClientJsonFile;
+import geiler.addons.client.utility.ClientJsonFile;
 
 import java.io.IOException;
 import java.lang.reflect.Constructor;

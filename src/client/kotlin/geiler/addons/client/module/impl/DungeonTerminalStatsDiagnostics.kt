@@ -129,7 +129,9 @@ object DungeonTerminalStatsDiagnostics {
 
     private fun token(value: String?, limit: Int): String {
         if (value.isNullOrBlank()) return "unknown"
-        val safe = value.replace(Regex("[^A-Za-z0-9_ .,:/+-]"), "?").trim()
+        val safe = value.replace(UNSAFE_TOKEN_CHARS, "?").trim()
         return if (safe.length <= limit) safe else safe.take(limit)
     }
 }
+
+private val UNSAFE_TOKEN_CHARS = Regex("[^A-Za-z0-9_ .,:/+-]")

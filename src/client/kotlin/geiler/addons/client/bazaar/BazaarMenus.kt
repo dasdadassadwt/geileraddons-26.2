@@ -18,10 +18,15 @@ object BazaarMenus {
         lower.contains("price:") || lower.contains("price per unit") || (lower.contains("coins") && lower.contains(":"))
     }
 
-    /** Auction House and Bazaar menus without a page of their own, drawn by the generic Fancy skin. */
-    private val GENERIC_TITLES = setOf(
+    /** Auction House menus without a page of their own, drawn by the generic Fancy skin. */
+    private val AUCTION_GENERIC_TITLES = setOf(
         "Auction House", "Co-op Auction House", "Manage Auctions", "Manage Bids", "Your Bids", "View Bids",
-        "Auction Stats", "Create Auction", "Create BIN Auction", "Bazaar Orders", "Co-op Bazaar Orders",
+        "Auction Stats", "Create Auction", "Create BIN Auction",
+    )
+
+    /** Bazaar menus without a page of their own, drawn by the generic Fancy skin only when Bazaar skinning is on. */
+    private val BAZAAR_GENERIC_TITLES = setOf(
+        "Bazaar Orders", "Co-op Bazaar Orders",
     )
 
     /** Titles Hypixel reuses outside the AH and Bazaar too; owned only right after an AH or Bazaar menu. */
@@ -32,14 +37,80 @@ object BazaarMenus {
      * Bazaar or Auction House, or a follow-up page (amount, confirm) opened right after one ([recentContext]).
      */
     @JvmStatic
-    fun isGeneric(title: String, backLore: String?, recentContext: Boolean): Boolean {
-        if (title in GENERIC_TITLES) return true
+    @JvmOverloads
+    fun isGeneric(title: String, backLore: String?, recentContext: Boolean, allowBazaar: Boolean = true): Boolean {
+        if (title in AUCTION_GENERIC_TITLES) return true
+        if (allowBazaar && title in BAZAAR_GENERIC_TITLES) return true
         val back = backLore?.lowercase(Locale.ROOT).orEmpty()
-        if (back.startsWith("to bazaar") || back.contains("auction house") || back.startsWith("to auctions")) return true
+        if ((allowBazaar && back.startsWith("to bazaar")) || back.contains("auction house") || back.startsWith("to auctions")) return true
         val lower = title.lowercase(Locale.ROOT)
         return recentContext && FOLLOW_UP.any { lower.startsWith(it) }
     }
 
     @JvmStatic
     fun isFiller(itemId: String, name: String): Boolean = itemId.endsWith("stained_glass_pane") && name.isBlank()
+
+    /**
+     * Bazaar id of an enchanted book from its display name (`Sharpness VII` -> `ENCHANTMENT_SHARPNESS_7`). The book
+     * on a bazaar product page has no item id. Null when the name ends without a level.
+     */
+    @JvmStatic
+    fun bookId(name: String): String? {
+        val parts = name.trim().split(WHITESPACE_RUN)
+        if (parts.size < 2) return null
+        val level = roman(parts.last()) ?: parts.last().toIntOrNull() ?: return null
+        val base = parts.dropLast(1).joinToString("_").uppercase(Locale.ROOT).replace(NON_ID_CHAR, "_")
+        return "ENCHANTMENT_${base}_$level"
+    }
+
+    private fun roman(text: String): Int? {
+        if (text.isEmpty() || text.any { it !in "IVX" }) return null
+        val value = mapOf('I' to 1, 'V' to 5, 'X' to 10)
+        var total = 0
+        for (i in text.indices) {
+            val v = value.getValue(text[i])
+            total += if (i + 1 < text.length && v < value.getValue(text[i + 1])) -v else v
+        }
+        return total.takeIf { it > 0 }
+    }
+
+    /** A product's own page: Buy Instantly in slot 10, Sell Instantly in slot 11, the product in slot 13. */
+    @JvmStatic
+    fun isProductPage(title: String, itemNames: List<String>): Boolean =
+        title.contains("➜") && !title.startsWith("Bazaar ➜") && itemNames.size > 13 &&
+            itemNames[10] == "Buy Instantly" && itemNames[11] == "Sell Instantly"
+
+    /**
+     * The Bazaar Volume sign's tooltip. Units only; "per day" is the rolling 7-day total over 7, since Hypixel sends
+     * no daily history. [ageSeconds] below 0 hides the age line. [missing]: with no [book], null means still loading,
+     * empty means the item's bazaar id is unknown, an id means a fetch came back without that product.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun volumeLines(book: geiler.addons.client.hunting.ShardBook?, ageSeconds: Long, missing: String? = null): List<String> {
+        if (book == null) return listOf(
+            "§6Bazaar Volume",
+            when {
+                missing == null -> "§7Loading…"
+                missing.isEmpty() -> "§7No bazaar id for this item."
+                else -> "§7No bazaar data for $missing."
+            },
+        )
+        fun n(v: Long) = String.format(Locale.ROOT, "%,d", v)
+        val out = mutableListOf(
+            "§6Bazaar Volume",
+            "",
+            "§aInsta-Buys per day: §f" + n(Math.round(book.buyMovingWeek / 7.0)),
+            "§aInsta-Buys per week: §f" + n(book.buyMovingWeek),
+            "§cInsta-Sells per day: §f" + n(Math.round(book.sellMovingWeek / 7.0)),
+            "§cInsta-Sells per week: §f" + n(book.sellMovingWeek),
+            "",
+            "§8Per day = last 7 days / 7.",
+        )
+        if (ageSeconds >= 0) out += "§8Updated ${ageSeconds}s ago."
+        return out
+    }
 }
+
+private val WHITESPACE_RUN = Regex("\\s+")
+private val NON_ID_CHAR = Regex("[^A-Z0-9_]")

@@ -1,5 +1,6 @@
 package geiler.addons.client.update
 
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 
@@ -26,12 +27,13 @@ object ReleaseNotes {
     private val HEADING = Pattern.compile("^\\s*#{1,6}\\s*")
     private val BULLET = Pattern.compile("^\\s*[-*+]\\s+")
     private val QUOTE = Pattern.compile("^\\s*>+\\s*")
-    private val MARKERS = Pattern.compile("[`*_~|]+")
+    /** Emphasis marks; an underscore inside a word (`snake_case`) is kept. */
+    private val MARKERS = Pattern.compile("[`*~|]+|(?<!\\w)_+|_+(?!\\w)")
 
     /** Plain, bounded lines for the Info panel. Never null and never blank. */
     @JvmStatic
     fun sanitize(markdown: String?): String {
-        if (markdown == null || isJavaBlank(markdown)) return EMPTY_NOTES
+        if (markdown == null || JavaStringSemantics.isBlank(markdown)) return EMPTY_NOTES
         val lines = ArrayList<String>()
         var characters = 0
         var truncated = false
@@ -60,7 +62,7 @@ object ReleaseNotes {
     @JvmStatic
     fun validateReleaseUrl(htmlUrl: String?): String? {
         if (htmlUrl == null) return null
-        val trimmed = stripJavaWhitespace(htmlUrl)
+        val trimmed = JavaStringSemantics.strip(htmlUrl)
         if (trimmed.isEmpty() || trimmed.length > MAX_URL_LENGTH) return null
         if (!trimmed.regionMatches(0, REPOSITORY_RELEASES, 0, REPOSITORY_RELEASES.length, ignoreCase = true)) return null
         for (character in trimmed) {
@@ -88,15 +90,7 @@ object ReleaseNotes {
             if (Character.isISOControl(character)) continue
             cleaned.append(character)
         }
-        return stripJavaWhitespace(cleaned.toString())
+        return JavaStringSemantics.strip(cleaned.toString())
     }
 
-    private fun stripJavaWhitespace(value: String): String =
-        value.trim { character -> Character.isWhitespace(character) }
-
-    /** Java String.isBlank() uses Character.isWhitespace and excludes space-only nonbreaking chars. */
-    private fun isJavaBlank(value: String): Boolean {
-        for (character in value) if (!Character.isWhitespace(character)) return false
-        return true
-    }
 }

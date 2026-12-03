@@ -25,6 +25,7 @@ import net.minecraft.nbt.NbtOps
 import net.minecraft.nbt.Tag
 import java.io.ByteArrayInputStream
 import java.util.function.ToDoubleFunction
+import java.util.Locale
 
 /**
  * Estimated Item Value through Aaron's networth-calculator library (Apache-2.0), fed the way Skyblocker feeds it: the
@@ -84,7 +85,7 @@ object NetworthSupport {
     /** Value of [amount] essence of [type] (`WITHER`, `DRAGON`...), priced as `ESSENCE_<TYPE>`. */
     @JvmStatic
     fun essence(type: String, amount: Long, price: ToDoubleFunction<String>): Double = try {
-        MiscCalculators.calculateEssence(type.uppercase(), amount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), price).price()
+        MiscCalculators.calculateEssence(type.uppercase(Locale.ROOT), amount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), price).price()
     } catch (_: Exception) {
         0.0
     }
@@ -103,7 +104,7 @@ object NetworthSupport {
             if (id != "NEW_YEAR_CAKE_BAG" || !tag.contains("new_year_cake_bag_data")) return IntList.of()
             return try {
                 val data = tag.getByteArray("new_year_cake_bag_data").orElse(ByteArray(0))
-                val root = NbtIo.readCompressed(ByteArrayInputStream(data), NbtAccounter.unlimitedHeap())
+                val root = NbtIo.readCompressed(ByteArrayInputStream(data), NbtAccounter.create(1L * 1024 * 1024))
                 val years = IntArrayList()
                 for (element in root.getListOrEmpty("i")) {
                     val item = element as? CompoundTag ?: continue

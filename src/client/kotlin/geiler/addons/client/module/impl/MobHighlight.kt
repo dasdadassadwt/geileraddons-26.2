@@ -56,7 +56,8 @@ class MobHighlight internal constructor(private val highlightId: Int) {
 
     /** Whatever the last scan matched; rebuilt wholesale rather than diffed. */
     private val matchedEntities = ArrayList<Entity>()
-    private var ticksSinceScan = 0
+    // Starts due so a new or edited highlight scans on its first tick instead of after a full interval.
+    private var ticksSinceScan = Int.MAX_VALUE / 2
 
     fun id(): Int = highlightId
 

@@ -78,8 +78,7 @@ object CroesusPrices {
     var status: String = "not loaded"
         private set
 
-    @Volatile
-    private var fetching = false
+    private val fetching = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** The key price of a 3-day file, or null when the file is broken or has no key entry. */
     @JvmStatic
@@ -128,8 +127,7 @@ object CroesusPrices {
     @JvmStatic
     @JvmOverloads
     fun refresh(done: (String) -> Unit = {}) {
-        if (fetching) return
-        fetching = true
+        if (!fetching.compareAndSet(false, true)) return
         attemptedAt = System.currentTimeMillis()
         status = "loading"
         Thread({
@@ -151,7 +149,7 @@ object CroesusPrices {
             } catch (exception: Exception) {
                 status = "failed: ${exception.javaClass.simpleName}"
             } finally {
-                fetching = false
+                fetching.set(false)
                 done(status)
             }
         }, "geileraddons-croesus-prices").also { it.isDaemon = true }.start()

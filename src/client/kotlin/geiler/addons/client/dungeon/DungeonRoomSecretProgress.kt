@@ -1,5 +1,6 @@
 package geiler.addons.client.dungeon
 
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.HashMap
 import java.util.regex.Pattern
 
@@ -73,7 +74,7 @@ class DungeonRoomSecretProgress {
         @JvmStatic
         fun parseActionbar(actionbar: String?): Counts? {
             if (actionbar == null || actionbar.length > 256) return null
-            val plain = ACTIONBAR_FORMATTING.matcher(actionbar).replaceAll("").stripJavaWhitespace()
+            val plain = JavaStringSemantics.strip(ACTIONBAR_FORMATTING.matcher(actionbar).replaceAll(""))
             val matcher = ACTIONBAR_SECRETS.matcher(plain)
             if (!matcher.find()) return null
             val found: Int
@@ -90,11 +91,10 @@ class DungeonRoomSecretProgress {
 
         private fun normalize(roomId: String?): String? {
             if (roomId == null || roomId.isJavaWhitespaceBlank() || roomId.length > 128) return null
-            return roomId.stripJavaWhitespace()
+            return JavaStringSemantics.strip(roomId)
         }
 
         private fun String.isJavaWhitespaceBlank(): Boolean = all { Character.isWhitespace(it) }
 
-        private fun String.stripJavaWhitespace(): String = trim { Character.isWhitespace(it) }
     }
 }

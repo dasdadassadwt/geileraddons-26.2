@@ -11,8 +11,7 @@ import kotlin.math.exp
 class CosmeticMotionTracker {
     private class State(var seconds: Float, var moving: Float, var air: Float, var wingPhase: Float, var swayPhase: Float)
 
-    private val states = HashMap<Int, State>()
-    private var lastPrune = 0f
+    private val states = EntityStateStore<State>(PRUNE_NANOS)
 
     /** @param seconds the entity's age in seconds (partial ticks included); one call per rendered frame is fine. */
     fun update(id: Int, seconds: Float, rawMoving: Float, rawAirborne: Boolean): CosmeticRig.Motion {
@@ -29,16 +28,10 @@ class CosmeticMotionTracker {
         } else if (seconds < state.seconds - 1f) {
             state.seconds = seconds // entity id reused or clock reset
         }
-        if (seconds - lastPrune > PRUNE_SECONDS || seconds < lastPrune) prune(seconds)
         return CosmeticRig.Motion(seconds, id, state.moving, state.air, state.wingPhase, state.swayPhase)
     }
 
-    fun size(): Int = states.size
-
-    private fun prune(now: Float) {
-        lastPrune = now
-        states.values.removeIf { now - it.seconds > PRUNE_SECONDS || it.seconds - now > PRUNE_SECONDS }
-    }
+    fun size(): Int = states.size()
 
     private fun wrap(phase: Float): Float = if (phase > WRAP) phase - WRAP else phase
 
@@ -50,6 +43,6 @@ class CosmeticMotionTracker {
         const val MOVING_RESPONSE = 4f
         const val AIR_RISE = 3f
         const val AIR_FALL = 6f
-        const val PRUNE_SECONDS = 30f
+        const val PRUNE_NANOS = 30_000_000_000L
     }
 }

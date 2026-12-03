@@ -25,7 +25,7 @@ class MelodyMessageModule private constructor() : Module(
     private var open = false
     private var lastCount = ROWS
     private var sent = 0
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     init {
         group(*spec.groups.toTypedArray())
@@ -68,26 +68,36 @@ class MelodyMessageModule private constructor() : Module(
 
     private fun onFloor7(): Boolean = DungeonContextTracker.inDungeon() && DungeonContextTracker.currentFloor()?.number() == 7
 
+    private var slotBuffer = IntArray(0)
+
     /** The terminal's own slots (not the player inventory) mapped to [MelodyRules] codes. */
     private fun containerSlots(screen: AbstractContainerScreen<*>): IntArray {
         val all = screen.menu.slots
         val count = (all.size - PLAYER_SLOTS).coerceAtLeast(0)
-        return IntArray(count) { i ->
+        if (slotBuffer.size != count) slotBuffer = IntArray(count)
+        for (i in 0 until count) {
             val stack = all[i].item
-            when {
+            slotBuffer[i] = when {
                 stack.isEmpty -> MelodyRules.EMPTY
                 stack.item == Items.DYED_TERRACOTTA.red() -> MelodyRules.RED
                 stack.item == Items.DYED_TERRACOTTA.lime() -> MelodyRules.LIME
                 else -> MelodyRules.OTHER
             }
         }
+        return slotBuffer
     }
 
     private fun send(text: String, event: String) {
         val value = text.trim()
         if (value.isEmpty()) return
         val connection = Minecraft.getInstance().player?.connection ?: return
-        if (value.startsWith("/")) connection.sendCommand(value.substring(1)) else connection.sendChat(value)
+        if (value.startsWith("/")) {
+            val command = value.substring(1).trim()
+            if (command.isEmpty()) return
+            connection.sendCommand(command)
+        } else {
+            connection.sendChat(value)
+        }
         sent++
         diagnostics.event("SENT $event chars=${value.length}")
     }

@@ -49,12 +49,7 @@ object SkirtRig {
      */
     class Entry(val model: SkirtModel) {
         private val rest = model.mesh.positions
-        private val views = Array(BUFFERS) {
-            VoxelMesh(
-                rest.copyOf(), model.mesh.directions, model.mesh.channels, model.mesh.shades,
-                model.mesh.smoothNormals, model.mesh.palette,
-            )
-        }
+        private val views = Array(BUFFERS) { model.mesh.copyForWarp() }
         private var next = 0
 
         // Per half-pixel row: waist hug, radial scale, follow weight and offsets.
@@ -70,8 +65,8 @@ object SkirtRig {
         var follow = 0f
         var blend = 1f
 
-        /** The mesh of this frame: rest vertices moved by the field. */
-        fun deformed(): VoxelMesh {
+        /** The smooth cloth mesh of this frame: rest vertices moved by the field, normals recomputed. */
+        fun deformed(): TexturedMesh {
             val view = views[next]
             next = (next + 1) % BUFFERS
             val out = view.positions
@@ -84,6 +79,7 @@ object SkirtRig {
                 out[i + 2] = point[2]
                 i += 3
             }
+            view.recomputeNormals()
             return view
         }
 
@@ -192,7 +188,12 @@ object SkirtRig {
         // Height and depth sliders move the skirt; size scales it about the waist so the band keeps its place.
         val base = Matrix4f().translate(0f, -piece.up, piece.back).translate(0f, SkirtGeometry.BAND_TOP, 0f)
             .scale(piece.size).translate(0f, -SkirtGeometry.BAND_TOP, 0f)
-        out.add(CosmeticRig.Placement(CosmeticRig.Anchor.BODY, e.deformed(), Matrix4f(base), piece.color, piece.color2))
+        out.add(
+            CosmeticRig.Placement(
+                CosmeticRig.Anchor.BODY, VoxelMesh.EMPTY, Matrix4f(base),
+                piece.color, piece.color2, e.model.kind, 255, e.deformed(), -1,
+            ),
+        )
         when (piece.style) {
             CosmeticStyle.KILT -> pouch(piece, motion, e, base, out)
             CosmeticStyle.MAID_SKIRT -> bow(piece, motion, e, base, out)

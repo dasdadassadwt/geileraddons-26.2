@@ -1,6 +1,5 @@
 package geiler.addons.client.module.impl
 
-import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
@@ -23,8 +22,7 @@ class HideAllParticlesModule private constructor(settings: Settings) : Module(
     private val blockBreaking = settings.blockBreaking
     private val explosions = settings.explosions
     private var clearExistingParticlesPending = false
-    private var lastStatusTick = Long.MIN_VALUE
-    private var lastClientTick = 0L
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 200)
     private var cancelledAll = 0L
     private var cancelledBreaking = 0L
     private var cancelledExplosions = 0L
@@ -32,37 +30,31 @@ class HideAllParticlesModule private constructor(settings: Settings) : Module(
     override fun configName(): String = "Hide All Particles"
 
     override fun onEnable() {
-        lastStatusTick = Long.MIN_VALUE
         clearExistingParticlesPending = true
         cancelledAll = 0L
         cancelledBreaking = 0L
         cancelledExplosions = 0L
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.VISUAL, name(), true)
-        writeDiagnostic(lastClientTick, "ENABLE ${flags()} particleEngine=deferred existingParticles=clear_pending")
+        diagnostics.enable("${flags()} particleEngine=deferred existingParticles=clear_pending")
     }
 
     override fun onDisable() {
         clearExistingParticlesPending = false
-        writeDiagnostic(lastClientTick, "DISABLE enabled=false ${counters()}")
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.VISUAL, name(), false)
-        lastStatusTick = Long.MIN_VALUE
+        diagnostics.event("FINAL ${counters()}")
+        diagnostics.disable()
     }
 
-    /** Called by the shared client tick registration to emit a bounded status heartbeat. */
-    fun tick(clientTick: Long) {
-        lastClientTick = clientTick
+    /** Called by the shared client tick registration: applies the queued clear and emits the bounded status heartbeat. */
+    fun tick() {
         if (!isEnabled()) return
+        diagnostics.advance()
         if (clearExistingParticlesPending) {
             val particleEngine = Minecraft.getInstance().particleEngine
             val clearInvoked = clearExistingParticlesOnEnable(Runnable { particleEngine.clearParticles() })
             clearExistingParticlesPending = false
             val outcome = if (clearInvoked) "clear_invoked" else "clear_skipped"
-            writeDiagnostic(clientTick, "ENABLE_APPLIED particleEngine=available existingParticles=$outcome")
+            diagnostics.event("ENABLE_APPLIED particleEngine=available existingParticles=$outcome")
         }
-        if (lastStatusTick != Long.MIN_VALUE && clientTick - lastStatusTick < DIAGNOSTIC_STATUS_INTERVAL_TICKS) return
-
-        lastStatusTick = clientTick
-        writeDiagnostic(clientTick, "STATUS enabled=true ${flags()} ${counters()}")
+        diagnostics.status { "enabled=true ${flags()} ${counters()}" }
     }
 
     /** `ParticleEngine.add`: drops every new particle while Hide All is on. */
@@ -93,10 +85,6 @@ class HideAllParticlesModule private constructor(settings: Settings) : Module(
     private fun counters(): String =
         "cancelledAll=$cancelledAll cancelledBreaking=$cancelledBreaking cancelledExplosions=$cancelledExplosions"
 
-    private fun writeDiagnostic(clientTick: Long, line: String) {
-        GeilerAddonsLog.write(Category.VISUAL, name(), clientTick, line.take(MAX_DIAGNOSTIC_LINE_LENGTH))
-    }
-
     /** Declared in `module-settings.json`; this module only binds behaviour to the setting ids. */
     private class Settings {
         val spec = ModuleSettingsSpec.of("Hide Particles")
@@ -125,7 +113,5 @@ class HideAllParticlesModule private constructor(settings: Settings) : Module(
             type === ParticleTypes.EXPLOSION || type === ParticleTypes.EXPLOSION_EMITTER ||
                 type === ParticleTypes.GUST || type === ParticleTypes.GUST_EMITTER_LARGE
 
-        private const val DIAGNOSTIC_STATUS_INTERVAL_TICKS = 100L
-        private const val MAX_DIAGNOSTIC_LINE_LENGTH = 200
     }
 }

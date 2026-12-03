@@ -47,7 +47,7 @@ class DungeonBoulderProgressTracker {
             current = targets[index]
             if (current != null) break
         }
-        return DungeonBoulderProgressTracker.Snapshot(observedSteps.size, targets.size, current)
+        return DungeonBoulderProgressTracker.Snapshot.of(observedSteps.size, targets.size, current)
     }
 
     fun clear() {
@@ -56,29 +56,29 @@ class DungeonBoulderProgressTracker {
         observedSteps.clear()
     }
 
-    class Snapshot(completed: Int, total: Int, current: DungeonBoulderRules.Target?) {
-        private val completedValue = completed.coerceAtLeast(0)
-        private val totalValue = total.coerceAtLeast(0)
-        private val currentValue = current
-
+    @ConsistentCopyVisibility
+    data class Snapshot private constructor(
+        private val completedValue: Int,
+        private val totalValue: Int,
+        private val currentValue: DungeonBoulderRules.Target?,
+    ) {
         fun completed(): Int = completedValue
         fun total(): Int = totalValue
         fun current(): DungeonBoulderRules.Target? = currentValue
-
         fun known(): Boolean = totalValue > 0
-
         fun complete(): Boolean = known() && completedValue >= totalValue
 
-        override fun equals(other: Any?): Boolean = other is Snapshot && completedValue == other.completedValue &&
-            totalValue == other.totalValue && currentValue == other.currentValue
-
-        override fun hashCode(): Int {
-            var result = completedValue
-            result = 31 * result + totalValue
-            result = 31 * result + (currentValue?.hashCode() ?: 0)
-            return result
+        companion object {
+            @JvmStatic
+            fun of(
+                completed: Int,
+                total: Int,
+                current: DungeonBoulderRules.Target?,
+            ): Snapshot = Snapshot(
+                completed.coerceAtLeast(0),
+                total.coerceAtLeast(0),
+                current,
+            )
         }
-
-        override fun toString(): String = "Snapshot[completed=$completedValue, total=$totalValue, current=$currentValue]"
     }
 }

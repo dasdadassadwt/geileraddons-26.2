@@ -1,5 +1,6 @@
 package geiler.addons.client.discord
 
+import geiler.addons.client.utility.Platform
 import net.minecraft.client.Minecraft
 import org.lwjgl.util.tinyfd.TinyFileDialogs
 import java.awt.Toolkit
@@ -56,8 +57,11 @@ object DiscordAttachments {
         if (!Files.isDirectory(dir)) return emptyList()
         return Files.list(dir).use { s ->
             s.filter { it.fileName.toString().lowercase(Locale.ROOT).endsWith(".png") }
-                .sorted(compareByDescending { runCatching { Files.getLastModifiedTime(it).toMillis() }.getOrDefault(0L) })
-                .limit(limit.toLong()).toList()
+                .map { it to runCatching { Files.getLastModifiedTime(it).toMillis() }.getOrDefault(0L) }
+                .sorted(compareByDescending { it.second })
+                .limit(limit.toLong())
+                .map { it.first }
+                .toList()
         }
     }
 
@@ -69,9 +73,28 @@ object DiscordAttachments {
 
     /** An image or a copied file from the clipboard; (null, null) when it holds neither (plain text is pasted normally). */
     fun fromClipboard(cb: (DiscordUpload?, String?) -> Unit) = worker.execute {
-        val awt = try { awtClipboard() } catch (e: Throwable) { lastClipboard = "awt-" + e.javaClass.simpleName; null }
-        val upload = awt ?: try { windowsClipboard() } catch (e: Throwable) { lastClipboard += " ps-" + e.javaClass.simpleName; null }
-        done(cb, upload, if (upload == null) "the clipboard has no image or file" else null)
+        var error: String? = null
+        val awt = try {
+            awtClipboard()
+        } catch (e: IllegalStateException) {
+            error = e.message ?: "cannot read clipboard file"
+            lastClipboard = "awt-oversize"
+            null
+        } catch (e: Throwable) {
+            lastClipboard = "awt-" + e.javaClass.simpleName
+            null
+        }
+        val upload = awt ?: if (error != null) null else try {
+            windowsClipboard()
+        } catch (e: IllegalStateException) {
+            error = e.message ?: "cannot read clipboard file"
+            lastClipboard += " ps-oversize"
+            null
+        } catch (e: Throwable) {
+            lastClipboard += " ps-" + e.javaClass.simpleName
+            null
+        }
+        done(cb, upload, if (upload == null) (error ?: "the clipboard has no image or file") else null)
     }
 
     /** How the last clipboard read went (`awt-image`, `awt-empty`, `awt-HeadlessException ps-image`, ...); diagnostics. */
@@ -101,28 +124,35 @@ object DiscordAttachments {
         return null
     }
 
+    /** The `IMG` or `FILE:<path>` line of the PowerShell read, ignoring any other lines; null when there is none. */
+    @JvmStatic
+    fun clipboardAnswer(output: String): String? =
+        output.lineSequence().map { it.trim() }.firstOrNull { it == "IMG" || it.startsWith("FILE:") }
+
     private fun windowsClipboard(): DiscordUpload? {
-        if (!System.getProperty("os.name", "").lowercase(Locale.ROOT).contains("win")) return null
+        if (!Platform.isWindows()) return null
         val temp = Files.createTempFile("geileraddons-clip", ".png")
         try {
-            val script = "Add-Type -AssemblyName System.Windows.Forms,System.Drawing\n" +
+            val script = "\$ProgressPreference='SilentlyContinue'\nAdd-Type -AssemblyName System.Windows.Forms,System.Drawing\n" +
                 "\$f=[System.Windows.Forms.Clipboard]::GetFileDropList(); if(\$f.Count -gt 0){'FILE:'+\$f[0]; exit}\n" +
                 "\$i=[System.Windows.Forms.Clipboard]::GetImage(); if(\$i){\$i.Save('${temp.toString().replace("'", "''")}'," +
                 "[System.Drawing.Imaging.ImageFormat]::Png); 'IMG'}"
             val encoded = Base64.getEncoder().encodeToString(script.toByteArray(StandardCharsets.UTF_16LE))
             val process = ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", encoded)
-                .redirectErrorStream(true).start()
+                // stderr carries "#< CLIXML" progress records; merged into stdout they hid the answer (always ps-empty).
+                .redirectError(ProcessBuilder.Redirect.DISCARD).start()
             process.outputStream.close()
             if (!process.waitFor(10, TimeUnit.SECONDS)) {
                 process.destroyForcibly()
+                lastClipboard += " ps-timeout"
                 return null
             }
-            val out = process.inputStream.readAllBytes().toString(Charsets.UTF_8).trim()
-            lastClipboard += " ps-" + (if (out.startsWith("FILE:")) "file" else if (out.endsWith("IMG")) "image" else "empty")
+            val out = clipboardAnswer(process.inputStream.readAllBytes().toString(Charsets.UTF_8))
+            lastClipboard += " ps-" + (if (out == null) "empty" else if (out == "IMG") "image" else "file")
             return when {
-                out.startsWith("FILE:") -> read(Path.of(out.removePrefix("FILE:").trim()))
-                out.endsWith("IMG") && Files.size(temp) > 0 -> DiscordUpload(stamp(), "image/png", Files.readAllBytes(temp))
-                else -> null
+                out == null -> null
+                out == "IMG" -> if (Files.size(temp) > 0) DiscordUpload(stamp(), "image/png", Files.readAllBytes(temp)) else null
+                else -> read(Path.of(out.removePrefix("FILE:")))
             }
         } finally {
             Files.deleteIfExists(temp)

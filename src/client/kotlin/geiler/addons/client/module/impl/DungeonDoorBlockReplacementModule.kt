@@ -13,6 +13,7 @@ import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.SettingGroup
+import geiler.addons.client.utility.ClientThread
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -70,7 +71,6 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
 
     private var startSearchSummary = "START SEARCH unavailable"
     private var diagnosticTick = 0L
-    private var lastLoggedSummary: String? = null
     private var lastLoggedLayout: String? = null
     private var lastLoggedStageSignature: String? = null
     private var lastAutomaticBatchTick = Long.MIN_VALUE
@@ -135,7 +135,6 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
                 )
             }
             diagnosticLevel = level
-            lastLoggedSummary = null
             lastLoggedLayout = null
             lastLoggedStageSignature = null
             lastAutomaticBatchTick = Long.MIN_VALUE
@@ -147,7 +146,7 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
         if (level == null) {
             DungeonDoorBlockOverlayController.restoreAndClear(null)
             dungeonSessionActive = false
-            refreshStatus(emptyMap(), false, null)
+            refreshStatus(emptyMap(), null)
             logAutomaticStatus(false, "", null)
             return
         }
@@ -241,7 +240,7 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
 
         DungeonDoorBlockOverlayController.reconcile(level, desired)
         val stats = DungeonDoorBlockOverlayController.stats(level)
-        refreshStatus(detected, active, stats, eligible)
+        refreshStatus(detected, stats, eligible)
         logAutomaticStatus(enabled, targetLayoutSummary(doors), level)
     }
 
@@ -416,7 +415,6 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
         client.level?.let { diagnosticTick = it.gameTime }
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.F7, name(), true)
         GeilerAddonsLog.write(Category.F7, name(), diagnosticTick, "MODULE ENABLED")
-        lastLoggedSummary = null
         lastLoggedLayout = null
         lastLoggedStageSignature = null
         lastAutomaticBatchTick = Long.MIN_VALUE
@@ -460,12 +458,7 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
                 GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.F7, name(), false)
             }
         }
-        if (client.isSameThread()) {
-            restore.run()
-        } else {
-            client.execute(restore)
-        }
-        lastLoggedSummary = null
+        ClientThread.run(restore)
     }
 
     private fun addRetainedTargets(
@@ -482,15 +475,13 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
 
     private fun refreshStatus(
         detected: Map<DungeonDoorBlockReplacementRules.DoorKind, Int>?,
-        active: Boolean,
         level: ClientLevel?,
     ) {
-        refreshStatus(detected, active, DungeonDoorBlockOverlayController.stats(level), emptyMap())
+        refreshStatus(detected, DungeonDoorBlockOverlayController.stats(level), emptyMap())
     }
 
     private fun refreshStatus(
         detected: Map<DungeonDoorBlockReplacementRules.DoorKind, Int>?,
-        active: Boolean,
         stats: Map<DungeonDoorBlockReplacementRules.DoorKind, DungeonDoorBlockOverlayController.TypeStats>?,
         eligible: Map<Long, DungeonDoorBlockReplacementRules.DoorKind>?,
     ) {
@@ -628,7 +619,6 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
         ) {
             val status = statusText(level)
             GeilerAddonsLog.write(Category.F7, name(), diagnosticTick, status)
-            lastLoggedSummary = status
             lastAutomaticBatchTick = diagnosticTick
         }
     }
@@ -647,7 +637,6 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
             "CHANGE BATCH coalescedSnapshots=" + snapshots + " forced=" + forced + " " +
                 (layout ?: "TARGET LAYOUT unavailable") + "; " + status,
         )
-        lastLoggedSummary = status
         lastAutomaticBatchTick = diagnosticTick
         pendingChangeSnapshots = 0
     }
@@ -705,39 +694,23 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
         )
     }
 
+    private fun replacementSetting(kind: DungeonDoorBlockReplacementRules.DoorKind) = when (kind) {
+        DungeonDoorBlockReplacementRules.DoorKind.START -> startReplacement
+        DungeonDoorBlockReplacementRules.DoorKind.WITHER -> witherReplacement
+        DungeonDoorBlockReplacementRules.DoorKind.BLOOD -> bloodReplacement
+        DungeonDoorBlockReplacementRules.DoorKind.NORMAL,
+        DungeonDoorBlockReplacementRules.DoorKind.GLASS -> null
+    }
+
     private fun replacementState(
         kind: DungeonDoorBlockReplacementRules.DoorKind,
     ): BlockState? {
-        val setting = when (kind) {
-            DungeonDoorBlockReplacementRules.DoorKind.START -> startReplacement
-            DungeonDoorBlockReplacementRules.DoorKind.WITHER -> witherReplacement
-            DungeonDoorBlockReplacementRules.DoorKind.BLOOD -> bloodReplacement
-            DungeonDoorBlockReplacementRules.DoorKind.NORMAL,
-            DungeonDoorBlockReplacementRules.DoorKind.GLASS -> null
-        }
+        val setting = replacementSetting(kind)
         val fallback = DungeonDoorBlockReplacementRules.defaultReplacement(kind)
         if (setting == null || fallback == null) return null
         var block = resolveBlock(setting.value())
         if (block == null) block = resolveBlock(fallback.blockPath())
         return block?.defaultBlockState()
-    }
-
-    private fun configuredGlass(
-        kind: DungeonDoorBlockReplacementRules.DoorKind,
-    ): DungeonDoorBlockReplacementRules.Glass? {
-        val setting = when (kind) {
-            DungeonDoorBlockReplacementRules.DoorKind.START -> startReplacement
-            DungeonDoorBlockReplacementRules.DoorKind.WITHER -> witherReplacement
-            DungeonDoorBlockReplacementRules.DoorKind.BLOOD -> bloodReplacement
-            DungeonDoorBlockReplacementRules.DoorKind.NORMAL,
-            DungeonDoorBlockReplacementRules.DoorKind.GLASS -> null
-        }
-        val fallback = DungeonDoorBlockReplacementRules.defaultReplacement(kind)
-        return if (setting == null) {
-            fallback
-        } else {
-            DungeonDoorBlockReplacementRules.Glass.fromBlockPath(setting.value(), fallback)
-        }
     }
 
     private class Settings {
@@ -841,14 +814,7 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
             )
             for (kind in REPLACEMENT_KINDS) counts[kind] = 0
             for (door in doors) {
-                val kind = when (door.type()) {
-                    DungeonDoorTracker.Type.START -> DungeonDoorBlockReplacementRules.DoorKind.START
-                    DungeonDoorTracker.Type.WITHER -> DungeonDoorBlockReplacementRules.DoorKind.WITHER
-                    DungeonDoorTracker.Type.BLOOD -> DungeonDoorBlockReplacementRules.DoorKind.BLOOD
-                    DungeonDoorTracker.Type.NORMAL -> DungeonDoorBlockReplacementRules.DoorKind.NORMAL
-                    DungeonDoorTracker.Type.GLASS -> DungeonDoorBlockReplacementRules.DoorKind.GLASS
-                    null -> null
-                }
+                val kind = doorKind(door.type())
                 if (kind != null && counts.containsKey(kind)) {
                     counts.merge(kind, 1) { previous, _ -> previous + 1 }
                 }

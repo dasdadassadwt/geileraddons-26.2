@@ -4,6 +4,8 @@ import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.render.EspRenderer
+import geiler.addons.client.render.GeilerAddonsRenderTypes
+import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
@@ -37,7 +39,7 @@ class BlockOverlayModule private constructor(settings: Settings) : Module(
     private val wirePhase = settings.wirePhase
     private val fillPhase = settings.fillPhase
     private val dynamicPhase = settings.dynamicPhase
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 320)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 320)
     private var drawnFrames = 0L
     private var cancelledOutlines = 0L
     private var lastTarget = "none"
@@ -102,15 +104,8 @@ class BlockOverlayModule private constructor(settings: Settings) : Module(
                 val entity = (hit as EntityHitResult).entity
                 lastTarget = "entity:${entity.type.descriptionId}"
                 if (!boxEntity.value()) return
-                val partialTick = minecraft.deltaTracker.getGameTimeDeltaPartialTick(false)
-                val position = entity.getPosition(partialTick)
-                val width = entity.bbWidth.toDouble()
-                listOf(
-                    BlockOverlayRules.box(
-                        position.x - width / 2.0, position.y, position.z - width / 2.0,
-                        width, entity.bbHeight.toDouble(), width,
-                    ),
-                )
+                val b = ProjectedLabelRenderer.entityBox(entity)
+                listOf(BlockOverlayRules.box(b.minX, b.minY, b.minZ, b.xsize, b.ysize, b.zsize))
             }
             else -> {
                 lastTarget = "none"
@@ -122,22 +117,34 @@ class BlockOverlayModule private constructor(settings: Settings) : Module(
         val pose = context.poseStack()
         val buffers = WorldRenderBuffer.current()
         val width = wireWidth.value()
-        if (BlockOverlayRules.hasAlpha(fill)) {
+        val drawFill = BlockOverlayRules.hasAlpha(fill)
+        val drawWire = width > 0f && BlockOverlayRules.hasAlpha(wire)
+        if (drawFill && drawWire && fillThrough == outlinePhase) {
             for (b in boxes) {
                 EspRenderer.renderBox(
                     pose, buffers, b[0] - camera.x, b[1] - camera.y, b[2] - camera.z, b[3], b[4], b[5],
-                    fill, 0, 0f, !fillThrough,
+                    fill, wire, width, !fillThrough,
                 )
             }
-        }
-        if (width > 0f && BlockOverlayRules.hasAlpha(wire)) {
-            for (b in boxes) {
-                EspRenderer.renderBox(
-                    pose, buffers, b[0] - camera.x, b[1] - camera.y, b[2] - camera.z, b[3], b[4], b[5],
-                    0, wire, width, !outlinePhase,
-                )
+        } else {
+            if (drawFill) {
+                for (b in boxes) {
+                    EspRenderer.renderBox(
+                        pose, buffers, b[0] - camera.x, b[1] - camera.y, b[2] - camera.z, b[3], b[4], b[5],
+                        fill, 0, 0f, !fillThrough,
+                    )
+                }
+            }
+            if (drawWire) {
+                for (b in boxes) {
+                    EspRenderer.renderBox(
+                        pose, buffers, b[0] - camera.x, b[1] - camera.y, b[2] - camera.z, b[3], b[4], b[5],
+                        0, wire, width, !outlinePhase,
+                    )
+                }
             }
         }
+        GeilerAddonsRenderTypes.endBatches(buffers)
         drawnFrames++
     }
 

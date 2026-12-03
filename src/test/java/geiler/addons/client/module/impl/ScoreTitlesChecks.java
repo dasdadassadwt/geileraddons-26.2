@@ -138,31 +138,15 @@ public final class ScoreTitlesChecks {
 
 	private static void checkAlertExpiration() {
 		DungeonScorerModule module = DungeonScorerModule.INSTANCE;
-		boolean wasEnabled = module.isEnabled();
-		try {
-			module.setEnabled(false);
-			module.showAlert("", 20L);
-			check("".equals(privateField(module, "notice"))
-				&& Long.valueOf(20L).equals(privateField(module, "noticeUntilTick")),
-				"showAlert retains its text and absolute expiry tick");
-
-			module.tick(20L);
-			check("".equals(privateField(module, "notice")),
-				"an alert remains active through its inclusive expiry tick");
-			module.tick(21L);
-			check(privateField(module, "notice") == null,
-				"the alert expires on the first tick after its deadline");
-
-			module.showAlert(" ", -5L);
-			check(Long.valueOf(0L).equals(privateField(module, "noticeUntilTick")),
-				"negative alert deadlines are clamped to zero");
-			module.clearAlert();
-			check(privateField(module, "notice") == null,
-				"clearAlert removes the retained alert immediately");
-		} finally {
-			module.clearAlert();
-			module.setEnabled(wasEnabled);
-		}
+		geiler.addons.client.hud.TitleAlertStack.claim("score.titles");
+		module.clearAlert();
+		check(geiler.addons.client.hud.TitleAlertStack.getOwner() == null,
+			"clearAlert drops the score title it owns");
+		geiler.addons.client.hud.TitleAlertStack.claim("room.clear");
+		module.clearAlert();
+		check("room.clear".equals(geiler.addons.client.hud.TitleAlertStack.getOwner()),
+			"clearAlert leaves another module's title alone");
+		geiler.addons.client.hud.TitleAlertStack.clear();
 	}
 
 	private static Object privateField(DungeonScorerModule module, String name) {

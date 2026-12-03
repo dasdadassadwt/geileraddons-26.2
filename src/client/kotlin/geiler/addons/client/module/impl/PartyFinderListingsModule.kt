@@ -34,7 +34,7 @@ class PartyFinderListingsModule private constructor(settings: Settings) : Module
     private val openClasses = settings.openClasses
     private val levelColors = settings.levelColors
 
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 400)
     private val readings = IdentityHashMap<ItemStack, PartyFinderListing.Reading?>()
     private var listings = 0
     private var badgesDrawn = 0L
@@ -64,10 +64,6 @@ class PartyFinderListingsModule private constructor(settings: Settings) : Module
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         diagnostics.advance()
         readings.clear()
         val screen = mc.gui.screen() as? AbstractContainerScreen<*>
@@ -94,7 +90,10 @@ class PartyFinderListingsModule private constructor(settings: Settings) : Module
 
     private fun reading(stack: ItemStack): PartyFinderListing.Reading? {
         if (stack.isEmpty || stack.item !== Items.PLAYER_HEAD) return null
-        return readings.getOrPut(stack) { PartyFinderListing.read(SkyblockItems.loreLines(stack)) }
+        if (readings.containsKey(stack)) return readings[stack]
+        val parsed = PartyFinderListing.read(SkyblockItems.loreLines(stack))
+        readings[stack] = parsed
+        return parsed
     }
 
     /** The count (bottom right) and floor (top left) on a listing's head, after the item is drawn. */
@@ -112,13 +111,16 @@ class PartyFinderListingsModule private constructor(settings: Settings) : Module
         badgesDrawn++
     }
 
+    private var lastTooltipStack: ItemStack? = null
+
     /** Adds the open classes under the member rows and colours each row's level. */
     fun onTooltip(stack: ItemStack, lines: MutableList<Component>) {
         if (!isEnabled() || listings == 0) return
         val read = reading(stack) ?: return
-        val header = PartyFinderListing.headerIndex(lines.map { it.string })
+        val plain = lines.map { it.string }
+        val header = PartyFinderListing.headerIndex(plain)
         if (header < 0) return
-        val rows = PartyFinderListing.rows(lines.map { it.string }, header).size
+        val rows = PartyFinderListing.rows(plain, header).size
         if (levelColors.value()) {
             for (i in header + 1..header + rows) {
                 if (!lines[i].string.trim().startsWith("Empty", ignoreCase = true)) lines[i] = colorLevels(lines[i])
@@ -133,7 +135,11 @@ class PartyFinderListingsModule private constructor(settings: Settings) : Module
             )
         }
         tooltipsExtended++
-        diagnostics.event("TOOLTIP floor=${read.floor?.displayName()} members=${read.count()} open=${open.size}")
+        // The tooltip callback runs every frame: log only when the hovered listing changes, or the event budget is spent in a second (S28-08).
+        if (stack !== lastTooltipStack) {
+            lastTooltipStack = stack
+            diagnostics.event("TOOLTIP floor=${read.floor?.displayName()} members=${read.count()} open=${open.size}")
+        }
     }
 
     /** Re-emits [line] segment by segment, colouring the digit runs after its first colon by class level. */

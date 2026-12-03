@@ -16,13 +16,13 @@ public final class CodeStyleChecks {
 	private static final Path ROOT = Path.of("src/client/kotlin");
 	/** Separate screens that remain on purpose; new per-module hubs must be inline settings instead. */
 	private static final Set<String> SCREEN_ALLOWLIST = Set.of(
-		"BlockPickerScreen", "ClickGuiClassicScreen", "ClickGuiScreen", "ClickGuiScreenImpl", "ConfigResetScreen", "ConfigTransferScreen", "CosmeticsScreen", "DiscordChatScreen",
+		"BlockPickerScreen", "ClickGuiClassicScreen", "ClickGuiScreen", "ClickGuiScreenImpl", "ConfigResetScreen", "ConfigSyncFolderScreen", "ConfigTransferScreen", "CosmeticsScreen", "CustomCapeEditorScreen", "DiscordChatScreen",
 		"DungeonFloorPickerScreen", "DungeonGuideEditorScreen", "DungeonGuideStagesScreen", "FolderManagerScreen",
-		"GuiColorPickerScreen", "HotbarBindingCaptureScreen", "InventoryButtonPickerScreen", "InventoryButtonTextScreen", "ItemPickerScreen", "MacroShareScreen", "MoveUiScreen",
-		"HuntingMethodsScreen", "PlayerSizeEditorScreen", "ProfileViewerScreen", "RenameScreen", "ScoreboardFontImportScreen", "ScratchMacroEditorScreen", "SecretWaypointEditorScreen", "SpinWheelScreen",
+		"GuiColorPickerScreen", "InventoryButtonPickerScreen", "InventoryButtonTextScreen", "ItemPickerScreen", "MacroShareScreen", "MoveUiScreen",
+		"HuntingMethodsScreen", "PlayerSizeEditorScreen", "ProfileViewerScreen", "RenameScreen", "ScoreboardFontImportScreen", "ScratchMacroEditorScreen", "ShardFusionScreen", "SpinWheelScreen",
 		"TikiCoordManagerScreen", "WaypointManagerScreen");
-	private static final int MAX_FACADE_PAIRS = 62;
-	private static final int MAX_FILE_LINES = 4300;
+	private static final int MAX_FACADE_PAIRS = 0;
+	private static final int MAX_FILE_LINES = 2000;
 	private static final Pattern SCREEN_SUBCLASS = Pattern.compile("class\\s+(\\w+)[^{]*?:\\s*Screen\\(", Pattern.DOTALL);
 
 	private CodeStyleChecks() { }

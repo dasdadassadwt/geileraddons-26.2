@@ -3,13 +3,10 @@ package geiler.addons.client.module.impl
 import geiler.addons.client.fishing.SeaCreatureCapRules
 import geiler.addons.client.fishing.SeaCreatureRules
 import geiler.addons.client.hud.HudElement
-import geiler.addons.client.location.HypixelModApi
-import geiler.addons.client.location.Island
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.tree.ChatText
-import geiler.addons.client.utility.SkyblockItems
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -34,10 +31,11 @@ class SeaCreatureCapModule private constructor(settings: Settings) : Module(
     private val cap = settings.cap
     private val hideWhenNone = settings.hideWhenNone
 
-    private val diagnostics = ModuleDiagnostics(Category.FISHING, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.FISHING, 8, 100L, 300)
     private val tracker = SeaCreatureCapRules.Tracker()
     private val counted = SeaCreatureRules.SeenSet(SEEN_TTL_NANOS)
 
+    private var lastLevel: Any? = null
     private var lastBobberPos: Vec3? = null
     private var bobberGoneNanos = Long.MIN_VALUE
     private var hookOut = false
@@ -68,11 +66,7 @@ class SeaCreatureCapModule private constructor(settings: Settings) : Module(
         graphics.text(font, if (visible()) shown() else label(SAMPLE_ALIVE), x, y, WHITE)
     }
 
-    private fun eligible(): Boolean {
-        if (!SkyblockItems.inSkyblock()) return false
-        val island = HypixelModApi.currentIsland()
-        return island != Island.CATACOMBS && island != Island.KUUDRA
-    }
+    private fun eligible(): Boolean = geiler.addons.client.utility.SkyblockEligibility.isOpenWorldSkyblock()
 
     private fun shown(): String = label(tracker.count())
 
@@ -98,8 +92,12 @@ class SeaCreatureCapModule private constructor(settings: Settings) : Module(
         val client = Minecraft.getInstance()
         val level = client.level
         val player = client.player
+        if (level !== lastLevel) {
+            lastLevel = level
+            reset()
+        }
         if (level == null || player == null || !eligible()) {
-            if (tracker.count() > 0) reset()
+            reset()
             return
         }
         val hook = player.fishing

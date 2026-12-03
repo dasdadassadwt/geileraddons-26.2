@@ -29,7 +29,7 @@ object InventorySurfaces {
 
     @JvmStatic
     fun fade(color: Int, opacity: Float): Int =
-        if (opacity >= 1f) color else (((color ushr 24) * opacity.coerceIn(0f, 1f)).toInt() shl 24) or (color and 0xFFFFFF)
+        if (opacity >= 1f) color else GuiTheme.withOpacity(color, opacity)
 
     @JvmStatic
     @JvmOverloads

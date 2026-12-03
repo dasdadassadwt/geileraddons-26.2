@@ -1,6 +1,6 @@
 package geiler.addons.client.utility
 
-/** Java String whitespace operations retained where migrated code needs source-compatible behavior. */
+/** The one home of Java String whitespace behavior (`trim` is code units up to U+0020, `strip`/`isBlank` use `Character.isWhitespace`). */
 object JavaStringSemantics {
     @JvmStatic
     fun trim(value: String): String {
@@ -21,8 +21,10 @@ object JavaStringSemantics {
     @JvmStatic
     fun stripLeading(value: String): String = value.substring(stripLeadingEnd(value, 0))
 
+    /** Java `isBlank`, with null counting as blank. */
     @JvmStatic
-    fun isBlank(value: String): Boolean {
+    fun isBlank(value: String?): Boolean {
+        if (value == null) return true
         var index = 0
         while (index < value.length) {
             val codePoint = value.codePointAt(index)
@@ -31,6 +33,15 @@ object JavaStringSemantics {
         }
         return true
     }
+
+    @JvmStatic
+    fun trimOrNull(value: String?): String? = value?.let { trim(it) }
+
+    @JvmStatic
+    fun stripOrNull(value: String?): String? = value?.let { strip(it) }
+
+    @JvmStatic
+    fun stripLeadingOrNull(value: String?): String? = value?.let { stripLeading(it) }
 
     private fun stripLeadingEnd(value: String, from: Int): Int {
         var index = from

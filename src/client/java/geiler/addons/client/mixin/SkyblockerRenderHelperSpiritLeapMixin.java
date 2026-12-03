@@ -12,12 +12,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(targets = "de.hysky.skyblocker.utils.render.RenderHelper", remap = false)
 public abstract class SkyblockerRenderHelperSpiritLeapMixin {
 	@Inject(method = "startExtraction", at = @At("HEAD"), cancellable = true, remap = false)
-	private static void geiler$skipPrivatePovExtraction(LevelExtractionContext context, CallbackInfo ci) {
+	private static void geileraddons$skipPrivatePovExtraction(LevelExtractionContext context, CallbackInfo ci) {
 		if (context != null && SpiritLeapPovRenderer.INSTANCE.isSecondary(context.levelRenderer())) ci.cancel();
 	}
 
 	@Inject(method = "dispatchSubmits", at = @At("HEAD"), cancellable = true, remap = false)
-	private static void geiler$skipPrivatePovDispatch(LevelRenderContext context, CallbackInfo ci) {
+	private static void geileraddons$skipPrivatePovDispatch(LevelRenderContext context, CallbackInfo ci) {
 		if (context != null && SpiritLeapPovRenderer.INSTANCE.isSecondary(context.levelRenderer())) ci.cancel();
 	}
 }

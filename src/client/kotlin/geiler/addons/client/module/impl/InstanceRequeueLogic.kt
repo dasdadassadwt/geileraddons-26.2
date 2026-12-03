@@ -64,6 +64,18 @@ class InstanceRequeueLogic {
                 line.contains("The party was disbanded") || line.contains("has disbanded the party")
             )
 
+        /**
+         * Whether the requeue may be sent: "ok" solo or as leader, "not_leader" when another player leads, "unknown"
+         * when the party list has not named a leader yet (sent anyway, as before).
+         */
+        @JvmStatic
+        fun leaderVerdict(inParty: Boolean, leaderName: String?, localName: String?): String = when {
+            !inParty -> "ok"
+            leaderName == null || localName == null -> "unknown"
+            leaderName.equals(localName, ignoreCase = true) -> "ok"
+            else -> "not_leader"
+        }
+
         @JvmStatic
         fun delayTicks(seconds: Int): Int = seconds.coerceIn(0, 30) * 20
     }

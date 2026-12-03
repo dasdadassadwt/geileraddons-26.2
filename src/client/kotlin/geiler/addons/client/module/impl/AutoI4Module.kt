@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.CoinFormat
 import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.dungeon.f7.AutoI4Rules
 import geiler.addons.client.dungeon.f7.AutomationLock
@@ -10,7 +11,6 @@ import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import net.minecraft.client.Minecraft
-import net.minecraft.core.component.DataComponents
 import java.util.concurrent.ThreadLocalRandom
 
 /**
@@ -36,7 +36,7 @@ class AutoI4Module private constructor() : Module(
     private var releasePending = false
     private var shots = 0
     private var lastState = ""
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     override fun onEnable() {
         idle()
@@ -126,11 +126,11 @@ class AutoI4Module private constructor() : Module(
             SimulatedMouse.press(client, SimulatedMouse.Button.RIGHT)
             releasePending = true
             shots++
-            diagnostics.event("SHOT kind=$kind index=$index residual=${fmt(residual)} delayMs=${shooter.lastDelayMs()} cooldownMs=$cooldown shots=$shots")
+            diagnostics.event("SHOT kind=$kind index=$index residual=${CoinFormat.fixed(residual)} delayMs=${shooter.lastDelayMs()} cooldownMs=$cooldown shots=$shots")
         }
         noteState("$kind index=$index")
         diagnostics.status {
-            "enabled=true index=$index residual=${fmt(residual)} aimed=$aimed cooldownMs=$cooldown shots=$shots suppressedEvents=$it"
+            "enabled=true index=$index residual=${CoinFormat.fixed(residual)} aimed=$aimed cooldownMs=$cooldown shots=$shots suppressedEvents=$it"
         }
     }
 
@@ -139,8 +139,6 @@ class AutoI4Module private constructor() : Module(
         lastState = line
         diagnostics.event("STATE $line")
     }
-
-    private fun fmt(value: Double): String = String.format(java.util.Locale.ROOT, "%.2f", value)
 
     companion object {
         private const val LOCK_NAME = "auto-i4"

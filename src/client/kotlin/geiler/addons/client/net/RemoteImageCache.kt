@@ -34,7 +34,7 @@ class RemoteImageCache(
 
     private val http by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).followRedirects(HttpClient.Redirect.NORMAL).build() }
     private val worker = Executors.newFixedThreadPool(threads) { Thread(it, "geileraddons-$name").also { t -> t.isDaemon = true } }
-    private val failedKeys = HashSet<String>()
+    private val failedKeys = LinkedHashSet<String>()
     private val textures = LinkedHashMap<String, Image>()
     private val pending = HashSet<String>()
     private var serial = 0
@@ -83,7 +83,14 @@ class RemoteImageCache(
             // A failed key stays pending, so a broken image is not fetched and decoded again every frame.
             if (image == null) {
                 failures++
-                if (failedKeys.size < 2_000) failedKeys.add(key)
+                // Bounded: the oldest failure is forgotten (and may be retried) once 2,000 are kept, so `pending` cannot
+                // grow without limit (S32-20).
+                if (failedKeys.size >= 2_000) {
+                    val oldest = failedKeys.iterator().next()
+                    failedKeys.remove(oldest)
+                    pending.remove(oldest)
+                }
+                failedKeys.add(key)
                 return@execute
             }
             pending.remove(key)

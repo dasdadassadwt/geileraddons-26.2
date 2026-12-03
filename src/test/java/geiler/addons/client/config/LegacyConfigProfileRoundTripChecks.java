@@ -7,7 +7,7 @@ import com.google.gson.JsonParser;
 import geiler.addons.client.FabricCheckEnvironment;
 import geiler.addons.client.GeilerAddonsClient;
 import geiler.addons.client.chat.ChatChannelsLocalStore;
-import geiler.addons.client.dungeon.ClientJsonFile;
+import geiler.addons.client.utility.ClientJsonFile;
 import geiler.addons.client.farming.PersistentHourlyStatsStore;
 import geiler.addons.client.inventory.PlayerInventoryControlsCodec;
 import geiler.addons.client.inventory.PlayerInventoryControlsData;
@@ -27,7 +27,6 @@ import geiler.addons.client.presentation.PlayerPresentationProfiles;
 import geiler.addons.client.scoreboard.ScoreboardLayoutCodec;
 import geiler.addons.client.scoreboard.ScoreboardLayoutStore;
 import geiler.addons.client.utility.LobbySniperStore;
-import geiler.addons.client.utility.LobbySniperStoreLogic;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
@@ -463,7 +462,7 @@ public final class LegacyConfigProfileRoundTripChecks {
 			}
 			if (pestStore) PersistentHourlyStatsStore.savePests(loaded.kills, loaded.activeNanos);
 			else PersistentHourlyStatsStore.saveSlayer(loaded.kills, loaded.activeNanos);
-			if (!geiler.addons.client.dungeon.ClientJsonFile.flushAndReport()) {
+			if (!geiler.addons.client.utility.ClientJsonFile.flushAndReport()) {
 				throw new AssertionError("A legacy hourly stats file did not save successfully.");
 			}
 			PersistentHourlyStatsStore.Snapshot reloaded = pestStore
@@ -619,7 +618,7 @@ public final class LegacyConfigProfileRoundTripChecks {
 				new String(lobbyBytes, StandardCharsets.UTF_8), LobbySniperStore.Data.class);
 			List<LobbySniperStore.EntryData> targets = raw == null || raw.targets == null
 				? List.of() : raw.targets.stream().filter(java.util.Objects::nonNull).toList();
-			List<LobbySniperStore.Entry> loaded = LobbySniperStoreLogic
+			List<LobbySniperStore.Entry> loaded = LobbySniperStore
 				.forPathChecks(installRoot.resolve("lobby-sniper-targets.json")).entries();
 			if (targets.size() != 1 || loaded.size() != 1) {
 				throw new AssertionError("The copied 26.1.2 Lobby Sniper target count changed during store load.");
@@ -745,11 +744,11 @@ public final class LegacyConfigProfileRoundTripChecks {
 	}
 
 	private static Map<String, byte[]> collectProductionTransferFiles(Path root) throws Exception {
-		Method method = ConfigTransferServiceCore.class.getDeclaredMethod("collectCurrentFiles", Path.class);
+		Method method = ConfigTransferService.class.getDeclaredMethod("collectCurrentFiles", Path.class);
 		method.setAccessible(true);
 		try {
 			@SuppressWarnings("unchecked")
-			Map<String, byte[]> files = (Map<String, byte[]>) method.invoke(ConfigTransferServiceCore.INSTANCE, root);
+			Map<String, byte[]> files = (Map<String, byte[]>) method.invoke(ConfigTransferService.INSTANCE, root);
 			return files;
 		} catch (InvocationTargetException failure) {
 			if (failure.getCause() instanceof IOException cause) throw cause;

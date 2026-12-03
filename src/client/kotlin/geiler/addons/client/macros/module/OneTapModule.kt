@@ -4,7 +4,6 @@ import geiler.addons.client.macros.sim.SimGuard
 import geiler.addons.client.macros.sim.SimRuntime
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
-import geiler.addons.client.module.impl.ModuleDiagnostics
 
 /** The real Strength effect at level 255, with no time limit, in singleplayer only. */
 class OneTapModule private constructor() : Module(
@@ -14,7 +13,7 @@ class OneTapModule private constructor() : Module(
     Category.SIM,
     false,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.SIM, { name() })
+    private val diagnostics = moduleDiagnostics(Category.SIM)
 
     override fun onEnable() = diagnostics.enable("effect=strength level=255 amplifier=254 singleplayerOnly=true")
 

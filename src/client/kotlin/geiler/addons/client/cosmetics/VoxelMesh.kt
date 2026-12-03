@@ -214,6 +214,10 @@ class VoxelMesh(
         /** Unit normal per direction: -X, +X, -Y, +Y, -Z, +Z (direction = axis * 2 + positive). */
         @JvmField
         val NORMALS = floatArrayOf(-1f, 0f, 0f, 1f, 0f, 0f, 0f, -1f, 0f, 0f, 1f, 0f, 0f, 0f, -1f, 0f, 0f, 1f)
+
+        /** Empty sentinel mesh used by textured placements that draw via [TexturedMesh] instead of voxels. */
+        @JvmField
+        val EMPTY = VoxelMesh(FloatArray(0), ByteArray(0), ByteArray(0), FloatArray(0))
     }
 }
 

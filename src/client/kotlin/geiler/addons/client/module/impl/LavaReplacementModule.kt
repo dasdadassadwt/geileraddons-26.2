@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.block.FluidModel
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer
 import java.util.concurrent.atomic.AtomicLong
+import java.util.Locale
 
 /**
  * Draws lava as water on chosen islands so a fishing bobber is easy to see, after SkyHanni's Lava Replacement. The
@@ -31,7 +32,7 @@ class LavaReplacementModule private constructor(settings: Settings) : Module(
     private val kuudra = settings.kuudra
     private val dungeons = settings.dungeons
 
-    private val diagnostics = ModuleDiagnostics(Category.FISHING, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.FISHING, 8, 100L, 300)
 
     /** Read on chunk-build threads; written on the client thread. */
     @Volatile
@@ -64,7 +65,7 @@ class LavaReplacementModule private constructor(settings: Settings) : Module(
         diagnostics.advance()
         setReplacing(wanted(), "settings-or-island")
         diagnostics.status {
-            "enabled=true replacing=$replacing island=${HypixelModApi.currentIsland().name.lowercase()} " +
+            "enabled=true replacing=$replacing island=${HypixelModApi.currentIsland().name.lowercase(Locale.ROOT)} " +
                 "lavaReplacements=${lavaReplacements.get()} suppressedEvents=$it"
         }
     }

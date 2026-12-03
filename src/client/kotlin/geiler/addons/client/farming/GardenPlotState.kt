@@ -143,9 +143,6 @@ class GardenPlotState {
         return put(plotId, Status.CLEAR, 0, observedAtMillis, Source.CLEAN_CHAT)
     }
 
-    /** Garden-wide totals carry no plot identity and therefore never change individual plot evidence. */
-    fun observeGardenPestTotal(totalPests: Int, observedAtMillis: Long): Boolean = totalPests >= 0
-
     /** Parses explicit plot-clean and whole-Garden no-pests confirmations from chat. */
     fun observeChatMessage(rawMessage: String?, observedAtMillis: Long): Boolean {
         if (rawMessage == null || rawMessage.isBlank()) return false

@@ -40,6 +40,14 @@ public final class ClientEntitySnapshotChecks {
 		});
 		assertEquals(3, loads.get(), "changing levels invalidates the snapshot");
 
+		// audit C-05 (S12-12): clear() forgets the level and every cached entity list
+		cache.clear();
+		cache.get(differentLevel, () -> {
+			loads.incrementAndGet();
+			return List.of("after clear");
+		});
+		assertEquals(4, loads.get(), "a cleared cache loads again even for the same key");
+
 		checkDistinctRanges();
 	}
 

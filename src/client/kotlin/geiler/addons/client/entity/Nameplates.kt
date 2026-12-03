@@ -7,7 +7,6 @@ import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.entity.EntityTypeTest
 import net.minecraft.world.phys.AABB
-import net.minecraft.world.phys.Vec3
 
 /** Finds the mob a Hypixel name label belongs to. */
 object Nameplates {

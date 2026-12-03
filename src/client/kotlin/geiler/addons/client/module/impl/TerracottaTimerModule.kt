@@ -56,7 +56,7 @@ class TerracottaTimerModule private constructor() : Module(
 
     private val timers = ArrayList<Timer>()
     private var started = 0L
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
     private var hudDrawn = 0
 
     override fun onEnable() {

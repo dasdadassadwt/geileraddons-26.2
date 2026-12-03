@@ -4,7 +4,6 @@ import geiler.addons.client.hud.TitleAlertStack
 import geiler.addons.client.location.Island
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.config.GeilerAddonsLog
-import geiler.addons.client.chat.ChatStringSemantics
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.DungeonFloor
 import geiler.addons.client.dungeon.DungeonGuideNode
@@ -20,7 +19,6 @@ import geiler.addons.client.gui.DungeonFloorPickerScreen
 import geiler.addons.client.gui.DungeonGuideEditorScreen
 import geiler.addons.client.gui.DungeonGuideStagesScreen
 import geiler.addons.client.hud.HudElement
-import geiler.addons.client.hud.HudManager
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
@@ -32,6 +30,7 @@ import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.utility.JavaStringSemantics
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
@@ -111,10 +110,15 @@ class DungeonHelperModule private constructor(
         client.gui.setScreen(DungeonGuideStagesScreen(client.gui.screen()))
     }
 
+    private var legacyRingMigrated = false
+
     fun tick() {
         tickPhaseOutput()
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.F7, name(), isEnabled() || settings.debug.value())
-        migrateLegacyRingAppearance()
+        if (!legacyRingMigrated) {
+            legacyRingMigrated = true
+            migrateLegacyRingAppearance()
+        }
 
         val floor = DungeonContextTracker.currentFloor()
         val now = System.nanoTime()
@@ -195,7 +199,7 @@ class DungeonHelperModule private constructor(
     }
 
     /** Clears per-run output memory on disconnect. */
-    fun onDisconnect() {
+    override fun onDisconnect() {
         pendingPhaseEntry.clear()
         phaseOutputState.tickContext(null)
     }
@@ -206,7 +210,7 @@ class DungeonHelperModule private constructor(
     }
 
     fun onChatMessage(message: String?) {
-        if (!isEnabled() || message == null || ChatStringSemantics.isBlank(message)) return
+        if (!isEnabled() || message == null || JavaStringSemantics.isBlank(message)) return
         val floor = DungeonContextTracker.currentFloor() ?: return
         val now = System.nanoTime()
         phases.setFloor(floor, now)
@@ -581,11 +585,10 @@ class DungeonHelperModule private constructor(
     }
 
     fun renderHud(graphics: GuiGraphicsExtractor) {
-        if (!visible()) return
-        val client = Minecraft.getInstance()
+        if (!isEnabled() || DungeonContextTracker.currentFloor() == null) return
         val route = routeSnapshot()
-        drawStatusLines(graphics, client.font, statusLines(route), hudX(graphics), hudY(graphics))
-        renderUpcomingLabels(graphics, client, route.current())
+        if (route.nodeCount() <= 0 || route.remaining() <= 0) return
+        renderUpcomingLabels(graphics, Minecraft.getInstance(), route.current())
     }
 
     override fun hudIslands(): Set<Island> = setOf(Island.CATACOMBS)
@@ -620,19 +623,12 @@ class DungeonHelperModule private constructor(
         if (!visible()) return
         val route = routeSnapshot()
         drawStatusLines(graphics, font, statusLines(route), x, y)
-        renderUpcomingLabels(graphics, Minecraft.getInstance(), route.current())
     }
 
     /** Uses the cached route snapshot only; preview rendering never advances or rebuilds route state. */
     override fun renderPreview(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
         drawStatusLines(graphics, font, previewStatusLines(), x, y)
     }
-
-    private fun hudX(graphics: GuiGraphicsExtractor): Int =
-        HudManager.x(this, Minecraft.getInstance().font, graphics.guiWidth())
-
-    private fun hudY(graphics: GuiGraphicsExtractor): Int =
-        HudManager.y(this, Minecraft.getInstance().font, graphics.guiHeight())
 
     private fun statusLines(route: DungeonGuideProgress.RouteSnapshot): Array<String> =
         statusLines(route, DungeonContextTracker.currentFloor())

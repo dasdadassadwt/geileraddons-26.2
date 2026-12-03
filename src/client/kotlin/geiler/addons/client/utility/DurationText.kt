@@ -31,4 +31,34 @@ object DurationText {
     @JvmStatic
     @JvmOverloads
     fun ticks(ticks: Long, suffix: Boolean = true): String = seconds(maxOf(0L, ticks) / 20.0, suffix)
+
+    /** Unit words without zero parts: `1h 5m 3s`, `4m`, `0s`; negative input shows as zero. */
+    @JvmStatic
+    fun words(totalSeconds: Long): String {
+        val value = maxOf(0L, totalSeconds)
+        val parts = ArrayList<String>(3)
+        if (value >= 3600L) parts.add("${value / 3600L}h")
+        if (value % 3600L >= 60L) parts.add("${value % 3600L / 60L}m")
+        if (value % 60L > 0L || value == 0L) parts.add("${value % 60L}s")
+        return parts.joinToString(" ")
+    }
+
+    /**
+     * Padded units for a millisecond span: `45s`, `12m 05s`, `1h 02m` (or `1h 02m 03s` with [hourSeconds]); negative
+     * input shows as zero.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun padded(millis: Long, hourSeconds: Boolean = false): String {
+        val total = maxOf(0L, millis / 1000L)
+        val h = total / 3600L
+        val m = total % 3600L / 60L
+        val s = total % 60L
+        return when {
+            h > 0L && hourSeconds -> String.format(Locale.ROOT, "%dh %02dm %02ds", h, m, s)
+            h > 0L -> String.format(Locale.ROOT, "%dh %02dm", h, m)
+            m > 0L -> String.format(Locale.ROOT, "%dm %02ds", m, s)
+            else -> "${s}s"
+        }
+    }
 }

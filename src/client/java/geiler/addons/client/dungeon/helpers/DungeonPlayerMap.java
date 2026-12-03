@@ -8,27 +8,6 @@ import java.util.List;
 public final class DungeonPlayerMap {
 	private DungeonPlayerMap() { }
 
-	public static List<DungeonRoomOverlayGeometry.PlayerMarker> project(
-		DungeonMapGrid.Layout layout,
-		List<TabPlayer> tabPlayers,
-		List<DungeonMapRoomDetector.SavedMapDecoration> decorations,
-		List<DungeonRoomOverlayGeometry.PlayerMarker> loadedPlayers,
-		String localPlayerName) {
-		return DungeonPlayerMapLogic.project(layout, tabPlayers, decorations, loadedPlayers, localPlayerName);
-	}
-
-	/**
-	 * Compatibility overload for callers without the scanned map layout. Without that calibration,
-	 * map decorations cannot be projected safely and matching loaded entities are used instead.
-	 */
-	public static Projection projectWithDiagnostics(
-		List<TabPlayer> tabPlayers,
-		List<DungeonMapRoomDetector.SavedMapDecoration> decorations,
-		List<DungeonRoomOverlayGeometry.PlayerMarker> loadedPlayers,
-		String localPlayerName) {
-		return DungeonPlayerMapLogic.projectWithDiagnostics(tabPlayers, decorations, loadedPlayers, localPlayerName);
-	}
-
 	/**
 	 * Pairs the ordered non-frame map decorations with the ordered living, non-self tab roster as
 	 * Odin does. Pairing is used only when the decoration count exactly matches that roster and the

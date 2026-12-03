@@ -37,7 +37,7 @@ class ScrollableTooltipModule private constructor(settings: Settings) : Module(
     private val resetTooltip = settings.resetTooltip
     private val startTop = settings.startTop
     private val state = settings.state
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 320)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 320)
     private var scrolls = 0L
     private var drawnTooltips = 0L
 

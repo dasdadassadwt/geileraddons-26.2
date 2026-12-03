@@ -1,13 +1,13 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.module.Category
+import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
 import geiler.addons.client.slayer.SlayerBossTracker
-import geiler.addons.client.slayer.SlayerRender
 import geiler.addons.client.slayer.SlayerRules
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
@@ -27,7 +27,7 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
 ) {
     private class Target(val entity: Entity, val fill: Int, val outline: Int)
 
-    private val diagnostics = ModuleDiagnostics(Category.SLAYER, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.SLAYER, 8, 100L, 300)
 
     @Volatile
     private var targets: List<Target> = emptyList()
@@ -55,9 +55,24 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
         )
     }
 
+    private val hiddenPupStands = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Entity, Boolean>())
+
+    private fun restorePupNames() {
+        for (stand in hiddenPupStands) {
+            if (!stand.isRemoved) stand.isCustomNameVisible = true
+        }
+        hiddenPupStands.clear()
+    }
+
     override fun onDisable() {
         targets = emptyList()
+        restorePupNames()
         diagnostics.disable()
+    }
+
+    override fun onWorldChanged() {
+        targets = emptyList()
+        hiddenPupStands.clear()
     }
 
     fun tick() {
@@ -66,6 +81,7 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
         val player = Minecraft.getInstance().player
         if (!isActive() || player == null) {
             targets = emptyList()
+            restorePupNames()
             diagnostics.statusOnChange { "idle active=false eligible=${SlayerBossTracker.eligible()}" }
             return
         }
@@ -101,13 +117,17 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
 
         var pupsThisTick = 0
         if (s.hidePupNames.value()) {
+            hiddenPupStands.removeIf { it.isRemoved }
             for (label in snapshot.labels) {
                 if (SlayerRules.isPupLabel(label.text) && label.entity.isCustomNameVisible) {
                     label.entity.isCustomNameVisible = false
+                    hiddenPupStands.add(label.entity)
                     pupsThisTick++
                 }
             }
             pupNamesHidden += pupsThisTick
+        } else if (hiddenPupStands.isNotEmpty()) {
+            restorePupNames()
         }
 
         val signature = "$own/$others/$minis/${snapshot.ownerUnverified}"
@@ -138,11 +158,10 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
         val buffers = WorldRenderBuffer.current()
         val rangeSquared = s.range.intValue().toDouble() * s.range.intValue()
         var drew = false
-        val partialTick = SlayerRender.partialTick()
         for (target in current) {
             val entity = target.entity
             if (entity.isRemoved || player.distanceToSqr(entity) > rangeSquared) continue
-            val bounds = SlayerRender.interpolatedBox(entity, partialTick)
+            val bounds = ProjectedLabelRenderer.entityBox(entity)
             EspRenderer.renderBox(
                 context.poseStack(), buffers, bounds.minX - camera.x, bounds.minY - camera.y, bounds.minZ - camera.z,
                 bounds.xsize, bounds.ysize, bounds.zsize, target.fill, target.outline, 2.0f, s.depthCheck.value(),

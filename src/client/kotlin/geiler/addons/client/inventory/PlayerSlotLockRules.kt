@@ -13,53 +13,40 @@ object PlayerSlotLockRules {
     }
 
     /** One slot's state needed to simulate vanilla's ordered moveItemStackTo algorithm. */
-    class QuickMoveDestination(
-        locked: Boolean,
-        empty: Boolean,
-        sameItem: Boolean,
-        mayPlace: Boolean,
-        existingCount: Int,
-        maxStackSize: Int,
+    @ConsistentCopyVisibility
+    data class QuickMoveDestination private constructor(
+        private val lockedValue: Boolean,
+        private val emptyValue: Boolean,
+        private val sameItemValue: Boolean,
+        private val mayPlaceValue: Boolean,
+        private val existingCountValue: Int,
+        private val maxStackSizeValue: Int,
     ) {
-        private val lockedValue = locked
-        private val emptyValue = empty
-        private val sameItemValue = sameItem
-        private val mayPlaceValue = mayPlace
-        private val existingCountValue = existingCount.coerceAtLeast(0)
-        private val maxStackSizeValue = maxStackSize.coerceAtLeast(0)
-
         fun locked(): Boolean = lockedValue
-
         fun empty(): Boolean = emptyValue
-
         fun sameItem(): Boolean = sameItemValue
-
         fun mayPlace(): Boolean = mayPlaceValue
-
         fun existingCount(): Int = existingCountValue
-
         fun maxStackSize(): Int = maxStackSizeValue
 
-        override fun equals(other: Any?): Boolean = other is QuickMoveDestination &&
-            lockedValue == other.lockedValue && emptyValue == other.emptyValue &&
-            sameItemValue == other.sameItemValue && mayPlaceValue == other.mayPlaceValue &&
-            existingCountValue == other.existingCountValue && maxStackSizeValue == other.maxStackSizeValue
-
-        override fun hashCode(): Int {
-            var result = lockedValue.booleanHashCode()
-            result = 31 * result + emptyValue.booleanHashCode()
-            result = 31 * result + sameItemValue.booleanHashCode()
-            result = 31 * result + mayPlaceValue.booleanHashCode()
-            result = 31 * result + existingCountValue
-            result = 31 * result + maxStackSizeValue
-            return result
+        companion object {
+            @JvmStatic
+            fun of(
+                locked: Boolean,
+                empty: Boolean,
+                sameItem: Boolean,
+                mayPlace: Boolean,
+                existingCount: Int,
+                maxStackSize: Int,
+            ): QuickMoveDestination = QuickMoveDestination(
+                locked,
+                empty,
+                sameItem,
+                mayPlace,
+                existingCount.coerceAtLeast(0),
+                maxStackSize.coerceAtLeast(0),
+            )
         }
-
-        override fun toString(): String =
-            "QuickMoveDestination[locked=$lockedValue, empty=$emptyValue, sameItem=$sameItemValue, " +
-                "mayPlace=$mayPlaceValue, existingCount=$existingCountValue, maxStackSize=$maxStackSizeValue]"
-
-        private fun Boolean.booleanHashCode(): Int = if (this) 1231 else 1237
     }
 
     @JvmStatic

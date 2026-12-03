@@ -218,8 +218,5 @@ class ScoreboardLayoutRenderer private constructor() {
             graphics.fill(0, thickness, thickness, height - thickness, color)
             graphics.fill(width - thickness, thickness, width, height - thickness, color)
         }
-
-        @JvmStatic
-        fun defaultTextColor(): Int = DEFAULT_FONT_COLOR
     }
 }

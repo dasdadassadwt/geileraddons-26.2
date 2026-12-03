@@ -1,9 +1,7 @@
 package geiler.addons.client.farming
 
-import geiler.addons.client.tree.ChatText
 import java.util.Collections
 import java.util.LinkedHashMap
-import java.util.Locale
 import java.util.Optional
 import kotlin.jvm.JvmRecord
 
@@ -89,15 +87,6 @@ class InfestedPlotTracker {
     private companion object {
         const val MAX_KNOWN_PLOTS = GardenPlotGrid.GRID_SIZE * GardenPlotGrid.GRID_SIZE
 
-        fun plotKey(name: String?): String {
-            if (name == null) return ""
-            var normalized = ChatText.stripForMatch(name).trim { it <= ' ' }
-            if (normalized.regionMatches(0, "Plot - ", 0, 7, ignoreCase = true)) {
-                normalized = normalized.substring(7).trim { it <= ' ' }
-            } else if (normalized.regionMatches(0, "Plot ", 0, 5, ignoreCase = true)) {
-                normalized = normalized.substring(5).trim { it <= ' ' }
-            }
-            return normalized.lowercase(Locale.ROOT)
-        }
+        fun plotKey(name: String?): String = GardenPlotNames.key(name)
     }
 }

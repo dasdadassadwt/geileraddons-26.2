@@ -21,7 +21,7 @@ class MuteEndermanSoundsModule private constructor(
     false,
     *(sounds.settings + islands.values).toTypedArray<Setting>(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 200)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 200)
     private var muted = 0L
 
     private val bySound: Map<String, BooleanSetting> =

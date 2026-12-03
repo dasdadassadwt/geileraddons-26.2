@@ -14,11 +14,18 @@ object ScoreboardHudElement : HudElement {
 
     override fun displayName(): String = "Custom Scoreboard"
 
+    // Live size follows what render() draws (custom rows only when no board is up); the editor sizes the sample (M-60).
     override fun width(font: Font?): Int =
-        ScoreboardLayoutRenderer.measure(ScoreboardBackend.layout(), measurementSnapshot(), font!!).scaledWidth
+        ScoreboardLayoutRenderer.measure(ScoreboardBackend.layout(), ScoreboardBackend.snapshot(), font!!).scaledWidth
 
     override fun height(font: Font?): Int =
-        ScoreboardLayoutRenderer.measure(ScoreboardBackend.layout(), measurementSnapshot(), font!!).scaledHeight
+        ScoreboardLayoutRenderer.measure(ScoreboardBackend.layout(), ScoreboardBackend.snapshot(), font!!).scaledHeight
+
+    override fun previewWidth(font: Font?): Int =
+        ScoreboardLayoutRenderer.measure(ScoreboardBackend.layout(), previewSnapshot(), font!!).scaledWidth
+
+    override fun previewHeight(font: Font?): Int =
+        ScoreboardLayoutRenderer.measure(ScoreboardBackend.layout(), previewSnapshot(), font!!).scaledHeight
 
     override fun visible(): Boolean {
         if (!ScoreboardModule.INSTANCE.isEnabled()) return false
@@ -37,8 +44,6 @@ object ScoreboardHudElement : HudElement {
     override fun renderPreview(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
         ScoreboardLayoutRenderer.render(graphics, font, ScoreboardBackend.layout(), previewSnapshot(), x, y)
     }
-
-    private fun measurementSnapshot(): ScoreboardSnapshot = previewSnapshot()
 
     private fun previewSnapshot(): ScoreboardSnapshot {
         val current = ScoreboardBackend.snapshot()

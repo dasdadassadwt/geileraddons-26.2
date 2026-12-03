@@ -14,17 +14,16 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleKeybind
 import geiler.addons.client.module.ModuleManager
 import geiler.addons.client.module.Workspace
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import java.io.IOException
 import java.nio.charset.StandardCharsets
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import geiler.addons.client.utility.AtomicFiles
 
 /**
  * The separate JSON file of the Macros workspace, `<config>/geileraddons/macros-workspace.json`.
@@ -65,7 +64,7 @@ object MacroWorkspaceConfig {
     /** Set when an existing file could not be used; saving then never replaces it. */
     @Volatile private var saveBlocked = false
 
-    private fun path(): Path = FabricLoader.getInstance().configDir.resolve("geileraddons").resolve(FILE_NAME)
+    private fun path(): Path = ModPaths.dir().resolve(FILE_NAME)
 
     /** Registers a feature's state; call once while the mod starts, before [load]. */
     @JvmStatic
@@ -124,7 +123,7 @@ object MacroWorkspaceConfig {
             if (key != null && key.isJsonPrimitive && key.asJsonPrimitive.isString) {
                 try {
                     module.setKeybind(
-                        ModuleKeybind(
+                        ModuleKeybind.of(
                             InputConstants.getKey(key.asString),
                             if (modifiers != null && modifiers.isJsonPrimitive && modifiers.asJsonPrimitive.isNumber) modifiers.asInt else 0,
                         ),
@@ -133,6 +132,8 @@ object MacroWorkspaceConfig {
                     // A removed or hand-edited key must not prevent the client from starting.
                 }
             }
+        } else {
+            module.setKeybind(ModuleKeybind.NONE)
         }
         val settings = state.get("settings")
         if (settings != null && settings.isJsonObject) {
@@ -265,22 +266,11 @@ object MacroWorkspaceConfig {
 
     @Throws(IOException::class)
     fun writeAtomically(file: Path, document: JsonObject) {
-        Files.createDirectories(file.parent)
-        val text = GSON.toJson(document)
-        if (text.toByteArray(StandardCharsets.UTF_8).size > MAX_FILE_BYTES) {
+        val bytes = GSON.toJson(document).toByteArray(StandardCharsets.UTF_8)
+        if (bytes.size > MAX_FILE_BYTES) {
             throw IOException("Macros workspace config exceeds the $MAX_FILE_BYTES byte persistence limit")
         }
-        val temporary = Files.createTempFile(file.parent, "macros-workspace-", ".tmp")
-        try {
-            Files.writeString(temporary, text, StandardCharsets.UTF_8)
-            try {
-                Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING)
-            }
-        } finally {
-            Files.deleteIfExists(temporary)
-        }
+        AtomicFiles.writeBytes(file, bytes)
     }
 
     /** Reads the file and applies it; called once the macro modules and sections are registered. Client thread. */
@@ -342,6 +332,7 @@ object MacroWorkspaceConfig {
     /** Puts every Macros module, section and view state back to factory defaults. Client thread. */
     @JvmStatic
     fun resetRuntime() {
+        saveBlocked = false
         for (module in macroModules()) {
             module.colorSettings().forEach { it.reset() }
             module.numberSettings().forEach { it.reset() }

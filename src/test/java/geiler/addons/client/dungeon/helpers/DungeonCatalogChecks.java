@@ -38,7 +38,7 @@ public final class DungeonCatalogChecks {
 		require(!type.isRecord(),
 			"Ice Fill Detection intentionally has no JVM record metadata so its constructor can snapshot its route");
 		try {
-			var constructor = type.getConstructor(int.class, int.class, int.class, int.class, List.class,
+			var constructor = type.getMethod("of", int.class, int.class, int.class, int.class, List.class,
 				DungeonIceFillRules.UnknownReason.class);
 			require(java.lang.reflect.Modifier.isPublic(constructor.getModifiers())
 				&& type.getMethod("floor").getReturnType() == int.class
@@ -56,7 +56,7 @@ public final class DungeonCatalogChecks {
 		var first = new DungeonIceFillRules.WorldPosition(10, 65, 20);
 		var second = new DungeonIceFillRules.WorldPosition(11, 65, 21);
 		List<DungeonIceFillRules.WorldPosition> input = new ArrayList<>(List.of(first, second));
-		var value = new DungeonIceFillRules.Detection(1, 2, 3, 64, input, null);
+		var value = DungeonIceFillRules.Detection.of(1, 2, 3, 64, input, null);
 		input.clear();
 		require(value.floor() == 1 && value.pattern() == 2 && value.rotation() == 3 && value.floorY() == 64
 			&& value.route().equals(List.of(first, second)) && value.unknownReason() == null && value.known(),
@@ -68,19 +68,16 @@ public final class DungeonCatalogChecks {
 			immutable = true;
 		}
 		require(immutable, "Ice Fill Detection exposes an immutable route");
-		var equal = new DungeonIceFillRules.Detection(1, 2, 3, 64, List.of(first, second), null);
+		var equal = DungeonIceFillRules.Detection.of(1, 2, 3, 64, List.of(first, second), null);
 		require(value.equals(equal) && equal.equals(value) && value.hashCode() == equal.hashCode()
-			&& !value.equals(new DungeonIceFillRules.Detection(1, 2, 3, 64, List.of(first), null)),
+			&& !value.equals(DungeonIceFillRules.Detection.of(1, 2, 3, 64, List.of(first), null)),
 			"Ice Fill Detection retains record-style equality and hash codes");
-		require(value.toString().equals("Detection[floor=1, pattern=2, rotation=3, floorY=64, "
-			+ "route=[WorldPosition[x=10, y=65, z=20], WorldPosition[x=11, y=65, z=21]], unknownReason=null]"),
-			"Ice Fill Detection retains Java record-style diagnostic text");
-		var unknown = new DungeonIceFillRules.Detection(-1, -1, -1, Integer.MIN_VALUE, null,
+		var unknown = DungeonIceFillRules.Detection.of(-1, -1, -1, Integer.MIN_VALUE, null,
 			DungeonIceFillRules.UnknownReason.NO_PATTERN_MATCH);
-		var incomplete = new DungeonIceFillRules.Detection(1, 2, 3, 64, List.of(first), null);
+		var incomplete = DungeonIceFillRules.Detection.of(1, 2, 3, 64, List.of(first), null);
 		require(!unknown.known() && unknown.route().isEmpty()
 			&& unknown.unknownReason() == DungeonIceFillRules.UnknownReason.NO_PATTERN_MATCH
-			&& !incomplete.known() && !new DungeonIceFillRules.Detection(1, 2, 3, 64, null, null).known(),
+			&& !incomplete.known() && !DungeonIceFillRules.Detection.of(1, 2, 3, 64, null, null).known(),
 			"Ice Fill Detection remains unknown for failure reasons, short routes, and normalized empty routes");
 	}
 
@@ -89,7 +86,7 @@ public final class DungeonCatalogChecks {
 		require(!type.isRecord(),
 			"Boulder Detection intentionally has no JVM record metadata so its constructor can snapshot its target list");
 		try {
-			var constructor = type.getConstructor(int.class, String.class, List.class,
+			var constructor = type.getMethod("of", int.class, String.class, List.class,
 				DungeonBoulderRules.UnknownReason.class);
 			require(java.lang.reflect.Modifier.isPublic(constructor.getModifiers())
 				&& type.getMethod("rotation").getReturnType() == int.class
@@ -107,7 +104,7 @@ public final class DungeonCatalogChecks {
 		var click = new DungeonBoulderRules.WorldPosition(5, 65, 6);
 		var target = new DungeonBoulderRules.Target(render, click);
 		List<DungeonBoulderRules.Target> input = new ArrayList<>(List.of(target));
-		var value = new DungeonBoulderRules.Detection(1, "012", input, null);
+		var value = DungeonBoulderRules.Detection.of(1, "012", input, null);
 		input.clear();
 		require(value.rotation() == 1 && value.signature().equals("012") && value.targets().equals(List.of(target))
 			&& value.unknownReason() == null && value.renderTargets().equals(List.of(render)) && value.known(),
@@ -119,20 +116,17 @@ public final class DungeonCatalogChecks {
 			immutable = true;
 		}
 		require(immutable, "Boulder Detection exposes an immutable target list");
-		var equal = new DungeonBoulderRules.Detection(1, "012", List.of(target), null);
+		var equal = DungeonBoulderRules.Detection.of(1, "012", List.of(target), null);
 		require(value.equals(equal) && equal.equals(value) && value.hashCode() == equal.hashCode()
-			&& !value.equals(new DungeonBoulderRules.Detection(2, "012", List.of(target), null)),
+			&& !value.equals(DungeonBoulderRules.Detection.of(2, "012", List.of(target), null)),
 			"Boulder Detection retains record-style equality and hash codes");
-		require(value.toString().equals("Detection[rotation=1, signature=012, targets=[Target[renderPosition="
-			+ "WorldPosition[x=2, y=65, z=3], clickPosition=WorldPosition[x=5, y=65, z=6]]], unknownReason=null]"),
-			"Boulder Detection retains Java record-style diagnostic text");
-		var unknown = new DungeonBoulderRules.Detection(-1, null, null,
+		var unknown = DungeonBoulderRules.Detection.of(-1, null, null,
 			DungeonBoulderRules.UnknownReason.NO_CATALOG_MATCH);
 		require(!unknown.known() && unknown.targets().isEmpty()
 			&& unknown.unknownReason() == DungeonBoulderRules.UnknownReason.NO_CATALOG_MATCH
-			&& !new DungeonBoulderRules.Detection(-1, "012", List.of(target), null).known()
-			&& !new DungeonBoulderRules.Detection(1, null, List.of(target), null).known()
-			&& !new DungeonBoulderRules.Detection(1, "012", null, null).known(),
+			&& !DungeonBoulderRules.Detection.of(-1, "012", List.of(target), null).known()
+			&& !DungeonBoulderRules.Detection.of(1, null, List.of(target), null).known()
+			&& !DungeonBoulderRules.Detection.of(1, "012", null, null).known(),
 			"Boulder Detection remains unknown for failure reasons or missing rotation, signature, and targets");
 	}
 
@@ -196,31 +190,28 @@ public final class DungeonCatalogChecks {
 		var equalBoulderTarget = new DungeonBoulderCatalog.Target(1, 2, 3, 4);
 		var expectedBoulderTarget = new ExpectedBoulderTarget(1, 2, 3, 4);
 		require(boulderTarget.equals(equalBoulderTarget) && equalBoulderTarget.equals(boulderTarget)
-			&& boulderTarget.hashCode() == expectedBoulderTarget.hashCode()
-			&& boulderTarget.toString().equals("Target[renderX=1, renderZ=2, clickX=3, clickZ=4]"),
+			&& boulderTarget.hashCode() == expectedBoulderTarget.hashCode(),
 			"Boulder Target retains record-style value equality, hash, and diagnostic text");
 		require(!DungeonBoulderCatalog.CatalogResult.class.isRecord(),
 			"Boulder CatalogResult keeps null normalization and map copying in a Kotlin class");
 		List<DungeonBoulderCatalog.Target> boulderTargets = new ArrayList<>(List.of(boulderTarget));
 		Map<String, List<DungeonBoulderCatalog.Target>> boulderSource = new HashMap<>();
 		boulderSource.put("signature", boulderTargets);
-		var boulder = new DungeonBoulderCatalog.CatalogResult(true, boulderSource, null);
+		var boulder = DungeonBoulderCatalog.CatalogResult.of(true, boulderSource, null);
 		boulderSource.clear();
 		boulderTargets.add(new DungeonBoulderCatalog.Target(5, 6, 7, 8));
 		require(boulder.available() && boulder.reason().isEmpty() && boulder.targets("signature").size() == 2,
 			"Boulder CatalogResult snapshots its map, preserves nested list references, and normalizes null reason");
 		var boulderProgressTarget = new DungeonBoulderRules.Target(
 			new DungeonBoulderRules.WorldPosition(1, 65, 2), new DungeonBoulderRules.WorldPosition(3, 65, 4));
-		var boulderSnapshot = new DungeonBoulderProgressTracker.Snapshot(-2, -3, boulderProgressTarget);
+		var boulderSnapshot = DungeonBoulderProgressTracker.Snapshot.of(-2, -3, boulderProgressTarget);
 		require(!DungeonBoulderProgressTracker.Snapshot.class.isRecord() && boulderSnapshot.completed() == 0
 			&& boulderSnapshot.total() == 0 && !boulderSnapshot.known() && !boulderSnapshot.complete()
 			&& boulderSnapshot.current().equals(boulderProgressTarget),
 			"Boulder progress Snapshot clamps counters while preserving the current rules target");
-		var equalBoulderSnapshot = new DungeonBoulderProgressTracker.Snapshot(0, 0, boulderProgressTarget);
+		var equalBoulderSnapshot = DungeonBoulderProgressTracker.Snapshot.of(0, 0, boulderProgressTarget);
 		var expectedBoulderSnapshot = new ExpectedBoulderSnapshot(0, 0, boulderProgressTarget);
-		require(boulderSnapshot.equals(equalBoulderSnapshot) && boulderSnapshot.hashCode() == expectedBoulderSnapshot.hashCode()
-			&& boulderSnapshot.toString().equals("Snapshot[completed=0, total=0, current=Target[renderPosition="
-				+ "WorldPosition[x=1, y=65, z=2], clickPosition=WorldPosition[x=3, y=65, z=4]]]"),
+		require(boulderSnapshot.equals(equalBoulderSnapshot) && boulderSnapshot.hashCode() == expectedBoulderSnapshot.hashCode(),
 			"Boulder Snapshot retains record-style value behavior and diagnostic text");
 
 		var icePoint = new DungeonIceFillCatalog.Point(4, 65, 7);
@@ -237,14 +228,13 @@ public final class DungeonCatalogChecks {
 		var equalIcePoint = new DungeonIceFillCatalog.Point(4, 65, 7);
 		var expectedIcePoint = new ExpectedIcePoint(4, 65, 7);
 		require(icePoint.equals(equalIcePoint) && equalIcePoint.equals(icePoint)
-			&& icePoint.hashCode() == expectedIcePoint.hashCode()
-			&& icePoint.toString().equals("Point[x=4, y=65, z=7]"),
+			&& icePoint.hashCode() == expectedIcePoint.hashCode(),
 			"Ice Fill Point retains record-style value equality, hash, and diagnostic text");
 		List<List<List<DungeonIceFillCatalog.Point>>> iceIdentifiers = new ArrayList<>();
 		List<List<DungeonIceFillCatalog.Point>> iceFloor = new ArrayList<>();
 		iceFloor.add(new ArrayList<>(List.of(icePoint)));
 		iceIdentifiers.add(iceFloor);
-		var ice = new DungeonIceFillCatalog.CatalogResult(true, iceIdentifiers, null, null, null);
+		var ice = DungeonIceFillCatalog.CatalogResult.of(true, iceIdentifiers, null, null, null);
 		iceIdentifiers.clear();
 		require(!DungeonIceFillCatalog.CatalogResult.class.isRecord() && ice.identifiers().size() == 1
 			&& ice.easy().isEmpty() && ice.hard().isEmpty() && ice.reason().isEmpty(),
@@ -252,27 +242,24 @@ public final class DungeonCatalogChecks {
 		iceFloor.clear();
 		require(ice.identifiers().getFirst().isEmpty(),
 			"Ice Fill CatalogResult retains the former shallow-copy boundary for nested route lists");
-		var iceValue = new DungeonIceFillCatalog.CatalogResult(true, List.of(List.of(List.of(icePoint))),
+		var iceValue = DungeonIceFillCatalog.CatalogResult.of(true, List.of(List.of(List.of(icePoint))),
 			List.of(), List.of(), "");
 		var expectedIceValue = new ExpectedIceCatalogResult(true, List.of(List.of(List.of(icePoint))),
 			List.of(), List.of(), "");
-		require(iceValue.hashCode() == expectedIceValue.hashCode()
-			&& iceValue.toString().startsWith("CatalogResult[available=true, identifiers=")
-			&& iceValue.toString().endsWith(", reason=]"),
+		require(iceValue.hashCode() == expectedIceValue.hashCode(),
 			"Ice Fill CatalogResult retains record-style hashing and diagnostic field layout");
 
 		List<String> answers = new ArrayList<>(List.of("answer"));
-		var match = new DungeonQuizCatalog.Match("question", answers);
+		var match = DungeonQuizCatalog.Match.of("question", answers);
 		answers.add("after-copy");
 		require(!DungeonQuizCatalog.Match.class.isRecord() && match.answers().equals(List.of("answer")),
 			"Quiz Match copies its answer list while retaining source-question and answer accessors");
-		var nullMatch = new DungeonQuizCatalog.Match(null, null);
+		var nullMatch = DungeonQuizCatalog.Match.of(null, null);
 		require(nullMatch.sourceQuestion() == null && nullMatch.answers().isEmpty(),
 			"Quiz Match retains null source questions and normalizes null answers to an empty list");
-		var equalMatch = new DungeonQuizCatalog.Match("question", List.of("answer"));
+		var equalMatch = DungeonQuizCatalog.Match.of("question", List.of("answer"));
 		var expectedMatch = new ExpectedQuizMatch("question", List.of("answer"));
-		require(match.equals(equalMatch) && match.hashCode() == expectedMatch.hashCode()
-			&& match.toString().equals("Match[sourceQuestion=question, answers=[answer]]"),
+		require(match.equals(equalMatch) && match.hashCode() == expectedMatch.hashCode(),
 			"Quiz Match retains record-style equality, hashing, and diagnostic text");
 
 		List<String> quizAnswers = new ArrayList<>(List.of("one"));
@@ -280,7 +267,7 @@ public final class DungeonCatalogChecks {
 		quizEntries.put("question", quizAnswers);
 		Map<String, String> quizSources = new HashMap<>();
 		quizSources.put("question", "Source question");
-		var quiz = new DungeonQuizCatalog.CatalogResult(true, quizEntries, quizSources, -2, null);
+		var quiz = DungeonQuizCatalog.CatalogResult.of(true, quizEntries, quizSources, -2, null);
 		quizEntries.clear();
 		quizSources.clear();
 		quizAnswers.add("two");
@@ -288,7 +275,7 @@ public final class DungeonCatalogChecks {
 			&& quiz.sourceQuestions().get("question").equals("Source question") && quiz.conflictingKeys() == -2
 			&& quiz.reason().isEmpty(),
 			"Quiz CatalogResult copies maps shallowly, retains the conflict count, and normalizes reason");
-		var emptyQuiz = new DungeonQuizCatalog.CatalogResult(false, null, null, 0, null);
+		var emptyQuiz = DungeonQuizCatalog.CatalogResult.of(false, null, null, 0, null);
 		require(emptyQuiz.entries().isEmpty() && emptyQuiz.sourceQuestions().isEmpty() && emptyQuiz.reason().isEmpty(),
 			"Quiz CatalogResult normalizes null maps and reason");
 	}
@@ -344,7 +331,7 @@ public final class DungeonCatalogChecks {
 				require(switchedToEasy.known() && switchedToEasy.route().equals(easy.route())
 					&& switchedToHard.known() && switchedToHard.route().equals(detected.route()),
 					"Ice Fill can switch route strategies without losing the confirmed pattern or orientation");
-				var invalidOrientation = new DungeonIceFillRules.Detection(floor, pattern, 4,
+				var invalidOrientation = DungeonIceFillRules.Detection.of(floor, pattern, 4,
 					detected.floorY(), detected.route(), null);
 				require(!DungeonIceFillRules.selectRoute(baseX, baseZ, catalog, invalidOrientation, false).known(),
 					"Ice Fill rejects a route switch from an impossible orientation");

@@ -9,7 +9,6 @@ import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
-import geiler.addons.client.utility.SkyblockItems
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -28,13 +27,14 @@ class GyroWandModule private constructor(private val settings: Settings) : Modul
     *settings.spec.settings.toTypedArray(),
 ) {
     private val burst = GyroWandRules.BurstDetector()
-    private var lastUseMs = 0L
+    /** "Never cast": nanoTime can be negative or near zero, so 0L would lock the cooldown on before any cast. */
+    private var lastUseMs = NEVER
     private var cooldownTotalMs = GyroWandRules.BASE_COOLDOWN_MS
     private var lastLevel: ClientLevel? = null
     private var casts = 0L
     private var drawnFrames = 0L
     private var lastRenderOutcome = "not-rendered"
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 400)
 
     override fun onEnable() {
         casts = 0L
@@ -49,7 +49,7 @@ class GyroWandModule private constructor(private val settings: Settings) : Modul
     }
 
     private fun reset() {
-        lastUseMs = 0L
+        lastUseMs = NEVER
         burst.reset()
     }
 
@@ -70,7 +70,7 @@ class GyroWandModule private constructor(private val settings: Settings) : Modul
 
     private fun nowMs(): Long = System.nanoTime() / 1_000_000L
 
-    private fun onCooldown(): Boolean = nowMs() - lastUseMs < cooldownTotalMs
+    private fun onCooldown(): Boolean = lastUseMs != NEVER && nowMs() - lastUseMs < cooldownTotalMs
 
     /** `ClientLevel.doAddParticle`: a burst of still witch particles is one wand cast. */
     fun onParticle(options: ParticleOptions, y: Double, xd: Double, yd: Double, zd: Double) {
@@ -161,6 +161,7 @@ class GyroWandModule private constructor(private val settings: Settings) : Modul
     companion object {
         /** The rings are always drawn at full opacity; only the disc keeps the configured alpha. */
         private const val OUTLINE_ALPHA = 0xFF000000.toInt()
+        private const val NEVER = Long.MIN_VALUE
         private const val OUTLINE_WIDTH = 2.0f
 
         @JvmField

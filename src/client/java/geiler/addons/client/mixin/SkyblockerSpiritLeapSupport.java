@@ -1,6 +1,5 @@
 package geiler.addons.client.mixin;
 
-import net.fabricmc.loader.api.FabricLoader;
 
 /** Exact-version gate for suppressing Skyblocker's private-render callbacks in Leap POV feeds. */
 public final class SkyblockerSpiritLeapSupport {
@@ -17,15 +16,7 @@ public final class SkyblockerSpiritLeapSupport {
 	private SkyblockerSpiritLeapSupport() { }
 
 	static void inspectInstalledVersion() {
-		String version;
-		try {
-			version = FabricLoader.getInstance().getModContainer(MOD_ID)
-				.map(container -> container.getMetadata().getVersion().getFriendlyString())
-				.orElse("absent");
-		} catch (RuntimeException | LinkageError unavailable) {
-			version = "unavailable";
-		}
-		installedVersion = version == null || version.isBlank() ? "absent" : version;
+		installedVersion = ModVersionGate.inspectModVersion(MOD_ID);
 		versionChecked = true;
 	}
 

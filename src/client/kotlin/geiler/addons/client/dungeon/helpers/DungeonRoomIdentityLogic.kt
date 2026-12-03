@@ -9,7 +9,7 @@ import net.minecraft.client.Minecraft
 
 /** Kotlin owner for client-thread reads of the physically confirmed current Puzzle room. */
 object DungeonRoomIdentityLogic {
-    private val roomCoreScanner = DungeonMapCoreScanner()
+    private val roomCoreScanner = DungeonMapCoreScanner.SHARED
 
     @JvmStatic
     fun currentPuzzleRoom(client: Minecraft?): DungeonRoomIdentity.Snapshot? {

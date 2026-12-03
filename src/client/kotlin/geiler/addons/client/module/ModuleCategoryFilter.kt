@@ -1,19 +1,14 @@
 package geiler.addons.client.module
 
 /** Named module groups shown as section headings inside their category's Click GUI grid. */
-class ModuleCategoryFilter(
-    id: String?,
-    label: String?,
-    category: Category?,
-    includedNames: Set<String>?,
-    excludedNames: Set<String>?,
+@ConsistentCopyVisibility
+data class ModuleCategoryFilter private constructor(
+    private val idValue: String?,
+    private val labelValue: String?,
+    private val categoryValue: Category?,
+    private val includedNamesValue: Set<String>,
+    private val excludedNamesValue: Set<String>,
 ) {
-    private val idValue = id
-    private val labelValue = label
-    private val categoryValue = category
-    private val includedNamesValue: Set<String> = java.util.Set.copyOf(includedNames ?: emptySet())
-    private val excludedNamesValue: Set<String> = java.util.Set.copyOf(excludedNames ?: emptySet())
-
     /** Java record-compatible component accessors retained for GUI and check callers. */
     fun id(): String? = idValue
     fun label(): String? = labelValue
@@ -30,28 +25,24 @@ class ModuleCategoryFilter(
         else name !in excludedNamesValue
     }
 
-    override fun equals(other: Any?): Boolean = other is ModuleCategoryFilter &&
-        idValue == other.idValue &&
-        labelValue == other.labelValue &&
-        categoryValue == other.categoryValue &&
-        includedNamesValue == other.includedNamesValue &&
-        excludedNamesValue == other.excludedNamesValue
-
-    override fun hashCode(): Int {
-        var result = idValue?.hashCode() ?: 0
-        result = 31 * result + (labelValue?.hashCode() ?: 0)
-        result = 31 * result + (categoryValue?.hashCode() ?: 0)
-        result = 31 * result + includedNamesValue.hashCode()
-        result = 31 * result + excludedNamesValue.hashCode()
-        return result
-    }
-
-    override fun toString(): String =
-        "ModuleCategoryFilter[id=$idValue, label=$labelValue, category=$categoryValue, " +
-            "includedNames=$includedNamesValue, excludedNames=$excludedNamesValue]"
-
     companion object {
         private val all = ModuleCategoryFilter("all", "All", null, emptySet(), emptySet())
+
+        /** Snapshots both name sets; null sets become empty. */
+        @JvmStatic
+        fun of(
+            id: String?,
+            label: String?,
+            category: Category?,
+            includedNames: Set<String>?,
+            excludedNames: Set<String>?,
+        ): ModuleCategoryFilter = ModuleCategoryFilter(
+            id,
+            label,
+            category,
+            java.util.Set.copyOf(includedNames ?: emptySet()),
+            java.util.Set.copyOf(excludedNames ?: emptySet()),
+        )
 
         /** Subcategories per category from `module-layout.json`; first entry of each list is always "All". */
         private val layout: Map<Category, List<ModuleCategoryFilter>> by lazy {
@@ -75,7 +66,7 @@ class ModuleCategoryFilter(
                     fun names(key: String): Set<String> =
                         entry.getAsJsonArray(key)?.map { it.asString }?.toSet() ?: emptySet()
                     result.getOrPut(category) { ArrayList() }
-                        .add(ModuleCategoryFilter(id, label, category, names("modules"), names("except")))
+                        .add(of(id, label, category, names("modules"), names("except")))
                 }
             } catch (_: RuntimeException) {
                 return emptyMap()

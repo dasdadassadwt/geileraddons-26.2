@@ -1,5 +1,7 @@
 package geiler.addons.client.enchanting
 
+import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Locale
 
 /** Server-visible phase of an experimentation add-on. */
@@ -33,20 +35,7 @@ enum class ExperimentPhase {
         @JvmStatic
         fun normalizeStatus(value: String?): String {
             if (value == null) return ""
-            val result = StringBuilder(value.length)
-            var formatting = false
-            for (character in value) {
-                if (formatting) {
-                    formatting = false
-                    continue
-                }
-                if (character == '\u00A7') {
-                    formatting = true
-                    continue
-                }
-                if (!Character.isISOControl(character)) result.append(character)
-            }
-            return result.toString().trim { it <= ' ' }.lowercase(Locale.ROOT)
+            return JavaStringSemantics.trim(ChatText.stripSection(value).filterNot(Character::isISOControl)).lowercase(Locale.ROOT)
         }
 
         /** Whether the status contains enough information to be trusted by the solver. */
@@ -66,10 +55,6 @@ enum class ExperimentPhase {
 
         @JvmStatic
         fun isRememberStatus(status: String?): Boolean = isRememberStatusNormalized(normalizeStatus(status))
-
-        @JvmStatic
-        fun isRoundCompleteStatus(status: String?): Boolean =
-            isRoundCompleteStatusNormalized(normalizeStatus(status))
 
         @JvmStatic
         fun isTerminalStatus(status: String?): Boolean =

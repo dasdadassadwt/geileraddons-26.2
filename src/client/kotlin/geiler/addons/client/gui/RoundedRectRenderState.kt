@@ -225,22 +225,7 @@ internal class RoundedRectRenderState private constructor(
             return java.lang.Math.max(0.0, kotlin.math.min(1.0, radius - distance + 0.5))
         }
 
-        private fun lerpColor(from: Int, to: Int, fraction: Float): Int {
-            val clamped = java.lang.Math.max(0.0f, java.lang.Math.min(1.0f, fraction))
-            val a1 = (from ushr 24) and 0xFF
-            val r1 = (from ushr 16) and 0xFF
-            val g1 = (from ushr 8) and 0xFF
-            val b1 = from and 0xFF
-            val a2 = (to ushr 24) and 0xFF
-            val r2 = (to ushr 16) and 0xFF
-            val g2 = (to ushr 8) and 0xFF
-            val b2 = to and 0xFF
-            val a = (a1 + (a2 - a1) * clamped).toInt()
-            val r = (r1 + (r2 - r1) * clamped).toInt()
-            val g = (g1 + (g2 - g1) * clamped).toInt()
-            val b = (b1 + (b2 - b1) * clamped).toInt()
-            return (a shl 24) or (r shl 16) or (g shl 8) or b
-        }
+        private fun lerpColor(from: Int, to: Int, fraction: Float): Int = GuiTheme.lerpColor(from, to, fraction)
 
         private fun withAlphaScale(color: Int, scale: Double): Int {
             val alpha = java.lang.Math.round(((color ushr 24) and 0xFF) * scale).toInt()

@@ -21,7 +21,17 @@ object CosmeticIconRenderer {
     private const val STAND_COLOR = 0x9A9A9A
     private const val SUPERSAMPLE = 2
 
-    private class Face(val xs: FloatArray, val ys: FloatArray, val depth: Float, val argb: Int)
+    private class Face(
+        val xs: FloatArray,
+        val ys: FloatArray,
+        val depth: Float,
+        val argb: Int,
+        val us: FloatArray? = null,
+        val vs: FloatArray? = null,
+        val surface: CosmeticTextureCache.PixelSurface? = null,
+        val lightFactor: Float = 1f,
+        val additive: Boolean = false,
+    )
 
     /**
      * @param yaw turns the subject (0 = front view, PI = back view)
@@ -47,7 +57,11 @@ object CosmeticIconRenderer {
                 if (extra != null) addTorso(faces, camera, extra, extraColor)
             }
         }
-        for (p in placements) addMesh(faces, camera, p.transform, p.mesh, p.color, p.color2, p.alpha)
+        for (p in placements) {
+            val tex = p.textured
+            if (tex != null) addTexturedMesh(faces, camera, p, tex)
+            else addMesh(faces, camera, p.transform, p.mesh, p.color, p.color2, p.alpha)
+        }
         val big = size * SUPERSAMPLE
         val pixels = IntArray(big * big)
         if (faces.isEmpty()) return downsample(pixels, size)
@@ -79,9 +93,126 @@ object CosmeticIconRenderer {
                 xs[i] = offsetX + face.xs[i] * pixelsPerUnit
                 ys[i] = offsetY + face.ys[i] * pixelsPerUnit
             }
-            fill(pixels, big, xs, ys, face.argb)
+            if (face.surface != null && face.us != null && face.vs != null) {
+                fillTextured(pixels, big, xs, ys, face.us, face.vs, face.surface, face.argb, face.lightFactor, face.additive)
+            } else {
+                fill(pixels, big, xs, ys, face.argb)
+            }
         }
         return downsample(pixels, size)
+    }
+
+    private fun addTexturedMesh(
+        faces: MutableList<Face>,
+        camera: Matrix4f,
+        placement: CosmeticRig.Placement,
+        mesh: TexturedMesh,
+    ) {
+        val surface = CosmeticTextureCache.resolve(mesh, placement.color, placement.color2) ?: return
+        val full = Matrix4f(camera).mul(placement.transform)
+        val normals = Matrix4f(full).invert().transpose()
+        val corner = Vector3f()
+        val normal = Vector3f()
+        val tintRgb = placement.effectiveTexturedTint()
+        val tintArgb = ((placement.alpha.coerceIn(0, 255)) shl 24) or (tintRgb and 0xFFFFFF)
+        val glow = placement.kind == CosmeticRig.Kind.GLOW
+        val count = mesh.quadCount()
+        for (q in 0 until count) {
+            val xs = FloatArray(4)
+            val ys = FloatArray(4)
+            val us = FloatArray(4)
+            val vs = FloatArray(4)
+            var depth = 0f
+            for (c in 0 until 4) {
+                val pb = q * 12 + c * 3
+                full.transformPosition(mesh.positions[pb], mesh.positions[pb + 1], mesh.positions[pb + 2], corner)
+                xs[c] = corner.x
+                ys[c] = corner.y
+                depth += corner.z
+                val ub = q * 8 + c * 2
+                us[c] = mesh.uvs[ub]
+                vs[c] = mesh.uvs[ub + 1]
+            }
+            val nb = q * 3
+            normal.set(mesh.normals[nb], mesh.normals[nb + 1], mesh.normals[nb + 2])
+            normals.transformDirection(normal).normalize()
+            // Textured planes are double-sided; flip back-facing normal for smooth lighting on both sides.
+            if (normal.z > 0f) normal.negate()
+            val lf = if (glow) 1.05f else light(normal)
+            // Slight depth bias for glow overlays so they sort cleanly in front of their base plane.
+            val depthOut = depth / 4f - if (glow) 0.05f else 0f
+            faces.add(Face(xs, ys, depthOut, tintArgb, us, vs, surface, lf, glow))
+        }
+    }
+
+    /** Orthographic affine-UV scanline fill for a textured quad (splits into two triangles). */
+    private fun fillTextured(
+        pixels: IntArray,
+        size: Int,
+        xs: FloatArray,
+        ys: FloatArray,
+        us: FloatArray,
+        vs: FloatArray,
+        surface: CosmeticTextureCache.PixelSurface,
+        tintArgb: Int,
+        lightFactor: Float,
+        additive: Boolean,
+    ) {
+        val alphaMul = (tintArgb ushr 24) / 255f
+        if (alphaMul <= 0.004f) return
+        val tr = ((tintArgb shr 16) and 0xFF) * lightFactor / 255f
+        val tg = ((tintArgb shr 8) and 0xFF) * lightFactor / 255f
+        val tb = (tintArgb and 0xFF) * lightFactor / 255f
+        fillTri(pixels, size, xs[0], ys[0], us[0], vs[0], xs[1], ys[1], us[1], vs[1], xs[2], ys[2], us[2], vs[2], surface, tr, tg, tb, alphaMul, additive)
+        fillTri(pixels, size, xs[0], ys[0], us[0], vs[0], xs[2], ys[2], us[2], vs[2], xs[3], ys[3], us[3], vs[3], surface, tr, tg, tb, alphaMul, additive)
+    }
+
+    private fun fillTri(
+        pixels: IntArray, size: Int,
+        x0: Float, y0: Float, u0: Float, v0: Float,
+        x1: Float, y1: Float, u1: Float, v1: Float,
+        x2: Float, y2: Float, u2: Float, v2: Float,
+        surface: CosmeticTextureCache.PixelSurface,
+        tr: Float, tg: Float, tb: Float, alphaMul: Float, additive: Boolean,
+    ) {
+        val area = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)
+        if (kotlin.math.abs(area) < 1e-4f) return
+        val invArea = 1f / area
+        val minX = max(0, floor(min(x0, min(x1, x2))).toInt())
+        val maxX = min(size - 1, ceil(max(x0, max(x1, x2))).toInt())
+        val minY = max(0, floor(min(y0, min(y1, y2))).toInt())
+        val maxY = min(size - 1, ceil(max(y0, max(y1, y2))).toInt())
+        for (py in minY..maxY) {
+            val cy = py + 0.5f
+            val row = py * size
+            for (px in minX..maxX) {
+                val cx = px + 0.5f
+                val w0 = ((x1 - cx) * (y2 - cy) - (x2 - cx) * (y1 - cy)) * invArea
+                val w1 = ((x2 - cx) * (y0 - cy) - (x0 - cx) * (y2 - cy)) * invArea
+                val w2 = 1f - w0 - w1
+                if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue
+                val u = u0 * w0 + u1 * w1 + u2 * w2
+                val v = v0 * w0 + v1 * w1 + v2 * w2
+                val sample = surface.sampleBilinear(u, v)
+                val sa = ((sample ushr 24) * alphaMul).toInt().coerceIn(0, 255)
+                if (sa < 4) continue
+                val r = (((sample shr 16) and 0xFF) * tr).toInt().coerceIn(0, 255)
+                val g = (((sample shr 8) and 0xFF) * tg).toInt().coerceIn(0, 255)
+                val b = ((sample and 0xFF) * tb).toInt().coerceIn(0, 255)
+                val idx = row + px
+                if (additive) {
+                    val below = pixels[idx]
+                    val ba = below ushr 24
+                    val br = min(255, ((below shr 16) and 0xFF) + (r * sa) / 255)
+                    val bg = min(255, ((below shr 8) and 0xFF) + (g * sa) / 255)
+                    val bb = min(255, (below and 0xFF) + (b * sa) / 255)
+                    val oa = max(ba, sa)
+                    pixels[idx] = (oa shl 24) or (br shl 16) or (bg shl 8) or bb
+                } else {
+                    pixels[idx] = blend(pixels[idx], (sa shl 24) or (r shl 16) or (g shl 8) or b)
+                }
+            }
+        }
     }
 
     private fun addMesh(faces: MutableList<Face>, camera: Matrix4f, model: Matrix4f, mesh: VoxelMesh, color: Int, color2: Int, alpha: Int) {

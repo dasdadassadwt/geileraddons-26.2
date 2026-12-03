@@ -179,11 +179,12 @@ class WitherDragonTracker(private val listener: Listener) {
 
     private fun setDead(dragon: WitherDragon, realTime: Boolean, queueCount: Boolean = true) {
         val e = entry(dragon)
+        val wasActive = e.state != WitherDragonState.DEAD
         // A later statue break on an already dead dragon must not queue a second count.
-        if (queueCount && e.state != WitherDragonState.DEAD && dragon !in pendingCounts) pendingCounts.addLast(dragon)
+        if (queueCount && wasActive && dragon !in pendingCounts) pendingCounts.addLast(dragon)
         e.state = WitherDragonState.DEAD
         e.entityUuid = null
         spawnOrder.remove(dragon)
-        listener.died(dragon, currentTick - e.spawnedTime, realTime)
+        if (wasActive) listener.died(dragon, currentTick - e.spawnedTime, realTime)
     }
 }

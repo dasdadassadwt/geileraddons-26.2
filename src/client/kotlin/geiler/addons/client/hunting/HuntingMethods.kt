@@ -1,5 +1,7 @@
 package geiler.addons.client.hunting
 
+import java.util.Locale
+
 /**
  * Best Hunting Method: ranks huntable shards by coins per hour from the player's own kill rates and Hunting Fortune.
  * The rates come from the user-filled `hunting-methods.json`; a shard without a rate or a price is listed as missing,
@@ -37,14 +39,14 @@ object HuntingMethods {
         val scored = methods.mapNotNull { m ->
             val rate = m.killsPerHour ?: return@mapNotNull null
             if (rate <= 0.0) return@mapNotNull null
-            val each = prices[m.shardId]?.let { if (offers) it.sellOffer else it.instantSell } ?: return@mapNotNull null
+            val each = prices[m.shardId]?.each(offers) ?: return@mapNotNull null
             if (each <= 0.0) return@mapNotNull null
             m to shardsPerHour(m, fortune) * each * (1.0 - ShardValue.TAX)
         }.sortedWith(compareByDescending<Pair<Method, Double>> { it.second }.thenBy { it.first.shardId })
         val best = scored.firstOrNull()?.second ?: 0.0
         return scored.map { (m, perHour) ->
             val p = prices.getValue(m.shardId)
-            Ranked(m, if (offers) p.sellOffer else p.instantSell, perHour, best - perHour)
+            Ranked(m, p.each(offers), perHour, best - perHour)
         }
     }
 
@@ -111,7 +113,7 @@ object HuntingMethods {
         val resolved = resolve(plain, live)
         val perHour = resolved.associate { m ->
             val rate = m.killsPerHour?.takeIf { it > 0.0 }
-            val each = prices[m.shardId]?.let { if (offers) it.sellOffer else it.instantSell }?.takeIf { it > 0.0 }
+            val each = prices[m.shardId]?.each(offers)?.takeIf { it > 0.0 }
             m.shardId to if (rate == null || each == null) Double.NaN else shardsPerHour(m, fortune) * each * (1.0 - ShardValue.TAX)
         }
         val groupPerHour = live.associate { g ->
@@ -146,14 +148,14 @@ object HuntingMethods {
      */
     @JvmStatic
     fun view(rows: List<Row>, query: String, column: Column, descending: Boolean): List<Row> {
-        val q = query.trim().lowercase()
-        fun hit(r: Row) = listOf(r.method.name, r.method.mob, r.method.location, r.method.shardId).any { it.lowercase().contains(q) }
+        val q = query.trim().lowercase(Locale.ROOT)
+        fun hit(r: Row) = listOf(r.method.name, r.method.mob, r.method.location, r.method.shardId).any { it.lowercase(Locale.ROOT).contains(q) }
         val members = rows.filter { it.inGroup != null }.groupBy { it.inGroup }
         val units = rows.filter { it.inGroup == null }.map { lead ->
-            listOf(lead) + (lead.group?.let { g -> members[g.id].orEmpty().sortedBy { it.method.name.lowercase() } } ?: emptyList())
+            listOf(lead) + (lead.group?.let { g -> members[g.id].orEmpty().sortedBy { it.method.name.lowercase(Locale.ROOT) } } ?: emptyList())
         }.filter { unit -> q.isEmpty() || unit.any(::hit) }
         if (column == Column.SHARD) {
-            val byName = units.sortedBy { it[0].method.name.lowercase() }
+            val byName = units.sortedBy { it[0].method.name.lowercase(Locale.ROOT) }
             return (if (descending) byName.reversed() else byName).flatten()
         }
         val value: (Row) -> Double = when (column) {

@@ -25,6 +25,7 @@ public final class SlayerAlertChecks {
 		checkPresentation();
 		checkRecordFormattingAndNullableComponents();
 		checkQuestSidebarLifecycle();
+		checkMinibossMemory();
 	}
 
 	private static void checkFacadeAbi() {
@@ -268,6 +269,23 @@ public final class SlayerAlertChecks {
 		check(!lifecycle.observe(SlayerScoreboardParser.State.NO_QUEST).questFailed()
 			&& !lifecycle.observe(SlayerScoreboardParser.State.QUEST_ACTIVE).questActive(),
 			"idle snapshots after a slain boss do not create a second failure transition");
+	}
+
+	/** Discord mod-issues 2026-11-29: one miniboss alerted several times. */
+	private static void checkMinibossMemory() {
+		var memory = new geiler.addons.client.slayer.SlayerMinibossMemory(200L);
+		check(memory.isNew(10, 20, 0L), "a fresh miniboss alerts");
+		check(!memory.isNew(10, 21, 2L), "the same label re-paired to another body does not alert again");
+		check(!memory.isNew(11, 20, 2L), "a second label stand on the same body does not alert again");
+		memory.prune(150L);
+		check(!memory.isNew(10, 22, 150L), "a miniboss missing for a few scans stays remembered");
+		check(memory.isNew(30, 40, 150L), "a different miniboss alerts");
+		memory.refresh(30, 300L);
+		memory.prune(380L);
+		check(!memory.isNew(30, 41, 380L), "refreshed ids are kept while the miniboss is still tracked");
+		check(memory.isNew(10, 20, 380L), "an id missing longer than the grace time counts as new");
+		memory.clear();
+		equals(0, memory.size(), "clear forgets everything");
 	}
 
 	private static void check(boolean condition, String message) {

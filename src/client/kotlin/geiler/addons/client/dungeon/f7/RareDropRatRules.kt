@@ -11,7 +11,12 @@ object RareDropRatRules {
     /** The names that show the rat; a shiny or starred copy still matches. */
     val DROPS = listOf("Necron's Handle", "Implosion", "Shadow Warp", "Wither Shield", "Fifth Master Star")
 
-    private val CHAT_DROP = Regex("""(?:RARE DROP!|RNG METER!|CRAZY RARE DROP!|INSANE DROP!|PRAY TO RNGESUS DROP!) (.+)""")
+    private val CHAT_DROP =
+        Regex("""^(?:RARE DROP!|RNG METER!|CRAZY RARE DROP!|INSANE DROP!|PRAY TO RNGESUS DROP!|VERY RARE DROP!) (.+?)(?: \(\+[\d,.]+% ✯ Magic Find\))?$""")
+
+    /** The item a rare-drop chat line announces (Magic Find suffix removed), or null; only the line's own start counts, so player chat does not. */
+    @JvmStatic
+    fun chatItem(line: String): String? = CHAT_DROP.find(line.trim())?.groupValues?.get(1)?.trim()
 
     /** The drop an item name or lore line names, or null. A Wither Shield scroll is not the Wither Shield ability line. */
     @JvmStatic
@@ -24,7 +29,7 @@ object RareDropRatRules {
     /** The drop a chat line announces, or null. */
     @JvmStatic
     fun chatDrop(line: String): String? {
-        val item = CHAT_DROP.find(line)?.groupValues?.get(1) ?: return null
+        val item = chatItem(line) ?: return null
         return drop(item)
     }
 

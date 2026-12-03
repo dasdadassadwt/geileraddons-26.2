@@ -9,6 +9,7 @@ import geiler.addons.client.location.Island
 import geiler.addons.client.module.impl.GardenPlotBordersModule
 import geiler.addons.client.party.PartyListBackend
 import geiler.addons.client.party.PartySnapshot
+import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.Minecraft
 
 /** Typed, client-observed values for macro conditions; missing and stale facts stay unavailable. */
@@ -47,9 +48,9 @@ object HypixelConditionData {
     }
 
     private fun partyHasMember(wanted: String?): Value {
-        if (!PartyListBackend.hasFreshSnapshot() || MacroJavaStrings.isBlank(wanted)) return Value.unavailable()
+        if (!PartyListBackend.hasFreshSnapshot() || JavaStringSemantics.isBlank(wanted)) return Value.unavailable()
         val party: PartySnapshot = PartyListBackend.snapshot()
-        val normalizedWanted = MacroJavaStrings.trim(wanted)!!
+        val normalizedWanted = JavaStringSemantics.trimOrNull(wanted)!!
         return Value.available(party.members().stream().anyMatch { member -> member.name().equals(normalizedWanted, ignoreCase = true) })
     }
 

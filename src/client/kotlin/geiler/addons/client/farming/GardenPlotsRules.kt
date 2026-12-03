@@ -1,5 +1,7 @@
 package geiler.addons.client.farming
 
+import geiler.addons.client.tree.ChatText
+
 /**
  * Pure rules of the Garden Plots overlay, after Skyblocker's garden plots widget: reading the Configure Plots menu,
  * the commands each click runs, and the panel's geometry. Grid cell `row * 5 + column` matches [GardenPlotGrid].
@@ -18,7 +20,6 @@ object GardenPlotsRules {
     const val BUTTONS = 3
 
     private val NAME = Regex("^[A-Za-z0-9 _]{1,24}$")
-    private val FORMATTING = Regex("§.")
 
     /** Grid cell of a Configure Plots menu slot (five rows, columns 3-7), or -1 for the border, other rows and the barn. */
     @JvmStatic
@@ -34,7 +35,7 @@ object GardenPlotsRules {
     /** The plot name after the first dash of a hover name (`Plot - 4`), or null when it could not be a plain plot name. */
     @JvmStatic
     fun plotName(hoverName: String): String? {
-        val parts = FORMATTING.replace(hoverName, "").split("-", limit = 2)
+        val parts = ChatText.stripSection(hoverName).split("-", limit = 2)
         if (parts.size < 2) return null
         return parts[1].trim().takeIf { NAME.matches(it) }
     }

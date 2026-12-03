@@ -37,5 +37,11 @@ object HudExpiry {
             }
             return idle(true, changed.getValue(id), nowNanos)
         }
+
+        /** Read-only check for whether [id] is currently hidden as idle without mutating clock state. */
+        fun isIdle(id: String, nowNanos: Long): Boolean {
+            val last = changed[id] ?: return false
+            return idle(true, last, nowNanos)
+        }
     }
 }

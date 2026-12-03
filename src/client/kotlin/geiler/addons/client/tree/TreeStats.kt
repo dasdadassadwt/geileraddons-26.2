@@ -38,8 +38,6 @@ class TreeStats {
     /** Whether a gift was already counted this recently - i.e. this is the same event again. */
     fun countedWithin(now: Long, windowMillis: Long): Boolean = started && now - lastGift < windowMillis
 
-    fun hasData(): Boolean = sessionCountValue > 0 || storedCountValue > 0
-
     /** Folds the current session into the stored totals and starts a fresh one. */
     fun rollOver(now: Long, timeoutMillis: Long) {
         storedMillisValue += sessionMillis(now, timeoutMillis)

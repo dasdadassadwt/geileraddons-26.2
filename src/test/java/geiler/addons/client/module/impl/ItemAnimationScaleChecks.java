@@ -137,15 +137,8 @@ public final class ItemAnimationScaleChecks {
 			.findFirst().orElseThrow(() -> new AssertionError("missing Item Animations setting: " + name));
 	}
 
-	private static void checkSwingProgressParity(String source) throws IOException {
-		Path baselinePath = Path.of("..", "26.1.2", "src", "client", "java", "geiler", "addons",
-			"client", "module", "impl", "ItemAnimationsModule.java");
-		// The frozen 26.1.2 baseline now lives under ../archive/.
-		if (!Files.exists(baselinePath)) baselinePath = Path.of("..", "archive").resolve(Path.of("26.1.2", "src", "client", "java", "geiler", "addons",
-			"client", "module", "impl", "ItemAnimationsModule.java"));
-		String baseline = Files.readString(baselinePath);
+	private static void checkSwingProgressParity(String source) {
 		String targetMethod = methodBody(source, "fun swingProgress(partialTick: Float, vanillaProgress: Float): Float");
-		String baselineMethod = methodBody(baseline, "public float swingProgress(float partialTick, float vanillaProgress)");
 		String[] parityFragments = {
 			"if (!isEnabled()) return vanillaProgress",
 			"noSwing.value() || (noSwingTerm.value() && isTerminator(held))",
@@ -155,8 +148,8 @@ public final class ItemAnimationScaleChecks {
 			"return 0.0f",
 		};
 		for (String fragment : parityFragments) {
-			check(targetMethod.contains(fragment) && baselineMethod.contains(fragment),
-				"swing progress must preserve the frozen 26.1.2 behavior: " + fragment);
+			check(targetMethod.contains(fragment),
+				"swing progress must preserve expected behavior: " + fragment);
 		}
 	}
 

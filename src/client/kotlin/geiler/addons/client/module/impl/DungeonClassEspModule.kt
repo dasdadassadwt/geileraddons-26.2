@@ -63,7 +63,7 @@ class DungeonClassEspModule private constructor(
     private data class Target(val player: Player, val dungeonClass: DungeonClass)
 
     @Volatile private var targets: List<Target> = emptyList()
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() })
+    private val diagnostics = moduleDiagnostics(Category.F7)
 
     init {
         group(
@@ -154,7 +154,7 @@ class DungeonClassEspModule private constructor(
             val classArgb = SpiritLeapMenuModule.classColorArgb(target.dungeonClass.displayName())
             val fill = if (settings.fillByClass.value()) classFillArgb(classArgb, settings.fillOpacity.intValue())
                 else settings.fill.argb()
-            val bounds = entity.boundingBox
+            val bounds = ProjectedLabelRenderer.entityBox(entity)
             EspRenderer.renderBox(
                 context.poseStack(), buffers, bounds.minX - camera.x, bounds.minY - camera.y, bounds.minZ - camera.z,
                 bounds.xsize, bounds.ysize, bounds.zsize, fill, classArgb, 2.0f, settings.depthCheck.value(),

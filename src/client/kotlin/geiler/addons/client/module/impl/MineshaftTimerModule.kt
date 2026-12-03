@@ -43,14 +43,14 @@ class MineshaftTimerModule private constructor(settings: Settings) : MiningHudMo
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         beginTick()
         val now = System.nanoTime()
-        val inShaft = mc.level != null && mc.player != null && MiningContext.on(Island.MINESHAFT)
-        if (inShaft) {
+        val connected = mc.level != null && mc.player != null
+        val inShaft = connected && MiningContext.on(Island.MINESHAFT)
+        if (!connected && timer.active()) {
+            timer.abort()
+            diagnostics.event("SHAFT_ABORTED reason=no-level")
+        } else if (inShaft) {
             if (!timer.active()) {
                 timer.enter(now)
                 visits++

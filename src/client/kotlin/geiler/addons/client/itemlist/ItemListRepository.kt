@@ -2,12 +2,14 @@ package geiler.addons.client.itemlist
 
 import geiler.addons.client.module.impl.PriceDisplayModule
 import geiler.addons.client.pricing.Recipe
+import geiler.addons.client.utility.ModPaths
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import java.net.http.HttpClient
 import java.time.Duration
 import java.util.concurrent.Executors
+import java.util.Locale
 
 /**
  * The one compiled copy of the NEU repository (items, recipes, search index, item stacks) that the Item List and Price
@@ -23,7 +25,7 @@ object ItemListRepository {
     private const val UPDATE_CHECK_MILLIS = 6L * 3_600_000L
     private const val STACK_FORMAT = 2
     private val STACKS_PATH: java.nio.file.Path by lazy {
-        net.fabricmc.loader.api.FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("neu-item-stacks.nbt.gz")
+        ModPaths.dir().resolve("neu-item-stacks.nbt.gz")
     }
 
     class Compiled(
@@ -134,7 +136,7 @@ object ItemListRepository {
         for (item in BuiltInRegistries.ITEM) {
             if (item === Items.AIR) continue
             val path = BuiltInRegistries.ITEM.getKey(item).path
-            val id = path.uppercase()
+            val id = path.uppercase(Locale.ROOT)
             if (id in known) continue
             entries.add(Entry(id, ItemStack(item).hoverName.string, emptyList(), "minecraft:$path", 0, "", "", "", ItemListData.CAT_VANILLA, null))
         }

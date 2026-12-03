@@ -5,45 +5,58 @@ import java.util.EnumMap
 import java.util.HashSet
 
 /** Ordered live-container slots shared by board capture, rendering, and click filtering. */
-class ExperimentBoardGeometry(columns: Int, rows: Int, slotIds: List<Int?>?) {
-    private val columnCount = columns
-    private val rowCount = rows
-    private val orderedSlotIds =
-        ExperimentBoardGeometryConstructorSupport.normalizeSlotIds(columns, rows, slotIds)
-
+@ConsistentCopyVisibility
+data class ExperimentBoardGeometry private constructor(
+    private val columnCount: Int,
+    private val rowCount: Int,
+    private val orderedSlotIds: List<Int>,
+) {
     fun columns(): Int = columnCount
-
     fun rows(): Int = rowCount
-
     fun slotIds(): List<Int> = orderedSlotIds
 
     fun containsSlot(slotId: Int): Boolean = ExperimentBoardGeometry.containsSlot(this, slotId)
 
     /** Returns the compact custom-GUI column for a live container slot. */
+
     fun column(slotId: Int): Int = ExperimentBoardGeometry.column(this, slotId)
 
     /** Returns the compact custom-GUI row for a live container slot. */
-    fun row(slotId: Int): Int = ExperimentBoardGeometry.row(this, slotId)
 
+    fun row(slotId: Int): Int = ExperimentBoardGeometry.row(this, slotId)
     fun slotId(column: Int, row: Int): Int = ExperimentBoardGeometry.slotId(this, column, row)
 
-    override fun equals(other: Any?): Boolean =
-        this === other || (other is ExperimentBoardGeometry
-            && columnCount == other.columnCount
-            && rowCount == other.rowCount
-            && orderedSlotIds == other.orderedSlotIds)
-
-    override fun hashCode(): Int =
-        ExperimentValueSemantics.recordHashCode(columnCount, rowCount, orderedSlotIds)
-
-    override fun toString(): String = ExperimentValueSemantics.recordString(
-        "ExperimentBoardGeometry",
-        "columns" to columnCount,
-        "rows" to rowCount,
-        "slotIds" to orderedSlotIds,
-    )
+    object ExperimentBoardGeometryConstructorSupport {
+        @JvmStatic
+        fun normalizeSlotIds(columns: Int, rows: Int, slotIds: List<Int?>?): List<Int> {
+            if (columns < 1 || rows < 1) throw IllegalArgumentException("Invalid board dimensions")
+            val copy = ArrayList<Int?>()
+            if (slotIds != null) copy.addAll(slotIds)
+            if (copy.isEmpty() || copy.size > columns * rows) {
+                throw IllegalArgumentException("Invalid experiment board slots")
+            }
+            val seen = HashSet<Int>()
+            for (slot in copy) {
+                if (slot == null || slot < 0 || !seen.add(slot)) {
+                    throw IllegalArgumentException("Invalid experiment board slots")
+                }
+            }
+            return java.util.List.copyOf(copy.filterNotNull())
+        }
+    }
 
     companion object {
+        @JvmStatic
+        fun of(
+            columns: Int,
+            rows: Int,
+            slotIds: List<Int?>?,
+        ): ExperimentBoardGeometry = ExperimentBoardGeometry(
+            columns,
+            rows,
+            ExperimentBoardGeometryConstructorSupport.normalizeSlotIds(columns, rows, slotIds),
+        )
+
         private val cache: Map<ExperimentType, EnumMap<ExperimentTier, ExperimentBoardGeometry>> = buildCache()
 
         @JvmStatic
@@ -110,7 +123,7 @@ class ExperimentBoardGeometry(columns: Int, rows: Int, slotIds: List<Int?>?) {
         private fun range(size: Int, firstSlot: Int): ExperimentBoardGeometry {
             val slots = ArrayList<Int>(size)
             for (index in 0 until size) slots += firstSlot + index
-            return ExperimentBoardGeometry(9, maxOf(1, (size + 8) / 9), slots)
+            return of(9, maxOf(1, (size + 8) / 9), slots)
         }
 
         private fun rectangle(
@@ -125,27 +138,9 @@ class ExperimentBoardGeometry(columns: Int, rows: Int, slotIds: List<Int?>?) {
                     slots += (firstRow + row) * 9 + firstColumn + column
                 }
             }
-            return ExperimentBoardGeometry(columns, rows, slots)
+            return of(columns, rows, slots)
         }
     }
 
     /** Constructor rules isolated from the cached geometry factory to avoid initialization cycles. */
-    object ExperimentBoardGeometryConstructorSupport {
-        @JvmStatic
-        fun normalizeSlotIds(columns: Int, rows: Int, slotIds: List<Int?>?): List<Int> {
-            if (columns < 1 || rows < 1) throw IllegalArgumentException("Invalid board dimensions")
-            val copy = ArrayList<Int?>()
-            if (slotIds != null) copy.addAll(slotIds)
-            if (copy.isEmpty() || copy.size > columns * rows) {
-                throw IllegalArgumentException("Invalid experiment board slots")
-            }
-            val seen = HashSet<Int>()
-            for (slot in copy) {
-                if (slot == null || slot < 0 || !seen.add(slot)) {
-                    throw IllegalArgumentException("Invalid experiment board slots")
-                }
-            }
-            return java.util.List.copyOf(copy.filterNotNull())
-        }
-    }
 }

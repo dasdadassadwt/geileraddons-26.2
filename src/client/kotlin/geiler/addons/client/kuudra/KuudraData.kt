@@ -53,28 +53,30 @@ object KuudraData {
     @JvmStatic
     fun parsePiles(json: String): List<Pile> = guard {
         array(root(json), "piles").mapNotNull { element ->
-            val pile = element.asJsonObject
-            val at = numbers(pile.get("position")) ?: return@mapNotNull null
-            Pile(pile.get("name").asString, at[0], at[1], at[2], pile.get("noPreValue")?.asInt ?: 0)
+            entry {
+                val pile = element.asJsonObject
+                val at = numbers(pile.get("position"), 3) ?: return@entry null
+                Pile(pile.get("name").asString, at[0], at[1], at[2], pile.get("noPreValue")?.asInt ?: 0)
+            }
         }
     }
 
     @JvmStatic
     fun parsePearlAreas(json: String): List<PearlArea> = guard {
-        array(root(json), "areas").mapNotNull { element ->
+        array(root(json), "areas").mapNotNull { element -> entry {
             val area = element.asJsonObject
-            val one = numbers(area.get("pos1")) ?: return@mapNotNull null
-            val two = numbers(area.get("pos2")) ?: return@mapNotNull null
-            val spots = array(area, "waypoints").mapNotNull { waypoint ->
+            val one = numbers(area.get("pos1")) ?: return@entry null
+            val two = numbers(area.get("pos2")) ?: return@entry null
+            val spots = array(area, "waypoints").mapNotNull { waypoint -> entry {
                 val spot = waypoint.asJsonObject
-                val at = numbers(spot.get("coords")) ?: return@mapNotNull null
-                val rgb = numbers(spot.get("rgb")) ?: doubleArrayOf(0.0, 255.0, 255.0)
+                val at = numbers(spot.get("coords"), 3) ?: return@entry null
+                val rgb = numbers(spot.get("rgb"), 3) ?: doubleArrayOf(0.0, 255.0, 255.0)
                 val argb = (0xFF shl 24) or (rgb[0].toInt() shl 16) or (rgb[1].toInt() shl 8) or rgb[2].toInt()
                 PearlSpot(at[0], at[1], at[2], argb, spot.get("size")?.asDouble ?: 1.0, spot.get("text")?.asString ?: "",
                     spot.get("pre")?.takeIf { it.isJsonPrimitive }?.asInt, spot.get("hideForPre")?.takeIf { it.isJsonPrimitive }?.asInt)
-            }
+            } }
             PearlArea(area.get("name").asString, one[0], one[1], two[0], two[1], spots)
-        }
+        } }
     }
 
     /** The waypoints of every enabled category in IQ's category file format; unknown phase names are dropped. */
@@ -83,11 +85,11 @@ object KuudraData {
         array(root(json), "categories").flatMap { categoryElement ->
             val category = categoryElement.asJsonObject
             if (category.get("enabled")?.asBoolean == false) return@flatMap emptyList<Waypoint>()
-            array(category, "waypoints").mapNotNull { element ->
+            array(category, "waypoints").mapNotNull { element -> entry {
                 val waypoint = element.asJsonObject
                 val positions = waypoint.get("positions")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { numbers(it) }
                     ?: listOfNotNull(numbers(waypoint.get("position")))
-                if (positions.isEmpty()) return@mapNotNull null
+                if (positions.isEmpty()) return@entry null
                 val rgb = (waypoint.get("color")?.asString ?: "#00FFFF").removePrefix("#").toIntOrNull(16) ?: 0x00FFFF
                 val alpha = ((waypoint.get("alpha")?.asDouble ?: 0.8).coerceIn(0.0, 1.0) * 255).roundToInt()
                 Waypoint(
@@ -95,7 +97,7 @@ object KuudraData {
                     waypoint.get("text")?.asString ?: "", phases(waypoint.get("showInPhases")), phases(waypoint.get("hideInPhases")),
                     waypoint.get("maxRenderDistance")?.asDouble ?: -1.0, waypoint.get("renderStyle")?.asString.equals("SOLID", true),
                 )
-            }
+            } }
         }
     }
 
@@ -106,11 +108,19 @@ object KuudraData {
 
     private fun array(source: JsonObject, name: String): JsonArray = source.get(name)?.takeIf { it.isJsonArray }?.asJsonArray ?: JsonArray()
 
-    private fun numbers(element: JsonElement?): DoubleArray? {
+    /** At least [minSize] numbers (2 for x/z corners, 3 for positions and colours), else null. */
+    private fun numbers(element: JsonElement?, minSize: Int = 2): DoubleArray? {
         if (element == null || !element.isJsonArray) return null
         val array = element.asJsonArray
-        if (array.size() < 2) return null
+        if (array.size() < minSize || array.any { !it.isJsonPrimitive || !it.asJsonPrimitive.isNumber }) return null
         return DoubleArray(array.size()) { array[it].asDouble }
+    }
+
+    /** One malformed entry is skipped instead of dropping the whole list. */
+    private inline fun <T> entry(read: () -> T?): T? = try {
+        read()
+    } catch (_: RuntimeException) {
+        null
     }
 
     private inline fun <T> guard(read: () -> List<T>): List<T> = try {

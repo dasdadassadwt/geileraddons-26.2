@@ -1,67 +1,156 @@
 package geiler.addons.client.dungeon.helpers
 
+import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.JavaStringSemantics
+import java.util.Locale
 import java.util.UUID
+import java.util.regex.Pattern
 
 /** Java ABI facade for Livid's client-observed wool identity and invulnerability timer. */
 class DungeonLividTracker {
-    private val core = DungeonLividTrackerCore()
+    private var current: Livid? = null
+    private var matchingPlayer: String? = null
+    private var matchingPlayerUuid: UUID? = null
+    private var matchingPlayerEntityId = -1
+    private var invulnerabilityTicks = 0
 
-    fun observeChat(plainMessage: String?, floorFive: Boolean): Boolean =
-        core.observeChat(plainMessage, floorFive)
+    /** Set once the real Livid died or the run ended; stops the stale target from being re-observed. */
+    private var released = false
+
+    fun observeChat(plainMessage: String?, floorFive: Boolean): Boolean {
+        if (!floorFive || plainMessage == null || !START_LINE.matcher(JavaStringSemantics.trim(plainMessage)).matches()) return false
+        released = false
+        invulnerabilityTicks = INVULNERABILITY_TICKS
+        return true
+    }
+
+    /** Whether [releaseTarget] has run since the last boss start line or reset. */
+    fun released(): Boolean = released
+
+    /** Drops the selected target and timer for good: the real Livid is gone or the run is over. */
+    fun releaseTarget() {
+        released = true
+        current = null
+        clearMatchingPlayer()
+        invulnerabilityTicks = 0
+    }
+
+    /** The client entity id of the matched Livid, or -1 when none is matched. */
+    fun matchedEntityId(): Int = matchingPlayerEntityId
 
     /** Supply only the dye color from the client-observed wool block in the Livid room. */
-    fun observeMarkerWool(dyeName: String?, inFloorFiveBoss: Boolean): Boolean =
-        core.observeMarkerWool(dyeName, inFloorFiveBoss)
+    fun observeMarkerWool(dyeName: String?, inFloorFiveBoss: Boolean): Boolean {
+        if (released || !inFloorFiveBoss || dyeName == null) return false
+        val resolved = Livid.fromDye(dyeName) ?: return false
+        if (current != resolved) clearMatchingPlayer()
+        current = resolved
+        return true
+    }
 
-    /** Clears the selected color when an authoritative marker read is not one of the known wool colors. */
-    fun clearMarker() = core.clearMarker()
+    /** Clears target identity when the caller has authoritatively read a non-Livid marker. */
+    fun clearMarker() {
+        current = null
+        clearMatchingPlayer()
+    }
 
-    /** Matches the observed player custom name emitted by the world renderer. */
-    fun observePlayerName(formattedName: String?, inFloorFiveBoss: Boolean): Boolean =
-        core.observePlayerName(formattedName, inFloorFiveBoss)
+    /** Matches the exact named Livid after stripping Minecraft formatting codes. */
+    fun observePlayerName(formattedName: String?, inFloorFiveBoss: Boolean): Boolean {
+        val selected = current ?: return false
+        if (!inFloorFiveBoss || formattedName == null) return false
+        val expected = "${selected.entityName} Livid"
+        if (JavaStringSemantics.trim(stripFormatting(formattedName)) != expected) return false
+        matchingPlayer = expected
+        matchingPlayerUuid = null
+        matchingPlayerEntityId = -1
+        return true
+    }
 
-    /** Records the exact named entity identity used by the box and tracer render snapshot. */
+    /** Records the precise entity identity used by the shared render snapshot. */
     fun observePlayerEntity(
         entityUuid: UUID?,
         entityId: Int,
         formattedName: String?,
         inFloorFiveBoss: Boolean,
-    ): Boolean = core.observePlayerEntity(entityUuid, entityId, formattedName, inFloorFiveBoss)
+    ): Boolean {
+        val selected = current ?: return false
+        if (!inFloorFiveBoss || entityUuid == null || entityId < 0 || formattedName == null) return false
+        val expected = "${selected.entityName} Livid"
+        if (JavaStringSemantics.trim(stripFormatting(formattedName)) != expected) return false
+        matchingPlayer = expected
+        matchingPlayerUuid = entityUuid
+        matchingPlayerEntityId = entityId
+        return true
+    }
 
-    fun tick(floorFive: Boolean) = core.tick(floorFive)
+    fun tick(floorFive: Boolean) {
+        if (!floorFive) return
+        if (invulnerabilityTicks >= 0) invulnerabilityTicks--
+    }
 
-    /** Returns the exact target name only while the marker has been observed in this boss phase. */
     fun highlightTarget(inFloorFiveBoss: Boolean, blinded: Boolean): String? =
-        core.highlightTarget(inFloorFiveBoss, blinded)
+        if (inFloorFiveBoss && !blinded) matchingPlayer else null
 
-    fun targetEntityName(): String? = core.targetEntityName()
-    fun targetColorName(): String? = core.targetColorName()
-    fun targetColorCode(): Char = core.targetColorCode()
-    fun targetColorArgb(): Int = core.targetColorArgb()
+    fun targetEntityName(): String? = current?.let { "${it.entityName} Livid" }
+    fun targetColorName(): String? = current?.dyeName
+    fun targetColorArgb(): Int = current?.argb ?: 0
 
-    /** Returns null unless the marker and a matching entity identity are both current and eligible. */
-    fun selectedTarget(inFloorFiveBoss: Boolean, blinded: Boolean): TargetSnapshot? =
-        core.selectedTarget(inFloorFiveBoss, blinded)
+    /** Returns a snapshot only while the marker and exact entity identity are both eligible. */
+    fun selectedTarget(inFloorFiveBoss: Boolean, blinded: Boolean): DungeonLividTracker.TargetSnapshot? {
+        val selected = current ?: return null
+        val uuid = matchingPlayerUuid ?: return null
+        val name = matchingPlayer ?: return null
+        if (!inFloorFiveBoss || blinded || matchingPlayerEntityId < 0) return null
+        return DungeonLividTracker.TargetSnapshot(
+            uuid,
+            matchingPlayerEntityId,
+            name,
+            selected.dyeName,
+            selected.argb,
+        )
+    }
 
-    fun invulnerabilityTicks(): Int = core.invulnerabilityTicks()
-    fun timerColorCode(): Char = core.timerColorCode()
-    fun timerVisible(inFloorFiveBoss: Boolean): Boolean = core.timerVisible(inFloorFiveBoss)
+    fun invulnerabilityTicks(): Int = maxOf(0, invulnerabilityTicks)
 
-    fun reset() = core.reset()
+    fun timerVisible(inFloorFiveBoss: Boolean): Boolean = inFloorFiveBoss && invulnerabilityTicks > 0
 
-    /** Drops the target and timer after the real Livid died or the run ended; stays dropped until the next boss start. */
-    fun releaseTarget() = core.releaseTarget()
+    fun reset() {
+        released = false
+        current = null
+        clearMatchingPlayer()
+        invulnerabilityTicks = 0
+    }
 
-    fun released(): Boolean = core.released()
+    private fun clearMatchingPlayer() {
+        matchingPlayer = null
+        matchingPlayerUuid = null
+        matchingPlayerEntityId = -1
+    }
 
-    /** The matched Livid's client entity id, or -1. */
-    fun matchedEntityId(): Int = core.matchedEntityId()
+    private enum class Livid(
+        val entityName: String,
+        val dyeName: String,
+        val colorCode: Char,
+        val argb: Int,
+    ) {
+        VENDETTA("Vendetta", "white", 'f', 0xFFFFFFFF.toInt()),
+        CROSSED("Crossed", "magenta", 'd', 0xFFFF55FF.toInt()),
+        ARCADE("Arcade", "yellow", 'e', 0xFFFFFF55.toInt()),
+        SMILE("Smile", "lime", 'a', 0xFF55FF55.toInt()),
+        DOCTOR("Doctor", "gray", '7', 0xFFAAAAAA.toInt()),
+        PURPLE("Purple", "purple", '5', 0xFFAA00AA.toInt()),
+        SCREAM("Scream", "blue", '9', 0xFF5555FF.toInt()),
+        FROG("Frog", "green", '2', 0xFF00AA00.toInt()),
+        HOCKEY("Hockey", "red", 'c', 0xFFFF5555.toInt());
 
-    companion object {
-        /** Returns whether a stripped name exactly matches one of the nine named Livid players. */
-        @JvmStatic
-        fun isLividEntityName(formattedName: String?): Boolean =
-            DungeonLividTrackerCore.isLividEntityName(formattedName)
+        companion object {
+            fun fromDye(dyeName: String): Livid? {
+                val normalized = dyeName.trim { it <= '\u0020' }
+                    .lowercase(Locale.ROOT)
+                    .replace("minecraft:", "")
+                    .replace("_wool", "")
+                return values().firstOrNull { it.dyeName == normalized }
+            }
+        }
     }
 
     /** Stable native record ABI consumed by Java and Kotlin callers. */
@@ -73,4 +162,22 @@ class DungeonLividTracker {
         val colorName: String?,
         val colorArgb: Int,
     )
+
+    companion object {
+        private const val INVULNERABILITY_TICKS = 340
+        private val START_LINE = Pattern.compile(
+            "^\\[BOSS] Livid: Welcome, you've arrived right on time\\. I am Livid, the Master of Shadows\\.$",
+        )
+
+        /** Returns whether a stripped name exactly matches one of the nine named Livid players. */
+        @JvmStatic
+        fun isLividEntityName(formattedName: String?): Boolean {
+            if (formattedName == null) return false
+            val plainName = JavaStringSemantics.trim(stripFormatting(formattedName))
+            return Livid.values().any { "${it.entityName} Livid" == plainName }
+        }
+
+        private fun stripFormatting(value: String): String = ChatText.stripFormattingCodes(value)
+
+    }
 }

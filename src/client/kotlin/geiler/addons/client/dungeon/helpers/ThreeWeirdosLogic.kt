@@ -3,7 +3,6 @@ package geiler.addons.client.dungeon.helpers
 import java.util.ArrayList
 import java.util.Locale
 import java.util.OptionalInt
-import java.util.regex.Matcher
 import java.util.regex.Pattern
 import kotlin.jvm.JvmStatic
 import kotlin.jvm.JvmSuppressWildcards
@@ -44,6 +43,8 @@ object ThreeWeirdosLogic {
             "they are both lying the reward is in my chest|" +
             "the reward is not in my chest they are both lying)$",
     )
+    // Words the unanchored name patterns also capture ("my chest has the reward", "one of us is telling the truth").
+    private val NOT_NAMES = setOf("chest", "us", "them", "others", "i", "my", "we", "they")
     private val COLOR_CODE = Pattern.compile("§[0-9a-fk-or]")
     private val UNSUPPORTED_CHARACTERS = Pattern.compile("[^a-z0-9_’' ]")
     private val WHITESPACE = Pattern.compile("\\s+")
@@ -119,21 +120,27 @@ object ThreeWeirdosLogic {
 
         val namedChest = NAME_CHEST.matcher(line)
         while (namedChest.find()) {
-            val target = names.indexOf(namedChest.group(2))
+            val name = namedChest.group(2)
+            if (name in NOT_NAMES) continue
+            val target = names.indexOf(name)
             if (target < 0) return emptyList()
             val negated = namedChest.group(1) != null
             claims.add(Claim { _, holder, _ -> (holder == target) != negated })
         }
         val namedHasReward = NAME_HAS_REWARD.matcher(line)
         while (namedHasReward.find()) {
-            val target = names.indexOf(namedHasReward.group(1))
+            val name = namedHasReward.group(1)
+            if (name in NOT_NAMES) continue
+            val target = names.indexOf(name)
             if (target < 0) return emptyList()
             val negated = namedHasReward.group(2) != "has"
             claims.add(Claim { _, holder, _ -> (holder == target) != negated })
         }
         val namedChestHasReward = NAME_CHEST_HAS_REWARD.matcher(line)
         while (namedChestHasReward.find()) {
-            val target = names.indexOf(namedChestHasReward.group(1))
+            val name = namedChestHasReward.group(1)
+            if (name in NOT_NAMES) continue
+            val target = names.indexOf(name)
             if (target < 0) return emptyList()
             val negated = namedChestHasReward.group(2) != "has"
             claims.add(Claim { _, holder, _ -> (holder == target) != negated })
@@ -159,19 +166,25 @@ object ThreeWeirdosLogic {
 
         val namedTruth = NAMED_TRUTH.matcher(line)
         while (namedTruth.find()) {
-            val target = names.indexOf(namedTruth.group(1))
+            val name = namedTruth.group(1)
+            if (name in NOT_NAMES) continue
+            val target = names.indexOf(name)
             if (target < 0) return emptyList()
             claims.add(Claim { _, _, truths -> truths[target] })
         }
         val namedTruthWithReward = NAMED_TRUTH_WITH_REWARD.matcher(line)
         while (namedTruthWithReward.find()) {
-            val target = names.indexOf(namedTruthWithReward.group(1))
+            val name = namedTruthWithReward.group(1)
+            if (name in NOT_NAMES) continue
+            val target = names.indexOf(name)
             if (target < 0) return emptyList()
             claims.add(Claim { _, holder, _ -> holder == target })
         }
         val namedLying = NAMED_LYING.matcher(line)
         while (namedLying.find()) {
-            val target = names.indexOf(namedLying.group(1))
+            val name = namedLying.group(1)
+            if (name in NOT_NAMES) continue
+            val target = names.indexOf(name)
             if (target < 0) return emptyList()
             claims.add(Claim { _, _, truths -> !truths[target] })
         }

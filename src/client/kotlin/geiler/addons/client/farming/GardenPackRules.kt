@@ -1,5 +1,7 @@
 package geiler.addons.client.farming
 
+import geiler.addons.client.tree.ChatText
+
 /** Garden keybind rules, after SkyHanni's custom keybinds: they apply on the Garden while a farming tool is held, off the barn and greenhouse. */
 object GardenKeybindRules {
     private val CONTROLS = setOf("key.attack", "key.use", "key.left", "key.right", "key.forward", "key.back", "key.jump", "key.sneak")
@@ -36,7 +38,6 @@ object GreenhouseRules {
 
     private val NEXT_STAGE = Regex("Next Stage: ((?:[0-9]{1,2}[hms] ?)+)")
     private val PART = Regex("([0-9]{1,2})([hms])")
-    private val FORMATTING = Regex("§.")
 
     @JvmStatic
     fun isDiagnosticsTitle(title: String): Boolean = title.trim() == "Crop Diagnostics"
@@ -45,7 +46,7 @@ object GreenhouseRules {
     @JvmStatic
     fun nextStageSeconds(lore: List<String>): Long? {
         for (raw in lore) {
-            val match = NEXT_STAGE.find(raw.replace(FORMATTING, "").trim()) ?: continue
+            val match = NEXT_STAGE.find(ChatText.stripSection(raw).trim()) ?: continue
             return PART.findAll(match.groupValues[1]).sumOf {
                 it.groupValues[1].toLong() * when (it.groupValues[2]) { "h" -> 3600L; "m" -> 60L; else -> 1L }
             }
@@ -58,7 +59,7 @@ object GreenhouseRules {
     fun harvestColor(lore: List<String>): Int {
         var color = RED
         for (raw in lore) {
-            val line = raw.replace(FORMATTING, "").trim()
+            val line = ChatText.stripSection(raw).trim()
             if (line == "Status: Harvestable") color = GREEN
             else if (line.startsWith("Drops: ") || line.startsWith("Rewards: ")) color = YELLOW
         }
@@ -67,7 +68,7 @@ object GreenhouseRules {
 
     @JvmStatic
     fun waterOk(lore: List<String>): Boolean =
-        lore.any { val line = it.replace(FORMATTING, "").trim(); line == "This crop has enough water to" || line == "This crop doesn't need water!" }
+        lore.any { val line = ChatText.stripSection(it).trim(); line == "This crop has enough water to" || line == "This crop doesn't need water!" }
 
     @JvmStatic
     fun timerText(secondsLeft: Long): String {

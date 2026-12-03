@@ -3,23 +3,28 @@ package geiler.addons.client.window
 import com.mojang.blaze3d.platform.IconSet
 import com.mojang.blaze3d.platform.NativeImage
 import geiler.addons.client.config.GeilerAddonsLog
+import geiler.addons.client.utility.Platform
 import net.minecraft.SharedConstants
 import net.minecraft.client.Minecraft
 import org.lwjgl.glfw.GLFW
 import org.lwjgl.glfw.GLFWImage
 import org.lwjgl.system.MemoryUtil
+import java.util.Locale
 
 /** Swaps the game window and taskbar icon for the GeilerAddons logo, and back to the vanilla icon. */
 object WindowIconController {
     enum class Action { NONE, APPLY_CUSTOM, RESTORE_DEFAULT }
 
     private const val LOGO = "/assets/geileraddons/icon.png"
+    private const val RETRY_COOLDOWN_NANOS = 60_000_000_000L
     private var applied: Boolean? = null
+    private var failedWanted: Boolean? = null
+    private var retryAfterNanos: Long = 0L
 
     /** GLFW cannot set a window icon on macOS, and Wayland has crashed on it, so both are left alone. */
     @JvmStatic
     fun supported(osName: String, waylandDisplay: String?): Boolean =
-        !osName.lowercase().contains("mac") && waylandDisplay.isNullOrEmpty()
+        !osName.lowercase(Locale.ROOT).contains("mac") && waylandDisplay.isNullOrEmpty()
 
     /** [applied] is what is on the window now (null = never touched), [wanted] is the setting. */
     @JvmStatic
@@ -27,6 +32,21 @@ object WindowIconController {
         applied == true && !wanted -> Action.RESTORE_DEFAULT
         applied != true && wanted -> Action.APPLY_CUSTOM
         else -> Action.NONE
+    }
+
+    /** Applies failure backoff so a broken GLFW/icon call does not retry or spam logs every tick. */
+    @JvmStatic
+    fun shouldAttempt(
+        applied: Boolean?,
+        wanted: Boolean,
+        failedWanted: Boolean?,
+        nowNanos: Long,
+        retryAfterNanos: Long,
+    ): Action {
+        val action = nextAction(applied, wanted)
+        if (action == Action.NONE) return Action.NONE
+        if (failedWanted == wanted && nowNanos - retryAfterNanos < 0L) return Action.NONE
+        return action
     }
 
     /**
@@ -54,11 +74,14 @@ object WindowIconController {
 
     /** Call each client tick with the setting; applies or restores the icon only when it changes. */
     fun sync(wanted: Boolean) {
-        val action = nextAction(applied, wanted)
+        val now = System.nanoTime()
+        val action = shouldAttempt(applied, wanted, failedWanted, now, retryAfterNanos)
         if (action == Action.NONE) return
+        val previous = applied
         applied = wanted
+        failedWanted = null
         GeilerAddonsLog.setModuleDiagnosticsEnabled(geiler.addons.client.module.Category.MISCELLANEOUS, "General", true)
-        if (!supported(System.getProperty("os.name", ""), System.getenv("WAYLAND_DISPLAY"))) {
+        if (!supported(Platform.osName(), System.getenv("WAYLAND_DISPLAY"))) {
             GeilerAddonsLog.write(
                 geiler.addons.client.module.Category.MISCELLANEOUS, "General", 0L,
                 "WINDOW_ICON skipped unsupported platform",
@@ -70,7 +93,9 @@ object WindowIconController {
             if (action == Action.APPLY_CUSTOM) applyCustom(client) else restoreDefault(client)
             GeilerAddonsLog.write(geiler.addons.client.module.Category.MISCELLANEOUS, "General", 0L, "WINDOW_ICON $action")
         } catch (error: Exception) {
-            applied = null
+            applied = previous
+            failedWanted = wanted
+            retryAfterNanos = now + RETRY_COOLDOWN_NANOS
             GeilerAddonsLog.write(
                 geiler.addons.client.module.Category.MISCELLANEOUS, "General", 0L,
                 "WINDOW_ICON failed ${error.javaClass.simpleName}",

@@ -23,8 +23,5 @@ class DungeonRoomAlertTransition private constructor() {
             return Events(roomCleared, secretsComplete)
         }
 
-        /** An initial observation establishes the room's current state; it is not a completion event. */
-        @JvmStatic
-        fun firstObservation(current: DungeonMapGeometry.RoomClearStatus?): Events = Events.NONE
     }
 }

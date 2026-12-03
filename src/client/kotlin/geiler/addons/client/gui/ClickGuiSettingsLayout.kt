@@ -56,7 +56,7 @@ internal object ClickGuiSettingsLayout {
     @JvmStatic
     fun previewOffset(module: Module, width: Int, availableHeight: Int): Int =
         if (module is ModulePreview && module.previewGroupName() == null)
-            previewHeight(module, width, availableHeight) + PREVIEW_GAP
+            PADDING + previewHeight(module, width, availableHeight) + PREVIEW_GAP
         else 0
 
     /** [startY] is the first row position after any ungrouped preview and applied scroll offset. */
@@ -151,8 +151,10 @@ internal object ClickGuiSettingsLayout {
             if (visibleGroup(module, child)) return true
         }
         // A section that holds only a custom row has no setting to show but is still there.
-        return group.name != null && module.extraPreviews().any {
-            it.previewEnabled() && it.previewGroupName() == group.name
+        val groupName = group.name ?: return false
+        if (module is ModulePreview && module.previewEnabled() && module.previewGroupName() == groupName) return true
+        return module.extraPreviews().any {
+            it.previewEnabled() && it.previewGroupName() == groupName
         }
     }
 

@@ -30,10 +30,10 @@ object PestCooldownText {
                 val matcher: Matcher = COOLDOWN.matcher(stripForMatch(raw))
                 if (!matcher.matches()) continue
                 if (matcher.group("ready") != null) {
-                    return Optional.of(PestCooldownText.Observation(PestCooldownText.State.READY, 0))
+                    return Optional.of(PestCooldownText.Observation.of(PestCooldownText.State.READY, 0))
                 }
                 if (matcher.group("max") != null) {
-                    return Optional.of(PestCooldownText.Observation(PestCooldownText.State.MAX_PESTS, 0))
+                    return Optional.of(PestCooldownText.Observation.of(PestCooldownText.State.MAX_PESTS, 0))
                 }
                 try {
                     val seconds = if (matcher.group("onlySeconds") != null) {
@@ -43,7 +43,7 @@ object PestCooldownText {
                             (matcher.group("seconds")?.let { Integer.parseInt(it) } ?: 0)
                     }
                     return Optional.of(
-                        PestCooldownText.Observation(PestCooldownText.State.COUNTDOWN, maxOf(0, seconds)),
+                        PestCooldownText.Observation.of(PestCooldownText.State.COUNTDOWN, seconds),
                     )
                 } catch (_: NumberFormatException) {
                     return Optional.empty()
@@ -55,21 +55,21 @@ object PestCooldownText {
     private fun stripForMatch(value: String?): String =
         ChatText.stripForMatch(value ?: throw NullPointerException())
 
-    data class Observation(
-        private var state: State?,
-        private var remainingSeconds: Int,
+    @ConsistentCopyVisibility
+    data class Observation private constructor(
+        private val stateValue: State,
+        private val remainingSecondsValue: Int,
     ) {
-        init {
-            state = state ?: State.UNKNOWN
-            remainingSeconds = maxOf(0, remainingSeconds)
+        fun state(): State = stateValue
+
+        fun remainingSeconds(): Int = remainingSecondsValue
+
+        companion object {
+            /** A missing state becomes [State.UNKNOWN] and a negative countdown becomes zero. */
+            @JvmStatic
+            fun of(state: State?, remainingSeconds: Int): Observation =
+                Observation(state ?: State.UNKNOWN, maxOf(0, remainingSeconds))
         }
-
-        fun state(): State = checkNotNull(state)
-
-        fun remainingSeconds(): Int = remainingSeconds
-
-        override fun toString(): String =
-            "Observation[state=${state()}, remainingSeconds=$remainingSeconds]"
     }
 
     enum class State { UNKNOWN, COUNTDOWN, READY, MAX_PESTS }

@@ -32,22 +32,41 @@ class RecordingStore(
     private fun open() {
         writer = Files.newBufferedWriter(path(index), StandardCharsets.UTF_8)
         currentBytes = 0L
-        write(header)
+        write(header, utf8Length(header) + 1L)
     }
 
-    private fun write(line: String) {
+    private fun write(line: String, size: Long) {
         val w = writer ?: return
         w.write(line)
         w.write('\n'.code)
-        currentBytes += line.toByteArray(StandardCharsets.UTF_8).size + 1L
+        currentBytes += size
         sizes[index] = currentBytes
     }
 
     /** Adds a line; rotates first when the current segment would pass its share of the bound. */
     fun append(line: String) {
-        val size = line.toByteArray(StandardCharsets.UTF_8).size + 1L
+        val size = utf8Length(line) + 1L
         if (currentBytes + size > segmentBytes) rotate()
-        write(line)
+        write(line, size)
+    }
+
+    private fun utf8Length(s: String): Long {
+        var bytes = 0L
+        var i = 0
+        while (i < s.length) {
+            val c = s[i].code
+            bytes += when {
+                c < 0x80 -> 1L
+                c < 0x800 -> 2L
+                c in 0xD800..0xDBFF && i + 1 < s.length && s[i + 1].code in 0xDC00..0xDFFF -> {
+                    i++
+                    4L
+                }
+                else -> 3L
+            }
+            i++
+        }
+        return bytes
     }
 
     private fun rotate() {

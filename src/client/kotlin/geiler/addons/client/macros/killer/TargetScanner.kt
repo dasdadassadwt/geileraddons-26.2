@@ -62,9 +62,11 @@ class TargetScanner {
         if (level.getEntity(entity.id) !== entity) return false
         // Only a thing that is not a player has a type worth listing: a hundred creatures are "a player".
         val type = if (entity is Player) null else BuiltInRegistries.ENTITY_TYPE.getKey(entity.type).toString()
+        var padded: List<String>? = null
         for (entry in entries) {
             if (MobNames.isNameEntry(entry)) {
-                if (MobNames.matches(level, entity, entry.substring(MobNames.PREFIX.length))) return true
+                val names = padded ?: MobNames.paddedNames(level, entity).also { padded = it }
+                if (MobNames.matchesPadded(names, entry.substring(MobNames.PREFIX.length))) return true
             } else if (entry == type) {
                 return true
             }
@@ -104,6 +106,13 @@ class TargetScanner {
 
     private fun forgetExpired() {
         val now = Util.getMillis()
-        ignoreUntil.values.removeIf { it <= now }
+        val iter = ignoreUntil.entries.iterator()
+        while (iter.hasNext()) {
+            val entry = iter.next()
+            if (entry.value <= now) {
+                iter.remove()
+                streaks.remove(entry.key)
+            }
+        }
     }
 }

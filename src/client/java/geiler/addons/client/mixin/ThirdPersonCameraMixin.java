@@ -32,7 +32,7 @@ public abstract class ThirdPersonCameraMixin {
 	private void geileraddons$bypassCameraCollision(float vanillaDistance,
 		CallbackInfoReturnable<Float> cir) {
 		if (ThirdPersonCameraModule.INSTANCE.bypassCollisionClip()) {
-			cir.setReturnValue(ThirdPersonCameraModule.INSTANCE.distance(vanillaDistance));
+			cir.setReturnValue(vanillaDistance);
 		}
 	}
 }

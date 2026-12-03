@@ -23,7 +23,7 @@ class BossBarPercentModule private constructor() : Module(
     private class Entry(val original: Component, val applied: Component, val text: String)
 
     private val entries = WeakHashMap<BossEvent, Entry>()
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 200)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 200)
     private var updates = 0L
     private var lastText = "none"
 

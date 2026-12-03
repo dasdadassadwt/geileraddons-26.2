@@ -37,7 +37,7 @@ public final class CosmeticsDChecks {
 	}
 
 	private static void checkCatalogAndCodec() {
-		check(PETS.size() == 6, "six pets are registered");
+		check(PETS.size() == 10, "ten pets are registered");
 		for (CosmeticStyle style : PETS) {
 			CosmeticProfileCodec.Result r = CosmeticProfileCodec.parse(
 				"{\"cosmetics\":{\"pet\":{\"style\":\"" + style.getId() + "\",\"color\":\"#336699\",\"color2\":\"#FFFFFF\"}}}");

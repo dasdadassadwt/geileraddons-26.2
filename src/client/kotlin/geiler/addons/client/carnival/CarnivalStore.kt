@@ -1,12 +1,8 @@
 package geiler.addons.client.carnival
 
 import com.google.gson.JsonParser
-import geiler.addons.client.dungeon.ClientJsonFile
-import net.fabricmc.loader.api.FabricLoader
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
+import geiler.addons.client.utility.ClientJsonFile
+import geiler.addons.client.utility.ModPaths
 import java.nio.file.Path
 import java.time.Duration
 import java.time.LocalDate
@@ -75,11 +71,7 @@ class CarnivalStore {
         ClientJsonFile.writeAsync(path, ClientJsonFile.GSON.toJson(data))
     }
 
-    private fun path(): Path? = try {
-        FabricLoader.getInstance().configDir?.resolve("geileraddons")?.resolve("carnival.json")
-    } catch (_: NullPointerException) {
-        null
-    }
+    private fun path(): Path? = ModPaths.fileOrNull("carnival.json")
 
     companion object {
         // SkyBlock time: year 1 began 2019-06-11 17:55 UTC and a year lasts 124 real hours (SkyHanni SkyBlockTime).
@@ -98,6 +90,10 @@ class CarnivalStore {
 
         @JvmStatic
         fun carnivalPerkActive(): Boolean = perkActive
+
+        /** True while the election fetch is in flight, so [carnivalPerkActive] may still change. */
+        @JvmStatic
+        fun mayorFetching(): Boolean = fetching
 
         /** True when the mayor's or the minister's perks include Chivalrous Carnival. */
         @JvmStatic
@@ -118,10 +114,9 @@ class CarnivalStore {
             lastMayorFetch = now
             Thread({
                 try {
-                    val client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
-                    val request = HttpRequest.newBuilder(URI.create(ELECTION_URL)).timeout(Duration.ofSeconds(15)).GET().build()
-                    val response = client.send(request, HttpResponse.BodyHandlers.ofString())
-                    if (response.statusCode() == 200) perkActive = perkInElection(response.body())
+                    geiler.addons.client.utility.HttpFetch.getString(ELECTION_URL, Duration.ofSeconds(15))?.let {
+                        perkActive = perkInElection(it)
+                    }
                 } catch (_: Exception) {
                     // Keep the last known value; the next hourly refresh retries.
                 } finally {

@@ -26,11 +26,7 @@ import net.minecraft.world.item.Items
 import net.minecraft.world.item.component.ResolvableProfile
 import java.util.Base64
 import java.util.UUID
-import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
-import net.minecraft.sounds.SoundEvent
-import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import java.util.EnumMap
 import java.util.Locale
 
@@ -66,8 +62,7 @@ class DungeonInvincibilityTimerModule private constructor() : DungeonTextHudModu
     @Volatile
     private var rows: List<TimerRow> = emptyList()
 
-    private val diagnostics = ModuleDiagnostics(
-        Category.F7, { name() }, MAX_DIAGNOSTIC_EVENTS_PER_TICK, 100L, MAX_DIAGNOSTIC_PAYLOAD_LENGTH,
+    private val diagnostics = moduleDiagnostics(Category.F7, MAX_DIAGNOSTIC_EVENTS_PER_TICK, 100L, MAX_DIAGNOSTIC_PAYLOAD_LENGTH,
     )
 
     init {
@@ -149,38 +144,18 @@ class DungeonInvincibilityTimerModule private constructor() : DungeonTextHudModu
             return
         }
 
-        val id = Identifier.tryParse(configuredSoundId.trim())
-        if (id == null) {
-            recordProcSoundOutcome(
-                proc,
-                classifyProcSoundOutcome(procIsEnabled, soundEnabled, soundIdValid = false, soundRegistered = false),
-                "invalid_id",
-                configuredSoundId,
-                volume,
-                pitch,
-            )
-            return
-        }
-
-        val event: SoundEvent? = BuiltInRegistries.SOUND_EVENT.getValue(id)
-        if (event == null) {
-            recordProcSoundOutcome(
-                proc,
-                classifyProcSoundOutcome(procIsEnabled, soundEnabled, soundIdValid = true, soundRegistered = false),
-                "not_registered",
-                configuredSoundId,
-                volume,
-                pitch,
-            )
-            return
-        }
-        Minecraft.getInstance().soundManager.play(
-            SimpleSoundInstance.forUI(event, pitch, volume),
-        )
+        val result = ModuleSounds.outcome(configuredSoundId, volume, pitch)
         recordProcSoundOutcome(
             proc,
-            classifyProcSoundOutcome(procIsEnabled, soundEnabled, soundIdValid = true, soundRegistered = true),
-            "none",
+            classifyProcSoundOutcome(
+                procIsEnabled, soundEnabled,
+                soundIdValid = result != ModuleSounds.INVALID_ID, soundRegistered = result == ModuleSounds.PLAYED,
+            ),
+            when (result) {
+                ModuleSounds.INVALID_ID -> "invalid_id"
+                ModuleSounds.UNREGISTERED -> "not_registered"
+                else -> "none"
+            },
             configuredSoundId,
             volume,
             pitch,
@@ -262,7 +237,7 @@ class DungeonInvincibilityTimerModule private constructor() : DungeonTextHudModu
         val title = if (centered) centeredTitle(activeReadings) else null
         if (centered && title != null) {
             TitleAlertStack.submitCountdown(
-                "invincibility", title.title, title.subtitle, titleDurationTicks.intValue(), ACTIVE_COLOR,
+                TITLE_SOURCE, title.title, title.subtitle, titleDurationTicks.intValue(), ACTIVE_COLOR,
             )
             noteTitle(title)
         } else {
@@ -346,9 +321,7 @@ class DungeonInvincibilityTimerModule private constructor() : DungeonTextHudModu
     private fun clearOutput() {
         rows = emptyList()
         clearHudLines()
-        for (proc in DungeonMaskProcTimers.Proc.values()) {
-            TitleAlertStack.clearSource(titleSource(proc))
-        }
+        TitleAlertStack.clearSource(TITLE_SOURCE)
     }
 
     private fun reading(proc: DungeonMaskProcTimers.Proc): DungeonMaskProcTimers.Reading? =
@@ -552,8 +525,7 @@ class DungeonInvincibilityTimerModule private constructor() : DungeonTextHudModu
             stack
         }
 
-        private fun titleSource(proc: DungeonMaskProcTimers.Proc): String =
-            "invincibility." + proc.name.lowercase(Locale.ROOT)
+        private const val TITLE_SOURCE = "invincibility"
 
         private fun procLabel(proc: DungeonMaskProcTimers.Proc): String = when (proc) {
             DungeonMaskProcTimers.Proc.BONZO -> "Bonzo Mask"

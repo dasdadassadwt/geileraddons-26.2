@@ -102,6 +102,7 @@ object PvLevels {
         val table = if (forest) HOTF else HOTM
         val tier = table.count { xp >= it }
         if (tier >= table.size) return 1.0
+        if (tier <= 0) return 0.0 // below the first threshold (negative or missing xp): no tier to measure from
         return (xp - table[tier - 1]).toDouble() / (table[tier] - table[tier - 1])
     }
 

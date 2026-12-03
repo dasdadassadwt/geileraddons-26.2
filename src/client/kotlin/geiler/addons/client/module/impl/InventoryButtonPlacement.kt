@@ -1,5 +1,7 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.JavaStringSemantics
+
 /** One locally stored 18×18 button anchored to an inventory-screen grid cell. */
 class InventoryButtonPlacement {
     enum class Appearance { ITEM, TEXT, PNG }
@@ -40,7 +42,7 @@ class InventoryButtonPlacement {
     fun value(): String = valueValue
     fun hoverTooltip(): String = hoverTooltipValue
     fun textAction(): String? = textActionValue
-    fun hasTextAction(): Boolean = textActionValue != null && !javaBlank(textActionValue!!)
+    fun hasTextAction(): Boolean = textActionValue != null && !JavaStringSemantics.isBlank(textActionValue!!)
 
     fun setMacroId(value: Int) {
         macroIdValue = maxOf(-1, value)
@@ -58,27 +60,18 @@ class InventoryButtonPlacement {
 
     fun setAppearance(value: Appearance?, content: String?) {
         appearanceValue = value ?: Appearance.ITEM
-        val trimmed = javaTrim(content ?: "")
+        val trimmed = JavaStringSemantics.trim(content ?: "")
         valueValue = trimmed.substring(0, minOf(256, trimmed.length))
     }
 
     fun setHoverTooltip(value: String?) {
-        val trimmed = javaTrim(value ?: "")
+        val trimmed = JavaStringSemantics.trim(value ?: "")
         hoverTooltipValue = trimmed.substring(0, minOf(256, trimmed.length))
     }
 
     fun setTextAction(value: String?) {
-        val trimmed = javaTrim(value ?: "")
+        val trimmed = JavaStringSemantics.trim(value ?: "")
         textActionValue = if (trimmed.isEmpty()) null else trimmed.substring(0, minOf(256, trimmed.length))
     }
 
-    private fun javaBlank(value: String): Boolean = value.all { java.lang.Character.isWhitespace(it) }
-
-    private fun javaTrim(value: String): String {
-        var start = 0
-        var end = value.length
-        while (start < end && value[start] <= ' ') start++
-        while (start < end && value[end - 1] <= ' ') end--
-        return value.substring(start, end)
-    }
 }

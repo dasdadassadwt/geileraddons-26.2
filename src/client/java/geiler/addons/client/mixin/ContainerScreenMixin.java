@@ -1,6 +1,5 @@
 package geiler.addons.client.mixin;
 
-import geiler.addons.client.module.impl.ExperimentSolverModule;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.ContainerScreen;
@@ -16,9 +15,6 @@ public abstract class ContainerScreenMixin {
 	private void geileraddons$hideExperimentContainerBackground(GuiGraphicsExtractor graphics,
 		int mouseX, int mouseY, float delta, CallbackInfo ci) {
 		AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) (Object) this;
-		if (ExperimentSolverModule.INSTANCE.ownsScreen(screen)
-			|| geiler.addons.client.module.impl.TerminalSolverModule.INSTANCE.ownsScreen(screen)
-			|| geiler.addons.client.module.impl.StorageOverlayModule.INSTANCE.ownsScreen(screen)
-			|| geiler.addons.client.gui.ContainerSkins.owns(screen)) ci.cancel();
+		if (geiler.addons.client.gui.ContainerSurfaces.ownsBackground(screen)) ci.cancel();
 	}
 }

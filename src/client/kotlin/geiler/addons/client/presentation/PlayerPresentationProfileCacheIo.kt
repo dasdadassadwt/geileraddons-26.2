@@ -1,7 +1,7 @@
 package geiler.addons.client.presentation
 
 import geiler.addons.GeilerAddons
-import geiler.addons.client.dungeon.ClientJsonFile
+import geiler.addons.client.utility.ClientJsonFile
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -15,7 +15,7 @@ object PlayerPresentationProfileCacheIo {
     @JvmStatic
     fun loadLocal(cachePath: Path, resourceAnchor: Class<*>, bundledResource: String): PlayerPresentationProfiles {
         val cached = readCache(cachePath)
-        if (cached != null) return PlayerPresentationProfileFallback.local(cached, null)
+        if (cached != null) return cached
 
         val bundled = try {
             val input = resourceAnchor.getResourceAsStream(bundledResource)
@@ -37,7 +37,7 @@ object PlayerPresentationProfileCacheIo {
             GeilerAddons.LOGGER.warn("Could not load bundled player presentation profile", error)
             null
         }
-        return PlayerPresentationProfileFallback.local(null, bundled)
+        return bundled ?: PlayerPresentationProfiles.empty()
     }
 
     /** Persists the already-validated hosted JSON through the shared atomic, asynchronous JSON writer. */

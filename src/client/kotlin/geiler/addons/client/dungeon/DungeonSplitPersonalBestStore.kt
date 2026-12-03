@@ -2,13 +2,14 @@ package geiler.addons.client.dungeon
 
 import geiler.addons.GeilerAddons
 import geiler.addons.client.dungeon.helpers.DungeonSplitTracker
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.jvm.JvmStatic
 import kotlin.jvm.Synchronized
+import geiler.addons.client.utility.ClientJsonFile
 
 /** Path-bound client-local store; ClientJsonFile serializes writes and replaces files atomically. */
 internal class DungeonSplitPersonalBestStoreSession(private val path: Path) {
@@ -54,8 +55,16 @@ internal class DungeonSplitPersonalBestStoreSession(private val path: Path) {
     ): DungeonSplitPersonalBestBook.Update {
         initialize()
         val update = book.record(floor, split, updatedAtMillis)
-        book = update.book ?: throw NullPointerException("Dungeon split PB update has no book")
-        ClientJsonFile.writeAsync(path, book.encode())
+        val next = update.book ?: throw NullPointerException("Dungeon split PB update has no book")
+        // Encode before anything else: a size-limit failure must not escape the chat handler and drop later splits.
+        val json = try {
+            next.encode()
+        } catch (error: IllegalStateException) {
+            GeilerAddons.LOGGER.warn("Dungeon split PB data could not be encoded; keeping it in memory only", error)
+            null
+        }
+        book = next
+        if (json != null) ClientJsonFile.writeAsync(path, json)
         return update
     }
 
@@ -65,8 +74,7 @@ internal class DungeonSplitPersonalBestStoreSession(private val path: Path) {
 
 /** Stable Java-facing singleton backed by the runtime config path. */
 object DungeonSplitPersonalBestStore {
-    private val path: Path = FabricLoader.getInstance().configDir
-        .resolve("geileraddons").resolve("dungeon-split-personal-bests.json")
+    private val path: Path = ModPaths.dir().resolve("dungeon-split-personal-bests.json")
     private val session = DungeonSplitPersonalBestStoreSession(path)
 
     @JvmStatic

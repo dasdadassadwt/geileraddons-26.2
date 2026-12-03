@@ -3,6 +3,8 @@ package geiler.addons.client.module.impl
 import geiler.addons.client.dungeon.helpers.ServerTickPump
 import geiler.addons.client.dungeon.helpers.ServerTickClock
 import geiler.addons.client.dungeon.DungeonContextTracker
+import geiler.addons.client.utility.ChatNotice
+import geiler.addons.client.utility.ModPaths
 import org.lwjgl.glfw.GLFW
 import geiler.addons.client.dungeon.terminal.AutoBox
 import geiler.addons.client.dungeon.terminal.AutoTermsView
@@ -26,7 +28,6 @@ import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
-import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
@@ -34,7 +35,6 @@ import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
-import net.minecraft.network.chat.Component
 import net.minecraft.network.protocol.game.ClientboundSoundPacket
 import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.ContainerInput
@@ -93,7 +93,7 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
     private var pendingFinalClick: Triple<Int, Int, Pair<Double, Double>>? = null
     private var cursorPending = false
     private var grid: Grid? = null
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 10, 100L, 320)
+    private val diagnostics = moduleDiagnostics(Category.F7, 10, 100L, 320)
 
     // Analyse Terms: the run being recorded, the session file, and what the chat has already said.
     private var run: TerminalRunRecorder? = null
@@ -156,11 +156,14 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
     }
 
     private fun clear() {
+        val hadTerminal = current != null || currentScreen != null
         current = null
         currentScreen = null
         grid = null
         hovered = null
+        pendingFinalClick = null
         tickPump.reset()
+        if (hadTerminal) AutoTermsModule.INSTANCE.onTerminalClosed()
     }
 
     // ----- terminal lifecycle ---------------------------------------------------------------------------------
@@ -190,6 +193,7 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
         currentScreen = null
         grid = null
         hovered = null
+        pendingFinalClick = null
     }
 
     private fun floor7() = DungeonContextTracker.inDungeon() && DungeonContextTracker.currentFloor()?.number() == 7
@@ -201,6 +205,11 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
         handler.updateSlot(slot, BuiltInRegistries.ITEM.getKey(stack.item).path == TermSlot.BLACK_PANE, termSlots(menu, handler.type))
         run?.board(handler.solution)
         run?.confirm(slot)
+        // Without Client Prediction a click never empties the solution; the server's update after one does (M-49).
+        if (!runCompleted && handler.lastClickTime != 0L && handler.type != TerminalType.MELODY && handler.solution.isEmpty()) {
+            diagnostics.event("SOLVED_BY_SERVER_UPDATE slot=$slot")
+            onTerminalCompleted(handler)
+        }
         diagnostics.event("SLOT slot=$slot solution=${handler.solution.take(12)}")
     }
 
@@ -255,10 +264,6 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
 
     // ----- Analyse Terms ---------------------------------------------------------------------------------------
 
-    private fun say(text: String) {
-        Minecraft.getInstance().gui?.hud?.chat?.addClientSystemMessage(Component.literal("[GeilerAddons] $text"))
-    }
-
     /** The cursor in GUI units, with the sub-pixel position the window reports. */
     private fun cursorGui(): Pair<Double, Double> {
         val mc = Minecraft.getInstance()
@@ -272,7 +277,7 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
         analysisLog?.let { return it }
         if (analysisFailed) return null
         return try {
-            val dir = FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("recordings").resolve("terminals")
+            val dir = ModPaths.dir().resolve("recordings").resolve("terminals")
             val id = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
             TerminalAnalysisLog(dir, id, ANALYSIS_MAX_BYTES).also {
                 analysisLog = it
@@ -324,7 +329,7 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
         )
         if (s.aimAssist.value() && !aimWarned) {
             aimWarned = true
-            say("Analyse Terms: Aim Assist is on and changes which slot is sent; turn it off for clean data.")
+            ChatNotice.send("Analyse Terms: Aim Assist is on and changes which slot is sent; turn it off for clean data.")
         }
     }
 
@@ -352,7 +357,7 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
             "ANALYSE_RUN type=$type n=$number reason=$reason clicks=${recorder.clicks} ms=$ms bytes=${analysisLog?.bytes()}",
         )
         CursorTrackerModule.INSTANCE.runFinished(type, number, recorder.rawMoves, ms)
-        say("Analyse Terms: $type #$number ${if (reason == "completed") "" else "($reason) "}${recorder.clicks} clicks, ${ms}ms")
+        ChatNotice.send("Analyse Terms: $type #$number ${if (reason == "completed") "" else "($reason) "}${recorder.clicks} clicks, ${ms}ms")
     }
 
     // ----- clicking --------------------------------------------------------------------------------------------
@@ -364,6 +369,9 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
         recorder?.board(handler.solution)
         val left = handler.solution.size
         val expected = if (handler.type == TerminalType.NUMBERS) handler.solution.firstOrNull() ?: -1 else -1
+        // Melody ends on the last lane's button (34) pressed while lit; read before a predicted click edits the solution.
+        val melodyFinal = handler.type == TerminalType.MELODY && slot == MELODY_LAST_BUTTON &&
+            handler.solution.getOrNull(3) == MELODY_LAST_BUTTON
         val click = handler.click(slot, button, s.clickPrediction.value())
         if (recorder != null) {
             val (x, y) = at ?: cursorGui()
@@ -391,7 +399,7 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
         diagnostics.event(
             "CLICK source=$source slot=${click.slot} pressed=$button sent=${click.button} left=${handler.solution.size}",
         )
-        onTerminalClick(handler, click.slot)
+        onTerminalClick(handler, melodyFinal || handler.solution.isEmpty())
         return true
     }
 
@@ -671,21 +679,25 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
 
     private fun shouldReplaceSounds() = current != null && s.clickSounds.value()
 
-    private fun onTerminalClick(handler: TerminalHandler, slot: Int) {
+    private fun onTerminalClick(handler: TerminalHandler, done: Boolean) {
         if (!isEnabled()) return
-        val done = handler.solution.isEmpty() || (handler.type == TerminalType.MELODY && slot == 43)
-        if (done) runCompleted = true
-        if (done && currentScreen !is TermSimScreen) {
-            TerminalTimesModule.INSTANCE.onSolved(handler.type, System.currentTimeMillis() - handler.timeOpened)
-        }
-        if (done && s.completeSounds.value()) {
-            playCompletion()
+        if (done && !runCompleted) {
+            onTerminalCompleted(handler)
         } else if (s.clickSounds.value()) {
             val now = System.currentTimeMillis()
             if (now - lastClickSoundMillis <= 2) return
             ModuleSounds.play(s.clickSound.value(), s.clickVolume.value(), s.clickPitch.value())
             lastClickSoundMillis = now
         }
+    }
+
+    /** Once per terminal: the solve time and the completion sound. */
+    private fun onTerminalCompleted(handler: TerminalHandler) {
+        runCompleted = true
+        if (currentScreen !is TermSimScreen) {
+            TerminalTimesModule.INSTANCE.onSolved(handler.type, System.currentTimeMillis() - handler.timeOpened)
+        }
+        if (s.completeSounds.value()) playCompletion()
     }
 
     private fun playCompletion() {
@@ -763,6 +775,7 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
         private const val SLOT_SIZE = 24
         private const val PADDING = 2
         private const val MELODY_MIDDLE_BUTTON = 25
+        private const val MELODY_LAST_BUTTON = 34
         private const val ANALYSIS_MAX_BYTES = 20L * 1024L * 1024L
         private val GATE = Regex("^The gate has been destroyed!$")
         private val CORE = Regex("^The Core entrance is opening!$")

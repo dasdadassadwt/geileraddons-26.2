@@ -27,6 +27,7 @@ public final class ScoreboardProfileChecks {
 		Path root = null;
 		try {
 			checkBundledFonts();
+			checkFontImportScreenContract();
 			ScoreboardLayout imported = new ScoreboardLayout();
 			imported.lines().clear();
 			imported.lines().add(geiler.addons.client.scoreboard.ScoreboardLine.customText("Imported profile"));
@@ -113,6 +114,17 @@ public final class ScoreboardProfileChecks {
 			"a " + description + " layout file is rejected while the active layout is preserved");
 		check(java.util.Arrays.equals(Files.readAllBytes(layoutFile), storedBytes),
 			"a " + description + " layout file remains byte-for-byte intact after rejection");
+	}
+
+	private static void checkFontImportScreenContract() throws IOException {
+		String source = Files.readString(Path.of("src", "client", "kotlin", "geiler", "addons", "client",
+			"gui", "ScoreboardFontImportScreen.kt"));
+		check(source.contains("super.extractRenderState(graphics, mouseX, mouseY, partialTick)"),
+			"ScoreboardFontImportScreen must call super.extractRenderState so widgets render");
+		check(!source.contains("rebuildWidgets()"),
+			"ScoreboardFontImportScreen must not call rebuildWidgets() during import and wipe pathField");
+		check(source.contains("importing"),
+			"ScoreboardFontImportScreen must guard against concurrent font imports");
 	}
 
 	private static void checkBundledFonts() throws IOException {

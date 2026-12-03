@@ -147,6 +147,7 @@ class PathWalker {
         jumpTicks = 0
         steerPoint = null
         sidestepTicks = 0
+        resetClimb()
         // The camera point still belongs to the place before the jump, which is now behind the player. Left alone
         // for the one tick before the next walk tick replaces it, the view would start to swing round toward it at
         // full speed - a flick of 36 degrees and straight back.

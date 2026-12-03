@@ -9,14 +9,6 @@ package geiler.addons.client.location
  */
 class TorrhusPresence private constructor() {
     companion object {
-        /**
-         * Kept as a lifecycle no-op for the existing client tick wiring. Location state is
-         * event-driven now, so polling terrain here would reintroduce the false-positive path this
-         * gate prevents.
-         */
-        @JvmStatic
-        fun tick() {}
-
         /** Whether the latest location event explicitly names Torrhus Canyon. */
         @JvmStatic
         fun isPresent(): Boolean = HypixelModApi.currentIsland() == Island.TORRHUS_CANYON

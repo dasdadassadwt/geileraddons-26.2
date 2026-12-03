@@ -343,26 +343,62 @@ object ClickGuiScreenRenderBehavior {
     fun settingsRowHighlightColor(hovered: Boolean, pulse: Float): Int =
         if (hovered) GuiTheme.CATEGORY_HOVER else GuiTheme.withOpacity(GuiTheme.PANEL_HIGHLIGHT, pulse * 0.35f)
 
+    /** A button surface at rest, hovered, or fading in: [blend] is how far a pulse moves toward the hover colour. */
     @JvmStatic
-    fun choiceFieldColor(hovered: Boolean, pulse: Float): Int = when {
+    fun buttonSurfaceColor(hovered: Boolean, pulse: Float, blend: Float): Int = when {
         hovered -> GuiTheme.BUTTON_HOVER
-        pulse > 0.0f -> GuiTheme.lerpColor(GuiTheme.BUTTON_BG, GuiTheme.BUTTON_HOVER, pulse * 0.75f)
+        pulse > 0.0f -> GuiTheme.lerpColor(GuiTheme.BUTTON_BG, GuiTheme.BUTTON_HOVER, pulse * blend)
         else -> GuiTheme.BUTTON_BG
     }
 
-    @JvmStatic
-    fun actionButtonColor(hovered: Boolean, pulse: Float): Int = when {
-        hovered -> GuiTheme.BUTTON_HOVER
-        pulse > 0.0f -> GuiTheme.lerpColor(GuiTheme.BUTTON_BG, GuiTheme.BUTTON_HOVER, pulse * 0.8f)
-        else -> GuiTheme.BUTTON_BG
+    /** The rounded highlight behind a hovered setting row. */
+    private fun rowHighlight(graphics: GuiGraphicsExtractor, bounds: ClickGuiScreen.Rect, radius: Int, color: Int) {
+        GuiTheme.roundedRect(graphics, bounds.x() + 9, bounds.y(), bounds.w() - 18, bounds.h() - 2, radius, color)
+    }
+
+    /** A row's name, shrunk to [availableWidth] and centred vertically in [bounds]. */
+    private fun rowLabel(
+        graphics: GuiGraphicsExtractor,
+        font: Font,
+        bounds: ClickGuiScreen.Rect,
+        text: String,
+        x: Int,
+        availableWidth: Int,
+        color: Int,
+        textScale: Float,
+        textHeight: Int,
+    ) {
+        val label = textFit(font, text, moduleTextWidth(availableWidth, textScale))
+        drawScaledText(graphics, font, label, x, bounds.y() + (bounds.h() - Math.round(textHeight * textScale)) / 2, color, textScale)
+    }
+
+    /** [text] centred on [centerX] and vertically inside [box]. */
+    private fun centeredRowText(
+        graphics: GuiGraphicsExtractor,
+        font: Font,
+        text: String,
+        centerX: Int,
+        box: ClickGuiScreen.Rect,
+        textScale: Float,
+        textHeight: Int,
+    ) {
+        drawCenteredScaledText(
+            graphics,
+            font,
+            text,
+            centerX,
+            box.y() + (box.h() - Math.round(textHeight * textScale)) / 2,
+            GuiTheme.TEXT_ON_ACCENT,
+            textScale,
+        )
     }
 
     @JvmStatic
     fun renderGroupSettingRow(
         graphics: GuiGraphicsExtractor,
         font: Font,
-        boundsValue: Any,
-        toggleBoundsValue: Any?,
+        bounds: ClickGuiScreen.Rect,
+        toggleBounds: ClickGuiScreen.Rect?,
         mouseX: Int,
         mouseY: Int,
         hoverable: Boolean,
@@ -379,11 +415,8 @@ object ClickGuiScreenRenderBehavior {
         switchWidth: Int,
         radius: Int,
     ) {
-        val bounds = boundsValue as ClickGuiScreen.Rect
-        val toggleBounds = toggleBoundsValue as? ClickGuiScreen.Rect
         val hovered = hoverable && bounds.contains(mouseX.toDouble(), mouseY.toDouble())
         val indent = depth * groupIndent
-        val headerColor = groupHeaderColor(hovered, pulse)
         GuiTheme.roundedRect(
             graphics,
             bounds.x() + 5 + indent,
@@ -391,28 +424,19 @@ object ClickGuiScreenRenderBehavior {
             bounds.w() - 10 - indent,
             bounds.h() - 3,
             radius,
-            headerColor,
+            groupHeaderColor(hovered, pulse),
         )
         drawScaledText(
             graphics,
             font,
             if (collapsed) "▸" else "▾",
             bounds.x() + 12 + indent,
-            bounds.y() + (bounds.h() - textHeight) / 2,
+            bounds.y() + (bounds.h() - Math.round(textHeight * textScale)) / 2,
             GuiTheme.TEXT_SECONDARY,
             textScale,
         )
         val labelWidth = bounds.w() - 28 - indent - if (toggleBounds == null) 0 else switchWidth + 18
-        val label = textFit(font, groupName, moduleTextWidth(labelWidth, textScale))
-        drawScaledText(
-            graphics,
-            font,
-            label,
-            bounds.x() + 24 + indent,
-            bounds.y() + (bounds.h() - textHeight) / 2,
-            GuiTheme.TEXT_PRIMARY,
-            textScale,
-        )
+        rowLabel(graphics, font, bounds, groupName, bounds.x() + 24 + indent, labelWidth, GuiTheme.TEXT_PRIMARY, textScale, textHeight)
         if (toggleBounds != null) {
             GuiTheme.liquidSwitch(
                 graphics,
@@ -432,7 +456,7 @@ object ClickGuiScreenRenderBehavior {
     fun renderToggleSettingRow(
         graphics: GuiGraphicsExtractor,
         font: Font,
-        boundsValue: Any,
+        bounds: ClickGuiScreen.Rect,
         mouseX: Int,
         mouseY: Int,
         hoverable: Boolean,
@@ -447,29 +471,9 @@ object ClickGuiScreenRenderBehavior {
         switchHeight: Int,
         radius: Int,
     ) {
-        val bounds = boundsValue as ClickGuiScreen.Rect
         val hovered = hoverable && bounds.contains(mouseX.toDouble(), mouseY.toDouble())
-        if (hovered || pulse > 0.0f) {
-            GuiTheme.roundedRect(
-                graphics,
-                bounds.x() + 9,
-                bounds.y(),
-                bounds.w() - 18,
-                bounds.h() - 2,
-                radius,
-                settingsRowHighlightColor(hovered, pulse),
-            )
-        }
-        val label = textFit(font, displayName, moduleTextWidth(bounds.w() - switchWidth - 36, textScale))
-        drawScaledText(
-            graphics,
-            font,
-            label,
-            bounds.x() + 16,
-            bounds.y() + (bounds.h() - textHeight) / 2,
-            GuiTheme.TEXT_SECONDARY,
-            textScale,
-        )
+        if (hovered || pulse > 0.0f) rowHighlight(graphics, bounds, radius, settingsRowHighlightColor(hovered, pulse))
+        rowLabel(graphics, font, bounds, displayName, bounds.x() + 16, bounds.w() - switchWidth - 36, GuiTheme.TEXT_SECONDARY, textScale, textHeight)
         val switchX = bounds.x() + bounds.w() - switchWidth - 14
         val switchY = bounds.y() + (bounds.h() - switchHeight) / 2
         GuiTheme.liquidSwitch(graphics, switchX, switchY, switchWidth, switchHeight, toggleOn, toggleLead, toggleTrail, false)
@@ -479,8 +483,8 @@ object ClickGuiScreenRenderBehavior {
     fun renderChoiceSettingRow(
         graphics: GuiGraphicsExtractor,
         font: Font,
-        boundsValue: Any,
-        fieldValue: Any,
+        bounds: ClickGuiScreen.Rect,
+        field: ClickGuiScreen.Rect,
         mouseX: Int,
         mouseY: Int,
         hoverable: Boolean,
@@ -491,49 +495,19 @@ object ClickGuiScreenRenderBehavior {
         textHeight: Int,
         radius: Int,
     ) {
-        val bounds = boundsValue as ClickGuiScreen.Rect
-        val field = fieldValue as ClickGuiScreen.Rect
         val hovered = hoverable && bounds.contains(mouseX.toDouble(), mouseY.toDouble())
-        if (hovered) {
-            GuiTheme.roundedRect(
-                graphics,
-                bounds.x() + 9,
-                bounds.y(),
-                bounds.w() - 18,
-                bounds.h() - 2,
-                radius,
-                GuiTheme.CATEGORY_HOVER,
-            )
-        }
-        val label = textFit(font, displayName, moduleTextWidth(bounds.w() - field.w() - 36, textScale))
-        drawScaledText(
-            graphics,
-            font,
-            label,
-            bounds.x() + 16,
-            bounds.y() + (bounds.h() - textHeight) / 2,
-            GuiTheme.TEXT_SECONDARY,
-            textScale,
-        )
-        val fieldColor = choiceFieldColor(hovered, pulse)
-        GuiTheme.roundedRect(graphics, field.x(), field.y(), field.w(), field.h(), 4, fieldColor)
-        val value = textFit(font, displayValue, field.w() - 12)
-        drawCenteredScaledText(
-            graphics,
-            font,
-            "‹ $value ›",
-            field.x() + field.w() / 2,
-            field.y() + (field.h() - textHeight) / 2,
-            GuiTheme.TEXT_ON_ACCENT,
-            textScale,
-        )
+        if (hovered) rowHighlight(graphics, bounds, radius, GuiTheme.CATEGORY_HOVER)
+        rowLabel(graphics, font, bounds, displayName, bounds.x() + 16, bounds.w() - field.w() - 36, GuiTheme.TEXT_SECONDARY, textScale, textHeight)
+        GuiTheme.roundedRect(graphics, field.x(), field.y(), field.w(), field.h(), 4, buttonSurfaceColor(hovered, pulse, CHOICE_BLEND))
+        val value = textFit(font, displayValue, moduleTextWidth(field.w() - 16, textScale))
+        centeredRowText(graphics, font, "‹ $value ›", field.x() + field.w() / 2, field, textScale, textHeight)
     }
 
     @JvmStatic
     fun renderActionSettingRow(
         graphics: GuiGraphicsExtractor,
         font: Font,
-        boundsValue: Any,
+        bounds: ClickGuiScreen.Rect,
         mouseX: Int,
         mouseY: Int,
         hoverable: Boolean,
@@ -543,9 +517,7 @@ object ClickGuiScreenRenderBehavior {
         textHeight: Int,
         radius: Int,
     ) {
-        val bounds = boundsValue as ClickGuiScreen.Rect
         val hovered = hoverable && bounds.contains(mouseX.toDouble(), mouseY.toDouble())
-        val background = actionButtonColor(hovered, pulse)
         GuiTheme.roundedRect(
             graphics,
             bounds.x() + 14,
@@ -553,19 +525,15 @@ object ClickGuiScreenRenderBehavior {
             bounds.w() - 28,
             bounds.h() - 6,
             radius,
-            background,
+            buttonSurfaceColor(hovered, pulse, ACTION_BLEND),
         )
         val label = textFit(font, actionLabel, moduleTextWidth(bounds.w() - 36, textScale))
-        drawCenteredScaledText(
-            graphics,
-            font,
-            label,
-            bounds.x() + bounds.w() / 2,
-            bounds.y() + (bounds.h() - textHeight) / 2,
-            GuiTheme.TEXT_ON_ACCENT,
-            textScale,
-        )
+        centeredRowText(graphics, font, label, bounds.x() + bounds.w() / 2, bounds, textScale, textHeight)
     }
+
+    /** How far a fading pulse moves a choice field and an action button toward the hover colour (they differ on purpose). */
+    const val CHOICE_BLEND = 0.75f
+    const val ACTION_BLEND = 0.8f
 
     private fun moduleTextWidth(pixels: Int, textScale: Float): Int =
         Math.max(1, Math.ceil((pixels.toFloat() / textScale).toDouble()).toInt())

@@ -3,6 +3,7 @@ package geiler.addons.client.dungeon.helpers
 import geiler.addons.client.dungeon.DungeonMapRoomDetector
 import geiler.addons.client.dungeon.DungeonRoomOverlayGeometry
 import geiler.addons.client.dungeon.DungeonRoomPlayerMarkerGeometry
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.ArrayList
 import java.util.HashMap
 import java.util.HashSet
@@ -11,24 +12,6 @@ import java.util.Locale
 /** Kotlin projection logic; public Java records remain the caller-facing map contract. */
 object DungeonPlayerMapLogic {
     private const val MAP_PIXELS = 128
-
-    @JvmStatic
-    fun project(
-        layout: DungeonMapGrid.Layout?,
-        tabPlayers: List<DungeonPlayerMap.TabPlayer?>?,
-        decorations: List<DungeonMapRoomDetector.SavedMapDecoration?>?,
-        loadedPlayers: List<DungeonRoomOverlayGeometry.PlayerMarker?>?,
-        localPlayerName: String?,
-    ): List<DungeonRoomOverlayGeometry.PlayerMarker> =
-        projectWithDiagnostics(layout, tabPlayers, decorations, loadedPlayers, localPlayerName).players()
-
-    @JvmStatic
-    fun projectWithDiagnostics(
-        tabPlayers: List<DungeonPlayerMap.TabPlayer?>?,
-        decorations: List<DungeonMapRoomDetector.SavedMapDecoration?>?,
-        loadedPlayers: List<DungeonRoomOverlayGeometry.PlayerMarker?>?,
-        localPlayerName: String?,
-    ): DungeonPlayerMap.Projection = projectWithDiagnostics(null, tabPlayers, decorations, loadedPlayers, localPlayerName)
 
     /** Pairs only complete ordered rosters with a calibrated map; otherwise names must match loaded entities. */
     @JvmStatic
@@ -90,7 +73,7 @@ object DungeonPlayerMapLogic {
                 if (marker != null) pairedDecorations++
             }
             if (marker == null && entity != null) {
-                marker = DungeonRoomOverlayGeometry.PlayerMarker(
+                marker = DungeonRoomOverlayGeometry.PlayerMarker.of(
                     entity.x(), entity.z(), teammate.name(), false,
                     entity.offsetX(), entity.offsetZ(), dungeonClass, entity.yawDegrees(),
                 )
@@ -103,7 +86,7 @@ object DungeonPlayerMapLogic {
         if (self != null) {
             result.removeIf { marker -> marker.localPlayer() || key(marker.name()) == localKey }
             result.add(
-                DungeonRoomOverlayGeometry.PlayerMarker(
+                DungeonRoomOverlayGeometry.PlayerMarker.of(
                     self.x(), self.z(), self.name(), true, self.offsetX(), self.offsetZ(),
                     self.dungeonClass(), self.yawDegrees(),
                 ),
@@ -147,7 +130,7 @@ object DungeonPlayerMapLogic {
         val cellZ = kotlin.math.floor(gridZ).toInt()
         // Remove the shared renderer's 180-degree offset to retain the icon's 16-step heading.
         val yaw = decoration.rotation() * (360.0f / 16.0f) - 180.0f
-        return DungeonRoomOverlayGeometry.PlayerMarker(
+        return DungeonRoomOverlayGeometry.PlayerMarker.of(
             cellX, cellZ, name, false, gridX - cellX, gridZ - cellZ, dungeonClass, yaw,
         )
     }
@@ -166,12 +149,11 @@ object DungeonPlayerMapLogic {
         val position = DungeonRoomPlayerMarkerGeometry.projectContinuousWorldPosition(worldX, worldZ) ?: return null
         val cellX = kotlin.math.floor(position.x).toInt()
         val cellZ = kotlin.math.floor(position.z).toInt()
-        return DungeonRoomOverlayGeometry.PlayerMarker(
+        return DungeonRoomOverlayGeometry.PlayerMarker.of(
             cellX, cellZ, name, localPlayer, position.x - cellX, position.z - cellZ, dungeonClass, yawDegrees,
         )
     }
 
-    private fun key(value: String?): String = value?.let(::stripJavaWhitespace)?.lowercase(Locale.ROOT) ?: ""
+    private fun key(value: String?): String = JavaStringSemantics.stripOrNull(value)?.lowercase(Locale.ROOT) ?: ""
 
-    private fun stripJavaWhitespace(value: String): String = value.trim { Character.isWhitespace(it) }
 }

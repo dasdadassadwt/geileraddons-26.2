@@ -10,7 +10,7 @@ import geiler.addons.client.dungeon.DungeonGuideChecks;
 import geiler.addons.client.dungeon.DungeonContextDoorChecks;
 import geiler.addons.client.dungeon.DungeonKeyAlertChecks;
 import geiler.addons.client.dungeon.DungeonDoorBlockReplacementChecks;
-import geiler.addons.client.dungeon.SecretWaypointCollectionTrackerChecks;
+import geiler.addons.client.dungeon.SecretRoutesChecks;
 import geiler.addons.client.dungeon.DungeonRoomFootprintChecks;
 import geiler.addons.client.dungeon.helpers.DungeonPuzzleVisualRendererChecks;
 import geiler.addons.client.dungeon.helpers.DungeonQuizChecks;
@@ -127,6 +127,8 @@ public final class OfflineChecks {
 		Bootstrap.bootStrap();
 		FabricCheckEnvironment.initializeConfigDirectory();
 		step("FlatLegacyConfigMigrationChecks.run", () -> FlatLegacyConfigMigrationChecks.run());
+		step("Audit4bChecks.run", () -> Audit4bChecks.run());
+		step("Audit5aChecks.run", () -> Audit5aChecks.run());
 		step("DungeonClassChecks.run", () -> DungeonClassChecks.run());
 		step("DungeonEspSplitChecks.run", () -> DungeonEspSplitChecks.run());
 		step("NoFogMigrationChecks.run", () -> NoFogMigrationChecks.run());
@@ -157,12 +159,13 @@ public final class OfflineChecks {
 		step("CosmeticsDChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsDChecks.run());
 		step("CosmeticsEChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsEChecks.run());
 		step("CosmeticsFChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsFChecks.run());
+		step("TexturedCosmeticsChecks.run", () -> geiler.addons.client.cosmetics.TexturedCosmeticsChecks.run());
+		step("CustomCapeChecks.run", () -> geiler.addons.client.cosmetics.CustomCapeChecks.run());
 		step("DungeonRoomAlertModuleChecks.run", () -> DungeonRoomAlertModuleChecks.run());
 		step("SlotIdsChecks.run", () -> SlotIdsChecks.run());
 		step("DungeonTerminalTitlesChecks.run", () -> DungeonTerminalTitlesChecks.run());
 		step("LobbyTargetWatchModuleChecks.run", () -> LobbyTargetWatchModuleChecks.run());
 		step("GeneralUtilityTimerChecks.run", () -> GeneralUtilityTimerChecks.run());
-		step("ChatHelperChecks.run", () -> geiler.addons.client.chat.ChatHelperChecks.run());
 		step("SharedTimerStoreChecks.run", () -> geiler.addons.client.utility.SharedTimerStoreChecks.run());
 		step("InvincibilityTimerModuleChecks.run", () -> InvincibilityTimerModuleChecks.run());
 		step("LividHelperModuleChecks.run", () -> LividHelperModuleChecks.run());
@@ -199,14 +202,30 @@ public final class OfflineChecks {
 		step("FishingParticleChecks.run", () -> geiler.addons.client.fishing.FishingParticleChecks.run());
 		step("SlayerRulesChecks.run", () -> geiler.addons.client.slayer.SlayerRulesChecks.run());
 		step("SlayerHudChecks.run", () -> geiler.addons.client.slayer.SlayerHudChecks.run());
+		step("SlayerProfitChecks.run", () -> geiler.addons.client.slayer.SlayerProfitChecks.run());
 		step("LavaReplacementChecks.run", () -> geiler.addons.client.fishing.LavaReplacementChecks.run());
 		step("HudFeatureChecks.run", () -> HudFeatureChecks.run());
 		step("CarnivalChecks.run", () -> geiler.addons.client.carnival.CarnivalChecks.run());
 		step("CollectionTrackerChecks.run", () -> geiler.addons.client.collection.CollectionTrackerChecks.run());
 		step("SpotifyChecks.run", () -> geiler.addons.client.spotify.SpotifyChecks.run());
 		step("DiscordChecks.run", () -> geiler.addons.client.discord.DiscordChecks.run());
+		step("ThreadHandoffChecks.run", () -> geiler.addons.client.net.ThreadHandoffChecks.run());
+		step("Audit2aChecks.run", () -> geiler.addons.client.utility.Audit2aChecks.run());
+		step("Audit2eChecks.run", () -> geiler.addons.client.utility.Audit2eChecks.run());
+		step("Audit2dChecks.run", () -> geiler.addons.client.utility.Audit2dChecks.run());
+		step("Audit2cChecks.run", () -> geiler.addons.client.utility.Audit2cChecks.run());
+		step("Audit2fChecks.run", () -> geiler.addons.client.utility.Audit2fChecks.run());
+		step("Audit3bChecks.run", () -> geiler.addons.client.utility.Audit3bChecks.run());
+		step("Audit4aChecks.run", () -> geiler.addons.client.utility.Audit4aChecks.run());
+		step("Audit5bChecks.run", () -> geiler.addons.client.utility.Audit5bChecks.run());
+		step("AuditSweepChecks.run", () -> geiler.addons.client.utility.AuditSweepChecks.run());
+		step("AuditFinalChecks.run", () -> geiler.addons.client.utility.AuditFinalChecks.run());
+		step("ModuleLifecycleCleanupChecks.run", () -> geiler.addons.client.module.ModuleLifecycleCleanupChecks.run());
+		step("ConfigSyncChecks.run", () -> geiler.addons.client.config.ConfigSyncChecks.run());
+		step("FriendListChecks.run", () -> geiler.addons.client.friends.FriendListChecks.run());
 		step("DiscordEmojiChecks.run", () -> geiler.addons.client.discord.DiscordEmojiChecks.run());
 		step("DojoChecks.run", () -> geiler.addons.client.dojo.DojoChecks.run());
+		step("DojoMacroChecks.run", () -> geiler.addons.client.macros.dojo.DojoMacroChecks.run());
 		step("checkFreshModuleEnableDefaults", () -> checkFreshModuleEnableDefaults());
 		step("SpiritLeapModuleEnabledMigrationChecks.run", () -> SpiritLeapModuleEnabledMigrationChecks.run());
 		step("PuzzleSolversMigrationChecks.run", () -> PuzzleSolversMigrationChecks.run());
@@ -268,7 +287,7 @@ public final class OfflineChecks {
 		step("DungeonDoorBlockReplacementModuleChecks.run", () -> DungeonDoorBlockReplacementModuleChecks.run());
 		step("BoxDoorsChecks.run", () -> BoxDoorsChecks.run());
 		step("ExperimentSolverModuleChecks.run", () -> ExperimentSolverModuleChecks.run());
-		step("SecretWaypointCollectionTrackerChecks.run", () -> SecretWaypointCollectionTrackerChecks.run());
+		step("SecretRoutesChecks.run", () -> SecretRoutesChecks.run());
 		step("DungeonRoomFootprintChecks.run", () -> DungeonRoomFootprintChecks.run());
 		step("DungeonFeatureContextChecks.run", () -> DungeonFeatureContextChecks.run());
 		step("DungeonMobEspAcceptanceChecks.run", () -> DungeonMobEspAcceptanceChecks.run());
@@ -328,7 +347,6 @@ public final class OfflineChecks {
 		step("checkDungeonMobLabelGrammar", () -> checkDungeonMobLabelGrammar());
 		step("checkShadowAssassinPacketOrder", () -> checkShadowAssassinPacketOrder());
 		step("checkFelSkullMarkerGeometry", () -> checkFelSkullMarkerGeometry());
-		step("checkDungeonMobEncounterHistory", () -> checkDungeonMobEncounterHistory());
 		step("checkDungeonMobTargetMemory", () -> checkDungeonMobTargetMemory());
 		step("checkDungeonMobEspGroupControls", () -> checkDungeonMobEspGroupControls());
 		step("checkAutoExperiments", () -> checkAutoExperiments());
@@ -363,7 +381,7 @@ public final class OfflineChecks {
 		step("DungeonSpawnAnchorChecks.run", () -> geiler.addons.client.dungeon.DungeonSpawnAnchorChecks.run());
 		step("DungeonTicTacToeSuggestionHoldChecks.run", () -> geiler.addons.client.dungeon.helpers.DungeonTicTacToeSuggestionHoldChecks.run());
 		step("SuperpairsClicksChecks.run", () -> geiler.addons.client.enchanting.SuperpairsClicksChecks.run());
-		step("SuperpairsPairColorsChecks.run", () -> geiler.addons.client.enchanting.SuperpairsPairColorsChecks.run());
+		step("SuperpairsCardLookChecks.run", () -> geiler.addons.client.enchanting.SuperpairsCardLookChecks.run());
 		step("ChatReplyDraftChecks.run", () -> geiler.addons.client.chat.ChatReplyDraftChecks.run());
 		step("ChatReplyTagChecks.run", () -> geiler.addons.client.chat.ChatReplyTagChecks.run());
 		step("ChatReplyGapChecks.run", () -> geiler.addons.client.chat.ChatReplyGapChecks.run());
@@ -389,7 +407,6 @@ public final class OfflineChecks {
 		step("EtherwarpSimChecks.run", () -> geiler.addons.client.macros.sim.EtherwarpSimChecks.run());
 		step("EtherwarpChecks.run", () -> geiler.addons.client.macros.sim.EtherwarpChecks.run());
 		step("TargetPlannerChecks.run", () -> geiler.addons.client.macros.killer.TargetPlannerChecks.run());
-		step("EtwChecks.run", () -> geiler.addons.client.macros.etw.EtwChecks.run());
 		step("RotatorChecks.run", () -> geiler.addons.client.macros.rotation.RotatorChecks.run());
 		step("SneakRuleChecks.run", () -> geiler.addons.client.macros.killer.SneakRuleChecks.run());
 		step("RecoveryChecks.run", () -> geiler.addons.client.macros.killer.RecoveryChecks.run());
@@ -429,6 +446,7 @@ public final class OfflineChecks {
 		step("ItemPullOutChecks.run", () -> ItemPullOutChecks.run());
 		step("DungeonAutoSplitChecks.run", () -> geiler.addons.client.dungeon.DungeonAutoSplitChecks.run());
 		step("SecretHitboxChecks.run", () -> geiler.addons.client.dungeon.SecretHitboxChecks.run());
+		step("SecretClickedChecks.run", () -> geiler.addons.client.dungeon.SecretClickedChecks.run());
 		step("BazaarPresetChecks.run", () -> geiler.addons.client.bazaar.BazaarPresetChecks.run());
 		step("SpinWheelChecks.run", () -> geiler.addons.client.spin.SpinWheelChecks.run());
 		step("SpiritBearChecks.run", () -> SpiritBearChecks.run());
@@ -445,7 +463,10 @@ public final class OfflineChecks {
 		step("RareDropEffectChecks.run", () -> RareDropEffectChecks.run());
 		step("ScreenshotCopyChecks.run", () -> ScreenshotCopyChecks.run());
 		step("AttributeMenuChecks.run", () -> geiler.addons.client.hunting.AttributeMenuChecks.run());
+		step("HuntingBoxValueChecks.run", () -> geiler.addons.client.hunting.HuntingBoxValueChecks.run());
 		step("HuntingProfitChecks.run", () -> geiler.addons.client.hunting.HuntingProfitChecks.run());
+		step("BazaarOrderChecks.run", () -> geiler.addons.client.bazaar.BazaarOrderChecks.run());
+		step("ShardFusionChecks.run", () -> geiler.addons.client.fusion.ShardFusionChecks.run());
 		step("ClickTimingChecks.run", () -> ClickTimingChecks.run());
 		step("HttpTimeoutRulesChecks.run", () -> geiler.addons.client.net.HttpTimeoutRulesChecks.run());
 		step("MainMenuScenesChecks.run", () -> geiler.addons.client.visual.MainMenuScenesChecks.run());
@@ -684,7 +705,7 @@ public final class OfflineChecks {
 		presentationToggles.put("Player Presentation.Apply Name Styles", false);
 		presentationToggles.put("Player Presentation.Apply Sizes", true);
 		presentationToggles.put("Player Presentation.Use Hosted Sizes", false);
-		assertTrue(ModConfigMigrations.migrateLegacyPlayerPresentation(enabled, presentationToggles),
+		assertTrue(ModConfigMigrations.migrateLegacyPlayerPresentation(presentationToggles),
 			"legacy presentation settings migrate into the split modules");
 		assertEquals(Boolean.FALSE, enabled.get(PlayerNamesModule.INSTANCE.configName()),
 			"an explicit Player Names enable choice takes precedence over the former master toggle");
@@ -699,28 +720,16 @@ public final class OfflineChecks {
 		assertEquals(Boolean.TRUE, presentationToggles.get(PlayerSizeModule.INSTANCE.configName() + ".Use Hosted Sizes"),
 			"the original first size setting wins when two legacy labels map to the same new setting");
 
-		String waypointPrefix = SecretWaypointsModule.INSTANCE.configName() + ".";
 		String clickedPrefix = SecretClickedModule.INSTANCE.configName() + ".";
 		Map<String, Boolean> toggles = new java.util.HashMap<>();
-		toggles.put("Secret Waypoints.Chest Candidates", false);
-		toggles.put("Dungeon Secret Waypoints.Chest Candidates", true);
-		toggles.put("Dungeon Secret Waypoints.Bat Candidates", true);
 		toggles.put("Secret Waypoints.Chime on Marked Click", true);
 		Map<String, int[]> colors = new java.util.HashMap<>();
-		int[] legacyColor = {12, 34, 56, 255};
-		colors.put("Dungeon Secret Waypoints.Candidate Color", legacyColor);
 		Map<String, Float> numbers = new java.util.HashMap<>();
 		numbers.put("Secret Waypoints.Click Feedback Window (ms)", 175.0f);
 		Map<String, String> texts = new java.util.HashMap<>();
 		texts.put("Secret Waypoints.Click Chime", "minecraft:block.note_block.pling");
 		assertTrue(ModConfigMigrations.migrateSecretSettingNames(toggles, colors, numbers, texts),
-			"renamed Secret Waypoint and Secret Clicked settings migrate across their typed maps");
-		assertEquals(Boolean.FALSE, toggles.get(waypointPrefix + "Chests"),
-			"the current Secret Waypoints key wins over the older dungeon module alias");
-		assertEquals(Boolean.TRUE, toggles.get(waypointPrefix + "Bats"),
-			"the older dungeon module alias is used when no newer source key exists");
-		assertEquals(legacyColor, colors.get(waypointPrefix + "Live Marker Color"),
-			"the legacy live marker color is retained in the color setting map");
+			"legacy Secret Clicked settings migrate across their typed maps");
 		assertEquals(Boolean.TRUE, toggles.get(clickedPrefix + "Play Chime"),
 			"the marked click chime toggle migrates into Secret Clicked");
 		assertEquals(175.0f, numbers.get(clickedPrefix + "Confirmation Window (ms)"),
@@ -729,18 +738,18 @@ public final class OfflineChecks {
 			"the configured click chime migrates into the text map");
 
 		Map<String, Boolean> savedPrecedence = new java.util.HashMap<>();
-		savedPrecedence.put("Secret Waypoints.Chest Candidates", false);
-		savedPrecedence.put(waypointPrefix + "Chests", true);
+		savedPrecedence.put("Secret Waypoints.Chime on Marked Click", false);
+		savedPrecedence.put(clickedPrefix + "Play Chime", true);
 		assertFalse(ModConfigMigrations.migrateSecretSettingNames(savedPrecedence,
 			new java.util.HashMap<>(), new java.util.HashMap<>(), new java.util.HashMap<>()),
 			"an already saved renamed setting is not overwritten by its legacy value");
-		assertEquals(Boolean.TRUE, savedPrecedence.get(waypointPrefix + "Chests"),
-			"the current Secret Waypoints setting value takes precedence");
+		assertEquals(Boolean.TRUE, savedPrecedence.get(clickedPrefix + "Play Chime"),
+			"the current Secret Clicked setting value takes precedence");
 	}
 
 	private static void checkModuleKeybinds() {
 		try {
-			ModuleKeybind.class.getConstructor(InputConstants.Key.class, int.class);
+			ModuleKeybind.class.getMethod("of", InputConstants.Key.class, int.class);
 			assertTrue(ModuleKeybind.class.getMethod("key").getReturnType() == InputConstants.Key.class
 				&& ModuleKeybind.class.getMethod("modifiers").getReturnType() == int.class,
 				"Kotlin keybind keeps the Java constructor and record-style component accessors");
@@ -753,11 +762,11 @@ public final class OfflineChecks {
 			"the matching modifier combination activates the bind");
 		assertFalse(bind.matches(new KeyEvent(InputConstants.KEY_G, 0, 0)),
 			"a missing modifier does not activate a combination bind");
-		assertFalse(new ModuleKeybind(InputConstants.getKey(new KeyEvent(InputConstants.KEY_ESCAPE, 0, 0)), 0).isBound(),
+		assertFalse(ModuleKeybind.of(InputConstants.getKey(new KeyEvent(InputConstants.KEY_ESCAPE, 0, 0)), 0).isBound(),
 			"Escape is reserved for clearing a bind");
-		assertTrue(new ModuleKeybind(null, InputConstants.MOD_CONTROL).equals(ModuleKeybind.NONE),
+		assertTrue(ModuleKeybind.of(null, InputConstants.MOD_CONTROL).equals(ModuleKeybind.NONE),
 			"null keys normalize to the unbound key with no modifiers");
-		assertTrue(new ModuleKeybind(InputConstants.getKey(new KeyEvent(InputConstants.KEY_G, 0, 0)),
+		assertTrue(ModuleKeybind.of(InputConstants.getKey(new KeyEvent(InputConstants.KEY_G, 0, 0)),
 			InputConstants.MOD_CONTROL | 0x80).modifiers() == InputConstants.MOD_CONTROL,
 			"unknown modifier bits are discarded by the Java-compatible constructor");
 		assertTrue(ModuleKeybind.from(null).equals(ModuleKeybind.NONE)
@@ -769,10 +778,9 @@ public final class OfflineChecks {
 			&& !mouseBind.matchesMouse(2, InputConstants.MOD_CONTROL),
 			"mouse binds preserve their supported modifier mask and exact matching behavior");
 		assertTrue(ModuleKeybind.NONE.displayName().equals("None"), "unbound modules display None");
-		ModuleKeybind equalBind = new ModuleKeybind(bind.key(), bind.modifiers());
-		assertTrue(bind.equals(equalBind) && bind.hashCode() == equalBind.hashCode()
-			&& bind.toString().equals("ModuleKeybind[key=" + bind.key() + ", modifiers=" + bind.modifiers() + "]"),
-			"keybind value equality, hash, and record-style string output remain stable");
+		ModuleKeybind equalBind = ModuleKeybind.of(bind.key(), bind.modifiers());
+		assertTrue(bind.equals(equalBind) && bind.hashCode() == equalBind.hashCode(),
+			"keybind value equality and hash remain stable");
 		checkDungeonMobEspKeybindMigration();
 	}
 
@@ -888,8 +896,6 @@ public final class OfflineChecks {
 			"disabling Fel highlighting removes starred Fels from Fel highlights");
 		assertTrue(DungeonMobEspSupport.shouldClassifyFelsForStarFilter(true, false),
 			"Starred ESP keeps classifying Fel bodies so disabling the Fel group cannot re-label starred Fels");
-		assertFalse(DungeonMobEspSupport.isStarredGroupTarget(true, false),
-			"a recognized Fel body is excluded from the generic Starred group even when the Fel group is off");
 		assertTrue(DungeonMobEspSupport.isShadowAssassin("✯ Shadow Assassin 100,000❤"),
 			"a starred Shadow Assassin nameplate normalizes to the miniboss target");
 		assertTrue(DungeonMobEspSupport.isShadowAssassinProfileName("Shadow Assassin"),
@@ -898,22 +904,22 @@ public final class OfflineChecks {
 			"profile fallback does not misclassify a merely similar player username");
 		assertFalse(DungeonMobEspSupport.isShadowAssassinProfileName("shadow assassin"),
 			"profile fallback preserves the source's exact case-sensitive NPC name");
-		assertTrue(DungeonMobEspSupport.isNamedShadowAssassinArmorStandAssociation(
+		assertEquals("associated", DungeonMobEspSupport.shadowAssassinAssociationReason(
 			"✯ Shadow Assassin 100,000❤", 20, 19, true, false, 9.0),
 			"the exact normalized armor-stand label resolves to its nearby preceding living body");
-		assertFalse(DungeonMobEspSupport.isNamedShadowAssassinArmorStandAssociation(
-			"Lost Adventurer", 20, 19, true, false, 1.0),
+		assertFalse("associated".equals(DungeonMobEspSupport.shadowAssassinAssociationReason(
+			"Lost Adventurer", 20, 19, true, false, 1.0)),
 			"another miniboss label cannot claim the Shadow Assassin relationship");
-		assertFalse(DungeonMobEspSupport.isNamedShadowAssassinArmorStandAssociation(
-			"Shadow Assassin", 20, 18, true, false, 1.0),
+		assertFalse("associated".equals(DungeonMobEspSupport.shadowAssassinAssociationReason(
+			"Shadow Assassin", 20, 18, true, false, 1.0)),
 			"a living entity that is not directly before the label is rejected");
-		assertFalse(DungeonMobEspSupport.isNamedShadowAssassinArmorStandAssociation(
-			"Shadow Assassin", 20, 19, false, false, 1.0),
+		assertFalse("associated".equals(DungeonMobEspSupport.shadowAssassinAssociationReason(
+			"Shadow Assassin", 20, 19, false, false, 1.0)),
 			"non-living entity candidates are rejected");
-		assertFalse(DungeonMobEspSupport.isNamedShadowAssassinArmorStandAssociation(
-			"Shadow Assassin", 20, 19, true, true, 1.0),
+		assertFalse("associated".equals(DungeonMobEspSupport.shadowAssassinAssociationReason(
+			"Shadow Assassin", 20, 19, true, true, 1.0)),
 			"an armor stand cannot be associated as the mob body");
-		assertTrue(DungeonMobEspSupport.isNamedShadowAssassinArmorStandAssociation(
+		assertEquals("associated", DungeonMobEspSupport.shadowAssassinAssociationReason(
 			"Shadow Assassin", 20, 19, true, false, 9.01),
 			"the exact entity-ID association is not rejected by distance");
 		var shadowBounds = DungeonMobEspSupport.fullShadowAssassinBounds(3, 70, -4);
@@ -1027,93 +1033,30 @@ public final class OfflineChecks {
 	private static void checkDungeonMobTargetMemory() {
 		DungeonMobTargetMemory memory = new DungeonMobTargetMemory();
 		var bounds = new DungeonMobTargetMemory.Bounds(1, 2, 3, 2, 4, 5);
-		var first = new DungeonMobTargetMemory.Target(java.util.UUID.randomUUID(), 7,
+		var first = DungeonMobTargetMemory.Target.of(java.util.UUID.randomUUID(), 7,
 			DungeonMobTargetMemory.Group.MINIBOSS, "minecraft:player", "Shadow Assassin", bounds, "F7:room-a", 100);
-		assertTrue(memory.update(List.of(first), "F7:room-a", 100,
+		assertTrue(memory.update(List.of(first), 100L,
 			ignored -> DungeonMobTargetMemory.Presence.UNLOADED, ignored -> null).isEmpty(),
 			"currently matched dungeon entities render live rather than as ghosts");
-		assertTrue(memory.update(List.of(), "F7:room-a", 101,
-			ignored -> DungeonMobTargetMemory.Presence.UNLOADED, ignored -> null).isEmpty(),
-			"an unloaded entity is removed immediately after name detection drops");
-		assertEquals(0, memory.size(), "an unloaded entity does not leave a hidden ghost entry");
-		memory.update(List.of(first), "F7:room-a", 102,
-			ignored -> DungeonMobTargetMemory.Presence.LOADED_ALIVE, ignored -> first);
-		assertTrue(memory.update(List.of(), "F7:room-a", 103,
+		assertEquals(1, memory.size(), "persistent miniboss target is retained while unloaded");
+		assertTrue(memory.update(List.of(), 103L,
 			ignored -> DungeonMobTargetMemory.Presence.LOADED_GONE, ignored -> null).isEmpty(),
 			"a loaded anchor with no living matching entity clears the remembered target");
 		assertEquals(0, memory.size(), "confirmed loaded absence does not leave a hidden ghost entry");
-		var clearedRoomTarget = new DungeonMobTargetMemory.Target(java.util.UUID.randomUUID(), 11,
-			DungeonMobTargetMemory.Group.MINIBOSS, "minecraft:mob", "Mini Boss", bounds, "F7:room-a", 150);
-		memory.update(List.of(clearedRoomTarget), "F7:room-a", 150,
-			ignored -> DungeonMobTargetMemory.Presence.UNLOADED, ignored -> null);
 		memory.clear();
-		assertEquals(0, memory.size(), "a confirmed room clear removes all remembered dungeon targets");
-
-		var second = new DungeonMobTargetMemory.Target(first.uuid(), first.entityId(), first.group(), first.type(),
-			first.label(), first.bounds(), first.roomKey(), 200);
-		memory.update(List.of(second), "F7:room-a", 200,
-			ignored -> DungeonMobTargetMemory.Presence.UNLOADED, ignored -> null);
-		var moved = new DungeonMobTargetMemory.Target(second.uuid(), second.entityId(), second.group(), second.type(),
-			second.label(), new DungeonMobTargetMemory.Bounds(11, 12, 13, 12, 14, 15), second.roomKey(), 201);
-		assertEquals(List.of(moved), memory.update(List.of(), "F7:room-a", 201,
-			ignored -> DungeonMobTargetMemory.Presence.LOADED_ALIVE, ignored -> moved),
-			"a still-loaded living entity stays visible and its remembered bounds follow its current position");
-		var third = new DungeonMobTargetMemory.Target(first.uuid(), first.entityId(), first.group(), first.type(),
-			first.label(), first.bounds(), first.roomKey(), 300);
-		memory.update(List.of(third), "F7:room-a", 300,
-			ignored -> DungeonMobTargetMemory.Presence.UNLOADED, ignored -> null);
-		assertTrue(memory.update(List.of(), "F7:room-b", 301,
-			ignored -> DungeonMobTargetMemory.Presence.UNLOADED, ignored -> null).isEmpty(),
-			"room transitions clear cached positions instead of carrying mobs across rooms");
-		var fourth = new DungeonMobTargetMemory.Target(first.uuid(), first.entityId(), first.group(), first.type(),
-			first.label(), first.bounds(), first.roomKey(), 400);
-		memory.update(List.of(fourth), "F7:room-a", 400,
-			ignored -> DungeonMobTargetMemory.Presence.UNLOADED, ignored -> null);
-		assertTrue(memory.update(List.of(), "F7:room-a", 401,
-			ignored -> DungeonMobTargetMemory.Presence.UNLOADED, ignored -> null).isEmpty(),
-			"unloaded targets are removed immediately rather than waiting for a timeout");
 		for (DungeonMobTargetMemory.Group group : List.of(DungeonMobTargetMemory.Group.STARRED,
 			DungeonMobTargetMemory.Group.FEL_SKULL, DungeonMobTargetMemory.Group.FEL_MOVING)) {
 			memory.clear();
-			var grouped = new DungeonMobTargetMemory.Target(java.util.UUID.randomUUID(), 9, group,
+			var grouped = DungeonMobTargetMemory.Target.of(java.util.UUID.randomUUID(), 9, group,
 				"minecraft:mob", group.name(), bounds, "F7:room-a", 500);
-			memory.update(List.of(grouped), "F7:room-a", 500,
+			memory.update(List.of(grouped), 500L,
 				ignored -> DungeonMobTargetMemory.Presence.UNLOADED, ignored -> null);
-			var refreshedGroup = new DungeonMobTargetMemory.Target(grouped.uuid(), grouped.entityId(), group,
+			var refreshedGroup = DungeonMobTargetMemory.Target.of(grouped.uuid(), grouped.entityId(), group,
 				grouped.type(), grouped.label(), grouped.bounds(), grouped.roomKey(), 501);
-			assertEquals(List.of(refreshedGroup), memory.update(List.of(), "F7:room-a", 501,
+			assertEquals(List.of(refreshedGroup), memory.update(List.of(), 501L,
 				ignored -> DungeonMobTargetMemory.Presence.LOADED_ALIVE, ignored -> refreshedGroup),
 				"loaded-alive refresh supports independent " + group + " targets");
 		}
-	}
-
-	private static void checkDungeonMobEncounterHistory() {
-		DungeonMobEncounterHistory history = new DungeonMobEncounterHistory();
-		history.observe("F7:room-a", 1.1, 70.0, 2.2);
-		history.observe("F7:room-a", 1.8, 70.2, 2.9);
-		history.observe("F7:room-b", 50.1, 70.0, 50.2);
-		assertEquals(1, history.positions("F7:room-a").size(),
-			"repeated sightings in the same block cell deduplicate when revisiting a room");
-		assertTrue(DungeonMobEspSupport.nearAnyStarredPosition(5, 70, 2,
-			history.positions("F7:room-a"), 4),
-			"the original room's encounter evidence is available after an intervening room visit");
-		assertFalse(DungeonMobEspSupport.nearAnyStarredPosition(5, 70, 2,
-			history.positions("F7:room-b"), 4),
-			"starred encounter evidence is isolated to the room where it was observed");
-		history.clearRoom("F7:room-a");
-		assertTrue(history.positions("F7:room-a").isEmpty()
-			&& history.positions("F7:room-b").size() == 1,
-			"clearing one room removes only that room's starred history");
-		for (int index = 0; index <= DungeonMobEncounterHistory.MAX_POSITIONS_PER_ROOM; index++) {
-			history.observe("F7:bounded", index + 0.1, 70, 0.1);
-		}
-		assertEquals(DungeonMobEncounterHistory.MAX_POSITIONS_PER_ROOM,
-			history.positions("F7:bounded").size(), "each physical room's encounter history is bounded");
-		for (int index = 0; index <= DungeonMobEncounterHistory.MAX_ROOMS; index++) {
-			history.observe("room-" + index, index, 70, 0);
-		}
-		assertEquals(DungeonMobEncounterHistory.MAX_ROOMS, history.roomCount(),
-			"the run-level room history has a bounded number of room keys");
 	}
 
 	private static void checkDungeonMobEspGroupControls() {
@@ -1178,19 +1121,19 @@ public final class OfflineChecks {
 		ExperimentSolverEngine pairEngine = new ExperimentSolverEngine();
 		String pairTitle = "Superpairs (High)";
 		List<ExperimentCell> hidden = List.of(
-			new ExperimentCell(11, null, -1, false, false, false),
-			new ExperimentCell(12, null, -1, false, false, false));
-		pairEngine.observe(new ExperimentSnapshot(pairTitle, "Next button is instantly rewarded!", hidden));
+			ExperimentCell.of(11, null, -1, false, false, false),
+			ExperimentCell.of(12, null, -1, false, false, false));
+		pairEngine.observe(ExperimentSnapshot.of(pairTitle, "Next button is instantly rewarded!", hidden));
 		assertTrue(pairEngine.onClick(11).expected(), "Superpairs accepts the first selection");
-		pairEngine.observe(new ExperimentSnapshot(pairTitle, "Next button is instantly rewarded!", List.of(
+		pairEngine.observe(ExperimentSnapshot.of(pairTitle, "Next button is instantly rewarded!", List.of(
 			ExperimentCell.token(11, "BOOK", false), hidden.get(1))));
 		assertTrue(pairEngine.onClick(12).expected(), "Superpairs accepts the second selection");
-		pairEngine.observe(new ExperimentSnapshot(pairTitle, "Next button is instantly rewarded!", List.of(
+		pairEngine.observe(ExperimentSnapshot.of(pairTitle, "Next button is instantly rewarded!", List.of(
 			ExperimentCell.token(11, "BOOK", false), ExperimentCell.token(12, "BOOK", false))));
-		pairEngine.observe(new ExperimentSnapshot(pairTitle, "Next button is instantly rewarded!", hidden));
+		pairEngine.observe(ExperimentSnapshot.of(pairTitle, "Next button is instantly rewarded!", hidden));
 		assertEquals(1, pairEngine.view().superpairs().resolvedPairs(),
 			"Superpairs resolves only after both revealed cards hide again");
-		pairEngine.observe(new ExperimentSnapshot(pairTitle, "Next button is instantly rewarded!", hidden));
+		pairEngine.observe(ExperimentSnapshot.of(pairTitle, "Next button is instantly rewarded!", hidden));
 		assertEquals(1, pairEngine.view().superpairs().resolvedPairs(),
 			"an instant-reward status update cannot undo a collected Superpairs pair");
 	}
@@ -1238,9 +1181,9 @@ public final class OfflineChecks {
 			"the timer still opens solve after a repeated memory status");
 
 		ExperimentSolverEngine roundBoundary = new ExperimentSolverEngine();
-		roundBoundary.observe(new ExperimentSnapshot("Chronomatron (High)", "Remember the pattern!",
+		roundBoundary.observe(ExperimentSnapshot.of("Chronomatron (High)", "Remember the pattern!",
 			List.of(), -1, 0, -1, 1), ChronomatronEvent.board(17, "red", true));
-		var boundary = roundBoundary.observe(new ExperimentSnapshot("Chronomatron (High)",
+		var boundary = roundBoundary.observe(ExperimentSnapshot.of("Chronomatron (High)",
 			"Round Complete", List.of(), -1, 0, -1, 2), ChronomatronEvent.status("Round Complete"));
 		assertSame(ExperimentPhase.WAITING, boundary.phase(),
 			"only a timer event opens WAIT; an unrelated label cannot override the model");
@@ -1775,34 +1718,34 @@ public final class OfflineChecks {
 		assertFalse(pairsGeometry.containsSlot(10), "High Superpairs excludes the side frame");
 
 		ExperimentSolverEngine engine = new ExperimentSolverEngine(
-			new ExperimentSolverEngine.Configuration(0));
+			ExperimentSolverEngine.Configuration.of(0));
 		String chronoTitle = "Chronomatron (Metaphysical)";
-		var memory = engine.observe(new ExperimentSnapshot(chronoTitle,
+		var memory = engine.observe(ExperimentSnapshot.of(chronoTitle,
 			"Remember the pattern!", List.of(), -1, 0, -1, 1),
 			ChronomatronEvent.status("Remember the pattern!"));
 		assertSame(ExperimentType.CHRONOMATRON, memory.type(), "Chronomatron title detection");
 		assertSame(ExperimentTier.METAPHYSICAL, memory.tier(), "Metaphysical title detection");
 		assertSame(ExperimentPhase.MEMORIZE, memory.phase(), "memory phase detection");
-		var captured = engine.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!",
+		var captured = engine.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!",
 			List.of(), -1, 0, -1, 1), ChronomatronEvent.board(17, "red", true));
 		assertSame(ExperimentPhase.WAITING, captured.phase(),
 			"a new reveal immediately closes memory capture like Skyblocker");
-		engine.observe(new ExperimentSnapshot(chronoTitle, "Timer: 4.0s", List.of(),
+		engine.observe(ExperimentSnapshot.of(chronoTitle, "Timer: 4.0s", List.of(),
 			-1, 0, 0, 2), ChronomatronEvent.status("Timer: 4.0s"));
-		var solve = engine.observe(new ExperimentSnapshot(chronoTitle, "Timer: 4.0s",
+		var solve = engine.observe(ExperimentSnapshot.of(chronoTitle, "Timer: 4.0s",
 			List.of(ExperimentCell.token(17, "red", false)), -1, 0, 0, 2));
 		assertEquals(1, solve.sequence().size(), "Chronomatron remembers the revealed sequence");
 		assertTrue(solve.current().isPresent(), "current solution is exposed");
 		assertEquals(List.of(17), solve.sequence().get(0).slotIds(),
 			"the remembered item is resolved against the current live board");
 		assertEquals(1, solve.upcoming(2).size(), "a one-click round does not invent a future click");
-		var transientFeedback = engine.observe(new ExperimentSnapshot(chronoTitle, "Correct!",
+		var transientFeedback = engine.observe(ExperimentSnapshot.of(chronoTitle, "Correct!",
 			List.of(ExperimentCell.token(17, "red", false)), -1, 0, -1, 3));
 		assertSame(ExperimentPhase.SOLVE, transientFeedback.phase(),
 			"transient Chronomatron feedback preserves the trusted solve phase");
 		assertTrue(transientFeedback.current().isPresent(),
 			"transient Chronomatron feedback keeps the correct button visible");
-		var staleChrono = engine.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!",
+		var staleChrono = engine.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!",
 			List.of(ExperimentCell.token(17, "red", false)), -1, 0, -1, 2),
 			ChronomatronEvent.status("Remember the pattern!"));
 		assertSame(ExperimentPhase.SOLVE, staleChrono.phase(),
@@ -1813,30 +1756,30 @@ public final class OfflineChecks {
 		// A real Hypixel transition can briefly clear/replace slot 49 while the final reveal is still
 		// arriving. That status frame must not suppress the board event or truncate the next round.
 		var transientMemory = new ExperimentSolverEngine();
-		transientMemory.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+		transientMemory.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 0, -1, 1), ChronomatronEvent.status("Remember the pattern!"));
-		transientMemory.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+		transientMemory.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 0, -1, 2), ChronomatronEvent.board(17, "red", true));
-		transientMemory.observe(new ExperimentSnapshot(chronoTitle, "Timer: 4.0s",
+		transientMemory.observe(ExperimentSnapshot.of(chronoTitle, "Timer: 4.0s",
 			List.of(ExperimentCell.token(17, "red", false)),
 			-1, 0, -1, 3), ChronomatronEvent.status("Timer: 4.0s"));
 		assertTrue(transientMemory.onClick(17).expected(),
 			"the first Chronomatron round accepts its remembered click");
 		assertTrue(transientMemory.confirmClick(17).visualStateChanged(),
 			"the first Chronomatron round reaches its end state");
-		transientMemory.observe(new ExperimentSnapshot(chronoTitle, "Round Complete", List.of(),
+		transientMemory.observe(ExperimentSnapshot.of(chronoTitle, "Round Complete", List.of(),
 			-1, 0, -1, 4), ChronomatronEvent.status("Timer: 0.0s"));
-		transientMemory.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+		transientMemory.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 1, 1, 5), ChronomatronEvent.status("Remember the pattern!"));
-		transientMemory.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+		transientMemory.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 1, 1, 5), ChronomatronEvent.board(17, "red", false));
-		transientMemory.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+		transientMemory.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 1, 1, 6), ChronomatronEvent.board(17, "red", true));
-		transientMemory.observe(new ExperimentSnapshot(chronoTitle, "", List.of(),
+		transientMemory.observe(ExperimentSnapshot.of(chronoTitle, "", List.of(),
 			-1, 1, 1, 7), ChronomatronEvent.board(17, "red", false));
-		transientMemory.observe(new ExperimentSnapshot(chronoTitle, "Correct!", List.of(),
+		transientMemory.observe(ExperimentSnapshot.of(chronoTitle, "Correct!", List.of(),
 			-1, 1, 1, 8), ChronomatronEvent.board(18, "blue", true));
-		var recoveredMemory = transientMemory.observe(new ExperimentSnapshot(chronoTitle, "Timer: 4.0s",
+		var recoveredMemory = transientMemory.observe(ExperimentSnapshot.of(chronoTitle, "Timer: 4.0s",
 			List.of(ExperimentCell.token(17, "red", false), ExperimentCell.token(18, "blue", false)),
 			-1, 1, 1, 9), ChronomatronEvent.status("Timer: 4.0s"));
 		assertEquals(List.of("red", "blue"), recoveredMemory.sequence().stream()
@@ -1850,7 +1793,7 @@ public final class OfflineChecks {
 			"round two accepts the first Chronomatron click");
 		assertTrue(transientMemory.confirmClick(17).visualStateChanged(),
 			"round two advances after its first Chronomatron click");
-		var falseChronoMemory = transientMemory.observe(new ExperimentSnapshot(chronoTitle,
+		var falseChronoMemory = transientMemory.observe(ExperimentSnapshot.of(chronoTitle,
 			"Remember the pattern!",
 			List.of(ExperimentCell.token(17, "red", false),
 				ExperimentCell.token(18, "blue", false)),
@@ -1865,13 +1808,13 @@ public final class OfflineChecks {
 			"Chronomatron's second click remains playable after transient feedback");
 		assertTrue(transientMemory.confirmClick(18).visualStateChanged(),
 			"Chronomatron completes the two-click round");
-		var staleCompletedMemory = transientMemory.observe(new ExperimentSnapshot(chronoTitle,
+		var staleCompletedMemory = transientMemory.observe(ExperimentSnapshot.of(chronoTitle,
 			"Remember the pattern!", List.of(), -1, 1, 0, 11));
 		assertSame(ExperimentPhase.ROUND_COMPLETE, staleCompletedMemory.phase(),
 			"a polled old memory label cannot restart a completed Chronomatron round");
 		assertEquals(2, staleCompletedMemory.visualIndex(),
 			"stale polling cannot roll back a completed Chronomatron cursor");
-		var nextChronoRound = transientMemory.observe(new ExperimentSnapshot(chronoTitle,
+		var nextChronoRound = transientMemory.observe(ExperimentSnapshot.of(chronoTitle,
 			"Remember the pattern!", List.of(), -1, 2, 2, 12),
 			ChronomatronEvent.status("Remember the pattern!"));
 		assertSame(ExperimentPhase.MEMORIZE, nextChronoRound.phase(),
@@ -1881,30 +1824,30 @@ public final class OfflineChecks {
 		// A complete two-round trace. The stale timer/polling frames between the final click and the
 		// next Remember callback must not reopen click one or truncate the next sequence.
 		var directChrono = new ExperimentSolverEngine();
-		directChrono.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+		directChrono.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 0, -1, 20), ChronomatronEvent.status("Remember the pattern!"));
-		directChrono.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+		directChrono.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 0, -1, 21), ChronomatronEvent.board(17, "red", true));
-		directChrono.observe(new ExperimentSnapshot(chronoTitle, "Timer: 4.0s", List.of(),
+		directChrono.observe(ExperimentSnapshot.of(chronoTitle, "Timer: 4.0s", List.of(),
 			-1, 0, -1, 22), ChronomatronEvent.status("Timer: 4.0s"));
-		directChrono.observe(new ExperimentSnapshot(chronoTitle, "Timer: 4.0s",
+		directChrono.observe(ExperimentSnapshot.of(chronoTitle, "Timer: 4.0s",
 			List.of(ExperimentCell.token(17, "red", false)), -1, 0, -1, 22));
 		assertTrue(directChrono.onClick(17).expected(), "round one accepts its expected tile");
 		assertTrue(directChrono.confirmClick(17).visualStateChanged(),
 			"round one advances after the vanilla click dispatch");
-		directChrono.observe(new ExperimentSnapshot(chronoTitle, "Round Complete", List.of(),
+		directChrono.observe(ExperimentSnapshot.of(chronoTitle, "Round Complete", List.of(),
 			-1, 0, -1, 23), ChronomatronEvent.status("Timer: 0.0s"));
-		directChrono.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+		directChrono.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 0, -1, 24), ChronomatronEvent.status("Remember the pattern!"));
-		directChrono.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+		directChrono.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 0, -1, 25), ChronomatronEvent.board(17, "red", false));
-		directChrono.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+		directChrono.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 0, -1, 26), ChronomatronEvent.board(17, "red", true));
-		directChrono.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+		directChrono.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 0, -1, 27), ChronomatronEvent.board(17, "red", false));
-		directChrono.observe(new ExperimentSnapshot(chronoTitle, "Correct!", List.of(),
+		directChrono.observe(ExperimentSnapshot.of(chronoTitle, "Correct!", List.of(),
 			-1, 0, -1, 28), ChronomatronEvent.board(18, "blue", true));
-		var directRoundTwo = directChrono.observe(new ExperimentSnapshot(chronoTitle, "Timer: 4.0s",
+		var directRoundTwo = directChrono.observe(ExperimentSnapshot.of(chronoTitle, "Timer: 4.0s",
 			List.of(ExperimentCell.token(20, "red", false), ExperimentCell.token(21, "blue", false)),
 			-1, 0, -1, 29), ChronomatronEvent.status("Timer: 4.0s"));
 		assertEquals(List.of("red", "blue"), directRoundTwo.sequence().stream()
@@ -1916,7 +1859,7 @@ public final class OfflineChecks {
 		assertEquals(0, directRoundTwo.visualIndex(), "the next round starts at click one");
 		assertTrue(directChrono.onClick(20).expected(), "round two accepts click one");
 		assertTrue(directChrono.confirmClick(20).visualStateChanged(), "round two advances to click two");
-		var staleTimer = directChrono.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!",
+		var staleTimer = directChrono.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!",
 			List.of(ExperimentCell.token(20, "red", false), ExperimentCell.token(21, "blue", false)),
 			-1, 0, 0, 30));
 		assertEquals(1, staleTimer.visualIndex(), "a stale memory label cannot roll the cursor back");
@@ -1924,17 +1867,17 @@ public final class OfflineChecks {
 			"a stale memory label cannot end an unfinished solve");
 
 		var predictionEngine = new ExperimentSolverEngine(
-			new ExperimentSolverEngine.Configuration(0));
-		predictionEngine.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+			ExperimentSolverEngine.Configuration.of(0));
+		predictionEngine.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 0, -1, 31), ChronomatronEvent.board(17, "red", true));
-		predictionEngine.observe(new ExperimentSnapshot(chronoTitle, "Timer: 4.0s", List.of(),
+		predictionEngine.observe(ExperimentSnapshot.of(chronoTitle, "Timer: 4.0s", List.of(),
 			-1, 0, -1, 32), ChronomatronEvent.status("Timer: 4.0s"));
-		predictionEngine.observe(new ExperimentSnapshot(chronoTitle, "Timer: 4.0s",
+		predictionEngine.observe(ExperimentSnapshot.of(chronoTitle, "Timer: 4.0s",
 			List.of(ExperimentCell.token(17, "red", false)), -1, 0, -1, 32));
 		var pendingPrediction = predictionEngine.onClick(17);
 		assertTrue(pendingPrediction.expected(), "sequence click is accepted for vanilla dispatch");
 		assertFalse(pendingPrediction.predicted(), "sequence clicks never use local 0 Ping prediction");
-		predictionEngine.observe(new ExperimentSnapshot(chronoTitle, "Timer: 3.0s",
+		predictionEngine.observe(ExperimentSnapshot.of(chronoTitle, "Timer: 3.0s",
 			List.of(ExperimentCell.token(17, "red", false)), -1, 0, 0, 33));
 		assertEquals(0, predictionEngine.view().visualIndex(),
 			"a later snapshot leaves the cursor unchanged until confirmation");
@@ -1942,29 +1885,29 @@ public final class OfflineChecks {
 			"vanilla dispatch confirmation advances the sequence cursor");
 
 		var normalEngine = new ExperimentSolverEngine(
-			new ExperimentSolverEngine.Configuration(0));
-		normalEngine.observe(new ExperimentSnapshot(chronoTitle, "Remember the pattern!", List.of(),
+			ExperimentSolverEngine.Configuration.of(0));
+		normalEngine.observe(ExperimentSnapshot.of(chronoTitle, "Remember the pattern!", List.of(),
 			-1, 0, -1, 1), ChronomatronEvent.board(17, "red", true));
-		normalEngine.observe(new ExperimentSnapshot(chronoTitle, "Timer: 4.0s", List.of(),
+		normalEngine.observe(ExperimentSnapshot.of(chronoTitle, "Timer: 4.0s", List.of(),
 			-1, 0, 0, 2), ChronomatronEvent.status("Timer: 4.0s"));
-		normalEngine.observe(new ExperimentSnapshot(chronoTitle, "Timer: 4.0s",
+		normalEngine.observe(ExperimentSnapshot.of(chronoTitle, "Timer: 4.0s",
 			List.of(ExperimentCell.token(17, "red", false)), -1, 0, 0, 2));
 		assertTrue(normalEngine.onClick(17).expected(), "normal Chronomatron click is accepted");
 		assertTrue(normalEngine.confirmClick(17).visualStateChanged(),
 			"normal click confirmation advances without an item-stack diff");
 		assertEquals(1, normalEngine.view().visualIndex(), "normal click advances the authoritative cursor");
 
-		var ultra = new ExperimentSolverEngine(new ExperimentSolverEngine.Configuration(3));
-		var ultraMemory = ultra.observe(new ExperimentSnapshot("Ultrasequencer (Metaphysical)",
+		var ultra = new ExperimentSolverEngine(ExperimentSolverEngine.Configuration.of(3));
+		var ultraMemory = ultra.observe(ExperimentSnapshot.of("Ultrasequencer (Metaphysical)",
 			"Remember the pattern!", List.of(ExperimentCell.number(30, 1), ExperimentCell.number(31, 2),
 				ExperimentCell.number(32, 3), ExperimentCell.number(33, 4), ExperimentCell.number(34, 5),
 				ExperimentCell.number(35, 6)), 6, 5, -1, 1));
 		assertEquals(6, ultraMemory.sequence().size(), "Ultrasequencer remembers numbers by order");
-		var ultraHandoff = ultra.observe(new ExperimentSnapshot("Ultrasequencer (Metaphysical)",
+		var ultraHandoff = ultra.observe(ExperimentSnapshot.of("Ultrasequencer (Metaphysical)",
 			"Remember the pattern!", List.of(), -1, 5, -1, 2));
 		assertEquals(6, ultraHandoff.sequence().size(),
 			"Ultrasequencer retains its sequence while numbered items become panes");
-		var ultraView = ultra.observe(new ExperimentSnapshot("Ultrasequencer (Metaphysical)",
+		var ultraView = ultra.observe(ExperimentSnapshot.of("Ultrasequencer (Metaphysical)",
 			"Timer: 1.0s", List.of(), -1, 5, 0, 2));
 		assertEquals(List.of(30), ultraView.sequence().get(0).slotIds(),
 			"Ultrasequencer keeps the remembered slot for click 1 during SOLVE");
@@ -1979,15 +1922,15 @@ public final class OfflineChecks {
 		assertEquals(6, milestone.displayedSequenceLength(), "serums lower the displayed target");
 		assertEquals(5, milestone.completedRoundThreshold(), "Ultrasequencer target is one round earlier");
 
-		var ultraPending = new ExperimentSolverEngine(new ExperimentSolverEngine.Configuration(0));
+		var ultraPending = new ExperimentSolverEngine(ExperimentSolverEngine.Configuration.of(0));
 		String ultraTitle = "Ultrasequencer (High)";
-		ultraPending.observe(new ExperimentSnapshot(ultraTitle, "Remember the pattern!",
+		ultraPending.observe(ExperimentSnapshot.of(ultraTitle, "Remember the pattern!",
 			List.of(ExperimentCell.number(30, 1), ExperimentCell.number(31, 2)), "black", 50));
-		ultraPending.observe(new ExperimentSnapshot(ultraTitle, "Timer: 1.0s",
+		ultraPending.observe(ExperimentSnapshot.of(ultraTitle, "Timer: 1.0s",
 			List.of(ExperimentCell.token(30, "white", false)), "white", 51));
 		assertFalse(ultraPending.onClick(30).predicted(),
 			"Ultrasequencer does not advance through local 0 Ping prediction");
-		ultraPending.observe(new ExperimentSnapshot(ultraTitle, "Timer: 0.5s",
+		ultraPending.observe(ExperimentSnapshot.of(ultraTitle, "Timer: 0.5s",
 			List.of(ExperimentCell.token(30, "white", false)), "white", 52));
 		assertEquals(0, ultraPending.view().visualIndex(),
 			"Ultrasequencer waits for dispatch confirmation");
@@ -1995,103 +1938,102 @@ public final class OfflineChecks {
 			"Ultrasequencer advances after dispatch confirmation");
 
 		SuperpairsBoard board = new SuperpairsBoard();
-		board.observe(List.of(new ExperimentCell(10, "BOOK", -1, true, false, false),
-			new ExperimentCell(11, "BOOK", -1, true, false, false),
-			new ExperimentCell(12, null, -1, false, false, false)));
-		assertEquals(11, board.suggestedMatch(10).orElseThrow(), "Superpairs remembers a matching card");
+		board.observe(List.of(ExperimentCell.of(10, "BOOK", -1, true, false, false),
+			ExperimentCell.of(11, "BOOK", -1, true, false, false),
+			ExperimentCell.of(12, null, -1, false, false, false)));
 		assertSame(SuperpairsBoard.CardState.MATCH, board.view().cards().get(0).state(),
 			"known Superpairs pair is exposed to the renderer");
 
 		SuperpairsBoard delayedPair = new SuperpairsBoard();
-		delayedPair.observe(List.of(new ExperimentCell(10, null, -1, false, false, false),
-			new ExperimentCell(11, null, -1, false, false, false)));
+		delayedPair.observe(List.of(ExperimentCell.of(10, null, -1, false, false, false),
+			ExperimentCell.of(11, null, -1, false, false, false)));
 		delayedPair.click(10);
-		delayedPair.observe(List.of(new ExperimentCell(10, "BOOK", -1, true, false, false),
-			new ExperimentCell(11, null, -1, false, false, false)));
+		delayedPair.observe(List.of(ExperimentCell.of(10, "BOOK", -1, true, false, false),
+			ExperimentCell.of(11, null, -1, false, false, false)));
 		delayedPair.click(11);
-		delayedPair.observe(List.of(new ExperimentCell(10, "BOOK", -1, true, false, false),
-			new ExperimentCell(11, "BOOK", -1, true, false, false)));
+		delayedPair.observe(List.of(ExperimentCell.of(10, "BOOK", -1, true, false, false),
+			ExperimentCell.of(11, "BOOK", -1, true, false, false)));
 		assertSame(SuperpairsBoard.CardState.MATCH, delayedPair.view().cards().get(0).state(),
 			"Superpairs marks a revealed matching pair before it is collected");
-		delayedPair.observe(List.of(new ExperimentCell(10, null, -1, false, false, false),
-			new ExperimentCell(11, null, -1, false, false, false)));
+		delayedPair.observe(List.of(ExperimentCell.of(10, null, -1, false, false, false),
+			ExperimentCell.of(11, null, -1, false, false, false)));
 		assertSame(SuperpairsBoard.CardState.RESOLVED, delayedPair.view().cards().get(0).state(),
 			"Superpairs resolves a pair after both cards hide again");
 		assertEquals(1, delayedPair.view().resolvedPairs(), "Superpairs exposes completed pair count");
 		assertEquals(2, delayedPair.view().knownCount(),
 			"Superpairs keeps the discovered card count in a partial board fixture");
 		SuperpairsBoard hiddenKnownPair = new SuperpairsBoard();
-		hiddenKnownPair.observe(List.of(new ExperimentCell(10, "BOOK", -1, true, false, false),
-			new ExperimentCell(11, "BOOK", -1, true, false, false)));
-		hiddenKnownPair.observe(List.of(new ExperimentCell(10, null, -1, false, false, false),
-			new ExperimentCell(11, null, -1, false, false, false)));
+		hiddenKnownPair.observe(List.of(ExperimentCell.of(10, "BOOK", -1, true, false, false),
+			ExperimentCell.of(11, "BOOK", -1, true, false, false)));
+		hiddenKnownPair.observe(List.of(ExperimentCell.of(10, null, -1, false, false, false),
+			ExperimentCell.of(11, null, -1, false, false, false)));
 		assertTrue(hiddenKnownPair.click(10), "Superpairs can select a remembered hidden card");
 		assertTrue(hiddenKnownPair.click(11), "Superpairs can select its remembered match");
 		assertEquals(0, hiddenKnownPair.view().resolvedPairs(),
 			"Superpairs does not resolve a hidden pair before server reveals");
-		hiddenKnownPair.observe(List.of(new ExperimentCell(10, "BOOK", -1, true, false, false),
-			new ExperimentCell(11, "BOOK", -1, true, false, false)));
+		hiddenKnownPair.observe(List.of(ExperimentCell.of(10, "BOOK", -1, true, false, false),
+			ExperimentCell.of(11, "BOOK", -1, true, false, false)));
 		assertEquals(0, hiddenKnownPair.view().resolvedPairs(),
 			"Superpairs keeps a matching pair visible until it hides again");
-		hiddenKnownPair.observe(List.of(new ExperimentCell(10, null, -1, false, false, false),
-			new ExperimentCell(11, null, -1, false, false, false)));
+		hiddenKnownPair.observe(List.of(ExperimentCell.of(10, null, -1, false, false, false),
+			ExperimentCell.of(11, null, -1, false, false, false)));
 		assertEquals(1, hiddenKnownPair.view().resolvedPairs(),
 			"Superpairs resolves a remembered pair after both cards hide");
 		SuperpairsBoard instantReward = new SuperpairsBoard();
-		instantReward.observe(List.of(new ExperimentCell(10, "BOOK", -1, true, false, false),
-			new ExperimentCell(11, "BOOK", -1, true, false, false)));
-		instantReward.observe(List.of(new ExperimentCell(10, null, -1, false, false, false),
-			new ExperimentCell(11, null, -1, false, false, false)));
+		instantReward.observe(List.of(ExperimentCell.of(10, "BOOK", -1, true, false, false),
+			ExperimentCell.of(11, "BOOK", -1, true, false, false)));
+		instantReward.observe(List.of(ExperimentCell.of(10, null, -1, false, false, false),
+			ExperimentCell.of(11, null, -1, false, false, false)));
 		assertTrue(instantReward.click(10) && instantReward.click(11),
 			"known Superpairs cards remain selectable after the board hides them");
-		instantReward.observe(List.of(new ExperimentCell(10, null, -1, false, false, false),
-			new ExperimentCell(11, null, -1, false, false, false)));
+		instantReward.observe(List.of(ExperimentCell.of(10, null, -1, false, false, false),
+			ExperimentCell.of(11, null, -1, false, false, false)));
 		assertEquals(1, instantReward.view().resolvedPairs(),
 			"an instant-reward pair completes without requiring an intermediate visible frame");
 		SuperpairsBoard noLocalPair = new SuperpairsBoard();
-		noLocalPair.observe(List.of(new ExperimentCell(10, "BOOK", -1, true, false, false),
-			new ExperimentCell(11, "BOOK", -1, true, false, false),
-			new ExperimentCell(12, null, -1, false, false, false)));
-		noLocalPair.observe(List.of(new ExperimentCell(10, "BOOK", -1, true, false, false),
-			new ExperimentCell(11, "BOOK", -1, true, false, false),
-			new ExperimentCell(12, "SWORD", -1, true, false, false)));
+		noLocalPair.observe(List.of(ExperimentCell.of(10, "BOOK", -1, true, false, false),
+			ExperimentCell.of(11, "BOOK", -1, true, false, false),
+			ExperimentCell.of(12, null, -1, false, false, false)));
+		noLocalPair.observe(List.of(ExperimentCell.of(10, "BOOK", -1, true, false, false),
+			ExperimentCell.of(11, "BOOK", -1, true, false, false),
+			ExperimentCell.of(12, "SWORD", -1, true, false, false)));
 		assertEquals(0, noLocalPair.view().resolvedPairs(),
 			"Superpairs does not count a pair without two local clicks");
 		SuperpairsBoard rapidClicks = new SuperpairsBoard();
-		rapidClicks.observe(List.of(new ExperimentCell(10, null, -1, false, false, false),
-			new ExperimentCell(11, null, -1, false, false, false),
-			new ExperimentCell(12, null, -1, false, false, false)));
+		rapidClicks.observe(List.of(ExperimentCell.of(10, null, -1, false, false, false),
+			ExperimentCell.of(11, null, -1, false, false, false),
+			ExperimentCell.of(12, null, -1, false, false, false)));
 		assertTrue(rapidClicks.click(10), "Superpairs accepts the first rapid click");
 		assertFalse(rapidClicks.click(11), "Superpairs blocks a second click while the first reveal is pending");
 		assertFalse(rapidClicks.click(12), "Superpairs blocks later clicks while the first reveal is pending");
-		rapidClicks.observe(List.of(new ExperimentCell(10, "BOOK", -1, true, false, false),
-			new ExperimentCell(11, null, -1, false, false, false),
-			new ExperimentCell(12, null, -1, false, false, false)));
+		rapidClicks.observe(List.of(ExperimentCell.of(10, "BOOK", -1, true, false, false),
+			ExperimentCell.of(11, null, -1, false, false, false),
+			ExperimentCell.of(12, null, -1, false, false, false)));
 		assertTrue(rapidClicks.click(11), "Superpairs accepts the next click after the reveal arrives");
 
 		SuperpairsBoard mismatch = new SuperpairsBoard();
-		mismatch.observe(List.of(new ExperimentCell(10, "BOOK", -1, true, false, false),
-			new ExperimentCell(11, "SWORD", -1, true, false, false)));
+		mismatch.observe(List.of(ExperimentCell.of(10, "BOOK", -1, true, false, false),
+			ExperimentCell.of(11, "SWORD", -1, true, false, false)));
 		mismatch.click(10);
 		mismatch.click(11);
-		mismatch.observe(List.of(new ExperimentCell(10, "BOOK", -1, true, false, false),
-			new ExperimentCell(11, "SWORD", -1, true, false, false)));
-		mismatch.observe(List.of(new ExperimentCell(10, null, -1, false, false, false),
-			new ExperimentCell(11, null, -1, false, false, false)));
+		mismatch.observe(List.of(ExperimentCell.of(10, "BOOK", -1, true, false, false),
+			ExperimentCell.of(11, "SWORD", -1, true, false, false)));
+		mismatch.observe(List.of(ExperimentCell.of(10, null, -1, false, false, false),
+			ExperimentCell.of(11, null, -1, false, false, false)));
 		assertEquals(-1, mismatch.view().selectedSlot(), "Superpairs clears a failed selection after hiding");
 		assertSame(SuperpairsBoard.CardState.KNOWN, mismatch.view().cards().get(0).state(),
 			"an unmatched hidden card remains playable instead of becoming resolved");
 		assertSame(ExperimentPhase.SOLVE,
-			new ExperimentSnapshot("Superpairs (Metaphysical)", "Next button is instantly rewarded!",
+			ExperimentSnapshot.of("Superpairs (Metaphysical)", "Next button is instantly rewarded!",
 				List.of()).phase(), "Superpairs instant-reward status keeps the game playable");
 		assertSame(ExperimentPhase.COMPLETE,
-			new ExperimentSnapshot("Superpairs (Metaphysical)", "Max clicks reached!",
+			ExperimentSnapshot.of("Superpairs (Metaphysical)", "Max clicks reached!",
 				List.of()).phase(), "Superpairs max-click status is recognized");
 		var completedPairs = new ExperimentSolverEngine();
-		completedPairs.observe(new ExperimentSnapshot("Superpairs (High)", "Max clicks reached!",
+		completedPairs.observe(ExperimentSnapshot.of("Superpairs (High)", "Max clicks reached!",
 			List.of(ExperimentCell.token(10, "BOOK", false)),
 			-1, -1, -1, 1));
-		var restartedPairs = completedPairs.observe(new ExperimentSnapshot("Superpairs (High)",
+		var restartedPairs = completedPairs.observe(ExperimentSnapshot.of("Superpairs (High)",
 			"Next button is instantly rewarded!", List.of(ExperimentCell.token(11, "SWORD", false)),
 			-1, -1, -1, 2));
 		assertEquals(1, restartedPairs.superpairs().knownCount(),
@@ -2116,7 +2058,7 @@ public final class OfflineChecks {
 		assertEquals(350, module.maximumClickDelay().intValue(), "fresh maximum click delay matches the approved default");
 		assertFalse(module.supports(ExperimentType.SUPERPAIRS), "Auto Experiments excludes Superpairs");
 
-		AutoExperimentDelayRange standardRange = new AutoExperimentDelayRange(190, 260);
+		AutoExperimentDelayRange standardRange = AutoExperimentDelayRange.of(190, 260);
 		long[] requestedBound = {-1L};
 		assertEquals(190, standardRange.sampleMillis(bound -> {
 			requestedBound[0] = bound;
@@ -2125,24 +2067,24 @@ public final class OfflineChecks {
 		assertEquals(71L, requestedBound[0], "inclusive sampling requests one offset per millisecond value");
 		assertEquals(260, standardRange.sampleMillis(bound -> bound - 1L),
 			"random delay can deterministically select the inclusive maximum");
-		AutoExperimentDelayRange reversedRange = new AutoExperimentDelayRange(260, 190);
+		AutoExperimentDelayRange reversedRange = AutoExperimentDelayRange.of(260, 190);
 		assertEquals(190, reversedRange.minimumMillis(), "reversed endpoints normalize before sampling");
 		assertEquals(260, reversedRange.maximumMillis(), "reversed endpoints retain the larger maximum");
-		assertEquals(221, new AutoExperimentDelayRange(221, 221).sampleMillis(bound -> {
+		assertEquals(221, AutoExperimentDelayRange.of(221, 221).sampleMillis(bound -> {
 			assertEquals(1L, bound, "an equal endpoint range has exactly one choice");
 			return 0L;
 		}), "an equal delay range always samples its one value");
-		assertEquals(new AutoExperimentDelayRange(190, 260),
+		assertEquals(AutoExperimentDelayRange.of(190, 260),
 			AutoExperimentDelayRange.fromLegacyDelay(190), "legacy delay migrates to itself plus 70 ms");
-		assertEquals(new AutoExperimentDelayRange(1_970, 2_000),
+		assertEquals(AutoExperimentDelayRange.of(1_970, 2_000),
 			AutoExperimentDelayRange.fromLegacyDelay(1_970), "legacy maximum is capped at 2,000 ms");
-		assertEquals(new AutoExperimentDelayRange(220, 260),
+		assertEquals(AutoExperimentDelayRange.of(220, 260),
 			AutoExperimentDelayRange.restore(190f, 220f, null, 190, 260),
 			"saved new minimum wins while the missing maximum migrates from the legacy value");
-		assertEquals(new AutoExperimentDelayRange(220, 240),
+		assertEquals(AutoExperimentDelayRange.of(220, 240),
 			AutoExperimentDelayRange.restore(190f, 220f, 240f, 190, 260),
 			"saved new endpoints take precedence over the old single delay");
-		assertEquals(new AutoExperimentDelayRange(250, 350),
+		assertEquals(AutoExperimentDelayRange.of(250, 350),
 			AutoExperimentDelayRange.restore(null, null, null, 250, 350),
 			"a fresh config retains the approved module default endpoints");
 		assertSame(ExperimentType.CHRONOMATRON,
@@ -2166,9 +2108,9 @@ public final class OfflineChecks {
 		String ultraTitle = "Ultrasequencer (High)";
 		List<ExperimentCell> ultraCells = List.of(ExperimentCell.number(30, 1),
 			ExperimentCell.number(31, 2));
-		ExperimentSnapshot clickSnapshot = new ExperimentSnapshot(ultraTitle, "Remember the pattern!",
+		ExperimentSnapshot clickSnapshot = ExperimentSnapshot.of(ultraTitle, "Remember the pattern!",
 			ultraCells, "black", 1);
-		ExperimentSnapshot solveSnapshot = new ExperimentSnapshot(ultraTitle, "Timer: 1.0s",
+		ExperimentSnapshot solveSnapshot = ExperimentSnapshot.of(ultraTitle, "Timer: 1.0s",
 			ultraCells, "white", 2);
 		clickEngine.observe(clickSnapshot);
 		var clickView = clickEngine.observe(solveSnapshot);
@@ -2182,9 +2124,9 @@ public final class OfflineChecks {
 		assertSame(UltrasequencerSequenceExecutor.Action.CLICK, armedUltraStep.action(),
 			"the solver's complete Ultrasequencer solution arms its first slot");
 		ultraAuto.dispatchFinished(true, ultraNowNanos, 0L);
-		SolverView milestoneView = new SolverView(clickView.type(), clickView.tier(), clickView.phase(),
+		SolverView milestoneView = SolverView.of(clickView.type(), clickView.tier(), clickView.phase(),
 			clickView.currentSequenceLength(), clickView.completedRounds(), clickView.sequence(),
-			clickView.authoritativeIndex(), clickView.predictedIndex(), clickView.visualIndex(),
+			clickView.authoritativeIndex(), clickView.visualIndex(),
 			clickView.current(), clickView.next(), clickView.nextNext(), clickView.superpairs(),
 			clickView.milestone(), true);
 		assertSame(UltrasequencerSequenceExecutor.Action.CLOSE_MENU,
@@ -2230,8 +2172,8 @@ public final class OfflineChecks {
 		assertTrue(emptyPaneEngine.onClick(17).expected(), "first repeated pane click is sequence-valid");
 		assertTrue(emptyPaneEngine.confirmClick(0, 17).visualStateChanged(),
 			"the first repeated pane click advances to the second sequence position");
-		emptyPaneEngine.observe(new ExperimentSnapshot("Chronomatron (High)", "Correct!",
-			List.of(new ExperimentCell(17, null, -1, true, false, true)), null, 9, false), null);
+		emptyPaneEngine.observe(ExperimentSnapshot.of("Chronomatron (High)", "Correct!",
+			List.of(ExperimentCell.of(17, null, -1, true, false, true)), null, 9, false), null);
 		assertEquals(List.of(), emptyPaneEngine.view().sequence().get(1).slotIds(),
 			"a blank pane snapshot does not claim that a repeated color is currently clickable");
 		assertFalse(emptyPaneEngine.onClick(17).expected(),
@@ -2412,7 +2354,7 @@ public final class OfflineChecks {
 			"toggling off and on clears the pause and arms a fresh delay");
 		AutoExperimentAutomation disabled = new AutoExperimentAutomation();
 		disabled.tick(firstStep, start, 360 * millis, 190 * millis);
-		AutoExperimentAutomation.Snapshot switchedOff = new AutoExperimentAutomation.Snapshot(false, true,
+		AutoExperimentAutomation.Snapshot switchedOff = AutoExperimentAutomation.Snapshot.of(false, true,
 			true, screen, menu, ExperimentType.CHRONOMATRON, ExperimentTier.HIGH,
 			ExperimentPhase.SOLVE, "Timer: 4.0s", true, 0, 2, 17, 8, false);
 		assertSame(AutoExperimentAutomation.Action.WAIT,
@@ -2519,9 +2461,9 @@ public final class OfflineChecks {
 		List<ExperimentCell> rememberCells = List.of(ExperimentCell.number(30, 1),
 			ExperimentCell.number(31, 2), ExperimentCell.number(32, 3));
 		paneChurn.markUltrasequencerDirty(List.of("gray"));
-		paneChurn.observe(new ExperimentSnapshot(ultraTitle, "Remember the pattern!",
+		paneChurn.observe(ExperimentSnapshot.of(ultraTitle, "Remember the pattern!",
 			rememberCells, "gray", 200));
-		paneChurn.observe(new ExperimentSnapshot(ultraTitle, "Timer: 10.0s", rememberCells, "gray", 201));
+		paneChurn.observe(ExperimentSnapshot.of(ultraTitle, "Timer: 10.0s", rememberCells, "gray", 201));
 		assertSame(ExperimentPhase.SOLVE, paneChurn.view().phase(),
 			"the Ultrasequencer fixture enters its solve");
 		assertEquals(3, paneChurn.view().sequence().size(),
@@ -2536,7 +2478,7 @@ public final class OfflineChecks {
 			"a pane repaint does not mutate the Solver's read-only execution source");
 		assertEquals(3, paneChurn.view().sequence().size(),
 			"the ordered solution remains complete after the pane repaint");
-		paneChurn.observe(new ExperimentSnapshot(ultraTitle, "Remember the pattern!",
+		paneChurn.observe(ExperimentSnapshot.of(ultraTitle, "Remember the pattern!",
 			List.of(ExperimentCell.number(30, 1), ExperimentCell.number(31, 2),
 				ExperimentCell.number(32, 3)), "gray", 202));
 		assertEquals(3, paneChurn.view().sequence().size(),
@@ -2574,8 +2516,8 @@ public final class OfflineChecks {
 		List<ExperimentCell> cells = List.of(ExperimentCell.number(30, 1),
 			ExperimentCell.number(31, 2));
 		engine.markUltrasequencerDirty(List.of("gray"));
-		engine.observe(new ExperimentSnapshot(title, rememberNotice, cells, "gray", 300));
-		engine.observe(new ExperimentSnapshot(title, solveNotice, cells, "gray", 301));
+		engine.observe(ExperimentSnapshot.of(title, rememberNotice, cells, "gray", 300));
+		engine.observe(ExperimentSnapshot.of(title, solveNotice, cells, "gray", 301));
 		return engine;
 	}
 
@@ -2583,7 +2525,7 @@ public final class OfflineChecks {
 		ExperimentType type, ExperimentTier tier, ExperimentPhase phase, String status,
 		int currentIndex, int sequenceLength, int expectedSlot, int completedRounds,
 		boolean milestoneReached) {
-		return new AutoExperimentAutomation.Snapshot(true, true, true, screen, menu, type, tier,
+		return AutoExperimentAutomation.Snapshot.of(true, true, true, screen, menu, type, tier,
 			phase, status, sequenceLength > 0, currentIndex, sequenceLength, expectedSlot,
 			completedRounds, milestoneReached);
 	}
@@ -2612,7 +2554,7 @@ public final class OfflineChecks {
 		String status = event.kind() == ChronomatronEvent.Kind.STATUS
 			? event.status() : "Remember the pattern!";
 		boolean highlighted = event.kind() == ChronomatronEvent.Kind.BOARD && event.highlighted();
-		engine.observe(new ExperimentSnapshot(title, status,
+		engine.observe(ExperimentSnapshot.of(title, status,
 			List.of(ExperimentCell.token(17, "red", highlighted)), null, revision,
 			event.kind() == ChronomatronEvent.Kind.STATUS), event);
 	}

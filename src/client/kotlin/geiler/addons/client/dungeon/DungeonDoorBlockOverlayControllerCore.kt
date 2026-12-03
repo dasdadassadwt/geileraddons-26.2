@@ -5,8 +5,7 @@ import geiler.addons.client.dungeon.DungeonDoorBlockReplacementRules.DoorKind
 import geiler.addons.client.module.Category
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
-import net.minecraft.world.item.DyeColor
-import net.minecraft.world.level.block.Blocks
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.world.level.block.state.BlockState
 import java.util.ArrayList
 import java.util.EnumMap
@@ -838,32 +837,14 @@ object DungeonDoorBlockOverlayControllerCore {
                         }
                     }
                 }
-                if (!installed) {
-                    for (packed in ArrayList(desired.keys)) {
-                        val projection = desired[packed]!!
-                        if (projection.kind() == kind && DungeonDoorBlockOverlayControllerCore.inChunk(
-                                BlockPos.of(packed),
-                                chunkX,
-                                chunkZ,
-                            )
-                        ) {
-                            desired.remove(packed)
-                            changed = true
-                        }
-                    }
-                } else if (installed) {
-                    for (packed in ArrayList(desired.keys)) {
-                        val projection = desired[packed]!!
-                        if (projection.kind() == kind && DungeonDoorBlockOverlayControllerCore.inChunk(
-                                BlockPos.of(packed),
-                                chunkX,
-                                chunkZ,
-                            )
-                            && !hasSelection(projection, packed)
-                        ) {
-                            desired.remove(packed)
-                            changed = true
-                        }
+                for (packed in ArrayList(desired.keys)) {
+                    val projection = desired[packed]!!
+                    if (projection.kind() == kind
+                        && DungeonDoorBlockOverlayControllerCore.inChunk(BlockPos.of(packed), chunkX, chunkZ)
+                        && (!installed || !hasSelection(projection, packed))
+                    ) {
+                        desired.remove(packed)
+                        changed = true
                     }
                 }
             }
@@ -1033,11 +1014,15 @@ object DungeonDoorBlockOverlayControllerCore {
     private fun replacementKinds(): List<DoorKind> =
         listOf(DoorKind.START, DoorKind.WITHER, DoorKind.BLOOD)
 
+    private fun surfaceOf(state: BlockState): DungeonDoorBlockReplacementRules.Surface =
+        DungeonDoorBlockReplacementRules.surface(BuiltInRegistries.BLOCK.getKey(state.block).path)
+
     private fun matchesDoorSource(kind: DoorKind, state: BlockState?): Boolean {
         if (state == null) return false
+        val surface = surfaceOf(state)
         return when (kind) {
-            DoorKind.WITHER -> state.block == Blocks.COAL_BLOCK
-            DoorKind.BLOOD -> state.block == Blocks.DYED_TERRACOTTA.pick(DyeColor.RED)
+            DoorKind.WITHER -> surface == DungeonDoorBlockReplacementRules.Surface.COAL_BLOCK
+            DoorKind.BLOOD -> surface == DungeonDoorBlockReplacementRules.Surface.RED_TERRACOTTA
             else -> false
         }
     }
@@ -1045,8 +1030,7 @@ object DungeonDoorBlockOverlayControllerCore {
     private fun describe(state: BlockState?): String = state?.block?.toString() ?: "<null>"
 
     private fun isStartSelectionSource(state: BlockState?): Boolean =
-        state != null && (state.block == Blocks.CHISELED_STONE_BRICKS
-            || state.block == Blocks.INFESTED_CHISELED_STONE_BRICKS)
+        state != null && DungeonDoorBlockReplacementRules.isStartSelectionSource(surfaceOf(state))
 
     private const val CLIENT_UPDATE_FLAGS = 18
 }

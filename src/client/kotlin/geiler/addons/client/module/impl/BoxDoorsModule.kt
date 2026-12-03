@@ -2,7 +2,6 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.render.TracerGeometry
 import com.mojang.blaze3d.vertex.PoseStack
-import geiler.addons.client.chat.ChatStringSemantics
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.dungeon.BloodDoorTraceRules
 import geiler.addons.client.dungeon.DungeonContextTracker
@@ -27,12 +26,12 @@ import geiler.addons.client.presentation.PlayerTabNameSource
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.utility.JavaStringSemantics
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.Vec3
-import java.util.ArrayList
 import java.util.HashMap
 import java.util.HashSet
 import java.util.Locale
@@ -72,7 +71,6 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
     private var traceCell = -1
     private var traceFromCell = -1
     private var traceToCell = -1
-    private var enteredThroughWither = false
     private val witherTraceGrace = DungeonDoorTraceGrace()
     private val bloodTraceGrace = DungeonDoorTraceGrace()
     private var fairyRouteMap: DungeonMapGrid.ScanResult? = null
@@ -88,7 +86,8 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
     private var lastAutomaticTraceDiagnosticTick = Long.MIN_VALUE
     private var lastAutomaticTraceDiagnosticLevel: ClientLevel? = null
     private var suppressedAutomaticTraceDiagnostics = 0L
-    private var lastRenderTraceOutcome = "not-rendered"
+    /** Formatted only when an automatic diagnostic is written (every 20+ ticks), not on every rendered frame (S22-12). */
+    private var lastRenderTraceOutcome: () -> String = { "not-rendered" }
     private var bloodRushClassDecision = BloodRushClassDecision(null, "not-sampled", "filter-off", true)
 
     init {
@@ -117,12 +116,6 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
     }
 
     override fun isSettingVisible(setting: Setting): Boolean {
-        if (setting === settings.normalFillColor) return settings.normal.value() && settings.normalFill.value()
-        if (setting === settings.normalOutlineColor) return settings.normal.value() && settings.normalOutline.value()
-        if (setting === settings.glassFillColor) return settings.glass.value() && settings.glassFill.value()
-        if (setting === settings.glassOutlineColor) return settings.glass.value() && settings.glassOutline.value()
-        if (setting === settings.startFillColor) return settings.start.value() && settings.startFill.value()
-        if (setting === settings.startOutlineColor) return settings.start.value() && settings.startOutline.value()
         if (setting === settings.witherFillColor) return settings.wither.value() && settings.witherFill.value()
         if (setting === settings.witherOutlineColor) return settings.wither.value() && settings.witherOutline.value()
         if (setting === settings.witherKeyFillColor) return settings.wither.value() && settings.witherFill.value()
@@ -156,7 +149,7 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
         val floor = DungeonContextTracker.currentFloor()?.displayName()
         if (!inDungeon || !isEnabled() || client.level == null || client.player == null) {
             resetKeyState()
-            lastRenderTraceOutcome = "not-active"
+            lastRenderTraceOutcome = { "not-active" }
         } else if (!keyStateInDungeon || client.level !== keyStateLevel || !Objects.equals(floor, keyStateFloor)) {
             resetKeyState()
             keyStateInDungeon = true
@@ -260,7 +253,6 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
             traceCell = -1
             traceFromCell = -1
             traceToCell = -1
-            enteredThroughWither = false
             return
         }
         val position = client.player!!.blockPosition()
@@ -271,17 +263,12 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
             traceToCell = nextCell
             traceCell = nextCell
         }
-        enteredThroughWither = traceFromCell >= 0 && traceToCell >= 0 && DungeonDoorTracker.doors().any { door ->
-            door.type() == DungeonDoorTracker.Type.WITHER &&
-                ((door.firstCell() == traceFromCell && door.secondCell() == traceToCell) ||
-                    (door.firstCell() == traceToCell && door.secondCell() == traceFromCell))
-        }
     }
 
     /** Local-player pickup/open events are a fallback when the inventory item name is hidden. */
     fun onChatMessage(line: String?) {
         if (!DungeonContextTracker.inDungeon() || line == null) return
-        val message = ChatStringSemantics.trim(geiler.addons.client.tree.ChatText.plain(line))
+        val message = JavaStringSemantics.trim(geiler.addons.client.tree.ChatText.plain(line))
         val client = Minecraft.getInstance()
         val localName = client.player?.name?.string ?: ""
         when {
@@ -303,7 +290,6 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
         traceCell = -1
         traceFromCell = -1
         traceToCell = -1
-        enteredThroughWither = false
         fairyRouteMap = null
         fairyRouteMapLevel = null
         fairyRouteMapTick = Long.MIN_VALUE
@@ -335,7 +321,7 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
         val targetDistance = if (target == null || player == null) -1.0 else
             Math.sqrt(player.distanceToSqr(target.centerX(), target.centerY(), target.centerZ()))
         val state = "dungeon=${DungeonContextTracker.inDungeon()}, cell=$traceCell" +
-            ", transition=$traceFromCell->$traceToCell, enteredThroughWither=$enteredThroughWither" +
+            ", transition=$traceFromCell->$traceToCell" +
             ", doors(wither=$witherDoors, blood=$bloodDoors), bloodTracer=${settings.traceBloodDoor.value()}" +
             ", bloodRushClass=${bloodRushClassDecision.playerClass?.name?.lowercase(Locale.ROOT) ?: "unknown"}" +
             "/${bloodRushClassDecision.resolution}, classFilter=${bloodRushClassDecision.decision}" +
@@ -548,7 +534,7 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
         } else {
             bloodTraceGrace.reset()
         }
-        lastRenderTraceOutcome = "boxes(wither=$witherBoxes,blood=$bloodBoxes)" +
+        lastRenderTraceOutcome = { "boxes(wither=$witherBoxes,blood=$bloodBoxes)" +
             "; bloodRushClass=${bloodRushClassDecision.playerClass?.name?.lowercase(Locale.ROOT) ?: "unknown"}" +
             "/${bloodRushClassDecision.resolution},classFilter=${bloodRushClassDecision.decision}" +
             ",classFilteredBoxes=$classFilteredBoxes" +
@@ -567,7 +553,7 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
                 witherRangeBypass, witherOutcome, orderedRouteTarget)})" +
             "; bloodRoom(${tracerRoomDiagnostics(tracerRoom,
                 bloodTarget ?: selectedBlood, bloodTargetPresence.takeIf { bloodTarget != null } ?: bloodPresence,
-                false, bloodOutcome, orderedRouteTarget)})"
+                false, bloodOutcome, orderedRouteTarget)})" }
         if (drew) GeilerAddonsRenderTypes.endBatches(buffers)
     }
 
@@ -586,7 +572,7 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
             ", sharedRecords=${sharedKeyDoorSummary(doors)}" +
             ", highlights(wither=${settings.wither.value()},blood=${settings.blood.value()},range=${settings.range.value().roundToInt()})" +
             ", keys(wither=${keyOwnership.wither},blood=${keyOwnership.blood})" +
-            ", $lastRenderTraceOutcome"
+            ", ${lastRenderTraceOutcome()}"
         val levelChanged = level !== lastAutomaticTraceDiagnosticLevel ||
             (lastAutomaticTraceDiagnosticTick != Long.MIN_VALUE && tick < lastAutomaticTraceDiagnosticTick)
         val elapsed = if (lastAutomaticTraceDiagnosticTick == Long.MIN_VALUE || levelChanged) Long.MAX_VALUE
@@ -665,18 +651,15 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
             "BloodRushTabClassResolution[playerClass=$playerClass, resolution=$resolution]"
     }
 
-    class TracerRoomContext(
+    @ConsistentCopyVisibility
+    data class TracerRoomContext private constructor(
         private val physicalCellValue: DungeonGridRules.Cell?,
         private val mapCellValue: DungeonGridRules.Cell?,
         private val cellValue: DungeonGridRules.Cell?,
-        footprintOffsets: List<DungeonMapGeometry.CellOffset>?,
-        source: String?,
+        private val footprintOffsetsValue: List<DungeonMapGeometry.CellOffset>,
+        private val sourceValue: String,
         private val rejectionReasonValue: String?,
     ) {
-        private val footprintOffsetsValue: List<DungeonMapGeometry.CellOffset> =
-            java.util.List.copyOf(footprintOffsets ?: java.util.List.of())
-        private val sourceValue = source ?: "unknown"
-
         fun physicalCell(): DungeonGridRules.Cell? = physicalCellValue
         fun mapCell(): DungeonGridRules.Cell? = mapCellValue
         fun cell(): DungeonGridRules.Cell? = cellValue
@@ -684,31 +667,28 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
         fun source(): String = sourceValue
         fun rejectionReason(): String? = rejectionReasonValue
         fun confirmed(): Boolean = cellValue != null && rejectionReasonValue == null
+
         fun footprint(): Set<Int> = if (confirmed()) DungeonDoorAdjacency.footprint(cellValue!!, footprintOffsetsValue)
             else java.util.Set.of()
 
-        override fun equals(other: Any?): Boolean = this === other ||
-            (other is TracerRoomContext &&
-                physicalCellValue == other.physicalCellValue &&
-                mapCellValue == other.mapCellValue &&
-                cellValue == other.cellValue &&
-                footprintOffsetsValue == other.footprintOffsetsValue &&
-                sourceValue == other.sourceValue &&
-                rejectionReasonValue == other.rejectionReasonValue)
-
-        override fun hashCode(): Int {
-            var result = Objects.hashCode(physicalCellValue)
-            result = 31 * result + Objects.hashCode(mapCellValue)
-            result = 31 * result + Objects.hashCode(cellValue)
-            result = 31 * result + Objects.hashCode(footprintOffsetsValue)
-            result = 31 * result + Objects.hashCode(sourceValue)
-            result = 31 * result + Objects.hashCode(rejectionReasonValue)
-            return result
+        companion object {
+            @JvmStatic
+            fun of(
+                physicalCellValue: DungeonGridRules.Cell?,
+                mapCellValue: DungeonGridRules.Cell?,
+                cellValue: DungeonGridRules.Cell?,
+                footprintOffsets: List<DungeonMapGeometry.CellOffset>?,
+                source: String?,
+                rejectionReasonValue: String?,
+            ): TracerRoomContext = TracerRoomContext(
+                physicalCellValue,
+                mapCellValue,
+                cellValue,
+                java.util.List.copyOf(footprintOffsets ?: java.util.List.of()),
+                source ?: "unknown",
+                rejectionReasonValue,
+            )
         }
-
-        override fun toString(): String =
-            "TracerRoomContext[physicalCell=$physicalCellValue, mapCell=$mapCellValue, cell=$cellValue, " +
-                "footprintOffsets=$footprintOffsetsValue, source=$sourceValue, rejectionReason=$rejectionReasonValue]"
     }
 
     private data class BloodRushClassDecision(
@@ -724,11 +704,11 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
 
         @JvmStatic
         fun parseBloodRushClassFromTabLine(rawLine: String?): BloodRushTabClassResolution {
-            if (rawLine == null || ChatStringSemantics.isBlank(rawLine))
+            if (rawLine == null || JavaStringSemantics.isBlank(rawLine))
                 return BloodRushTabClassResolution(null, "tab-row-unrecognized")
-            val suffix: Matcher = BLOOD_RUSH_CLASS_SUFFIX.matcher(ChatStringSemantics.strip(rawLine))
+            val suffix: Matcher = BLOOD_RUSH_CLASS_SUFFIX.matcher(JavaStringSemantics.strip(rawLine))
             if (!suffix.find()) return BloodRushTabClassResolution(null, "tab-row-unrecognized")
-            val classAndLevel = ChatStringSemantics.strip(suffix.group(1))
+            val classAndLevel = JavaStringSemantics.strip(suffix.group(1))
             if (classAndLevel.isEmpty()) return BloodRushTabClassResolution(null, "tab-class-unrecognized")
             val className = WHITESPACE_RUN.split(classAndLevel, 2)[0]
             if (className.equals("DEAD", ignoreCase = true))
@@ -789,19 +769,19 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
             if (physicalCell != null && trustedMapCell != null) {
                 if (physicalCell.componentX != trustedMapCell.componentX ||
                     physicalCell.componentZ != trustedMapCell.componentZ
-                ) return TracerRoomContext(physicalCell, mapCell, null, emptyList(), "conflict",
+                ) return TracerRoomContext.of(physicalCell, mapCell, null, emptyList(), "conflict",
                     "physical-map-cell-conflict")
                 if (validFootprint)
-                    return TracerRoomContext(physicalCell, mapCell, physicalCell, offsets, "physical+map-agree", null)
-                return TracerRoomContext(physicalCell, mapCell, physicalCell,
+                    return TracerRoomContext.of(physicalCell, mapCell, physicalCell, offsets, "physical+map-agree", null)
+                return TracerRoomContext.of(physicalCell, mapCell, physicalCell,
                     listOf(DungeonMapGeometry.CellOffset(0, 0)), "physical", null)
             }
-            if (physicalCell != null) return TracerRoomContext(physicalCell, mapCell, physicalCell,
+            if (physicalCell != null) return TracerRoomContext.of(physicalCell, mapCell, physicalCell,
                 listOf(DungeonMapGeometry.CellOffset(0, 0)), "physical", null)
             if (trustedMapCell != null && validFootprint)
-                return TracerRoomContext(null, mapCell, trustedMapCell, offsets, "map-fallback", null)
+                return TracerRoomContext.of(null, mapCell, trustedMapCell, offsets, "map-fallback", null)
             val rejection = if (trustedMapCell == null) "current-cell-unknown" else "map-footprint-unconfirmed"
-            return TracerRoomContext(null, mapCell, null, emptyList(), "unknown", rejection)
+            return TracerRoomContext.of(null, mapCell, null, emptyList(), "unknown", rejection)
         }
 
         @JvmStatic

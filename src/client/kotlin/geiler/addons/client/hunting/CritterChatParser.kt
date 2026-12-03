@@ -63,9 +63,10 @@ object CritterChatParser {
             val catcher = CATCHER.matcher(line)
             if (!catcher.find()) return null
             // Resolved from the part before the player's name, so a player called "Foxtrot" is not a catch.
-            val critter = CritterSpecies.findIn(line.substring(0, catcher.start())) ?: return null
+            val prefix = line.substring(0, catcher.start())
+            val critter = CritterSpecies.findIn(prefix) ?: return null
             return CritterEvent(
-                CritterEvent.Type.SHARED_CATCH, critter, catcher.group(1), shardAmount(line), line.contains("SPARKLING"),
+                CritterEvent.Type.SHARED_CATCH, critter, catcher.group(1), shardAmount(line), prefix.contains("SPARKLING"),
             )
         }
         ATTEMPT.matcher(line).let { m ->

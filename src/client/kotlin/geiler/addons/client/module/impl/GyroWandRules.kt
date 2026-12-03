@@ -59,11 +59,8 @@ object GyroWandRules {
 
     /** The eye height Odin uses for the aim ray: swimming 0.4, sneaking 1.27, otherwise 1.62. */
     @JvmStatic
-    fun eyeHeight(swimming: Boolean, sneaking: Boolean): Double = when {
-        swimming -> 0.4
-        sneaking -> 1.27
-        else -> 1.62
-    }
+    fun eyeHeight(swimming: Boolean, sneaking: Boolean): Double =
+        geiler.addons.client.utility.ClientMath.eyeHeight(swimming, sneaking)
 
     /** Result of probing one block for the trace. */
     const val AIR = 0

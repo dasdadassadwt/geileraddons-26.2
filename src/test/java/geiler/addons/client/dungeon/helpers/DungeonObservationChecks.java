@@ -83,16 +83,13 @@ public final class DungeonObservationChecks {
 	private static void javaFacadePreservesObserverAbi() {
 		Method[] declared = DungeonPuzzleObserver.class.getDeclaredMethods();
 		Set<String> methodNames = new HashSet<>();
-		int publicMethodCount = 0;
 		int observeOverloadCount = 0;
 		for (Method method : declared) {
 			if (!Modifier.isPublic(method.getModifiers())) continue;
-			publicMethodCount++;
 			methodNames.add(method.getName());
 			if (method.getName().equals("observe")) observeOverloadCount++;
 		}
-		check(publicMethodCount == 38 && observeOverloadCount == 5,
-			"all 38 Java-facing methods and five observe overloads remain on the facade");
+		check(observeOverloadCount == 1, "the single observe entry point remains on the facade");
 		check(methodNames.containsAll(Set.of("onChat", "visualSnapshot", "currentPuzzleRoomDisplayName",
 			"currentPuzzleRoomIdentity", "currentPuzzleRoomMapIdentity", "tpMazeDiagnosticSummary",
 			"ticTacToeVisualTargets", "ticTacToeDiagnosticSummary", "tickQuizTimer", "quizTimerSnapshot",
@@ -137,56 +134,41 @@ public final class DungeonObservationChecks {
 		check(java.util.Arrays.stream(kotlinValueWrappers).noneMatch(Class::isRecord),
 			"Kotlin value wrappers preserve constructor behavior and accessor ABI; native record metadata is the documented tradeoff");
 		try {
-			check(hasPublicConstructor(DungeonPuzzleObserver.Guidance.class,
-				String.class, List.class, DungeonPuzzleObserver.ScanStatus.class, String.class)
-				&& hasPublicConstructor(DungeonPuzzleObserver.Guidance.class, String.class, List.class)
-				&& hasPublicConstructor(DungeonPuzzleObserver.WaterBoardVisual.class, List.class, List.class, boolean.class)
-				&& hasPublicConstructor(DungeonPuzzleObserver.WaterBoardVisual.class, List.class, boolean.class)
-				&& hasPublicConstructor(DungeonPuzzleObserver.PuzzleVisualSnapshot.class,
-					DungeonPuzzleObserver.WaterBoardVisual.class, List.class, List.class, List.class)
-				&& DungeonPuzzleObserver.Guidance.class.getMethod("lines").getReturnType() == List.class
+			check(DungeonPuzzleObserver.Guidance.class.getMethod("lines").getReturnType() == List.class
 				&& DungeonPuzzleObserver.WaterBoardVisual.class.getMethod("routeConfirmed").getReturnType() == boolean.class
 				&& DungeonPuzzleObserver.PuzzleVisualSnapshot.class.getMethod("waterBoard").getReturnType()
 					== DungeonPuzzleObserver.WaterBoardVisual.class,
-				"observer value wrappers retain Java constructors, overloads, and component accessor descriptors");
+				"observer value wrappers retain their component accessor descriptors");
 		} catch (ReflectiveOperationException exception) {
-			throw new AssertionError("an observer value-wrapper constructor or accessor changed", exception);
-		}
-	}
-
-	private static boolean hasPublicConstructor(Class<?> type, Class<?>... parameterTypes) {
-		try {
-			return Modifier.isPublic(type.getConstructor(parameterTypes).getModifiers());
-		} catch (NoSuchMethodException exception) {
-			return false;
+			throw new AssertionError("an observer value-wrapper accessor changed", exception);
 		}
 	}
 
 	private static void observerValueWrappersRetainConstructorsAndNormalization() {
-		var fallback = new DungeonPuzzleObserver.Guidance(null, null, null, null);
+		var fallback = DungeonPuzzleObserver.Guidance.of(null, null, null, null);
 		check(fallback.name().equals("Puzzle") && fallback.lines().isEmpty()
 			&& fallback.scanStatus() == DungeonPuzzleObserver.ScanStatus.INCOMPLETE
 			&& fallback.scanReason().equals("No scan reason was provided."),
 			"Guidance keeps its compact-constructor defaults and null-list handling");
-		var shortForm = new DungeonPuzzleObserver.Guidance("Quiz", List.of("Observed"));
+		var shortForm = DungeonPuzzleObserver.Guidance.of("Quiz", List.of("Observed"));
 		check(shortForm.scanStatus() == DungeonPuzzleObserver.ScanStatus.COMPLETE
 			&& shortForm.scanReason().equals("Confirmed observations produced puzzle guidance."),
 			"Guidance retains its two-argument convenience constructor");
-		var water = new DungeonPuzzleObserver.WaterBoardVisual(null, true);
+		var water = DungeonPuzzleObserver.WaterBoardVisual.of(null, true);
 		check(water.orderedUpcomingLevers().isEmpty() && water.scheduleLabels().isEmpty() && water.routeConfirmed(),
 			"Water Board visual keeps both null-list defaults and the two-argument constructor");
 		try {
 			water.orderedUpcomingLevers().add(new DungeonPuzzleObserver.WorldBlock(1, 2, 3));
 			throw new AssertionError("Water Board visual lists must remain immutable snapshots");
 		} catch (UnsupportedOperationException expectedException) { }
-		var timer = new DungeonPuzzleObserver.QuizTimerSnapshot(-1, -5, 8);
+		var timer = DungeonPuzzleObserver.QuizTimerSnapshot.of(-1, -5, 8);
 		check(timer.remainingTicks() == 0 && timer.maximumTicks() == 0 && timer.stage() == 3,
 			"Quiz timer values retain compact-constructor clamps");
-		var npc = new DungeonPuzzleObserver.WeirdoNpcVisual(null, null, true);
-		var option = new DungeonPuzzleObserver.QuizOptionVisual(null, null, null, false);
+		var npc = DungeonPuzzleObserver.WeirdoNpcVisual.of(null, null, true);
+		var option = DungeonPuzzleObserver.QuizOptionVisual.of(null, null, null, false);
 		check(npc.name().isEmpty() && option.marker().isEmpty() && option.answer().isEmpty(),
 			"Weirdos and Quiz records retain their null-string defaults");
-		var emptySnapshot = new DungeonPuzzleObserver.PuzzleVisualSnapshot(null, null, null, null);
+		var emptySnapshot = DungeonPuzzleObserver.PuzzleVisualSnapshot.of(null, null, null, null);
 		check(emptySnapshot.waterBoard().equals(DungeonPuzzleObserver.WaterBoardVisual.empty())
 			&& emptySnapshot.creeperPairs().isEmpty() && emptySnapshot.weirdos().isEmpty()
 			&& emptySnapshot.quizOptions().isEmpty(),
@@ -200,7 +182,7 @@ public final class DungeonObservationChecks {
 
 	private static void kotlinCoreKeepsClientlessCallsSafe() {
 		DungeonPuzzleObserver observer = new DungeonPuzzleObserver();
-		check(observer.observe(null, 0L, "AUTO", null) == null,
+		check(observer.observe(null, 0L, "AUTO", null, "STANDARD", DungeonPuzzleObserver.IceFillStrategy.EASY, true, Set.of()) == null,
 			"automatic observation exits cleanly when Minecraft is unavailable");
 		check(!observer.onChat(null, "Alice: The reward is in my chest.", true, true),
 			"chat observation rejects calls without a client instance");
@@ -289,7 +271,7 @@ public final class DungeonObservationChecks {
 			duplicateCaseNames);
 		check(firstCanonical != null && firstCanonical.speaker().equals("alice"),
 			"the first matching confirmed name remains the canonical speaker");
-		check("Alice".equals(DungeonPuzzleObserverLogic.explicitNpcSpeaker("[NPC] Alice: ordinary chat")),
+		check("Alice".equals(DungeonPuzzleObserver.explicitNpcSpeaker("[NPC] Alice: ordinary chat")),
 			"the event-side speaker extractor retains explicit speakers before clue classification");
 		check(DungeonPuzzleObserver.parseExplicitNpcClue(null, Set.of("Alice")) == null
 			&& DungeonPuzzleObserver.parseExplicitNpcClue("Alice: The reward is in my chest.", Set.of()) == null,
@@ -331,7 +313,7 @@ public final class DungeonObservationChecks {
 			"The reward isn't in any of our chests.",
 			"Both of them are telling the truth. Also, Bob has the reward in their chest.");
 		for (String statement : correctClues) {
-			check(Boolean.TRUE.equals(DungeonPuzzleObserverLogic.parseWeirdosClaim(statement)),
+			check(Boolean.TRUE.equals(DungeonPuzzleObserver.parseWeirdosClaim(statement)),
 				"the original correct-clue grammar keeps its true classification: " + statement);
 		}
 		List<String> wrongClues = List.of(
@@ -348,12 +330,12 @@ public final class DungeonObservationChecks {
 			"Bob is telling the truth.",
 			"My chest has the reward.");
 		for (String statement : wrongClues) {
-			check(Boolean.FALSE.equals(DungeonPuzzleObserverLogic.parseWeirdosClaim(statement)),
+			check(Boolean.FALSE.equals(DungeonPuzzleObserver.parseWeirdosClaim(statement)),
 				"the original wrong-clue grammar keeps its false classification: " + statement);
 		}
-		check(DungeonPuzzleObserverLogic.parseWeirdosClaim("The reward is in my chest, and Bob is lying.") == null,
+		check(DungeonPuzzleObserver.parseWeirdosClaim("The reward is in my chest, and Bob is lying.") == null,
 			"a clue outside the full-statement grammar remains unsupported");
-		check(DungeonPuzzleObserverLogic.parseWeirdosClaim(null) == null,
+		check(DungeonPuzzleObserver.parseWeirdosClaim(null) == null,
 			"null clue statements remain unsupported");
 	}
 

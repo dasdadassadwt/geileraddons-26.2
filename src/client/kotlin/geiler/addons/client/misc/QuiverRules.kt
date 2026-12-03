@@ -1,9 +1,10 @@
 package geiler.addons.client.misc
 
+import geiler.addons.client.tree.ChatText
+
 /** Quiver Display rules, after Odin's QuiverDisplay: the arrow count is the `Arrows Remaining` lore line of the quiver item. */
 object QuiverRules {
     private val REMAINING = Regex("^Arrows Remaining: ([0-9,]+)$")
-    private val FORMATTING = Regex("§.")
 
     /** The item ids Hypixel uses for the quiver item. */
     @JvmStatic
@@ -13,7 +14,7 @@ object QuiverRules {
     @JvmStatic
     fun arrowsRemaining(lore: List<String>): Int? {
         for (line in lore) {
-            val match = REMAINING.find(line.replace(FORMATTING, "").trim()) ?: continue
+            val match = REMAINING.find(ChatText.stripSection(line).trim()) ?: continue
             return match.groupValues[1].replace(",", "").toIntOrNull()
         }
         return null

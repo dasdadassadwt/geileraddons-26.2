@@ -2,6 +2,8 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
+import geiler.addons.client.utility.ChatNotice
+import geiler.addons.client.utility.Platform
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import java.awt.GraphicsEnvironment
@@ -13,7 +15,6 @@ import java.awt.datatransfer.UnsupportedFlavorException
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.util.Base64
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.function.Consumer
 import javax.imageio.ImageIO
@@ -30,7 +31,7 @@ class ScreenshotCopyModule private constructor() : Module(
 ) {
     private var copied = 0
     private var failed = 0
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 4, 200L, 200)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 4, 200L, 200)
 
     override fun onEnable() {
         diagnostics.enable("headless=${GraphicsEnvironment.isHeadless()} os=${System.getProperty("os.name", "?")}")
@@ -67,11 +68,10 @@ class ScreenshotCopyModule private constructor() : Module(
             "error-" + e.javaClass.simpleName
         }
         val ok = route == "awt" || route == "powershell"
-        if (ok) copied++ else failed++
         Minecraft.getInstance().execute {
+            if (ok) copied++ else failed++
             diagnostics.event("COPY ok=$ok route=$route files=${entries.size} copied=$copied failed=$failed")
-            val text = if (ok) "§a[GA] Screenshot copied to clipboard." else "§c[GA] Screenshot not copied ($route)."
-            Minecraft.getInstance().gui.hud.chat.addClientSystemMessage(Component.literal(text))
+            ChatNotice.send(if (ok) "§aScreenshot copied to clipboard." else "§cScreenshot not copied ($route).")
         }
     }
 
@@ -82,7 +82,7 @@ class ScreenshotCopyModule private constructor() : Module(
     }
 
     private fun windows(file: File): String {
-        if (!System.getProperty("os.name", "").lowercase(Locale.ROOT).contains("win")) return "headless-no-windows"
+        if (!Platform.isWindows()) return "headless-no-windows"
         val encoded = Base64.getEncoder().encodeToString(
             ScreenshotCopyRules.windowsScript(file.absolutePath).toByteArray(StandardCharsets.UTF_16LE),
         )

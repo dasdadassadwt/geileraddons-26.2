@@ -36,6 +36,7 @@ import net.minecraft.world.phys.Vec3
 import java.util.ArrayList
 import java.util.HashSet
 import java.util.UUID
+import java.util.Locale
 
 /**
  * Boxes sparkling critters in the Critter Safari, and can call one out to the party.
@@ -324,7 +325,7 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
     }
 
     private fun reportDiagnostics(active: Boolean, mc: Minecraft) {
-        val island = HypixelModApi.currentIsland()?.name?.lowercase() ?: "unknown"
+        val island = HypixelModApi.currentIsland()?.name?.lowercase(Locale.ROOT) ?: "unknown"
         val levelState = if (mc.level == null) "missing" else "present"
         val playerState = if (mc.player == null) "missing" else "present"
         val state =
@@ -496,8 +497,6 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
         private const val BOX_LINE_WIDTH = 2.0f
         private const val TRACER_WIDTH = 2.0f
 
-        /** Started a little ahead of the camera, or the line is a dot in the middle of the screen. */
-
         /** Clear of the critter's own nameplate rather than fighting it for the same pixels. */
         private const val LABEL_HEIGHT = 0.4
 
@@ -519,7 +518,7 @@ object SparklingCritterDecisions {
 
     @JvmStatic
     fun announcementMessage(species: String, x: Int, y: Int, z: Int): String =
-        "Sparkling %s found at x:%d y:%d z:%d".format(species, x, y, z)
+        "Sparkling %s found at x:%d y:%d z:%d".format(Locale.ROOT, species, x, y, z)
 
     @JvmStatic
     fun partyCommand(message: String): String = "pc $message"

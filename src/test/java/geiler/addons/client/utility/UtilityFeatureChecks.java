@@ -1,6 +1,6 @@
 package geiler.addons.client.utility;
 
-import geiler.addons.client.dungeon.ClientJsonFile;
+import geiler.addons.client.utility.ClientJsonFile;
 import geiler.addons.client.module.BooleanSetting;
 import geiler.addons.client.module.Category;
 import geiler.addons.client.module.ChoiceSetting;
@@ -213,9 +213,9 @@ public final class UtilityFeatureChecks {
 		check(TimerDurationParser.parseSeconds("1h1h").isEmpty(), "duplicate units are rejected");
 		check(TimerDurationParser.parseSeconds("1m junk").isEmpty(), "trailing text is rejected");
 		check(TimerDurationParser.parseSeconds("1d").isEmpty(), "unsupported units are rejected");
-		equalsString("0s", TimerDurationParser.formatSeconds(0), "zero format");
-		equalsString("1m 5s", TimerDurationParser.formatSeconds(65), "normalized minute format");
-		equalsString("1h 1m 1s", TimerDurationParser.formatSeconds(3_661), "normalized hour format");
+		equalsString("0s", DurationText.words(0), "zero format");
+		equalsString("1m 5s", DurationText.words(65), "normalized minute format");
+		equalsString("1h 1m 1s", DurationText.words(3_661), "normalized hour format");
 	}
 
 	private static void checkTimerState() {
@@ -438,7 +438,7 @@ public final class UtilityFeatureChecks {
 			source.targets.add(invalidTitle);
 			Files.writeString(file, ClientJsonFile.GSON.toJson(source));
 
-			LobbySniperStoreLogic store = LobbySniperStoreLogic.forPathChecks(file);
+			LobbySniperStore store = LobbySniperStore.forPathChecks(file);
 			check(store.entries().size() == 1 && store.find("ALICE") != null
 				&& !store.find("alice").enabled() && store.find("Alice").title().equals("Arrival"),
 				"lobby target load keeps the first case-insensitive entry and rejects invalid names and titles");
@@ -454,7 +454,7 @@ public final class UtilityFeatureChecks {
 				"invalid player names and overlong custom titles cannot enter the saved target list");
 
 			ClientJsonFile.flush();
-			LobbySniperStoreLogic reloaded = LobbySniperStoreLogic.forPathChecks(file);
+			LobbySniperStore reloaded = LobbySniperStore.forPathChecks(file);
 			check(reloaded.entries().size() == 4 && reloaded.find("ALICE") != null
 				&& !reloaded.find("alice").enabled() && reloaded.find("Dana").title().equals("Line 1 Line 2"),
 				"lobby target state, enabled choices, custom titles, and case-insensitive keys survive disk reload");
@@ -464,7 +464,7 @@ public final class UtilityFeatureChecks {
 				"the one-time legacy target migration marker survives disk reload");
 			check(reloaded.remove("Bob"), "a saved target can be removed by case-insensitive name");
 			ClientJsonFile.flush();
-			check(LobbySniperStoreLogic.forPathChecks(file).find("Bob") == null,
+			check(LobbySniperStore.forPathChecks(file).find("Bob") == null,
 				"target removal is persisted for the next store load");
 		} catch (Exception failure) {
 			throw new AssertionError("lobby target path persistence check failed", failure);

@@ -123,8 +123,9 @@ object RenameText {
             val c = markup[i]
             if ((c == '&' || c == '§') && i + 1 < markup.length) {
                 val code = markup[i + 1].lowercaseChar()
-                if (code == '#' && i + 8 <= markup.length &&parseHex(markup.substring(i + 2, i + 8)) >= 0) {
-                    rgb = parseHex(markup.substring(i + 2, i + 8))
+                val hex = if (code == '#' && i + 8 <= markup.length) parseHex(markup.substring(i + 2, i + 8)) else -1
+                if (hex >= 0) {
+                    rgb = hex
                     flags = 0
                     i += 8
                     continue

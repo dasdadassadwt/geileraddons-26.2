@@ -1,22 +1,23 @@
 package geiler.addons.client.collection
 
 import geiler.addons.client.collections.FolderTree
-import geiler.addons.client.dungeon.ClientJsonFile
+import geiler.addons.client.utility.ClientJsonFile
 import geiler.addons.client.location.Island
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import java.nio.file.Path
 
 /** Saves trackers, their folders and their all-time totals to `config/geileraddons/collection-trackers.json`. */
 object CollectionTrackerStore {
     class SavedTracker {
         @JvmField var id: Int = 0
-        @JvmField var name: String = "Tracker"
+        /** Nullable: Gson writes a hand-edited `null` straight in, and one bad tracker must not drop the others. */
+        @JvmField var name: String? = "Tracker"
         @JvmField var folderId: String? = null
         @JvmField var enabled: Boolean = true
         @JvmField var items: MutableList<String> = ArrayList()
         @JvmField var islandFilter: Boolean = false
         @JvmField var islands: MutableList<String> = ArrayList()
-        @JvmField var priceMode: String = CollectionTracker.PriceMode.INSTANT_SELL.label
+        @JvmField var priceMode: String? = CollectionTracker.PriceMode.INSTANT_SELL.label
         @JvmField var showTotals: Boolean = false
         @JvmField var showRates: Boolean = true
         @JvmField var showProfit: Boolean = true
@@ -56,13 +57,13 @@ object CollectionTrackerStore {
     }
 
     @JvmStatic
-    fun fromSaved(saved: SavedTracker): CollectionTracker = CollectionTracker(saved.id, saved.name).also { t ->
+    fun fromSaved(saved: SavedTracker): CollectionTracker = CollectionTracker(saved.id, saved.name ?: "Tracker").also { t ->
         t.folderId = saved.folderId
         t.enabled.setValue(saved.enabled)
-        saved.items?.forEach { if (it.isNotBlank() && it !in t.items && t.items.size < MAX_ITEMS) t.items.add(it) }
+        saved.items?.forEach { if ((it as String?)?.isNotBlank() == true && it !in t.items && t.items.size < MAX_ITEMS) t.items.add(it) }
         t.islandFilter.setValue(saved.islandFilter)
         saved.islands?.forEach { name -> Island.values().firstOrNull { it.name == name }?.let { t.islands[it]?.setValue(true) } }
-        t.priceMode.setValue(saved.priceMode)
+        t.priceMode.setValue(saved.priceMode ?: CollectionTracker.PriceMode.INSTANT_SELL.label)
         t.showTotals.setValue(saved.showTotals)
         t.showRates.setValue(saved.showRates)
         t.showProfit.setValue(saved.showProfit)
@@ -83,11 +84,7 @@ object CollectionTrackerStore {
         path()?.let { ClientJsonFile.writeAsync(it, json) }
     }
 
-    private fun path(): Path? = try {
-        FabricLoader.getInstance().configDir?.resolve("geileraddons")?.resolve("collection-trackers.json")
-    } catch (_: NullPointerException) {
-        null
-    }
+    private fun path(): Path? = ModPaths.fileOrNull("collection-trackers.json")
 
     const val MAX_ITEMS = 64
     const val MAX_TRACKERS = 64

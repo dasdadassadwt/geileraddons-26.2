@@ -88,7 +88,8 @@ class RenameOverride {
             r.hide = str("hide", MAX_TEXT)
             r.glint = str("glint", 8, "Keep").let { if (it in GLINT_MODES) it else "Keep" }
             val dye = o.get("dye")
-            r.dye = if (dye != null && dye.isJsonPrimitive && dye.asJsonPrimitive.isNumber) dye.asInt and 0xFFFFFF else -1
+            // -1 means "no dye"; masking it first would turn every un-dyed item white
+            r.dye = if (dye != null && dye.isJsonPrimitive && dye.asJsonPrimitive.isNumber && dye.asInt >= 0) dye.asInt and 0xFFFFFF else -1
             r.allOfType = flag("allOfType")
             return r
         }

@@ -2,6 +2,7 @@ package geiler.addons.client.itemlist
 
 import geiler.addons.client.pricing.NeuRecipes
 import geiler.addons.client.pricing.PriceSnapshot
+import geiler.addons.client.utility.DurationText
 
 /** One slot of a recipe view at cell coordinates ([x], [y]); [label] is a drop chance or the like. */
 class Cell(val id: String, val amount: Double, val x: Int, val y: Int, val label: String = "")
@@ -44,7 +45,7 @@ object RecipeLayout {
         val y = maxOf(rows - 1, 0) / 2
         val outputs = recipe.outputs.mapIndexed { i, o -> Cell(o.id, o.amount, cols + 1, y + i) }
         when (recipe.type) {
-            ItemListData.FORGE -> recipe.extra["duration"]?.toDoubleOrNull()?.let { lines.add("Duration: " + duration(it)) }
+            ItemListData.FORGE -> recipe.extra["duration"]?.toDoubleOrNull()?.let { lines.add("Duration: " + DurationText.words(it.toLong())) }
             ItemListData.KAT -> {
                 recipe.extra["coins"]?.toDoubleOrNull()?.let { lines.add("Cost: " + SearchCalculator.format(it) + " coins") }
                 recipe.extra["time"]?.toDoubleOrNull()?.let { lines.add("Time: " + SearchCalculator.format(it) + " h") }
@@ -52,16 +53,6 @@ object RecipeLayout {
             ItemListData.ESSENCE -> recipe.extra["star"]?.let { lines.add("Star $it") }
         }
         return Layout(inputs, outputs, cols, y, cols + 2, maxOf(rows, outputs.size), lines)
-    }
-
-    /** "1h 5m 3s" for a time in seconds. */
-    @JvmStatic
-    fun duration(seconds: Double): String {
-        val total = seconds.toLong()
-        val h = total / 3600
-        val m = total % 3600 / 60
-        val s = total % 60
-        return listOfNotNull(if (h > 0) "${h}h" else null, if (m > 0) "${m}m" else null, if (s > 0 || total == 0L) "${s}s" else null).joinToString(" ")
     }
 }
 

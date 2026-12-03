@@ -35,7 +35,7 @@ class DungeonWeirdosMarkerCache {
     ) {
         beginRoom(roomIdentity, levelIdentity)
         if (this.roomIdentity == null || speaker.isNullOrBlank()) return
-        val marker = DungeonWeirdosMarkerCache.Marker(speaker.trim { it <= ' ' }, x, y, z, correctChest)
+        val marker = DungeonWeirdosMarkerCache.Marker.of(speaker.trim { it <= ' ' }, x, y, z, correctChest)
         if (correctChest) correctMarker = marker else wrongMarkers.putIfAbsent(Position(x, y, z), marker)
     }
 
@@ -57,33 +57,35 @@ class DungeonWeirdosMarkerCache {
 
     private data class Position(val x: Int, val y: Int, val z: Int)
 
-    class Marker(speaker: String?, x: Int, y: Int, z: Int, correctChest: Boolean) {
-        private val speakerValue = speaker ?: ""
-        private val xValue = x
-        private val yValue = y
-        private val zValue = z
-        private val correctChestValue = correctChest
-
+    @ConsistentCopyVisibility
+    data class Marker private constructor(
+        private val speakerValue: String,
+        private val xValue: Int,
+        private val yValue: Int,
+        private val zValue: Int,
+        private val correctChestValue: Boolean,
+    ) {
         fun speaker(): String = speakerValue
         fun x(): Int = xValue
         fun y(): Int = yValue
         fun z(): Int = zValue
         fun correctChest(): Boolean = correctChestValue
 
-        override fun equals(other: Any?): Boolean = this === other ||
-            other is Marker && speakerValue == other.speaker() && xValue == other.x() && yValue == other.y() &&
-            zValue == other.z() && correctChestValue == other.correctChest()
-
-        override fun hashCode(): Int =
-            odinValueHash(speakerValue, xValue, yValue, zValue, correctChestValue)
-
-        override fun toString(): String = odinValueText(
-            "Marker",
-            "speaker" to speakerValue,
-            "x" to xValue,
-            "y" to yValue,
-            "z" to zValue,
-            "correctChest" to correctChestValue,
-        )
+        companion object {
+            @JvmStatic
+            fun of(
+                speaker: String?,
+                x: Int,
+                y: Int,
+                z: Int,
+                correctChest: Boolean,
+            ): Marker = Marker(
+                speaker ?: "",
+                x,
+                y,
+                z,
+                correctChest,
+            )
+        }
     }
 }

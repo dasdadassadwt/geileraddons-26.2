@@ -1,9 +1,9 @@
 package geiler.addons.client.dungeon
 
-import geiler.addons.client.chat.ChatStringSemantics
 import geiler.addons.client.dungeon.DungeonGuideProgress.RouteSnapshot
 import geiler.addons.client.dungeon.DungeonGuideProgress.RouteStep
 import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.ArrayList
 import java.util.Collections
 import java.util.HashSet
@@ -38,7 +38,7 @@ class DungeonGuideProgressEngine {
 
     /** Updates the detected phase and silently skips steps from phases that have already passed. */
     fun setPhase(phase: String?, nowNanos: Long, route: RouteSnapshot?): Boolean {
-        if (phase == null || !PHASE_PATTERN.matches(phase)) return false
+        if (phase == null || !DungeonGuideNode.PHASE_PATTERN.matches(phase)) return false
         val activeFloor = floorValue
         val oldPhaseOrder = activeFloor?.let {
             DungeonGuideStore.phaseOrder(it.displayName(), phaseValue)
@@ -68,7 +68,7 @@ class DungeonGuideProgressEngine {
     }
 
     fun setRoute(routeName: String?, nowNanos: Long): Boolean {
-        if (routeName == null || ChatStringSemantics.isBlank(routeName) || routeNameValue == routeName) return false
+        if (routeName == null || JavaStringSemantics.isBlank(routeName) || routeNameValue == routeName) return false
         routeNameValue = routeName
         indexValue = 0
         stepStartedNanos = nowNanos
@@ -158,7 +158,7 @@ class DungeonGuideProgressEngine {
         return cachedSnapshot!!
     }
 
-    private fun toRouteStep(node: DungeonGuideNode): RouteStep = RouteStep(
+    private fun toRouteStep(node: DungeonGuideNode): RouteStep = RouteStep.of(
         node.id,
         node.phase,
         node.label,
@@ -193,7 +193,7 @@ class DungeonGuideProgressEngine {
         if (indexValue >= 0 && indexValue < cachedSteps.size) cachedSteps[indexValue].id() else null
 
     private fun uniqueIndex(steps: List<RouteStep>, id: String?): Int {
-        if (id == null || ChatStringSemantics.isBlank(id)) return -1
+        if (id == null || JavaStringSemantics.isBlank(id)) return -1
         var found = -1
         for (i in steps.indices) {
             if (id != steps[i].id()) continue
@@ -282,7 +282,7 @@ class DungeonGuideProgressEngine {
         nodes: List<DungeonGuideNode>?,
         nowNanos: Long,
     ): DungeonGuideNode? {
-        if (message == null || ChatStringSemantics.isBlank(message)) return null
+        if (message == null || JavaStringSemantics.isBlank(message)) return null
         val ordered = group(nodes)
         if (indexValue >= ordered.size) return null
         val active = ordered[indexValue]
@@ -301,7 +301,7 @@ class DungeonGuideProgressEngine {
         for (node in nodes) {
             val eventText = node.eventText
             if (activeFloor.displayName() != node.floor || eventText == null ||
-                ChatStringSemantics.isBlank(eventText) ||
+                JavaStringSemantics.isBlank(eventText) ||
                 !chatMatches(candidate, eventText, node.chatMatch)
             ) continue
             val previousMatch = match
@@ -405,7 +405,7 @@ class DungeonGuideProgressEngine {
                     DungeonGuideNode.Condition.AFTER_SECONDS ->
                         elapsedNanos >= (triggerSeconds * 1_000_000_000L).toLong()
                     DungeonGuideNode.Condition.CHAT_EVENT ->
-                        !ChatStringSemantics.isBlank(configuredEvent) && chatMatches(chat, configuredEvent, chatMatch)
+                        !JavaStringSemantics.isBlank(configuredEvent) && chatMatches(chat, configuredEvent, chatMatch)
                     DungeonGuideNode.Condition.DETECTED_PHASE -> phase!!.equals(detectedPhase)
                 }
                 any = any || passed
@@ -430,7 +430,5 @@ class DungeonGuideProgressEngine {
 
         private fun normalizeChat(value: String?): String =
             ChatText.stripForMatch(value ?: "").lowercase(Locale.ROOT)
-
-        private val PHASE_PATTERN = Regex("[A-Z][A-Z0-9_]{0,31}")
     }
 }

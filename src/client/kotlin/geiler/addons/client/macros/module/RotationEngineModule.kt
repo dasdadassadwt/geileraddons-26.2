@@ -19,7 +19,7 @@ import geiler.addons.client.module.RangeSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
-import geiler.addons.client.module.impl.ModuleDiagnostics
+import geiler.addons.client.utility.CoinFormat
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import net.minecraft.util.Util
@@ -39,7 +39,7 @@ class RotationEngineModule private constructor(private val c: Carrier) : Module(
     *c.all(),
 ) {
     private val config = RotationConfig()
-    private val diagnostics = ModuleDiagnostics(Category.ENGINE, { name() })
+    private val diagnostics = moduleDiagnostics(Category.ENGINE)
     private val graph = DistanceGraphPreview({ config.settings }, { c.distance.value() }, GROUP_DISTANCE)
     private val instantRow = HoldSwitchPreview(
         { c.instant.rawValue() }, { value -> setInstant(value) }, GROUP_INSTANT,
@@ -101,15 +101,13 @@ class RotationEngineModule private constructor(private val c: Carrier) : Module(
     private fun summary(): String {
         val s = config.settings
         return "humanized=${s.humanized} instant=${s.instant} preset='${config.preset}' " +
-            "pace=${fmt(s.paceMin)}..${fmt(s.paceMax)} time=${fmt(s.timeMinMs)}..${fmt(s.timeMaxMs)}ms " +
-            "reaction=${fmt(s.reactionMinMs)}..${fmt(s.reactionMaxMs)}ms intensity=${fmt(s.effectIntensity)} " +
-            "vertical=${fmt(s.verticalMovement)} overshoot=${fmt(s.overshootChanceMin)}..${fmt(s.overshootChance)}%/" +
-            "${fmt(s.overshootSizeMin)}..${fmt(s.overshootSize)}% curve=${fmt(s.curveStrengthMin)}..${fmt(s.curveStrength)} " +
-            "noise=${fmt(s.speedNoiseMin)}..${fmt(s.speedNoise)} pauses=${fmt(s.pausesPerSecondMin)}..${fmt(s.pausesPerSecond)}/s " +
-            "wander=${fmt(s.aimWanderMin)}..${fmt(s.aimWander)} newTurn=${fmt(s.newTurnDegrees)} distanceScaling=${s.distanceScaling}"
+            "pace=${CoinFormat.fixed(s.paceMin)}..${CoinFormat.fixed(s.paceMax)} time=${CoinFormat.fixed(s.timeMinMs)}..${CoinFormat.fixed(s.timeMaxMs)}ms " +
+            "reaction=${CoinFormat.fixed(s.reactionMinMs)}..${CoinFormat.fixed(s.reactionMaxMs)}ms intensity=${CoinFormat.fixed(s.effectIntensity)} " +
+            "vertical=${CoinFormat.fixed(s.verticalMovement)} overshoot=${CoinFormat.fixed(s.overshootChanceMin)}..${CoinFormat.fixed(s.overshootChance)}%/" +
+            "${CoinFormat.fixed(s.overshootSizeMin)}..${CoinFormat.fixed(s.overshootSize)}% curve=${CoinFormat.fixed(s.curveStrengthMin)}..${CoinFormat.fixed(s.curveStrength)} " +
+            "noise=${CoinFormat.fixed(s.speedNoiseMin)}..${CoinFormat.fixed(s.speedNoise)} pauses=${CoinFormat.fixed(s.pausesPerSecondMin)}..${CoinFormat.fixed(s.pausesPerSecond)}/s " +
+            "wander=${CoinFormat.fixed(s.aimWanderMin)}..${CoinFormat.fixed(s.aimWander)} newTurn=${CoinFormat.fixed(s.newTurnDegrees)} distanceScaling=${s.distanceScaling}"
     }
-
-    private fun fmt(value: Double): String = String.format(java.util.Locale.ROOT, "%.2f", value)
 
     private fun setInstant(value: Boolean) {
         c.instant.setValue(value)
@@ -262,16 +260,22 @@ class RotationEngineModule private constructor(private val c: Carrier) : Module(
             if (json != null) {
                 try {
                     json.get("presets")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { entry ->
-                        val name = entry.asJsonObject.get("name")?.asString ?: return@forEach
-                        val settings = GSON.fromJson(entry.asJsonObject.get("settings"), RotationConfig.Settings::class.java)
-                            ?: return@forEach
-                        config.presets.add(RotationConfig.Preset(name, settings))
+                        // one malformed preset is skipped; the others and the curve still load
+                        try {
+                            val preset = entry.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
+                            val name = preset.get("name")?.takeIf { it.isJsonPrimitive }?.asString ?: return@forEach
+                            val settings = GSON.fromJson(preset.get("settings"), RotationConfig.Settings::class.java)
+                                ?: return@forEach
+                            config.presets.add(RotationConfig.Preset(name, settings))
+                        } catch (error: RuntimeException) {
+                            GeilerAddons.LOGGER.warn("Skipping an unreadable rotation preset in the Macros workspace config", error)
+                        }
                     }
                     json.get("distancePoints")?.takeIf { it.isJsonArray }?.let {
                         val points = GSON.fromJson(it, Array<DoubleArray>::class.java)
                         if (points != null) config.settings.distancePoints = points.toMutableList()
                     }
-                    config.preset = json.get("preset")?.asString ?: ""
+                    config.preset = json.get("preset")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
                 } catch (error: RuntimeException) {
                     GeilerAddons.LOGGER.warn("Ignoring unreadable rotation presets in the Macros workspace config", error)
                     config.presets.clear()

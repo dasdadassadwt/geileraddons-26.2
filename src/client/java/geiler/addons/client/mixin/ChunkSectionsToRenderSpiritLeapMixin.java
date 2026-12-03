@@ -14,7 +14,7 @@ public abstract class ChunkSectionsToRenderSpiritLeapMixin {
 	@Inject(method = "renderGroup", at = @At(value = "INVOKE",
 		target = "Lcom/mojang/blaze3d/systems/RenderPass;drawMultipleIndexed(Ljava/util/Collection;Lcom/mojang/blaze3d/buffers/GpuBuffer;Lcom/mojang/blaze3d/IndexType;Ljava/util/Collection;Ljava/lang/Object;)V",
 		shift = At.Shift.AFTER), require = 1)
-	private void geiler$countLeapTerrainBatch(ChunkSectionLayerGroup group,
+	private void geileraddons$countLeapTerrainBatch(ChunkSectionLayerGroup group,
 		com.mojang.blaze3d.textures.GpuSampler sampler, CallbackInfo ci) {
 		SpiritLeapPovRenderer.INSTANCE.noteVanillaTerrainBatch(group);
 	}

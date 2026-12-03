@@ -3,6 +3,7 @@ package geiler.addons.client.module.impl
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
+import geiler.addons.client.utility.CoinFormat
 import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
 
@@ -21,7 +22,7 @@ class FreecamModule private constructor(settings: Settings) : Module(
 ) {
     private val speed = settings.speed
     private val state = FreecamState()
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 320)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 320)
     private var frameTicks = 0f
     private var frames = 0L
 
@@ -49,10 +50,10 @@ class FreecamModule private constructor(settings: Settings) : Module(
             return
         }
         diagnostics.status { suppressed ->
-            "enabled=true seeded=${state.seeded} cam=${fmt(state.x)},${fmt(state.y)},${fmt(state.z)} " +
-                "camYawPitch=${fmt(state.yaw.toDouble())},${fmt(state.pitch.toDouble())} " +
-                "player=${fmt(player.x)},${fmt(player.y)},${fmt(player.z)} " +
-                "playerYawPitch=${fmt(player.yRot.toDouble())},${fmt(player.xRot.toDouble())} " +
+            "enabled=true seeded=${state.seeded} cam=${CoinFormat.fixed(state.x)},${CoinFormat.fixed(state.y)},${CoinFormat.fixed(state.z)} " +
+                "camYawPitch=${CoinFormat.fixed(state.yaw.toDouble())},${CoinFormat.fixed(state.pitch.toDouble())} " +
+                "player=${CoinFormat.fixed(player.x)},${CoinFormat.fixed(player.y)},${CoinFormat.fixed(player.z)} " +
+                "playerYawPitch=${CoinFormat.fixed(player.yRot.toDouble())},${CoinFormat.fixed(player.xRot.toDouble())} " +
                 "keys=${state.heldKeys()} frames=$frames suppressedEvents=$suppressed"
         }
     }
@@ -81,8 +82,8 @@ class FreecamModule private constructor(settings: Settings) : Module(
             val position = camera.position()
             state.seed(position.x, position.y, position.z, camera.yRot(), camera.xRot())
             diagnostics.event(
-                "seed cam=${fmt(position.x)},${fmt(position.y)},${fmt(position.z)} " +
-                    "yawPitch=${fmt(camera.yRot().toDouble())},${fmt(camera.xRot().toDouble())}",
+                "seed cam=${CoinFormat.fixed(position.x)},${CoinFormat.fixed(position.y)},${CoinFormat.fixed(position.z)} " +
+                    "yawPitch=${CoinFormat.fixed(camera.yRot().toDouble())},${CoinFormat.fixed(camera.xRot().toDouble())}",
             )
         }
         state.advance(frameTicks, speed.value())
@@ -94,8 +95,6 @@ class FreecamModule private constructor(settings: Settings) : Module(
     fun interface PoseSetter {
         fun set(x: Double, y: Double, z: Double, yaw: Float, pitch: Float)
     }
-
-    private fun fmt(value: Double): String = String.format(java.util.Locale.ROOT, "%.2f", value)
 
     /** Declared in `module-settings.json`; this module only binds behaviour to the setting ids. */
     private class Settings {

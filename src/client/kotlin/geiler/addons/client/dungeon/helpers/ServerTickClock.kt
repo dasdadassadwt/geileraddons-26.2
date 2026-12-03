@@ -1,5 +1,6 @@
 package geiler.addons.client.dungeon.helpers
 
+import geiler.addons.client.utility.ClientThread
 import net.minecraft.client.Minecraft
 
 /**
@@ -13,10 +14,7 @@ object ServerTickClock {
     @JvmStatic
     fun onPing(packetId: Long) {
         val client = Minecraft.getInstance()
-        if (!client.isSameThread) {
-            client.execute { onPing(packetId) }
-            return
-        }
+        if (!ClientThread.here { onPing(packetId) }) return
         counter.observePingId(packetId)
     }
 
@@ -24,10 +22,7 @@ object ServerTickClock {
     @JvmStatic
     fun onGameTime(gameTime: Long) {
         val client = Minecraft.getInstance()
-        if (!client.isSameThread) {
-            client.execute { onGameTime(gameTime) }
-            return
-        }
+        if (!ClientThread.here { onGameTime(gameTime) }) return
         counter.observeGameTime(gameTime)
     }
 

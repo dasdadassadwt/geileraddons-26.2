@@ -1,7 +1,6 @@
 package geiler.addons.client.dungeon.helpers
 
 import java.util.List as JavaList
-import java.util.Set as JavaSet
 import kotlin.jvm.JvmField
 import kotlin.jvm.JvmRecord
 import kotlin.jvm.JvmStatic
@@ -109,27 +108,28 @@ class DungeonCreeperBeamsRules private constructor() {
     }
 
     /** A value class because its former compact record constructor snapshots and normalizes its list. */
-    class Detection(rotation: Int, pairs: List<Pair?>?, unknownReason: UnknownReason?) {
-        private val rotationValue = rotation
-        private val pairsValue: List<Pair> = JavaList.copyOf((pairs ?: JavaList.of()).map { it!! })
-        private val unknownReasonValue = unknownReason
-
+    @ConsistentCopyVisibility
+    data class Detection private constructor(
+        private val rotationValue: Int,
+        private val pairsValue: List<Pair>,
+        private val unknownReasonValue: UnknownReason?,
+    ) {
         fun rotation(): Int = rotationValue
         fun pairs(): List<Pair> = pairsValue
         fun unknownReason(): UnknownReason? = unknownReasonValue
         fun known(): Boolean = unknownReasonValue == null && rotationValue >= 0
 
-        override fun equals(other: Any?): Boolean = other is Detection && rotationValue == other.rotationValue &&
-            pairsValue == other.pairsValue && unknownReasonValue == other.unknownReasonValue
-
-        override fun hashCode(): Int {
-            var result = rotationValue
-            result = 31 * result + pairsValue.hashCode()
-            result = 31 * result + (unknownReasonValue?.hashCode() ?: 0)
-            return result
+        companion object {
+            @JvmStatic
+            fun of(
+                rotation: Int,
+                pairs: List<Pair?>?,
+                unknownReason: UnknownReason?,
+            ): Detection = Detection(
+                rotation,
+                JavaList.copyOf((pairs ?: JavaList.of()).map { it!! }),
+                unknownReason,
+            )
         }
-
-        override fun toString(): String =
-            "Detection[rotation=$rotationValue, pairs=$pairsValue, unknownReason=$unknownReasonValue]"
     }
 }

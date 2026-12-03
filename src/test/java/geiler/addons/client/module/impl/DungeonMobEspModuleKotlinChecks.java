@@ -7,7 +7,6 @@ import geiler.addons.client.module.BooleanSetting;
 import geiler.addons.client.module.Category;
 import geiler.addons.client.module.ChoiceSetting;
 import geiler.addons.client.module.ColorSetting;
-import geiler.addons.client.module.ModuleAction;
 import geiler.addons.client.module.ModuleKeybind;
 import geiler.addons.client.module.NumberSetting;
 import geiler.addons.client.module.Setting;
@@ -70,7 +69,6 @@ public final class DungeonMobEspModuleKotlinChecks {
 	}
 
 	private static void checkSupportAbi() throws ReflectiveOperationException {
-		checkChestLocationAbi();
 		check(Modifier.isPublic(DungeonSpecialMobRules.class.getModifiers())
 			&& Modifier.isFinal(DungeonSpecialMobRules.class.getModifiers()),
 			"the Kotlin rules helper keeps its public final Java class");
@@ -78,15 +76,11 @@ public final class DungeonMobEspModuleKotlinChecks {
 			"the Kotlin rules helper keeps a private utility constructor");
 		checkStaticMethod(DungeonSpecialMobRules.class, "isF7WitherBossName", boolean.class, String.class);
 		checkStaticMethod(DungeonSpecialMobRules.class, "shouldScanF7WitherBoss", boolean.class,
-			boolean.class, boolean.class, boolean.class, boolean.class, boolean.class);
-		checkStaticMethod(DungeonSpecialMobRules.class, "isEarlyF7WitherBoss", boolean.class,
 			boolean.class, boolean.class, boolean.class, boolean.class);
+		checkStaticMethod(DungeonSpecialMobRules.class, "isEarlyF7WitherBoss", boolean.class,
+			boolean.class, boolean.class, boolean.class);
 		checkStaticMethod(DungeonSpecialMobRules.class, "isF7WitherBoss", boolean.class,
-			boolean.class, boolean.class, boolean.class, String.class);
-		checkStaticMethod(DungeonSpecialMobRules.class, "shouldHighlightMimic", boolean.class,
-			DungeonSpecialMobRules.ChestLocation.class, DungeonSpecialMobRules.ChestLocation.class,
-			boolean.class, boolean.class);
-		checkStaticMethod(DungeonSpecialMobRules.class, "defaultClassColor", int.class, DungeonClass.class);
+			boolean.class, boolean.class, String.class);
 
 		checkRecord(DungeonMobEspSupport.WorldPosition.class, "x", "y", "z");
 		checkRecord(DungeonMobEspSupport.FelCandidate.class, "entity", "starred");
@@ -158,9 +152,6 @@ public final class DungeonMobEspModuleKotlinChecks {
 		checkInstanceMethod(DungeonMobTargetMemory.class, "update", List.class,
 			java.util.Collection.class, long.class, java.util.function.Function.class,
 			java.util.function.Function.class);
-		checkInstanceMethod(DungeonMobTargetMemory.class, "update", List.class,
-			java.util.Collection.class, String.class, int.class, java.util.function.Function.class,
-			java.util.function.Function.class);
 		checkInstanceMethod(DungeonMobTargetMemory.class, "clearGroup", void.class,
 			DungeonMobTargetMemory.Group.class);
 		checkInstanceMethod(DungeonMobTargetMemory.class, "removeEntityId", void.class, int.class);
@@ -197,10 +188,10 @@ public final class DungeonMobEspModuleKotlinChecks {
 		checkInstanceMethod(DungeonMobTargetMemory.Target.class, "roomKey", String.class);
 		checkInstanceMethod(DungeonMobTargetMemory.Target.class, "seenAtTick", long.class);
 		checkInstanceMethod(DungeonMobTargetMemory.Target.class, "fullShadowAssassin", boolean.class);
-		DungeonMobTargetMemory.Target.class.getDeclaredConstructor(java.util.UUID.class, int.class,
+		DungeonMobTargetMemory.Target.class.getMethod("of", java.util.UUID.class, int.class,
 			DungeonMobTargetMemory.Group.class, String.class, String.class, DungeonMobTargetMemory.Bounds.class,
 			String.class, long.class);
-		DungeonMobTargetMemory.Target.class.getDeclaredConstructor(java.util.UUID.class, int.class,
+		DungeonMobTargetMemory.Target.class.getMethod("of", java.util.UUID.class, int.class,
 			DungeonMobTargetMemory.Group.class, String.class, String.class, DungeonMobTargetMemory.Bounds.class,
 			String.class, long.class, boolean.class);
 		check(MinibossProfileMatchPolicy.IdentitySnapshot.class.getMethod("partyPlayerIds").getReturnType() == java.util.Set.class
@@ -209,13 +200,6 @@ public final class DungeonMobEspModuleKotlinChecks {
 			"identity snapshots retain normalized Java accessors and matching method");
 		checkStaticMethod(MinibossProfileMatchPolicy.IdentitySnapshot.class, "empty",
 			MinibossProfileMatchPolicy.IdentitySnapshot.class);
-
-		checkInstanceMethod(DungeonMobEncounterHistory.class, "observe", void.class,
-			String.class, double.class, double.class, double.class);
-		checkInstanceMethod(DungeonMobEncounterHistory.class, "positions", List.class, String.class);
-		checkInstanceMethod(DungeonMobEncounterHistory.class, "clearRoom", void.class, String.class);
-		checkInstanceMethod(DungeonMobEncounterHistory.class, "clear", void.class);
-		checkInstanceMethod(DungeonMobEncounterHistory.class, "roomCount", int.class);
 	}
 
 	private static void checkRecord(Class<?> type, String... componentNames) throws ReflectiveOperationException {
@@ -231,106 +215,38 @@ public final class DungeonMobEspModuleKotlinChecks {
 		}
 	}
 
-	private static void checkChestLocationAbi() throws ReflectiveOperationException {
-		Class<?> type = DungeonSpecialMobRules.ChestLocation.class;
-		check(Modifier.isPublic(type.getModifiers()) && Modifier.isStatic(type.getModifiers())
-			&& Modifier.isFinal(type.getModifiers()) && !type.isRecord(),
-			"ChestLocation remains a public final nested Kotlin value type; Java record metadata is not required");
-		check(Modifier.isPublic(type.getConstructor(String.class, int.class, int.class, int.class).getModifiers()),
-			"Java callers retain the public ChestLocation(String, int, int, int) constructor");
-		checkInstanceMethod(type, "roomId", String.class);
-		checkInstanceMethod(type, "x", int.class);
-		checkInstanceMethod(type, "y", int.class);
-		checkInstanceMethod(type, "z", int.class);
-		Method copy = type.getMethod("copy", String.class, int.class, int.class, int.class);
-		check(copy.getReturnType() == type && !Modifier.isStatic(copy.getModifiers()),
-			"Kotlin callers retain immutable value-copy behavior on ChestLocation");
-
-		boolean immutableFields = Arrays.stream(type.getDeclaredFields())
-			.filter(field -> !Modifier.isStatic(field.getModifiers()) && !field.isSynthetic())
-			.allMatch(field -> Modifier.isPrivate(field.getModifiers()) && Modifier.isFinal(field.getModifiers()));
-		check(immutableFields, "ChestLocation stores its room and coordinates in private final fields");
-	}
-
 	private static void checkSpecialMobRules() {
-		DungeonSpecialMobRules.ChestLocation known = new DungeonSpecialMobRules.ChestLocation(" \troom-a\r\n", 10, 70, 20);
-		DungeonSpecialMobRules.ChestLocation observed = new DungeonSpecialMobRules.ChestLocation("room-a", 10, 70, 20);
-		check(known.roomId().equals("room-a") && known.equals(observed) && known.hashCode() == observed.hashCode()
-			&& known.hashCode() == -1114228791,
-			"ChestLocation keeps Java trim normalization, record equality, and hash behavior");
-		check(known.toString().equals("ChestLocation[roomId=room-a, x=10, y=70, z=20]"),
-			"ChestLocation keeps the Java record string form");
-		check(new DungeonSpecialMobRules.ChestLocation(null, 10, 70, 20).roomId().isEmpty()
-			&& new DungeonSpecialMobRules.ChestLocation("\u00A0room-a\u00A0", 10, 70, 20).roomId()
-				.equals("\u00A0room-a\u00A0"),
-			"ChestLocation normalizes null but preserves characters outside Java String.trim's range");
-		DungeonSpecialMobRules.ChestLocation changedCopy = known.copy("\troom-a\r\n", 11, 70, 20);
-		check(changedCopy != known && changedCopy.roomId().equals("room-a") && changedCopy.x() == 11
-			&& known.x() == 10 && !changedCopy.equals(known),
-			"ChestLocation copy normalizes its new value without mutating the original");
-
-		check(DungeonSpecialMobRules.shouldHighlightMimic(known, observed, true, true),
-			"Mimic highlighting requires the exact normalized room and chest coordinate, trapped state, and Clear phase");
-		check(!DungeonSpecialMobRules.shouldHighlightMimic(null, observed, true, true)
-			&& !DungeonSpecialMobRules.shouldHighlightMimic(known, null, true, true)
-			&& !DungeonSpecialMobRules.shouldHighlightMimic(known,
-				new DungeonSpecialMobRules.ChestLocation("room-a", 11, 70, 20), true, true)
-			&& !DungeonSpecialMobRules.shouldHighlightMimic(known,
-				new DungeonSpecialMobRules.ChestLocation("room-b", 10, 70, 20), true, true)
-			&& !DungeonSpecialMobRules.shouldHighlightMimic(known, observed, false, true)
-			&& !DungeonSpecialMobRules.shouldHighlightMimic(known, observed, true, false),
-			"Mimic highlighting rejects unknown, mismatched, untrapped, and non-Clear candidates");
-		DungeonSpecialMobRules.ChestLocation whitespaceRoom =
-			new DungeonSpecialMobRules.ChestLocation(" \t\r\n", 10, 70, 20);
-		check(!DungeonSpecialMobRules.shouldHighlightMimic(whitespaceRoom, whitespaceRoom, true, true),
-			"Mimic highlighting rejects an empty Java-trimmed room identifier");
-		DungeonSpecialMobRules.ChestLocation nonBreakingSpaceRoom =
-			new DungeonSpecialMobRules.ChestLocation("\u00A0", 10, 70, 20);
-		check(DungeonSpecialMobRules.shouldHighlightMimic(nonBreakingSpaceRoom, nonBreakingSpaceRoom, true, true),
-			"Mimic room validation retains Java String.isBlank behavior for non-breaking spaces");
-
 		check(DungeonSpecialMobRules.isF7WitherBossName("\u00A7cW\uE001ITHER")
 			&& !DungeonSpecialMobRules.isF7WitherBossName("Wither King")
 			&& !DungeonSpecialMobRules.isF7WitherBossName(null),
 			"Wither name normalization strips formatting and private-use characters while retaining exact identity");
-		check(DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, false, true)
-			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, false, false)
-			&& DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, true, true)
-			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, false, true, false, true),
+		check(DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, true)
+			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, false)
+			&& DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, true)
+			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, false, true, true),
 			"Wither scanning is limited to enabled F7, regular or Master, after the boss-phase signal");
 		for (boolean enabled : new boolean[] {false, true}) {
 			for (boolean inDungeon : new boolean[] {false, true}) {
 				for (boolean floorSeven : new boolean[] {false, true}) {
-					for (boolean masterMode : new boolean[] {false, true}) {
-						for (boolean phaseObserved : new boolean[] {false, true}) {
-							boolean expected = enabled && inDungeon && floorSeven && phaseObserved;
-							check(DungeonSpecialMobRules.shouldScanF7WitherBoss(enabled, inDungeon, floorSeven,
-								masterMode, phaseObserved) == expected,
-								"Wither scanning truth table preserves each independent gate");
-						}
+					for (boolean phaseObserved : new boolean[] {false, true}) {
+						boolean expected = enabled && inDungeon && floorSeven && phaseObserved;
+						check(DungeonSpecialMobRules.shouldScanF7WitherBoss(enabled, inDungeon, floorSeven, phaseObserved) == expected,
+							"Wither scanning truth table preserves each independent gate");
 					}
 				}
 			}
 		}
-		check(DungeonSpecialMobRules.isEarlyF7WitherBoss(true, false, true, true)
-			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(true, false, false, true)
-			&& DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, true, true)
-			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(true, false, true, false),
+		check(DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, true)
+			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(true, false, true)
+			&& DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, true)
+			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, false),
 			"early Wither entity detection remains phase-gated and includes Master Mode");
-		check(DungeonSpecialMobRules.isF7WitherBoss(true, false, true, "§cWither")
-			&& !DungeonSpecialMobRules.isF7WitherBoss(false, false, true, "Wither")
-			&& DungeonSpecialMobRules.isF7WitherBoss(true, true, true, "Wither")
-			&& !DungeonSpecialMobRules.isF7WitherBoss(true, false, false, "Wither")
-			&& !DungeonSpecialMobRules.isF7WitherBoss(true, false, true, null),
+		check(DungeonSpecialMobRules.isF7WitherBoss(true, true, "§cWither")
+			&& !DungeonSpecialMobRules.isF7WitherBoss(false, true, "Wither")
+			&& DungeonSpecialMobRules.isF7WitherBoss(true, true, "Wither")
+			&& !DungeonSpecialMobRules.isF7WitherBoss(true, false, "Wither")
+			&& !DungeonSpecialMobRules.isF7WitherBoss(true, true, null),
 			"named Wither bosses retain the F7 (regular or Master), entity-type, and exact-name gates");
-		check(DungeonSpecialMobRules.defaultClassColor(DungeonClass.ARCHER) == 0xFFFFAA00
-			&& DungeonSpecialMobRules.defaultClassColor(DungeonClass.BERSERK) == 0xFFAA0000
-			&& DungeonSpecialMobRules.defaultClassColor(DungeonClass.HEALER) == 0xFFFF55FF
-			&& DungeonSpecialMobRules.defaultClassColor(DungeonClass.MAGE) == 0xFF55FFFF
-			&& DungeonSpecialMobRules.defaultClassColor(DungeonClass.TANK) == 0xFF00AA00,
-			"party-class defaults retain the frozen palette");
-		check(DungeonSpecialMobRules.defaultClassColor(null) == 0xFFFFFFFF,
-			"unknown party class retains the opaque white fallback color");
 	}
 
 	private static void checkStaticMethod(Class<?> owner, String name, Class<?> returnType,

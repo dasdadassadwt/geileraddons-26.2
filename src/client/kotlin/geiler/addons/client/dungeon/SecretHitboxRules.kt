@@ -22,21 +22,34 @@ object SecretHitboxRules {
     }
 
     private val PROFILE_ID = Regex(""""profileId"\s*:\s*"([0-9a-fA-F]{32})"""")
+    private val SKULL_KIND_CACHE = object : LinkedHashMap<String, Any>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Any>): Boolean = size > 128
+    }
+    private val NO_KIND = Any()
 
     /**
      * The kind from a head's `textures` property (base64 JSON). Hypixel may send a head without its profile id, but the
      * texture JSON still names the profile it was taken from.
      */
     @JvmStatic
+    @Synchronized
     fun skullKindFromTextures(base64: String?): Kind? {
         if (base64.isNullOrEmpty()) return null
-        val json = try {
-            String(java.util.Base64.getDecoder().decode(base64.trim()), Charsets.UTF_8)
-        } catch (_: IllegalArgumentException) {
-            return null
+        val cached = SKULL_KIND_CACHE[base64]
+        if (cached != null) return if (cached === NO_KIND) null else cached as Kind
+        val json = geiler.addons.client.utility.SkullTextures.decodeBase64(base64)
+        val kind = if (json != null) {
+            val raw = PROFILE_ID.find(json)?.groupValues?.get(1)
+            if (raw != null) {
+                skullKind("${raw.substring(0, 8)}-${raw.substring(8, 12)}-${raw.substring(12, 16)}-${raw.substring(16, 20)}-${raw.substring(20)}")
+            } else {
+                null
+            }
+        } else {
+            null
         }
-        val raw = PROFILE_ID.find(json)?.groupValues?.get(1) ?: return null
-        return skullKind("${raw.substring(0, 8)}-${raw.substring(8, 12)}-${raw.substring(12, 16)}-${raw.substring(16, 20)}-${raw.substring(20)}")
+        SKULL_KIND_CACHE[base64] = kind ?: NO_KIND
+        return kind
     }
 
     /** The axis a button sticks out along: its facing on a wall, Y on a floor or ceiling. */

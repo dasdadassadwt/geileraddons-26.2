@@ -6,7 +6,6 @@ import geiler.addons.client.module.BooleanSetting;
 import geiler.addons.client.module.Category;
 import geiler.addons.client.module.ChoiceSetting;
 import geiler.addons.client.module.ColorSetting;
-import geiler.addons.client.module.ModuleAction;
 import geiler.addons.client.module.ModulePreview;
 import geiler.addons.client.module.NumberSetting;
 import geiler.addons.client.module.Setting;

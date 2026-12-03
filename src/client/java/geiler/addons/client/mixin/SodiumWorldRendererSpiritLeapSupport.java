@@ -1,6 +1,5 @@
 package geiler.addons.client.mixin;
 
-import net.fabricmc.loader.api.FabricLoader;
 
 import java.util.Set;
 
@@ -23,15 +22,7 @@ public final class SodiumWorldRendererSpiritLeapSupport {
 	private SodiumWorldRendererSpiritLeapSupport() { }
 
 	static void inspectInstalledVersion() {
-		String version;
-		try {
-			version = FabricLoader.getInstance().getModContainer(MOD_ID)
-				.map(container -> container.getMetadata().getVersion().getFriendlyString())
-				.orElse("absent");
-		} catch (RuntimeException | LinkageError unavailable) {
-			version = "unavailable";
-		}
-		installedVersion = version == null || version.isBlank() ? "absent" : version;
+		installedVersion = ModVersionGate.inspectModVersion(MOD_ID);
 		versionChecked = true;
 	}
 

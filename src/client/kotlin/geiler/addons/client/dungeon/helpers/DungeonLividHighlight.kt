@@ -48,24 +48,9 @@ object DungeonLividHighlight {
     @JvmStatic
     fun observeEntities(level: ClientLevel, player: LocalPlayer, trackWatcher: Boolean) {
         val odin = DungeonAssistModule.INSTANCE
-        val floor = DungeonContextTracker.currentFloor()
-        val lividRoom = DungeonLividSnapshotGate.shouldScan(
-            odin.isLividHighlightEnabled(),
-            true,
-            floor?.number() ?: -1,
-            DungeonContextTracker.isMobEspPhase(),
-        )
-        if (!lividRoom) {
-            odin.skipLividCandidateScan(
-                when {
-                    !odin.isLividHighlightEnabled() -> "feature-disabled"
-                    floor == null -> "floor-unknown"
-                    floor.number() != 5 -> "outside-f5"
-                    DungeonContextTracker.isMobEspPhase() -> "pre-boss"
-                    else -> "gate-closed"
-                },
-            )
-        }
+        val closedReason = gateClosedReason(odin, true)
+        val lividRoom = closedReason == null
+        if (closedReason != null) odin.skipLividCandidateScan(closedReason)
         if (!lividRoom && !trackWatcher) {
             clear(level)
             return
@@ -119,18 +104,26 @@ object DungeonLividHighlight {
         val client = Minecraft.getInstance()
         if (!client.isSameThread) return
         val level = client.level ?: return
-        val floor = DungeonContextTracker.currentFloor()
+        if (gateClosedReason(DungeonAssistModule.INSTANCE, DungeonContextTracker.inDungeon()) != null) return
         val odin = DungeonAssistModule.INSTANCE
-        if (!DungeonLividSnapshotGate.shouldScan(
-                odin.isLividHighlightEnabled(),
-                DungeonContextTracker.inDungeon(),
-                floor?.number() ?: -1,
-                DungeonContextTracker.isMobEspPhase(),
-            )
-        ) return
         val dye = state?.let(::lividWoolDye)
         val markerBlock = state?.let { BuiltInRegistries.BLOCK.getKey(it.block).path } ?: "unknown"
         odin.observeLividMarkerEvidence(markerBlock, dye, "block-update", true)
+    }
+
+    /** Why the Livid gate is closed (a diagnostics reason), or null when Livid's room is being tracked. */
+    private fun gateClosedReason(odin: DungeonAssistModule, inDungeon: Boolean): String? {
+        val floor = DungeonContextTracker.currentFloor()
+        val preBoss = DungeonContextTracker.isMobEspPhase()
+        if (DungeonLividSnapshotGate.shouldScan(odin.isLividHighlightEnabled(), inDungeon, floor?.number() ?: -1, preBoss)) return null
+        return when {
+            !odin.isLividHighlightEnabled() -> "feature-disabled"
+            !inDungeon -> "outside-dungeon"
+            floor == null -> "floor-unknown"
+            floor.number() != 5 -> "outside-f5"
+            preBoss -> "pre-boss"
+            else -> "gate-closed"
+        }
     }
 
     private fun lividWoolDye(state: BlockState): String? = when {
@@ -151,25 +144,11 @@ object DungeonLividHighlight {
         val odin = DungeonAssistModule.INSTANCE
         odin.setLividHudLabel(null, null)
         val client = Minecraft.getInstance()
-        val floor = DungeonContextTracker.currentFloor()
-        val lividRoom = DungeonLividSnapshotGate.shouldScan(
-            odin.isLividHighlightEnabled(),
-            DungeonContextTracker.inDungeon(),
-            floor?.number() ?: -1,
-            DungeonContextTracker.isMobEspPhase(),
-        )
+        val closedReason = gateClosedReason(odin, DungeonContextTracker.inDungeon())
         val player = client.player
         val level = client.level
-        if (!lividRoom || player == null || level == null) {
-            val reason = when {
-                !odin.isLividHighlightEnabled() -> "feature-disabled"
-                !DungeonContextTracker.inDungeon() -> "outside-dungeon"
-                floor == null -> "floor-unknown"
-                floor.number() != 5 -> "outside-f5"
-                DungeonContextTracker.isMobEspPhase() -> "pre-boss"
-                player == null -> "player-unavailable"
-                else -> "world-unavailable"
-            }
+        if (closedReason != null || player == null || level == null) {
+            val reason = closedReason ?: if (player == null) "player-unavailable" else "world-unavailable"
             odin.recordLividRenderDiagnostic("skip=$reason")
             clear(level)
             return

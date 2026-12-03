@@ -14,7 +14,6 @@ import geiler.addons.client.scoreboard.ScoreboardBackend
 import geiler.addons.client.scoreboard.ScoreboardFontService
 import geiler.addons.client.scoreboard.ScoreboardLayout
 import geiler.addons.client.scoreboard.ScoreboardLine
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.minecraft.client.Minecraft
 
 /** Opt-in display-only replacement for the vanilla sidebar, configured from the Click GUI. */
@@ -44,7 +43,11 @@ class ScoreboardModule private constructor(
             SettingGroup("Appearance", font, importFont, background, backgroundColor, borderColor, lineSpacing),
             SettingGroup.folded("Custom Rows", *customRows),
         )
-        ClientTickEvents.END_CLIENT_TICK.register { _ -> synchronizeSettings() }
+    }
+
+    /** Called from the central client tick, which already pauses during profile transfers. */
+    fun tick(client: Minecraft) {
+        if (isEnabled() || client.gui.screen() != null) synchronizeSettings()
     }
 
     override fun isSettingVisible(setting: Setting): Boolean {

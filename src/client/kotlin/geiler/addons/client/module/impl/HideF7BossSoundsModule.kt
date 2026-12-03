@@ -21,7 +21,7 @@ class HideF7BossSoundsModule private constructor(private val s: Settings) : Modu
 ) {
     enum class Action { PASS, CANCEL, CAP }
 
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 200)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 200)
     private var passed = 0L
     private var cancelled = 0L
     private var capped = 0L

@@ -57,6 +57,7 @@ public final class RegisteredModuleCatalogChecks {
 		"DungeonTerminalStatsModule",
 		"DungeonTerminalTitlesModule",
 		"SecretClickedModule",
+		"SecretRoutesModule",
 		"TikiHelperModule",
 		"SafariFloorDropsModule",
 		"HideyhoFinderModule",
@@ -92,7 +93,11 @@ public final class RegisteredModuleCatalogChecks {
 		"ChatStackingModule",
 		"ScreenshotCopyModule",
 		"AttributeMenuHelperModule",
+		"HuntingBoxValueModule",
 		"HuntingProfitTrackerModule",
+		"SlayerProfitTrackerModule",
+		"BazaarModule",
+		"BazaarVolumeModule",
 		"AutoClickerModule",
 		"TriggerBotModule",
 		"BossBarPercentModule",
@@ -162,6 +167,7 @@ public final class RegisteredModuleCatalogChecks {
 		"TerracottaTimerModule",
 		"WardrobeKeybindsModule",
 		"LoadoutKeybindsModule",
+		"FusionKeybindsModule",
 		"PetKeybindsModule",
 		"SpringBootsModule",
 		"RagnarockModule",
@@ -220,9 +226,11 @@ public final class RegisteredModuleCatalogChecks {
 		"CollectionTrackerModule",
 		"SpotifyModule",
 		"DiscordChatModule",
+		"ConfigSyncModule",
 		"DojoHelperModule",
 		"BiggerSecretHitboxesModule",
 		"HuntingMethodsModule",
+		"ShardFusionModule",
 		"DungeonAutoSplitModule",
 		"SpeedSimModule",
 		"JumpBoostModule",
@@ -232,7 +240,8 @@ public final class RegisteredModuleCatalogChecks {
 		"RotationEngineModule",
 		"HumanRecorderModule",
 		"PathfinderModule",
-		"AreaKillerModule"
+		"AreaKillerModule",
+		"DojoMacroModule"
 	);
 
 	private RegisteredModuleCatalogChecks() { }

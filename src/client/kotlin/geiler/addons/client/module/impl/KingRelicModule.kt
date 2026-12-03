@@ -45,7 +45,7 @@ class KingRelicModule private constructor(private val s: Settings) : Module(
     private var placeTick = -1
     private var lastLevel: Any? = null
     private val tickPump = ServerTickPump()
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     override fun onEnable() {
         reset()
@@ -69,6 +69,8 @@ class KingRelicModule private constructor(private val s: Settings) : Module(
         if (menu !== player.inventoryMenu || !F7Support.inPhase5()) return
         val id = F7Support.skyblockId(stack)
         current = Relic.entries.find { it.id == id }
+        // The relic left the slot (placed or dropped): the next pickup in this world is timed again (M-42).
+        if (current == null) placeTick = -1
         if (current != null && placeTick == -1) placeTick = 0
         if (current != null) RelicTimerModule.INSTANCE.onRelicPickedUp()
         diagnostics.event("RELIC_SLOT slot=$slot item=$id relic=${current?.name} placeTick=$placeTick")

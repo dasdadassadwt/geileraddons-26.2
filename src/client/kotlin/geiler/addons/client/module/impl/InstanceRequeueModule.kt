@@ -5,6 +5,7 @@ import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.NumberSetting
+import geiler.addons.client.party.PartyListBackend
 import net.minecraft.client.Minecraft
 
 /** Sends /instancerequeue a few seconds after a dungeon run ends (the Extra Stats line). */
@@ -31,7 +32,7 @@ class InstanceRequeueModule private constructor(
     }
 
     private val logic = InstanceRequeueLogic()
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() })
+    private val diagnostics = moduleDiagnostics(Category.F7)
     private var pendingTicks = -1
     private var lastLevel: Any? = null
     private var requeues = 0
@@ -79,6 +80,9 @@ class InstanceRequeueModule private constructor(
             logic.reset()
             pendingTicks = -1
         }
+        if (!disableOnLeave.value() && !logic.canFire()) {
+            logic.reset()
+        }
         if (pendingTicks >= 0 && --pendingTicks < 0) fire(client)
         diagnostics.status { suppressed ->
             "pendingTicks=$pendingTicks canFire=${logic.canFire()} blockedBy=${logic.blockedBy} requeuesSinceEnable=$requeues suppressedEvents=$suppressed"
@@ -91,8 +95,14 @@ class InstanceRequeueModule private constructor(
             diagnostics.event("SKIPPED player=${player != null} canFire=${logic.canFire()} by=${logic.blockedBy}")
             return
         }
+        val party = PartyListBackend.snapshot()
+        val verdict = InstanceRequeueLogic.leaderVerdict(party.inParty(), party.leaderName(), player.gameProfile.name)
+        if (verdict == "not_leader") {
+            diagnostics.event("SKIPPED not_leader leader=${party.leaderName()}")
+            return
+        }
         player.connection.sendCommand("instancerequeue")
         requeues++
-        diagnostics.event("REQUEUE sent")
+        diagnostics.event("REQUEUE sent leader=$verdict")
     }
 }

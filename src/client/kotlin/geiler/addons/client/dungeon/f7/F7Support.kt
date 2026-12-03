@@ -1,11 +1,11 @@
 package geiler.addons.client.dungeon.f7
 
+import geiler.addons.client.utility.ChatNotice
 import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.dungeon.DungeonContextTracker
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
-import net.minecraft.core.component.DataComponents
 
 /** Small shared helpers for the F7/M7 boss modules. */
 object F7Support {
@@ -39,7 +39,7 @@ object F7Support {
     /** Client-only chat line with the mod prefix. */
     @JvmStatic
     fun message(text: String) {
-        Minecraft.getInstance().gui.hud.chat.addClientSystemMessage(Component.literal("§d[GeilerAddons] §r$text"))
+        Minecraft.getInstance().gui.hud.chat.addClientSystemMessage(Component.literal(ChatNotice.purplePrefixed(text)))
     }
 
     /** The Skyblock `id` from an item's custom data, or null. */

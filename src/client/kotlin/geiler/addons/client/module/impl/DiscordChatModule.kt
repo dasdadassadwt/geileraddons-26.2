@@ -12,7 +12,9 @@ import geiler.addons.client.module.SettingGroup
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.ComponentPath
 import net.minecraft.client.gui.components.Button
+import net.minecraft.client.gui.navigation.FocusNavigationEvent
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.network.chat.Component
 
@@ -32,7 +34,7 @@ class DiscordChatModule private constructor(
     false,
     chatButton, pollSeconds, open,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 200L, 384)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 200L, 384)
     private var opens = 0
 
     /** Updated by the screen for the status line. */
@@ -92,10 +94,18 @@ class DiscordChatModule private constructor(
     fun registerScreenEvents() {
         ScreenEvents.AFTER_INIT.register { _, screen, width, _ ->
             if (screen !is ChatScreen || !isEnabled() || !chatButton.value()) return@register
-            Screens.getWidgets(screen).add(
-                Button.builder(Component.literal("Discord")) { open() }.bounds(width - 52, 4, 48, 14).build(),
-            )
+            Screens.getWidgets(screen).add(MouseOnlyButton(width - 52, 4, 48, 14, Component.literal("Discord")) { open() })
+            diagnostics.event("BUTTON_ADDED focusable=false")
         }
+    }
+
+    /**
+     * Click-only button. A focusable one took the chat's Up key (screen arrow navigation runs before chat history),
+     * so Enter then opened Discord Chat instead of sending the recalled command.
+     */
+    private class MouseOnlyButton(x: Int, y: Int, w: Int, h: Int, text: Component, press: Button.OnPress) :
+        Button.Plain(x, y, w, h, text, press, Button.CreateNarration { it.get() }) {
+        override fun nextFocusPath(event: FocusNavigationEvent): ComponentPath? = null
     }
 
     companion object {

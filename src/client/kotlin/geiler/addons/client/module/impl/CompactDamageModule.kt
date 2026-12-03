@@ -24,7 +24,7 @@ class CompactDamageModule private constructor(private val s: Settings) : Module(
     private val names = WeakHashMap<Entity, Component>()
     private var rewritten = 0L
     private var failures = 0L
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 6, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 6, 100L, 300)
 
     override fun settingTooltip(setting: Setting): String? =
         if (setting === s.precision) "The number of significant digits." else null

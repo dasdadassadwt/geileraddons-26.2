@@ -3,6 +3,7 @@ package geiler.addons.client.macros.navigation
 import geiler.addons.client.macros.area.GateArea
 import geiler.addons.client.macros.area.PaintStore
 import geiler.addons.client.macros.config.AreaKillerConfig
+import geiler.addons.client.macros.dojo.DojoMacro
 import geiler.addons.client.macros.input.InputSwap
 import geiler.addons.client.macros.input.ItemSwitcher
 import geiler.addons.client.macros.input.WalkInput
@@ -26,6 +27,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import geiler.addons.client.macros.pathing.TerrainCache
 
 /**
  * `/pathfind x y z`: walks to a place, by teleport jumps where the route allows them.
@@ -42,6 +44,7 @@ class PathfindMacro private constructor(private val config: AreaKillerConfig) {
     private val items = ItemSwitcher()
 
     private var running = false
+    private var startLevel: ClientLevel? = null
     private var gate: GateArea? = null
     private var target: BlockPos? = null
     private var search: PathSearch? = null
@@ -90,6 +93,7 @@ class PathfindMacro private constructor(private val config: AreaKillerConfig) {
         }
 
         reset(client)
+        startLevel = client.level
         gate = candidate
         target = destination
         running = true
@@ -126,6 +130,7 @@ class PathfindMacro private constructor(private val config: AreaKillerConfig) {
     private fun finish(text: String) {
         running = false
         reset(Minecraft.getInstance())
+        TerrainCache.clear() // holds the level; a stopped walk has no use for it
         message(text)
     }
 
@@ -133,7 +138,7 @@ class PathfindMacro private constructor(private val config: AreaKillerConfig) {
         if (!running) return
         val player = client.player
         val level = client.level
-        if (player == null || level == null) {
+        if (player == null || level == null || level !== startLevel) {
             running = false
             reset(client)
             return
@@ -338,7 +343,7 @@ class PathfindMacro private constructor(private val config: AreaKillerConfig) {
                 return true
             }
         }
-        if (player.onGround() && towardWarps < MAX_TOWARD_WARPS) {
+        if (player.onGround() && config.canInstantHop && towardWarps < MAX_TOWARD_WARPS) {
             val hop = HopPlanner.planInstant(level, player, region, player.position(), destination, config.teleportDistance, config.hopDrop)
             if (hop != null) {
                 diagnostics("stuck escape hop step=$step")
@@ -372,6 +377,10 @@ class PathfindMacro private constructor(private val config: AreaKillerConfig) {
         airborneTicks = 0
         warping = false
         towardWarps = 0
+        startLevel = null
+        gate = null
+        target = null
+        settings = null
     }
 
     /**
@@ -425,6 +434,7 @@ class PathfindMacro private constructor(private val config: AreaKillerConfig) {
         fun start(destination: BlockPos) {
             val macro = instance ?: return
             AreaKillerMacro.stop("pathfind started")
+            DojoMacro.stop("pathfind started")
             macro.begin(destination)
         }
 
@@ -447,7 +457,7 @@ class PathfindMacro private constructor(private val config: AreaKillerConfig) {
         fun currentTarget(): BlockPos? = instance?.takeIf { it.running }?.target
 
         @JvmStatic
-        fun currentGate(): GateArea? = instance?.gate
+        fun currentGate(): GateArea? = instance?.takeIf { it.running }?.gate
 
         /** What is going on in a few words, or null when not running. For the HUD. */
         @JvmStatic

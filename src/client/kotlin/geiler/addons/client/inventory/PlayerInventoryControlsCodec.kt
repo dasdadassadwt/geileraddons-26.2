@@ -85,14 +85,14 @@ object PlayerInventoryControlsCodec {
                     }
                     val binding = entry.asJsonObject
                     bindings.add(
-                        PlayerInventoryControlsData.Binding(
+                        PlayerInventoryControlsData.Binding.of(
                             string(binding, "key", ""),
                             integer(binding, "modifiers", 0),
                         ),
                     )
                 }
             }
-            if (formatVersion == 1) return Optional.of(PlayerInventoryControlsData(locks, bindings))
+            if (formatVersion == 1) return Optional.of(PlayerInventoryControlsData.of(locks, bindings))
 
             val profiles = ArrayList<PlayerInventoryControlsData.BindingProfile>()
             val profilesElement = root.get("bindingProfiles")
@@ -115,7 +115,7 @@ object PlayerInventoryControlsCodec {
                             val linkObject = linkElement.asJsonObject
                             val legacyPriority = links.size
                             links.add(
-                                PlayerInventoryControlsData.SlotLink(
+                                PlayerInventoryControlsData.SlotLink.of(
                                     integer(linkObject, "inventorySlot", -1),
                                     integer(linkObject, "hotbarSlot", -1),
                                     integer(linkObject, "inventoryPriority", legacyPriority),
@@ -124,11 +124,11 @@ object PlayerInventoryControlsCodec {
                             )
                         }
                     }
-                    profiles.add(PlayerInventoryControlsData.BindingProfile(name, links))
+                    profiles.add(PlayerInventoryControlsData.BindingProfile.of(name, links))
                 }
             }
             val selectedProfile = string(root, "selectedProfile", "Default")
-            return Optional.of(PlayerInventoryControlsData(locks, bindings, profiles, selectedProfile))
+            return Optional.of(PlayerInventoryControlsData.of(locks, bindings, profiles, selectedProfile))
         } catch (invalid: RuntimeException) {
             return Optional.empty()
         }

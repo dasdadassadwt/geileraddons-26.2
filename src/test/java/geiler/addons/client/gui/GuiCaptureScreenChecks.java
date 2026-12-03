@@ -15,9 +15,7 @@ public final class GuiCaptureScreenChecks {
 
 	public static void run() {
 		ColorPickerPaletteChecks.run();
-		checkScreen(HotbarBindingCaptureScreen.class);
 		checkScreen(GuiColorPickerScreen.class);
-		checkConstructor(HotbarBindingCaptureScreen.class, Screen.class, int.class);
 		checkConstructor(GuiColorPickerScreen.class, Screen.class, String.class, int.class, IntConsumer.class);
 		checkConstructor(GuiColorPickerScreen.class, Screen.class, String.class, int.class,
 			boolean.class, IntConsumer.class);

@@ -197,26 +197,18 @@ class RouteRunner(private val config: AreaKillerConfig) {
     private fun tickDirectHop(
         client: Minecraft, player: LocalPlayer, input: WalkInput, look: LookControl, items: ItemSwitcher, plan: InstantHops.Hop,
     ): Step {
-        if (!config.useTeleport || teleportDisabled) {
-            directHop = null
-            direct = false
-            return Step.NO_PATH
-        }
+        if (!config.useTeleport || teleportDisabled) return failDirect(input)
         input.stand(false)
-        if (!items.holding(player, config.teleportSlot - 1)) return if (gaveUpWaiting("item not in hand")) failDirect() else Step.HOPPING
+        if (!items.holding(player, config.teleportSlot - 1)) return if (gaveUpWaiting("item not in hand")) failDirect(input) else Step.HOPPING
         viewHeld = true
         look.lookAlong(plan.yaw.toFloat(), plan.pitch.toFloat(), false)
         if (look.residualDegrees(player) > HOP_AIM_TOLERANCE_DEGREES) {
-            return if (gaveUpWaiting("aim residual=${fmt(look.residualDegrees(player).toDouble())}")) failDirect() else Step.HOPPING
+            return if (gaveUpWaiting("aim residual=${fmt(look.residualDegrees(player).toDouble())}")) failDirect(input) else Step.HOPPING
         }
         if (!gapPassed(false)) return Step.HOPPING
         val pick = pick(client, player, Util.getMillis(), null)
-        if (pick == Pick.BLOCKED) return if (gaveUpWaiting("blocked by what is under the crosshair")) failDirect() else Step.HOPPING
-        if (pick == Pick.GAVE_UP) {
-            directHop = null
-            direct = false
-            return Step.NO_PATH
-        }
+        if (pick == Pick.BLOCKED) return if (gaveUpWaiting("blocked by what is under the crosshair")) failDirect(input) else Step.HOPPING
+        if (pick == Pick.GAVE_UP) return failDirect(input)
         fire(client, player, 0.0, plan.length, Vec3(plan.landX, plan.landY, plan.landZ), false)
         return Step.HOPPING
     }
@@ -229,6 +221,7 @@ class RouteRunner(private val config: AreaKillerConfig) {
         walker.clear()
         hop = Hop.IDLE
         warp = plan
+        directHop = null
         direct = true
         sneakTicks = 0
         blockedTicks = 0
@@ -258,12 +251,9 @@ class RouteRunner(private val config: AreaKillerConfig) {
         }
         directHop?.let { return tickDirectHop(client, player, input, look, items, it) }
         val plan = warp
-        if (plan == null || !config.useTeleport || teleportDisabled) {
-            direct = false
-            return Step.NO_PATH
-        }
+        if (plan == null || !config.useTeleport || teleportDisabled) return failDirect(input)
         input.stand(false)
-        if (!items.holding(player, config.teleportSlot - 1)) return if (gaveUpWaiting("item not in hand")) failDirect() else Step.HOPPING
+        if (!items.holding(player, config.teleportSlot - 1)) return if (gaveUpWaiting("item not in hand")) failDirect(input) else Step.HOPPING
         val now = Util.getMillis()
         // From where the player is now: the click goes out in this tick before the movement of this tick does, so the server
         // casts it from here, whatever the ping. In water, crouched, the player sinks, and the eyes move with every tick;
@@ -271,8 +261,7 @@ class RouteRunner(private val config: AreaKillerConfig) {
         val origin = HopPlanner.etherOrigin(player, player.position())
         if (!HopPlanner.landsOn(level, player, origin, plan.aimPoint, config.etherRange - 1.0, plan.floor)) {
             warp = null
-            direct = false
-            return Step.NO_PATH
+            return failDirect(input)
         }
         input.sneak(true)
         sneaking = true
@@ -281,17 +270,14 @@ class RouteRunner(private val config: AreaKillerConfig) {
         val angles = SmoothRotation.lookAt(origin, plan.aimPoint)
         look.lookAlong(angles.yaw, angles.pitch, true)
         if (sneakTicks < ETHER_SNEAK_TICKS || !player.isShiftKeyDown || !warpAimed(level, player, look, origin)) {
-            return if (gaveUpWaiting(warpWaitReason(player, look))) failDirect() else Step.HOPPING
+            return if (gaveUpWaiting(warpWaitReason(player, look))) failDirect(input) else Step.HOPPING
         }
         if (!gapPassed(true)) return Step.HOPPING
         val pick = pick(client, player, now, plan.floor)
-        if (pick == Pick.BLOCKED) return if (gaveUpWaiting("blocked by what is under the crosshair")) failDirect() else Step.HOPPING
-        if (pick == Pick.GAVE_UP) {
-            direct = false
-            return Step.NO_PATH
-        }
+        if (pick == Pick.BLOCKED) return if (gaveUpWaiting("blocked by what is under the crosshair")) failDirect(input) else Step.HOPPING
+        if (pick == Pick.GAVE_UP) return failDirect(input)
         val verdict = checkWarp(player, level, region, plan)
-        if (!verdict.ok) return if (gaveUpWaiting("warp check refused: ${verdict.reason}")) failDirect() else Step.HOPPING
+        if (!verdict.ok) return if (gaveUpWaiting("warp check refused: ${verdict.reason}")) failDirect(input) else Step.HOPPING
         fire(client, player, 0.0, plan.landing.distanceTo(player.position()), plan.landing, true)
         return Step.HOPPING
     }
@@ -349,7 +335,7 @@ class RouteRunner(private val config: AreaKillerConfig) {
         if (direct) return config.teleportSlot - 1
         if (!config.useTeleport || teleportDisabled || walker.path() == null) return -1
         if (leavesWater(player)) return config.teleportSlot - 1
-        var needed = config.teleportDistance + ITEM_MARGIN
+        var needed = if (config.canInstantHop) config.teleportDistance + ITEM_MARGIN else Double.MAX_VALUE
         if (config.useEtherwarp) needed = min(needed, warpRouteMin())
         return if (walker.remaining() >= needed) config.teleportSlot - 1 else -1
     }
@@ -500,7 +486,7 @@ class RouteRunner(private val config: AreaKillerConfig) {
             val warping = tryWarp(client, player, level, region, input, look, terrain, feet, now, leaving)
             if (warping != null) return warping
         }
-        if (!hopGapOpen) return null
+        if (!hopGapOpen || !config.canInstantHop) return null
         return tryJump(client, player, level, region, input, look, terrain, feet, now, paused, leaving)
     }
 
@@ -694,10 +680,12 @@ class RouteRunner(private val config: AreaKillerConfig) {
         }
     }
 
-    /** A direct hop or warp that was given up on. */
-    private fun failDirect(): Step {
+    /** A direct hop or warp that was given up on: every direct field is reset and a held crouch is let go. */
+    private fun failDirect(input: WalkInput): Step {
         direct = false
+        directHop = null
         sneaking = false
+        input.sneak(false)
         return Step.NO_PATH
     }
 
@@ -798,6 +786,8 @@ class RouteRunner(private val config: AreaKillerConfig) {
             hop = Hop.IDLE
             viewHeld = false
             warp = null
+            expectedLanding = null
+            hopCounted = false
             nextPlanMillis = Util.getMillis() + FAILURE_PAUSE_MILLIS
             nextWarpPlanMillis = nextPlanMillis
             if (++failures >= MAX_FAILURES) {

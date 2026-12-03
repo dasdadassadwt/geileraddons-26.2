@@ -2,6 +2,7 @@ package geiler.addons.client.enchanting
 
 import geiler.addons.client.utility.RomanNumerals
 import com.google.gson.JsonParser
+import java.util.Locale
 
 /**
  * Enchant lore parsing, level tiers and missing-enchant lists. The data (`data/skyblock-enchants.json`) is built from
@@ -40,7 +41,7 @@ object EnchantRules {
         }
         val pools = HashMap<String, Set<String>>()
         for ((type, ids) in root.getAsJsonObject("pools").entrySet()) {
-            val key = type.replace('_', ' ').uppercase()
+            val key = type.replace('_', ' ').uppercase(Locale.ROOT)
             pools[key] = (pools[key].orEmpty() + ids.asJsonArray.map { it.asString }).toCollection(LinkedHashSet())
         }
         val exclusive = root.getAsJsonArray("exclusive").map { group -> group.asJsonArray.map { it.asString }.toSet() }
@@ -60,7 +61,7 @@ object EnchantRules {
         for (part in plain.split(", ")) {
             val match = segment.matchEntire(part.trim())
             if (match != null) {
-                val enchant = data.enchants[match.groupValues[1].lowercase()]
+                val enchant = data.enchants[match.groupValues[1].lowercase(Locale.ROOT)]
                 val level = roman(match.groupValues[2])
                 if (enchant != null && level != null) {
                     val start = offset + part.indexOf(part.trim())
@@ -87,7 +88,7 @@ object EnchantRules {
     fun itemType(plainLore: List<String>, data: Data): String? {
         val types = data.pools.keys.sortedByDescending { it.length }
         for (line in plainLore.asReversed()) {
-            val text = line.trim().uppercase()
+            val text = line.trim().uppercase(Locale.ROOT)
             for (type in types) {
                 if (text == type || text.endsWith(" $type")) return type
             }

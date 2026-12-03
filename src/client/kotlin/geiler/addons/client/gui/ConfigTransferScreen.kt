@@ -1,7 +1,6 @@
 package geiler.addons.client.gui
 
 import geiler.addons.client.config.ConfigScreenGeometry
-import geiler.addons.client.config.ConfigScreenGeometry.Footer
 import geiler.addons.client.config.ConfigScreenGeometry.Rect
 import geiler.addons.client.config.ConfigTransferService
 import geiler.addons.client.module.impl.VisualModule
@@ -34,6 +33,7 @@ class ConfigTransferScreen(private val parent: Screen?) : Screen(
     }
 
     public override fun init() {
+        val savedName = if (::exportName.isInitialized) exportName.value else ""
         val layout = layout()
         val name = toolbar(layout).name
         exportName = addRenderableWidget(
@@ -41,6 +41,7 @@ class ConfigTransferScreen(private val parent: Screen?) : Screen(
         )
         exportName.setMaxLength(64)
         exportName.setHint(Component.literal("Profile name (optional)"))
+        if (savedName.isNotEmpty()) exportName.value = savedName
     }
 
     override fun isPauseScreen(): Boolean = false
@@ -149,7 +150,7 @@ class ConfigTransferScreen(private val parent: Screen?) : Screen(
         button(
             graphics, if (previewed == null) "Preview Import…" else "CONFIRM IMPORT",
             footer.action.x, footer.action.y, footer.action.width, footer.action.height,
-            mouseX, mouseY, running || selected == null || (previewed == null && selected == null),
+            mouseX, mouseY, running || selected == null,
         )
         button(
             graphics, "Done", footer.done.x, footer.done.y, footer.done.width, footer.done.height,
@@ -297,17 +298,7 @@ class ConfigTransferScreen(private val parent: Screen?) : Screen(
         mouseX: Int,
         mouseY: Int,
         disabled: Boolean,
-    ) {
-        val hover = !disabled && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h
-        GuiTheme.roundedRect(
-            graphics, x, y, w, h, GuiTheme.RADIUS_SMALL,
-            if (disabled) GuiTheme.SLIDER_TRACK else if (hover) GuiTheme.BUTTON_HOVER else GuiTheme.BUTTON_BG,
-        )
-        graphics.centeredText(
-            font, fit(label, w - 8), x + w / 2, y + (h - font.lineHeight) / 2,
-            if (disabled) GuiTheme.TEXT_MUTED else if (hover) GuiTheme.TEXT_ON_ACCENT else GuiTheme.TEXT_PRIMARY,
-        )
-    }
+    ) = GuiTheme.button(graphics, font, label, x, y, w, h, mouseX, mouseY, disabled)
 
     private fun fit(value: String, maxWidth: Int): String = GuiTheme.fit(font, value, maxWidth)
 

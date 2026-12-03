@@ -38,7 +38,7 @@ class BlueJayEspModule private constructor(private val s: Settings) : Module(
     }
 
     private val tracker = LabeledMobTracker { name -> BlueJay.state(name.string, markColor(name)) }
-    private val diagnostics = ModuleDiagnostics(Category.HUNTING, { name() }, 8, 100L, 480)
+    private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 100L, 480)
     private var lastLevel: ClientLevel? = null
     private var ticks = 0
 
@@ -54,6 +54,8 @@ class BlueJayEspModule private constructor(private val s: Settings) : Module(
 
     override fun onDisable() {
         tracker.clear()
+        ticks = 0
+        lastLevel = null
         diagnostics.disable()
     }
 
@@ -66,6 +68,7 @@ class BlueJayEspModule private constructor(private val s: Settings) : Module(
         if (level !== lastLevel) {
             lastLevel = level
             tracker.clear()
+            ticks = 0
         }
         if (isActive() && level != null && player != null) {
             tracker.prune()
@@ -74,6 +77,9 @@ class BlueJayEspModule private constructor(private val s: Settings) : Module(
                 ticks = 0
                 tracker.scan(level, player, s.range.value().toDouble())
             }
+        } else {
+            tracker.clear()
+            ticks = 0
         }
         diagnostics.statusOnChangeBy(20L, { "${isActive()}|${summary()}" }) {
             "active=${isActive()} states=${summary()} scan=${tracker.lastScan}"

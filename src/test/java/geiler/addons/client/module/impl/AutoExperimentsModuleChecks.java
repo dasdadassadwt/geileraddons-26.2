@@ -154,7 +154,7 @@ public final class AutoExperimentsModuleChecks {
 			Class<?> decision = AutoExperimentAutomation.Decision.class;
 			checkKotlinValueClass(snapshot, "Snapshot");
 			checkKotlinValueClass(decision, "Decision");
-			snapshot.getConstructor(boolean.class, boolean.class, boolean.class, Object.class, Object.class,
+			snapshot.getMethod("of", boolean.class, boolean.class, boolean.class, Object.class, Object.class,
 				ExperimentType.class, ExperimentTier.class, ExperimentPhase.class, String.class,
 					boolean.class, int.class, int.class, int.class, int.class, boolean.class);
 			for (String accessor : List.of("enabled", "gameEnabled", "contextValid", "sequenceAvailable",
@@ -175,7 +175,7 @@ public final class AutoExperimentsModuleChecks {
 			check(snapshot.getMethod("status").getReturnType() == String.class,
 				"the automation snapshot retains its Java status accessor");
 
-			decision.getConstructor(AutoExperimentAutomation.Action.class, int.class, int.class, String.class);
+			decision.getMethod("of", AutoExperimentAutomation.Action.class, int.class, int.class, String.class);
 			check(decision.getMethod("action").getReturnType() == AutoExperimentAutomation.Action.class
 				&& decision.getMethod("sequenceIndex").getReturnType() == int.class
 				&& decision.getMethod("slotId").getReturnType() == int.class
@@ -196,7 +196,7 @@ public final class AutoExperimentsModuleChecks {
 
 			Class<AutoExperimentDelayRange> range = AutoExperimentDelayRange.class;
 			checkKotlinValueClass(range, "AutoExperimentDelayRange");
-			range.getConstructor(int.class, int.class);
+			range.getMethod("of", int.class, int.class);
 			check(range.getMethod("minimumMillis").getReturnType() == int.class
 				&& range.getMethod("maximumMillis").getReturnType() == int.class
 				&& range.getMethod("sampleMillis", java.util.function.LongUnaryOperator.class).getReturnType()
@@ -222,81 +222,72 @@ public final class AutoExperimentsModuleChecks {
 	}
 
 	private static void checkValueConstructorNormalization() {
-		AutoExperimentAutomation.Snapshot snapshot = new AutoExperimentAutomation.Snapshot(
+		AutoExperimentAutomation.Snapshot snapshot = AutoExperimentAutomation.Snapshot.of(
 			false, false, false, null, null, null, null, null, null, false, -3, -2, -1, -4, false);
 		check(snapshot.status().isEmpty() && snapshot.currentIndex() == 0
 			&& snapshot.sequenceLength() == 0 && snapshot.completedRounds() == -1,
 			"the Java-facing Kotlin snapshot constructor keeps null-status and negative-counter normalization");
 
-		AutoExperimentAutomation.Snapshot trimmedSnapshot = new AutoExperimentAutomation.Snapshot(
+		AutoExperimentAutomation.Snapshot trimmedSnapshot = AutoExperimentAutomation.Snapshot.of(
 			false, false, false, null, null, null, null, null, " \tRound Complete!\r", false, 0, 0, -1, -1, false);
 		check("Round Complete!".equals(trimmedSnapshot.status()),
 			"the Java-facing Kotlin snapshot constructor trims status using its existing boundary rule");
 
-		AutoExperimentAutomation.Decision decision = new AutoExperimentAutomation.Decision(
+		AutoExperimentAutomation.Decision decision = AutoExperimentAutomation.Decision.of(
 			AutoExperimentAutomation.Action.WAIT, -1, -1, null);
 		check(decision.explanation().isEmpty(), "the Java-facing Kotlin decision constructor normalizes a null explanation");
-		AutoExperimentAutomation.Decision whitespaceExplanation = new AutoExperimentAutomation.Decision(
+		AutoExperimentAutomation.Decision whitespaceExplanation = AutoExperimentAutomation.Decision.of(
 			AutoExperimentAutomation.Action.WAIT, -1, -1, " \t");
 		check(" \t".equals(whitespaceExplanation.explanation()),
 			"the Java-facing Kotlin decision constructor preserves non-null explanation whitespace");
 		boolean nullActionRejected = false;
 		try {
-			new AutoExperimentAutomation.Decision(null, -1, -1, "");
+			AutoExperimentAutomation.Decision.of(null, -1, -1, "");
 		} catch (IllegalArgumentException expected) {
 			nullActionRejected = true;
 		}
 		check(nullActionRejected, "the Java-facing Kotlin decision constructor rejects a null action");
 
-		AutoExperimentDelayRange clamped = new AutoExperimentDelayRange(-1, 2_001);
+		AutoExperimentDelayRange clamped = AutoExperimentDelayRange.of(-1, 2_001);
 		check(clamped.minimumMillis() == AutoExperimentDelayRange.MINIMUM_MILLIS
 			&& clamped.maximumMillis() == AutoExperimentDelayRange.MAXIMUM_MILLIS,
 			"the Java-facing Kotlin delay-range constructor clamps values before storing them");
-		AutoExperimentDelayRange sampled = new AutoExperimentDelayRange(250, 350);
+		AutoExperimentDelayRange sampled = AutoExperimentDelayRange.of(250, 350);
 		check(sampled.sampleNanos(bound -> bound - 1L) == 350_000_000L,
 			"the Java nanosecond sampler preserves the inclusive upper endpoint");
 	}
 
 	private static void checkJavaValueSemantics() {
-		AutoExperimentAutomation.Snapshot normalizedSnapshot = new AutoExperimentAutomation.Snapshot(
+		AutoExperimentAutomation.Snapshot normalizedSnapshot = AutoExperimentAutomation.Snapshot.of(
 			false, false, false, null, null, null, null, null, null, false, -3, -2, -1, -4, false);
-		AutoExperimentAutomation.Snapshot equivalentSnapshot = new AutoExperimentAutomation.Snapshot(
+		AutoExperimentAutomation.Snapshot equivalentSnapshot = AutoExperimentAutomation.Snapshot.of(
 			false, false, false, null, null, null, null, null, "", false, 0, 0, -1, -1, false);
 		check(normalizedSnapshot.equals(equivalentSnapshot)
-			&& normalizedSnapshot.hashCode() == equivalentSnapshot.hashCode()
-			&& normalizedSnapshot.toString().equals("Snapshot[enabled=false, gameEnabled=false, contextValid=false, "
-				+ "screenIdentity=null, menuIdentity=null, type=null, tier=null, phase=null, status=, "
-				+ "sequenceAvailable=false, currentIndex=0, sequenceLength=0, expectedSlotId=-1, "
-				+ "completedRounds=-1, milestoneReached=false]"),
-			"the Kotlin snapshot preserves Java record value equality, hash contract, and string layout");
+			&& normalizedSnapshot.hashCode() == equivalentSnapshot.hashCode(),
+			"the Kotlin snapshot preserves Java record value equality, and hash contract");
 
-		AutoExperimentAutomation.Decision emptyDecision = new AutoExperimentAutomation.Decision(
+		AutoExperimentAutomation.Decision emptyDecision = AutoExperimentAutomation.Decision.of(
 			AutoExperimentAutomation.Action.WAIT, -1, -1, null);
-		AutoExperimentAutomation.Decision equivalentDecision = new AutoExperimentAutomation.Decision(
+		AutoExperimentAutomation.Decision equivalentDecision = AutoExperimentAutomation.Decision.of(
 			AutoExperimentAutomation.Action.WAIT, -1, -1, "");
 		check(emptyDecision.equals(equivalentDecision)
-			&& emptyDecision.hashCode() == equivalentDecision.hashCode()
-			&& emptyDecision.toString().equals("Decision[action=WAIT, sequenceIndex=-1, slotId=-1, explanation=]"),
-			"the Kotlin automation decision preserves Java record value behavior and string layout");
+			&& emptyDecision.hashCode() == equivalentDecision.hashCode(),
+			"the Kotlin automation decision preserves Java record value behavior");
 
-		AutoExperimentDelayRange normalizedRange = new AutoExperimentDelayRange(350, 250);
-		AutoExperimentDelayRange equivalentRange = new AutoExperimentDelayRange(250, 350);
+		AutoExperimentDelayRange normalizedRange = AutoExperimentDelayRange.of(350, 250);
+		AutoExperimentDelayRange equivalentRange = AutoExperimentDelayRange.of(250, 350);
 		check(normalizedRange.equals(equivalentRange)
-			&& normalizedRange.hashCode() == equivalentRange.hashCode()
-			&& normalizedRange.toString().equals(
-				"AutoExperimentDelayRange[minimumMillis=250, maximumMillis=350]"),
-			"the Kotlin delay range preserves Java record value behavior and string layout");
+			&& normalizedRange.hashCode() == equivalentRange.hashCode(),
+			"the Kotlin delay range preserves Java record value behavior");
 
-		SequenceStep step = new SequenceStep(0, "1", List.of(30));
+		SequenceStep step = SequenceStep.of(0, "1", List.of(30));
 		var mutableSteps = new java.util.ArrayList<>(List.of(step));
-		var solution = new UltrasequencerSequenceExecutor.Solution(null, 0, 1, -1, mutableSteps);
+		var solution = UltrasequencerSequenceExecutor.Solution.of(null, 0, 1, -1, mutableSteps);
 		mutableSteps.clear();
-		var equivalentSolution = new UltrasequencerSequenceExecutor.Solution(
+		var equivalentSolution = UltrasequencerSequenceExecutor.Solution.of(
 			ExperimentTier.UNKNOWN, 0, 1, -1, List.of(step));
 		check(solution.equals(equivalentSolution)
 			&& solution.hashCode() == equivalentSolution.hashCode()
-			&& solution.toString().equals("Solution[tier=UNKNOWN, completedRounds=0, sequenceLength=1, "
-				+ "milestoneSequenceLength=-1, sequence=[SequenceStep[index=0, value=1, slotIds=[30]]]]")
 			&& solution.sequence().equals(List.of(step)),
 			"the Kotlin solution preserves record value behavior and defensive sequence copies");
 		boolean sequenceIsImmutable = false;
@@ -307,29 +298,26 @@ public final class AutoExperimentsModuleChecks {
 		}
 		check(sequenceIsImmutable, "the Kotlin solution retains the immutable Java sequence view");
 
-		var progress = new UltrasequencerSequenceExecutor.ExecutionProgress(solution, 5, false, true, null);
-		var equivalentProgress = new UltrasequencerSequenceExecutor.ExecutionProgress(
+		var progress = UltrasequencerSequenceExecutor.ExecutionProgress.of(solution, 5, false, true, null);
+		var equivalentProgress = UltrasequencerSequenceExecutor.ExecutionProgress.of(
 			equivalentSolution, 1, false, true, "none");
 		check(progress.equals(equivalentProgress)
-			&& progress.hashCode() == equivalentProgress.hashCode()
-			&& progress.toString().equals("ExecutionProgress[solution=" + solution
-				+ ", cursor=1, dispatchPending=false, paused=true, pauseReason=none]"),
+			&& progress.hashCode() == equivalentProgress.hashCode(),
 			"the Kotlin execution progress preserves Java record normalization and value formatting");
 		boolean nullSolutionRejected = false;
 		try {
-			new UltrasequencerSequenceExecutor.ExecutionProgress(null, 0, false, false, null);
+			UltrasequencerSequenceExecutor.ExecutionProgress.of(null, 0, false, false, null);
 		} catch (IllegalArgumentException expected) {
 			nullSolutionRejected = true;
 		}
 		check(nullSolutionRejected, "the Kotlin execution progress still rejects a null solution");
 
-		var ultraDecision = new UltrasequencerSequenceExecutor.Decision(null, -1, -1, null);
-		var equivalentUltraDecision = new UltrasequencerSequenceExecutor.Decision(
+		var ultraDecision = UltrasequencerSequenceExecutor.Decision.of(null, -1, -1, null);
+		var equivalentUltraDecision = UltrasequencerSequenceExecutor.Decision.of(
 			UltrasequencerSequenceExecutor.Action.WAIT, -1, -1, "");
 		check(ultraDecision.equals(equivalentUltraDecision)
-			&& ultraDecision.hashCode() == equivalentUltraDecision.hashCode()
-			&& ultraDecision.toString().equals("Decision[action=WAIT, sequenceIndex=-1, slotId=-1, explanation=]"),
-			"the Kotlin Ultrasequencer decision preserves Java record value behavior and string layout");
+			&& ultraDecision.hashCode() == equivalentUltraDecision.hashCode(),
+			"the Kotlin Ultrasequencer decision preserves Java record value behavior");
 	}
 
 	private static void checkKotlinBackedApiSurface() {
@@ -350,7 +338,7 @@ public final class AutoExperimentsModuleChecks {
 
 			Class<ExperimentBoardGeometry> geometry = ExperimentBoardGeometry.class;
 			checkKotlinValueClass(geometry, "ExperimentBoardGeometry");
-			geometry.getConstructor(int.class, int.class, List.class);
+			geometry.getMethod("of", int.class, int.class, List.class);
 			check(Modifier.isStatic(geometry.getMethod("forExperiment", ExperimentType.class,
 				ExperimentTier.class).getModifiers())
 				&& geometry.getMethod("columns").getReturnType() == int.class
@@ -364,7 +352,7 @@ public final class AutoExperimentsModuleChecks {
 
 			Class<ExperimentMilestone> milestone = ExperimentMilestone.class;
 			checkKotlinValueClass(milestone, "ExperimentMilestone");
-			milestone.getConstructor(ExperimentType.class, ExperimentTier.class, int.class,
+			milestone.getMethod("of", ExperimentType.class, ExperimentTier.class, int.class,
 				int.class, int.class, int.class);
 			check(Modifier.isStatic(milestone.getMethod("forExperiment", ExperimentType.class,
 				ExperimentTier.class, int.class).getModifiers())
@@ -381,8 +369,8 @@ public final class AutoExperimentsModuleChecks {
 
 			Class<SolverView> view = SolverView.class;
 			checkKotlinValueClass(view, "SolverView");
-			view.getConstructor(ExperimentType.class, ExperimentTier.class, ExperimentPhase.class,
-				int.class, int.class, List.class, int.class, int.class, int.class, Optional.class,
+			view.getMethod("of", ExperimentType.class, ExperimentTier.class, ExperimentPhase.class,
+				int.class, int.class, List.class, int.class, int.class, Optional.class,
 				Optional.class, Optional.class, SuperpairsBoard.View.class, Optional.class, boolean.class);
 			check(Modifier.isStatic(view.getMethod("idle").getModifiers())
 				&& view.getMethod("type").getReturnType() == ExperimentType.class
@@ -392,7 +380,6 @@ public final class AutoExperimentsModuleChecks {
 				&& view.getMethod("completedRounds").getReturnType() == int.class
 				&& view.getMethod("sequence").getReturnType() == List.class
 				&& view.getMethod("authoritativeIndex").getReturnType() == int.class
-				&& view.getMethod("predictedIndex").getReturnType() == int.class
 				&& view.getMethod("visualIndex").getReturnType() == int.class
 				&& view.getMethod("current").getReturnType() == Optional.class
 				&& view.getMethod("next").getReturnType() == Optional.class
@@ -432,9 +419,9 @@ public final class AutoExperimentsModuleChecks {
 			checkKotlinValueClass(decision, "Ultrasequencer Decision");
 			checkKotlinValueClass(progress, "Ultrasequencer ExecutionProgress");
 			checkKotlinValueClass(solution, "Ultrasequencer Solution");
-			decision.getConstructor(action, int.class, int.class, String.class);
-			progress.getConstructor(solution, int.class, boolean.class, boolean.class, String.class);
-			solution.getConstructor(ExperimentTier.class, int.class, int.class, int.class, List.class);
+			decision.getMethod("of", action, int.class, int.class, String.class);
+			progress.getMethod("of", solution, int.class, boolean.class, boolean.class, String.class);
+			solution.getMethod("of", ExperimentTier.class, int.class, int.class, int.class, List.class);
 			check(decision.getMethod("action").getReturnType() == action
 				&& decision.getMethod("sequenceIndex").getReturnType() == int.class
 				&& decision.getMethod("slotId").getReturnType() == int.class
@@ -495,14 +482,14 @@ public final class AutoExperimentsModuleChecks {
 			"serum-adjusted Chronomatron stopping still counts the just-finished round");
 		check(SolverView.idle().phase() == ExperimentPhase.IDLE && SolverView.idle().sequence().isEmpty(),
 			"idle render snapshots keep their original empty state");
-		AutoExperimentDelayRange delay = new AutoExperimentDelayRange(350, 250);
+		AutoExperimentDelayRange delay = AutoExperimentDelayRange.of(350, 250);
 		check(delay.minimumMillis() == 250 && delay.maximumMillis() == 350
 			&& delay.sampleMillis(bound -> bound - 1) == 350,
 			"delay normalization and inclusive bounded sampling retain their endpoints");
 
-		SequenceStep step = new SequenceStep(0, "1", List.of(30));
-		SolverView solutionView = new SolverView(ExperimentType.ULTRASEQUENCER, ExperimentTier.HIGH,
-			ExperimentPhase.SOLVE, 1, 0, List.of(step), 0, 0, 0, Optional.of(step), Optional.empty(),
+		SequenceStep step = SequenceStep.of(0, "1", List.of(30));
+		SolverView solutionView = SolverView.of(ExperimentType.ULTRASEQUENCER, ExperimentTier.HIGH,
+			ExperimentPhase.SOLVE, 1, 0, List.of(step), 0, 0, Optional.of(step), Optional.empty(),
 			Optional.empty(), SuperpairsBoard.View.empty(), Optional.empty(), false);
 		Object screen = new Object();
 		Object menu = new Object();

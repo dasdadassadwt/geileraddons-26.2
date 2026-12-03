@@ -14,7 +14,7 @@ The GitHub repository is [dasdadassadwt/geileraddons-26.2](https://github.com/da
 
 ![Minecraft](https://img.shields.io/badge/Minecraft-26.2-brightgreen)
 ![Loader](https://img.shields.io/badge/loader-Fabric-blue)
-![License](https://img.shields.io/badge/license-CC0--1.0-lightgrey)
+![License](https://img.shields.io/badge/license-LGPL--3.0-blue)
 
 </div>
 
@@ -80,16 +80,8 @@ choice.
 **Chat** extends Minecraft's normal chat instead of drawing a second window. **Extra Width**,
 **Extra Focused Height**, and **Extra Unfocused Height** add GUI-scaled pixels to the current vanilla
 chat dimensions; all start at `0`, and the effective size is clamped to the scaled screen viewport.
-Chat keeps its vanilla position, rendering, input, and scrolling. Right-click a visible message to
-copy its complete text; **Copy Message on Right-click** is enabled by default.
-
-**Chat Helper** is a local direct-message helper and is on by default. It watches direct messages
-before they reach vanilla chat history and handles one whose body exactly matches **Chat Helper
-Trigger**. The helper has its own switch and is independent of the Chat module's master switch:
-turning off the visual Chat module does not turn off the helper; use **Chat Helper** to disable it.
-The trigger ignores surrounding spaces and letter case, and a blank trigger disables matching. Only
-direct messages from another player can match; your own messages, public chat, and system lines are
-ignored.
+Chat keeps its vanilla position, rendering, input, and scrolling. With chat open, right-click a
+message to copy its complete text; **Copy Message on Right-click** is enabled by default.
 
 **Chat Channels** adds translucent **All**, **Party**, **Guild**, **Co-op**, **Private**, and **System**
 buttons directly above the vanilla chat input. Selecting a tab is local and sends no server command.
@@ -119,10 +111,8 @@ your own reason is posted to party chat. `!undt` removes it. **Reinvite**: invit
 someone else leads the party). A private `!inv` shows a clickable invite; **Auto Confirm Invite** invites at once.
 Sender names are read with a rank tag, the `ቾ`/`⚒` badge after the name, or a guild rank tag after the name. The reply master
 switch defaults on, and any valid player in Party chat can request a reply by default. Party is the
-only incoming request channel enabled on a fresh configuration; Guild, Co-op, Private, and
-**Custom Channels** have independent switches under **Incoming Reply Channels**. Custom Channels
-controls replies arriving through user-created Chat Channels rules; it does not control custom reply
-entries. For an incoming transfer without
+only incoming request channel enabled on a fresh configuration; Guild, Co-op, and Private
+have independent switches under **Incoming Reply Channels**. For an incoming transfer without
 a target, the requesting party member is the target. You can type
 `<prefix>pt {args}` locally (for example, `!pt username` with the default prefix) to transfer
 directly when you are party leader and the fresh roster confirms the exact target. Any sender who is not
@@ -482,12 +472,60 @@ checks still need a live run to verify alignment, names, player markers, and ren
 **Unreleased.** **Secret Clicked** is an F7 feature toggle for click and pickup confirmation. Its
 controls include **Secret Boxes**, **Box Style**, configurable **Box Outline Color** and **Locked
 Outline Color**, **Depth Check**, **Box Time To Stay**, **Box In Boss**, and **Item Boxes**. The
-**Secret Chime** has independent sound, volume, pitch, and boss-room controls. The existing
-**Confirmation Window (ms)** still bounds server confirmation, while displayed boxes last for the
-configured duration. **Track Secret Blocks in Boss** controls whether chest and lever clicks are
-observed there. Box and chime feedback in the boss phase are off by default. Existing waypoint data
-remains in `config/geileraddons/secret-waypoints.json`; waypoint markers and editing are temporarily
-unavailable.
+**Secret Chime** has independent sound, volume, pitch, and boss-room controls. Feedback no longer
+needs a known waypoint: using a chest, trapped chest, lever, wither essence or redstone key skull, picking
+up a dungeon secret item within 6 blocks, or killing a secret bat boxes that exact block and plays the chime.
+A box on a chest that says "That chest is locked!" turns the locked color. Box and chime feedback
+in the boss phase are off by default. Under **Click Confirmation**, **Confirmation Window (ms)** (default
+1000) makes the same secret count once inside the window (a picked-up item that then unloads, or a block
+clicked twice), and **Track Secret Blocks in Boss** (off by default) decides whether chests, levers and
+skulls clicked in the boss room count at all.
+
+</details>
+
+<details>
+<summary><b>Secret Routes</b> — step-by-step dungeon secret routes, predev, PBs, and local recorder</summary>
+
+<br>
+
+**Unreleased.** Replaces the removed Secret Waypoints module with a full secret-routes engine
+ported from Secret Routes Mod (zero SRM API, telemetry, updater, SSL keystore, or guild-bridge calls).
+
+- **GitHub-synced & custom route packs:** Route catalogs (`fowroutes.json` for **FlameOfWar**,
+  `3ppopkaroutes.json` for **3ppopka**, `secretlocations.json` for locked-chest levers and
+  standalone secret fallback) and Known Mimic Chest waypoints (`dungeon-waypoints.json`) live in
+  `config/geileraddons/secretroutes/` instead of being bundled inside the mod JAR. On every launch,
+  GeilerAddons checks the tiny `routes/version.json` tag file on
+  `dasdadassadwt/geileraddons-26.2` and downloads only changed or missing files atomically (staying
+  cached offline between launches); use `/ga routes sync` to check manually or `/ga routes reload`
+  after local edits. Place custom JSON route files in `config/geileraddons/secretroutes/routes/`,
+  switch packs in the module settings or via `/ga routes pack <pack>`, and cycle room route variants
+  or save per-room overrides (`config/geileraddons/secretroutes/room-overrides.json`).
+- **F7 / M7 Boss Predev:** Supports **ADG** and **Classic** predev routes during the F7/M7 boss
+  phase, with **Hide After Phase 2** to hide the guide after Storm.
+- **Step progression & rendering:** Advances automatically on chest/lever/skull interaction, secret
+  item pickup, secret bat death, etherwarp arrival (optional **Auto Skip Etherwarp**), or room
+  completion. Draws step path **Lines**, **Particles**, **Points**, or **None** with configurable
+  line width, tracers, per-category waypoint boxes (**Interact**, **Item**, **Bat**, **Etherwarp**,
+  **Superboom**, **Stonk**, **Ender Pearl**, **Exit**), **Ender Pearl Aim Rays** (yaw/pitch target
+  indicator), world labels (`ProjectedLabelRenderer`), and **Render Only Next Secret** or **Full
+  Route** modes.
+- **Helpers & audio:** **Etherwarp Aim Assist** plays a chime when your crosshair aims at the next
+  etherwarp block (configurable sound/volume/pitch); **Locked Chest Lever Finder** highlights the
+  lever linked to a locked chest via `secretlocations.json` when you receive "That chest is
+  locked!"; optional vanilla **Secret Chime** on step completion.
+- **Room PBs, splits, color profiles & HUD:** Tracks per-room Personal Bests locally in
+  `config/geileraddons/secret-routes-personal-bests.json` (never exported in shared profiles),
+  supports saving/loading local color profiles in `config/geileraddons/secretroutes/profiles/`, and
+  includes a movable **Secret Routes** HUD panel in **Move UI** showing room, route pack/variant,
+  step progress, split timer, and PB.
+- **Local route recorder:** Record your own routes in-game with `/ga routes record start|stop|save|...`
+  (adds walk/etherwarp/superboom/stonk/pearl/interact/item/bat steps on the client tick and exports
+  to `config/geileraddons/secretroutes/routes/`).
+- **Controls & commands:** Keybinds for **Next Secret** (`N`), **Previous Secret** (`B`), **Cycle
+  Route Variant**, and **Toggle Route Rendering**. Commands live under `/ga routes` (alias `/ga sr`):
+  `next`, `prev`, `cycle`, `reload`, `sync`, `list`, `pack <pack>`, `load <file>`,
+  `room info|toggle|pack`, `profile list|save|load|reset`, `pb [room|clear]`, and `record ...`.
 
 </details>
 
@@ -524,8 +562,12 @@ The Experimentation Solver recognizes **Chronomatron**, **Ultrasequencer**, and 
 shows the sequence or discovered card information in a configurable overlay and can prevent clicks
 that do not match the current sequence step. Preview depth, colours, dimensions, and the selected
 sound, pitch, and volume are configurable. **Hide Text Above Board** hides the vanilla text above
-the experiment; **Show Superpairs Clicks Remaining** displays the observed remaining-click count
-when available. **Max Click Alert** (on by default) plays the selected sound once when an experiment
+the experiment; **Show Superpairs Clicks Remaining** shows the remaining clicks as a badge in the top
+right of the board, also when the text is hidden (red at 3 or fewer). Superpairs cards are coloured by
+state: collected green, +clicks and Instant Find power-ups blue, opened but not collected orange, and the
+card you are clicking yellow. **Queue Superpairs Clicks** (on by default) sends a click again when its card
+does not open within **Queue Click Retry Delay** (300 ms by default, up to 5 tries) and blocks your other
+board clicks while it waits. **Max Click Alert** (on by default) plays the selected sound once when an experiment
 reaches its maximum-click milestone. **Complete Sounds** also enables that same milestone sound.
 There is no chat alert. Its input assistance is separate from
 **Auto Experiments**; Superpairs is manual-only.
@@ -731,7 +773,9 @@ Sneaky Tikis are three stacked heads that have to be rotated into alignment by c
 
 **Waypoints** — boxes every saved tiki spot, green if one is standing there and red if not. Markers stay put after the spot leaves render distance, so you keep your bearings while running a route. An optional tracer line points at the nearest solvable tiki.
 
-**Solver** — floats a number over the head that needs clicking. `+3` means left-click it three times, `-2` means right-click it twice. It updates the instant a click registers, and handles the case where one head is hidden behind another block — you still get the direction, marked `+?`, because the count genuinely can't be known. The rest of the solve shows too, greyed out ahead of time, so you can see every remaining click instead of just the next one.
+**Solver** — floats a number over the head that needs clicking. `+3` means left-click it three times, `-2` means right-click it twice. It updates the instant a click registers, and handles the case where one head is hidden behind another block — you still get the direction, marked `+?`, because the count genuinely can't be known. The rest of the solve shows too, greyed out ahead of time, so you can see every remaining click instead of just the next one. When several plans need the same number of clicks, it picks the one that keeps you on the fewest heads, so you move your camera as little as possible; with the default rule every tiki solves on a single head in one direction. The plan you see first stays the plan while you click through it; it is only worked out again after a wrong click.
+
+**Skull Outline** — on by default. Boxes the head to click right now, sized to the head itself, in **Left Color** for a left click and **Right Color** for a right click, half see-through and visible through walls, so you can find it without looking at it first.
 
 **Debug Logging** — off by default. Writes every rotation, click and sound to a file. This is how the solver's rule was worked out, and it's there for anyone who wants to check that rule against a live server.
 
@@ -877,7 +921,7 @@ Seven modules in the **Fishing** category. All are off by default and only work 
 
 - **Fishing Bobber Timer** — a movable `Bobber: 5.3s` line while you hold a rod and the bobber is out. **Start On Liquid Touch** starts the clock when the bobber first touches water or lava instead of at the cast.
 - **Fishing Hook Display** — mirrors the game's own hook timer big: when a fish is on its way the game puts a countdown on the hook, then `!!!` when it bites; this shows that text as a movable HUD element (place it in Move Elements), sized by **Text Scale**, with an optional **Bite Sound**.
-- **Fishing Bait** — reads the bait in your last hotbar slot and shows `1,234x Name` with its icon while you hold a rod, or `No Bait` in red. **Bait Change Warning** gives a title, a click and a chat line when the bait differs from the last one; **No Bait Warning** does the same when you cast with none. The bait is read from the `Bait Remaining` line of the item, so it needs the usual SkyBlock bait item in that slot.
+- **Fishing Bait** — reads the bait in your last hotbar slot and shows `1,234x Name` with its icon while you hold a rod, or `No Bait` in red. **Bait Change Warning** gives a title, a click and a chat line when you switch to another known bait or the remaining bait reaches zero (ignoring unknown slots such as the SkyBlock Menu); **No Bait Warning** does the same when you cast while bait is known to be at zero. The bait is read from the `Bait Remaining` line of the item, so it needs the usual SkyBlock bait item in that slot.
 - **Sea Creature Alerts** — when your catch chat line names one of the 23 rare sea creatures (Water Hydra, Lord Jawbus, Thunder, Yeti, Reindrake and the rest) it shows a title and plays a sound; **Show Creature Name** switches the title between the creature's name and `RARE CATCH!`. Another player's rare creature that spawns nearby, read from its name tag, gives a `NEARBY!` title. **Announce In Party** (off by default) posts `I caught a Lord Jawbus!` to the party, with a `DOUBLE HOOK: ` prefix for a double hook. Creatures within 30 blocks get a green box. It is off in dungeons and Kuudra.
 - **Geyser Fishing** — on the Crimson Isle, finds the trophy-fishing geyser from its cloud particles and draws a thin box at y 117.9 within 96 blocks; **Only With Rod** draws it only while you hold a rod, and **Hide Particles Near Bobber** drops the geyser's particles when your bobber sits in them.
 - **Hotspot Radar** — after you use the Hotspot Radar, the flame particle path it leaves is fitted and extrapolated to the hotspot, which is marked `HOTSPOT` with its distance and an optional line from your crosshair. The mark clears within 10 blocks. There is no island pathfinding; a guess more than 1000 blocks away is ignored.
@@ -905,7 +949,7 @@ Thirteen modules in the **Mining** category, split into Crystal Hollows, Dwarven
 - **Glacite Guide** — draws a route (coloured by target with **Colour By Target**: Peridot green, Citrine brown, Onyx black, Aquamarine blue, Tungsten gray, Umber orange) through the Glacite Tunnels to your next commission or gemstone target, started by a left click on the Royal Pigeon (**Left Click Royal Pigeon**, on by default; turn it off to show the route automatically).
 - **Heat and Cold** — **Mute High Heat** drops the Crystal Hollows heat sound while your heat is 90 or more and you are at y 65 or below, and **Cold Overlay** blues the screen once the Glacite cold passes **Cold Threshold**, up to **Max Opacity**.
 - **Goblin Highlighter** — boxes your own Golden and Diamond Goblin and Goblin Raid Superprotectrons.
-- **Mining Events** — the active mining event with its time, a title when one starts, a goblin spawn alert and a Don Expresso reminder.
+- **Mining Events** — the active mining event with its time, a title when one starts, a goblin spawn alert and a Don Expresso reminder. An **Islands** section picks where it runs: Dwarven Mines (with the Glacite Tunnels) and Crystal Hollows by default; tick any other island to add it.
 - **Mining Solvers** — **Fetchur** names today's item from his hint, **Puzzler** boxes the dig spot, and the **Fossil Excavator** solver colors the best slot green with its chance.
 - **Crystal Hollows Helper** — waypoints for the Hollows structures, found without walking in by reading the block patterns of chunks you already have loaded (**Scan Loaded Chunks**: nearest chunks first, up to six every tenth of a second within a 3 ms cap, each chunk at most twice a lobby; King Yolkar and Odawa are NPCs and are marked when their name tag comes into view; it only reads blocks the client has and sends nothing) or when the sidebar names the area you are in, plus a Crystal Nucleus marker and a box on treasure chests you uncover. When coordinates appear in chat, the mod asks what they are with one-click buttons (the structure it guessed comes first) and adds nothing by itself. `/ga hollows add <structure|other> [x y z]`, `remove <name>`, `list`, `clear` and `share [name]` (sends `Name: x y z` to party chat) manage the markers. **Show Map** adds a movable HUD map of the whole Hollows (Nucleus, markers and you as an arrow that turns with you; **Map Size**; **Map Image** draws Skyblocker's picture of the Hollows under it). There is no server sharing; Skyblocker's websocket is not used.
 
@@ -989,7 +1033,9 @@ Sends `/instancerequeue` after **Requeue Delay** seconds (default 2, 0-30) once 
 **Disable On Leave/Kick** (on by default) skips the requeue after anyone leaves the party (you leave, are kicked or it
 is disbanded, or a teammate leaves, is removed or is removed as offline), including during the delay; the next run end
 requeues normally again. **Announce Kick** (off) sends `/pc I was kicked!` when the
-server kicks you from an instance. Changing world clears a pending requeue.
+server kicks you from an instance. Changing world clears a pending requeue. In a party only the party leader
+requeues: when the party list names another player as leader, the requeue is skipped (an unknown leader still
+requeues, as before).
 
 </details>
 
@@ -1114,7 +1160,8 @@ With **Highlight Stationary Fels** enabled, every resolved stationary Fel with a
 source gets an independent highlight; no starred-mob sighting is required. Choose its own **Fel Style**,
 outline/fill colors, outline width, ring controls, and tracer color/width in the **Fels** group. The
 marker follows the reference's nominal approximately 0.6-block waypoint bounds, rather than the Fel
-body's full hitbox. A moving Fel uses the existing Starred style only when its nameplate has a star.
+body's full hitbox. A moving Fel (with **Highlight Starred Fels**) draws with the same **Fels** style, colors and
+ring settings as stationary Fels.
 Fel range follows **Starred Range**.
 Current/max health labels (for example `16k/25k❤`) and supported dungeon level,
 attribute, star, and private-use glyph prefixes are normalized before matching the exact miniboss/Fels
@@ -1641,6 +1688,8 @@ Chat-observed infested plots drive **Warp to Latest Infested Plot**. Set its key
 settings; the warp prefers another known infested plot when the player is already on one, and repeats
 the current plot only when it is the sole target.
 
+**Slayer Profit Tracker** (Slayer, off by default, not verified in game) shows, for the slayer you are doing, the time, bosses killed (per hour), the value of the drops, the quest costs and the profit per hour and per boss. Items count when they reach your inventory or sacks during the quest or up to 15 s after the kill; menus, chests and the sack menu do not count. The quest cost is the purse drop right after the quest starts, or the auto-slayer bank charge. Each slayer keeps its own counts; **View** switches Session and an all-time Total (saved in `config/geileraddons/slayer-profit-total.json`). **Price Mode** uses the same Bazaar and lowest BIN prices as Collection Tracker. `/ga slayerprofit reset` clears the session, `/ga slayerprofit reset total` the total. Every item gained during a quest counts, also one you buy outside a menu.
+
 Slayer Tracker shows session or total bosses per hour. It appears only while you are slaying: your boss is up,
 or quest progress, a quest start or a kill happened within **Hide After Idle** (default 60 s). An accepted quest that
 only sits on the sidebar does not show it, and that idle time does not lower bosses per hour. Boss and miniboss alerts live in the separate
@@ -1654,17 +1703,20 @@ other players' bosses never trigger a module's alerts, timers or tracers.
 
 - **Slayer Alerts** alerts (chat, title, sound) when your boss spawns, with filters per boss type and editable text
   (`{boss}`, `{miniboss}`), and when a miniboss appears within 24 blocks while your quest is active. The miniboss
-  alert shows only the miniboss name and skips ones already standing there when the quest became active.
+  alert shows only the miniboss name and skips ones already standing there when the quest became active. Each
+  miniboss alerts once: it is remembered by its name tag and its mob until it has been gone for 10 seconds (unreleased).
 - **Slayer Boss Highlight** boxes your boss and minibosses (highlights follow the entity smoothly between ticks),
   with fill/outline colors and a range of 8 to 64 blocks. Other players' bosses are off by default. **Hide Sven Pup
   Name Tags** is off by default.
-- **Enderman Slayer** shows a title and sound when a Yang Glyph is thrown, boxes the landed beacon with a
-  five-second countdown and a tracer from your crosshair, boxes Nukekubi skulls, and counts down the laser phase
+- **Enderman Slayer** shows a title and sound when a Yang Glyph is thrown, boxes the beacon while your boss holds
+  it and while it flies (with a "Beacon" label), boxes the landed beacon with a five-second countdown, draws a tracer
+  from your crosshair to flying and landed beacons, boxes Nukekubi skulls, and counts down the laser phase
   over the boss (client ticks, with a short grace if the boss label drops out of a scan).
 - **Blaze Slayer** boxes the Inferno Demonlord's demons in the color of their shield attunement (Ashen black,
-  Spirit white, Crystal blue, Auric yellow, Immune red) and shows the fire pillar label as a title for its last five
-  seconds. While Slayer Boss Highlight boxes the boss, that box takes the attunement color; with it off, Blaze Slayer
-  boxes the boss itself.
+  Spirit white, Crystal blue, Auric yellow, Immune red), boxes each fire pillar near your fight in purple with a
+  tracer, and shows the fire pillar label as a title for its last five seconds. While Slayer Boss Highlight boxes the boss, that box takes the attunement color; with it off, Blaze Slayer
+  boxes the boss itself. **Hide Fight Visuals** (off by default) hides fire, smoke and lava particles within 20 blocks
+  of your Inferno Demonlord and the burning flames on the boss and its demons, only while your fight is on.
 - **Vampire Slayer** warns on Twinclaws ice (with a delay setting), the Steak Stake marker, and when a Blood Ichor or
   Killer Spring appears, and draws boxes and crosshair tracers to those (and optionally the boss).
 - **Slayer HUD** shows your own boss as a vanilla boss bar in the top-center stack (client side only; hidden when No
@@ -1693,7 +1745,8 @@ leave) the drop key is not blocked for locked or bound slots, because it trigger
 hold the configured **Bind Key** (G by default), move to a hotbar slot, then release. The editor draws
 the link between the two slots. Shift-clicking either linked slot swaps it using that hotbar slot's
 number key; locked endpoints remain protected. Link colors, line style, slot protection, and saved
-profiles are configurable.
+profiles are configurable. Binding is off inside the Storage Overlay: shift-click moves items into the storage as usual,
+bound slots are not protected there and the key does not bind or clear bindings (tapping it still locks a slot).
 
 </details>
 
@@ -1723,11 +1776,11 @@ profiles are configurable.
   open it (this sends `/echest N` or `/backpack N`), click the open page's slots as usual (Shift-click moves items), and type in the
   search box to hide pages with no item whose name or lore matches and dim the other slots. **Home** opens the vanilla Storage menu
   (upgrades, skins) and **Hide** shows the vanilla screen for the current page. A page appears once you have opened it; the
-  `/storage` menu adds empty placeholders for the pages it lists. The cache is saved per account (`config/geileraddons/storage-overlay/`)
+  `/storage` menu adds empty placeholders for the pages it lists. The cache is saved per account (`config/geileraddons/storage-overlay/`) live, about once a second while a page you opened changes (an item that cannot be saved in full is kept as a plain copy of the same item and count instead of blocking the save),
   and read in the background after you join (not when you first open the screen, which used to freeze the game for about half a second), so pages you have opened before show after a restart. Placing
   or removing a backpack shows the vanilla menu once. The vanilla hotbar, health and XP bar are hidden while the overlay is up, since it shows your hotbar itself. Item Rarity Backgrounds also draw on the overlay's slots, and the vanilla chest background (with your own inventory) is hidden behind it. Picking up and placing items with your own inventory works normally; clicks outside the panels, and the drop, swap-hands and hotbar-number keys, do nothing while the overlay is up (the search box still takes typing). Settings: Style (Click GUI or Minecraft), Pages Per Row, Remember Search.
 
-- **Borderless Fullscreen** (Miscellaneous → Utilities): while on, the game window loses its border and covers the monitor it is on; turning it off restores the border, size and position. It does nothing while Minecraft's own fullscreen (F11) is on, and puts the borderless state back if F11 was used.
+- **Borderless Fullscreen** (Miscellaneous → Utilities): while on, the game window loses its border and covers the monitor it is on; turning it off restores the border, size and position. It waits while Minecraft's own fullscreen (F11) is on and applies once F11 is off, puts the borderless state back if F11 was used, and maximizes the window again on restore if it was maximized.
 - **Click GUI search**: the module search text is kept for two minutes after you close the Click GUI, then cleared.
 - **Item List filter buttons** (star, sword, diamond ...): the tooltip now says what each filter keeps.
 - **Zoom** (Visual > Player & Camera): hold the module keybind (C by default; rebind it with the key box on the module's card) and the field of view narrows. The module switch only says whether zooming is available; a press never toggles it. An old "Zoom Key" carries over.
@@ -1765,7 +1818,7 @@ Diagnostics are automatic while enabled under `Visual/` and `Miscellaneous/`.
 
 **Unreleased.** Category **Visual**. Off by default.
 
-- Shows the Hypixel tab-list widgets you switch on (Soulflow, Profile, Bank, Pet, Stats, Commissions, Powders, Pests, Visitors, Slayer, Dungeon Party, Trophy Fish and about 35 more, grouped General, Mining, Farming, Foraging, Combat and Dungeons) as movable HUD panels, one per widget, in the Visual category in Move Elements. Each widget is only shown on the islands it belongs to (**Island Filter**, on by default; off shows them everywhere), and only when the tab list shows it: turn the widget on in Hypixel with `/widget`. Background, text colour and text scale are shared. Every widget is off until you switch it on. Rows come from the tab list as the server sends them.
+- Shows the Hypixel tab-list widgets you switch on (Soulflow, Profile, Bank, Pet, Stats, Commissions, Powders, Pests, Visitors, Slayer, Dungeon Party, Trophy Fish and about 35 more, grouped General, Mining, Farming, Foraging, Combat and Dungeons) as movable HUD panels, one per widget, in the Visual category in Move Elements. Each widget is only shown on the islands it belongs to (**Island Filter**, on by default; off shows them everywhere), and only when the tab list shows it: turn the widget on in Hypixel with `/widget`. Each panel shows the rows like the vanilla tab list (the row's head when the server shows heads, and the original coloured text) with no background behind them. **Text Scale** is shared. Every widget is off until you switch it on. Rows come from the tab list as the server sends them.
 
 </details>
 
@@ -1805,6 +1858,8 @@ Diagnostics are automatic while enabled under `Visual/` and `Miscellaneous/`.
 - **Minecraft logo**, **Version text**, **Copyright** (all off by default): show the title screen's logo (with the Java Edition
   banner and the splash text), the version line in the bottom-left (including mod counts other mods add) and the Mojang
   copyright line in the bottom-right.
+- **Realms and icon buttons** (on by default): off removes the Minecraft Realms button with its notification icons, and
+  the friends, language and accessibility buttons. Emptied rows close up. Applies when the title screen is next opened.
 - A small gear button in the title screen's bottom-right corner opens these settings in the Click GUI; closing returns to the
   title screen.
 
@@ -1852,7 +1907,9 @@ Diagnostics are automatic while enabled under `Visual/` and `Miscellaneous/`.
 
 **Unreleased.** Off by default, client-side only, chat only (the action bar is never touched). Behavior follows Skyblocker's chat filters; no code copied.
 
-- **Hide Spam** (Miscellaneous, Chat & Party): ten toggles, all on once the module is enabled. Also hidden, one toggle each: **Kill Combo**
+- **Hide Spam** (Miscellaneous, Chat & Party): eleven toggles, all on once the module is enabled. Also hidden, one toggle each: **Blessings**
+  (dungeons only: the `DUNGEON BUFF! ... Blessing of ...` line, the `Granted you ...` stat lines and other `Blessing of ...` announcements;
+  player chat is never hidden, and Blessing Display keeps working because it reads the tab list), **Kill Combo**
   (`+5 Kill Combo ...` and the expiry line), **Teleport Pad** (warped / no destination), **Mimic** (`Mimic Killed!` and `Mimic dead!`,
   dungeons only, so a party line ending in it is hidden too), **Autopet** (`Autopet equipped your ...! VIEW RULE`), **Lottery** and
   **Sky Mall** (the new-day buff, new buff and "disable this messaging" lines; hidden in every area, including Galatea).
@@ -1966,17 +2023,17 @@ reason a use was dropped (`noId`, `noAbility`, ...) and records the first action
 - **Auto i4** (F7, off by default; i4 helper does not need to be on, unreleased): while you stand on the 4th device plate, turns the view to the aim spot of the current emerald (the yellow sphere of i4 helper) and right-clicks the held bow once the view is within **Aim Tolerance** degrees of the sphere's centre (aimed straight, no walking pitch limits), after a reaction delay between **Reaction Min** and **Max** (80-150 ms) and the bow's `Shot Cooldown` from its lore. A miss is shot again after the cooldown. A movement or jump key stops it until you let go. **Bow Only** (on) skips it unless you hold a bow. **Prefire** (on): while no target is lit, it aims at the orange sphere nearest the crosshair (the spots of the targets still to come) and shoots it, so the next emerald is hit as it lights up; a lit target always comes first. Works in `/ga sim i4`. It pauses while Auto Mask is running.
 - **Auto Mask** (F7, off by default): after a Bonzo's Mask or Spirit Mask proc in a dungeon, casts the first fishing rod in your hotbar once (**Cast Rod**, so an autopet rule on the rod can swap to Phoenix) and switches back, runs `/stats`, clicks the other mask (Spirit after Bonzo, Bonzo after Spirit) in the inventory part of that menu and closes the screen if it is still open. If the click picks the mask up instead of equipping it, it is put straight back. Each step waits a pause between **Step Delay Min** and **Max** (180-320 ms); it gives up after **Give Up After** seconds. While it runs, Auto Simon Says, Auto i4 and the Lever Aim Assist trigger neither turn the view nor click.
 - **Rare Drop Rat** (F7, off by default): a rat grows in the middle of the screen and shakes when Necron's Handle (also Shiny), the Implosion, Shadow Warp or Wither Shield scroll or the Fifth Master Star drops: from a drop chat line (`RARE DROP!` and similar) or when the item shows in a dungeon reward chest or a Croesus chest preview, once per item and chest. **Size**, **Grow Time**, **Hold Time**, **Fade Time** and **Shake** set the animation. It is drawn above an open chest screen, otherwise on the HUD. The image is `assets/geileraddons/textures/gui/rat.png` (128x128); without that file nothing is drawn. Try it with `/ga chat RARE DROP! Necron's Handle`.
-- **Auto Croesus** (F7, off by default): claims your Croesus chests. Set **Start/Stop Key**, open the Croesus menu and press the key. It opens each run with no chest opened, claims the most profitable chest (the same prices as **Croesus**), walks back with the menu's own **Go Back** arrow and moves through the pages with **Next Page**. It never closes the menu and never clicks the NPC. **Min Profit** skips runs whose best chest is worth less (they stay unclaimed). **Use Chest Keys** also opens the next best chest when its profit minus the Dungeon Chest Key price is at least **Key Min Profit**. **Use Kismet** rerolls Bedrock once per run when its profit is below **Kismet Below** (a run whose Kismet Feather is
-already struck through on the Croesus list, or whose reroll button says it was used, is never rerolled again), on the **Kismet Floors** (comma separated, `M7` by default, empty for all). Every kind of click has its own random delay range (run, chest, claim, Go Back, next page, Kismet). Pressing the key again stops it; a closed or unknown screen, or a menu that does not change within **Menu Timeout**, stops it too.
+- **Auto Croesus** (F7, off by default): claims your Croesus chests. Set **Start/Stop Key**, open the Croesus menu and press the key. It opens each run with no chest opened, claims the most profitable chest (the same prices as **Croesus**), walks back with the menu's own **Go Back** arrow and moves through the pages with **Next Page**. It never closes the menu itself. If the menu closes during a run, it left-clicks the Croesus NPC under your crosshair to reopen it (up to 3 tries in a row) and carries on from the Croesus list; it stops when Croesus is not under the crosshair, when you open another screen (pause menu, chat) or when the menu does not come back. **Min Profit** skips runs whose best chest is worth less (they stay unclaimed). **Use Chest Keys** also opens the next best chest when its profit minus the Dungeon Chest Key price is at least **Key Min Profit**. **Use Kismet** rerolls Bedrock once per run when its profit is below **Kismet Below** (a run whose Kismet Feather is
+already struck through on the Croesus list, or whose reroll button says it was used, is never rerolled again), on the **Kismet Floors** (comma separated, `M7` by default, empty for all). Every kind of click has its own random delay range (run, chest, claim, Go Back, next page, Kismet). The Entrance and short floor titles (`F7`, `Master Catacombs - F7`) count as their floor; a title whose floor cannot be read is never rerolled while **Kismet Floors** lists floors. Pressing the key again stops it; an unknown screen, or a menu that does not change within **Menu Timeout**, stops it too.
 - **Melody Message** (Dungeons): sends a party message when you open the Melody terminal and, optionally, `Melody 67%` / `Melody 33%` as it progresses. Messages can be edited (`/pc ...`, `{percent}`).
 - **Trapped Chest ESP** (Dungeons): boxes every trapped chest in a dungeon, which is where the Mimic hides. Settings: colors, Line Width, Range, Depth Check.
-- **Chest Roll** (Dungeons): a case-opening animation for dungeon reward chests. When a chest of a tier you enabled (Wood, Gold, Diamond, Emerald, Obsidian, Bedrock; Emerald and up by default) opens, and again after every reroll, a band of rarity-colored cards scrolls past a center line over a blurred backdrop (the world and HUD are blurred, the band keeps its look), with tick sounds that sharpen on the last three cards, and lands on the chest's most valuable item. The cards are real SkyBlock items (Wither armor, scrolls, master stars and so on, drawn from the Item List repository; enchanted books are the plain books they are in game), so the Item List data must have loaded; an item it does not know is drawn as a plain icon. The reveal is short: the band closes while the item grows from small to big with a spin, a glow and a ring in its rarity colour, a sound by rarity (from a plain pickup to a totem and firework for Legendary and Mythic), then its name, rarity and description (its lore), the price (Croesus price data) and the other items in the chest fade in below; then the normal chest screen is shown (no click is held back). Click or any key skips ahead. A chest rolls once: reopening it, or looking at it in Croesus after the run, does not roll again (a chest is remembered for three hours by its tier and contents; a reroll has new contents and rolls). The chest screen stays dark from the moment it opens until the roll starts, so the loot never shows for a frame (at most 1.5 s, in case the items never arrive). The Croesus profit list waits until the roll has finished. In a Croesus run preview, a chest of a rolled tier that has not been rolled yet gets no best-chest mark and no profit row, and its tooltip shows the loot lines as scrambled text; both come back once that chest has rolled. The **Test Roll** button plays a Bedrock roll over the game view without any chest. The filler cards come from the loot pool of the floor (the floor of the run you are in, else the floor you last opened in Croesus); every floor F1 to F7 and M1 to M7 and every chest tier ships with the mod, read from the Hypixel SkyBlock Wiki (first-roll chances). **Spin Seconds** (2 to 8), **Reveal Seconds** (0.5 to 4, default 1.6), **Blur Background** (its strength is the Menu Background Blur option in Options > Video Settings; at 0 there is no blur), **Play Sound** and **Volume** adjust it.
+- **Chest Roll** (Dungeons): a case-opening animation for dungeon reward chests. When a chest of a tier you enabled (Wood, Gold, Diamond, Emerald, Obsidian, Bedrock; Emerald and up by default) opens, and again after every reroll, a band of rarity-colored cards scrolls past a center line over a blurred backdrop (the world and HUD are blurred, the band keeps its look), with tick sounds that sharpen on the last three cards, and lands on the chest's most valuable item. The cards are real SkyBlock items (Wither armor, scrolls, master stars and so on, drawn from the Item List repository; enchanted books are the plain books they are in game), so the Item List data must have loaded; an item it does not know is drawn as a plain icon. The reveal is short: the band closes while the item grows from small to big with a spin, a glow and a ring in its rarity colour, a sound by rarity (from a plain pickup to a totem and firework for Legendary and Mythic), then its name, rarity and description (its lore), the price (Croesus price data) and the other items in the chest fade in below; then the normal chest screen is shown (no click is held back). Click or any key skips ahead. A chest rolls once: reopening it, or looking at it in Croesus after the run, does not roll again (a chest is remembered for three hours by its tier and contents; a reroll has new contents and rolls). The chest screen stays dark from the moment its loot appears until the roll starts, so the loot never shows for a frame (at most 1.5 s, in case the roll never starts); a chest that already rolled, or a screen with no loot yet, is not darkened. The Croesus profit list waits until the roll has finished. In a Croesus run preview, a chest of a rolled tier that has not been rolled yet gets no best-chest mark and no profit row, and its tooltip shows the loot lines as scrambled text; both come back once that chest has rolled. The **Test Roll** button plays a Bedrock roll over the game view without any chest. The filler cards come from the loot pool of the floor (the floor of the run you are in, else the floor you last opened in Croesus); every floor F1 to F7 and M1 to M7 and every chest tier ships with the mod, read from the Hypixel SkyBlock Wiki (first-roll chances). **Spin Seconds** (2 to 8), **Reveal Seconds** (0.5 to 4, default 1.6), **Blur Background** (its strength is the Menu Background Blur option in Options > Video Settings; at 0 there is no blur), **Play Sound** and **Volume** adjust it.
 - **Arrow Align** (Dungeons): shows how many clicks each arrow frame still needs (green under 3, gold under 5, red otherwise) and can block clicks on frames that are already right (Shift overrides).
 - **Speed Display** (Miscellaneous): a movable HUD line with your speed stat (Devonian behavior).
 - **Quiver Display** (Miscellaneous, unreleased): a movable HUD line with the quiver name and the arrows left, read from the `Arrows Remaining` lore line of the arrow or feather item in your inventory (Odin behavior). Hidden while no such item is found.
 - **Inventory Capture** (Dev, unreleased): a debug key (the key field also accepts mouse buttons), set on the module page, that saves every item of the open menu and your inventory (slot, container, item id, count, name and lore) to `config/geileraddons/captures/inventory-<time>.txt`, so it can be sent to someone who needs to see where things are. It works while a container screen is open and is off until you bind a key.
 - **Command Keybinds** (Miscellaneous, unreleased): one key per preset command, after Odin: Pets (`/pets`), Storage, Armor Wardrobe (`/wardrobe`), Equip Wardrobe (`/equipment`), Loadouts (`/loadout`), Stats, Dungeon Hub (`/warp dungeon_hub`) and Potion Bag. Every key starts unbound; a key works in the world view only (not in chat or menus).
-- **Kuudra** (its own Kuudra category, unreleased; data and behavior ported from the IQ mod, Apache-2.0, see `docs/provenance/external-sources.md`). The six modules only act on the Kuudra island and follow the run phase (supplies, build, eaten, stun, DPS, skip, boss) that Elle's chat lines set, so a mod started mid-run shows nothing until the next line. **Kuudra Info** boxes Kuudra (the highest size 30 magma cube) and shows his health over him and on a movable HUD line (on tier 5 at 25k or less it can show the 240M scale). **Pearl Waypoints** (supplies) shows the timed pearl landings of the lobby area you stand in, with the throw time above each; **Supply Helper** (supplies) marks each supply crate ("Pick Up!") and the piles to deliver to, drops a pile once its "SUPPLIES RECEIVED" stand is up, and shows how many seconds into the run each supply was collected. **Kuudra Waypoints** shows the bundled safe spots in the supplies phase and the DPS and skip spots in the boss phases. **Build Helper** (build) shows builders and build percent on a HUD, colours each unfinished pile from red to green by progress, and shows "Go to stun" at the **Stun Percent** (default 93, off at 0) on tier 3 and up. **Danger Zone Alert** shows "Jump!" in the fight phases when the block under you is yellow, orange or red terracotta (a tentacle danger zone).
+- **Kuudra** (its own Kuudra category, unreleased; data and behavior ported from the IQ mod, Apache-2.0, see `docs/provenance/external-sources.md`). The six modules only act on the Kuudra island and follow the run phase (supplies, build, eaten, stun, DPS, skip, boss) that Elle's chat lines set, so a mod started mid-run shows nothing until the next line. **Kuudra Info** boxes Kuudra (the highest size 30 magma cube) and shows his health over him and on a movable HUD line (on tier 5 at 25k or less it can show the 240M scale). **Pearl Waypoints** (supplies) shows the timed pearl landings of the lobby area you stand in, with the throw time above each; once a teammate calls a missing pre in party chat ("No Equals!", "No Triangle!", "No xCannon!" and so on), landings marked for that pre (`pre` in `pearl_waypoints.json`) appear and landings marked `hideForPre` for it disappear; **Supply Helper** (supplies) marks each supply crate ("Pick Up!") and the piles to deliver to, drops a pile once its "SUPPLIES RECEIVED" stand is up, and shows how many seconds into the run each supply was collected. **Kuudra Waypoints** shows the bundled safe spots in the supplies phase and the DPS and skip spots in the boss phases. **Build Helper** (build) shows builders and build percent on a HUD, colours each unfinished pile from red to green by progress, and shows "Go to stun" at the **Stun Percent** (default 93, off at 0) on tier 3 and up. **Danger Zone Alert** shows "Jump!" in the fight phases when the block under you is yellow, orange or red terracotta (a tentacle danger zone).
 - **Mouse Lock** (Farming, unreleased): while on, the mouse cannot turn your view, so a farming run keeps its angle. Switch it on from the module page, with its keybind, or with `/ga mouselock` (after SkyHanni's mouse lock). **Visitor Message Hider** (Farming, unreleased) hides the `NEW VISITOR ... has arrived on your Garden!` chat line.
 - **Rare Crop Title** (Farming, unreleased): in the Garden, a `RARE CROP!` or `VERY RARE CROP!` drop line shows a title and sound with the item name (after SkyHanni's Burrowing Spores notifier, for any drop). **Composter Display** (Farming, unreleased) shows the composter's time left, organic matter, fuel and stored compost on a movable HUD, read from the Composter widget in the tab list, and warns (at most once per 5 minutes) when organic matter or fuel falls under **Low Organic Matter** (default 20,000) or **Low Fuel** (default 3,000); 0 turns a warning off. Enable the Composter widget in the tab list for it to have data.
 - **Garden Keybinds** (Farming, unreleased): set a key for Attack, Use Item, Left, Right, Forward, Back, Jump or Sneak and only that key drives the control while you farm (after SkyHanni's Garden custom keybinds). It is active in the Garden with a farming tool (hoe, dicer, chopper, knife, cutter, mousemat or pest vacuum) in hand and no screen open; **Exclude Barn** keeps normal keys in the barn and greenhouse and **Require Farming Tool** can be switched off. A control left empty keeps its normal key, and a key you give to one control stops driving the control it normally drives. **Visitor Shopping List** (Farming, unreleased) shows the items you still need for your Garden visitors, read from the Items Required of each visitor menu you open and dropped when the visitor leaves the tab list; with a chat, inventory or other screen open, left-click an item row to copy the amount you are missing and run `/bz <item>`; you click the result, Buy and Custom Amount yourself and press Ctrl+V in the sign (the mod never clicks for you). The card lists only the items you still need to buy (no visitor names), with a count of visitors and how many you can already serve, the Bazaar Instabuy cost of each item in millions of coins at the right of its row and the total in the header. **Show Icons** (on by default) draws each item's icon (the plain crop with the enchanted shimmer, for example a melon slice for Enchanted Melon) and prices it from the Bazaar by the name turned into its id (`Enchanted Melon` is `ENCHANTED_MELON`, a few renamed ones like Nether Wart map to their Bazaar id); an item the Bazaar does not list shows `?` for the cost, and a crop with no known icon shows none. Neither needs the Item List data. The card ignores clicks while the Click GUI, Move Elements or another GeilerAddons screen is open. After a click-to-search, the matching item in the Bazaar result gets a green box for two minutes. It does not count sacks. **Greenhouse Helper** (Farming, unreleased) colours the status slot in the Crop Diagnostics menu (green harvestable, yellow drops, red otherwise) and the water slot when watered, and counts down to the next growth stage with a notice when it is ready.
@@ -2136,11 +2193,15 @@ to turn it (left and right all the way round, up and down a little); the mouse a
 the scrollbar or use the wheel; the card list keeps its scroll when you open a slot's settings, come back or
 reopen the menu (until the game closes).
 
-- **Wings:** Angel Wings (layered feathers) and Devil Wings (bones and a sagging membrane). Mounted high on the
-  back, they beat forward and down, sweep back a little while you move and beat faster in the air.
-  More wings: Dragon (heavy beat, flexing fingers and gold claws), Fairy (fast flutter, see-through, sparkles),
-  Phoenix (two tiers: the long primaries fan out above the lower feathers; flickering fire tips and embers), Mechanical (blades fan open while you move or fall, turning gears)
-  and Crystal (floating shards on black rods around a pulsing core, with a quick chatter now and then).
+- **Wings:** All 12 wings render as smooth, flat curved high-resolution planes (`256×256` alpha PNGs, zero voxel
+  blockiness), mounted high on the back with flapping, movement sweep, and faster air beats: Angel Wings, Devil Wings,
+  Dragon Wings, Fairy Wings (translucent with glow veins & sparkles), Phoenix Wings (flickering flame tips & embers),
+  Mechanical Wings (armored blades & clockwork gears), Crystal Wings (translucent faceted shards & glowing core), plus
+  five new styles: **Green Neon Dragon Wings** (emissive neon veins & quick neon color presets), **Mystic Feather
+  Wings** (painted cyan/magenta/gold feathers), **Constellation Wings** (twinkling star asterisms & glowing purple
+  lines), **Purple Lightning Wings** (crackling electric plasma & sparks), and **Chroma Wings** (glowing wireframe
+  outline that cycles smoothly through rainbow HSV hues while **Use Style Colors** is on, or locks to your chosen
+  **Color** when off).
 - **Head:** Demon Horns (curl forward, loop over and sweep back), Cute Horns, Ram Horns (spiral back and down
   and end pointing forward) and Cat Ears (leaned out, twitching now and then). Unicorn Horn (a spiral with a pulsing glowing tip and an
   occasional sparkle).
@@ -2180,8 +2241,12 @@ reopen the menu (until the game closes).
   (it skips your head while you wear a hat or head piece, and holds on to your shoulder while you are in the air):
   Baby Dragon (flapping wings that glide while you move,
   paddling arms and legs, swaying tail), Ghost (rippling skirt), Bee (buzzing see-through wings), Slime Cube (hops and
-  squashes, the inner cube lags the shell), Axolotl (waving gills, paddling legs, undulating tail) and Owl (flapping
-  wings, swivelling head). The pet trails behind when you walk, swings round when you turn, faces where it travels,
+  squashes, the inner cube lags the shell), Axolotl (waving gills, paddling legs, undulating tail), Owl (flapping
+  wings, swivelling head), plus four new companions: **Kitsune** (multi-tailed fox/wolf with 3 fanned swaying tails,
+  emissive neon rune markings, and 1-click Purple Neon / Red Neon / Blue Neon / Blossom presets in Pet settings),
+  **Wither** (floating 3-headed mini Wither with glowing eyes and drifting smoke), **Enderman** (slender silhouette
+  with glowing purple eyes and orbiting ender sparks), and **Creeper** (classic camo Creeper with 4 stepping feet).
+  The pet trails behind when you walk, swings round when you turn, faces where it travels,
   drifts back and settles when you stop, and blinks and looks around on its own; it snaps back after a teleport.
   Color is the main body, Second Color the accents (dragon wings, bee stripes, axolotl gills, slime core...).
   Speed 0 freezes the animation cycles (the pet still follows you).
@@ -2194,13 +2259,13 @@ reopen the menu (until the game closes).
   Shell (a slow bob) and an Electric Guitar on a strap (swings with your steps). Their speed setting scales all of
   it; 0 holds the pose. Colors: the first color tints the main parts, the second the black parts; gold, steel,
   wood and flames keep their own color. The fox mask's second color is its fur.
-- **Skirt:** Pleated Skirt, Ruffled Tiered Skirt, Long Flowing Skirt (front slit that opens with your stride), Tutu,
-  Kilt (swinging pouch with a gold clasp) and Maid Skirt (apron, lace hem, bow with fluttering tails). The
-  waistband follows the **Waist** slider like the shaped torso and bent armor and sits outside leggings; below
-  the waist one piece of cloth follows your legs (the front lifts with the forward leg, the back with the other),
-  the hem bounces, flares and sways, and the Sway Speed setting (0 stops it) scales the idle motion. Color is the
-  main fabric (red parts of the sheet), Second Color the black parts (plaid, trims, waistband, skirt of the maid
-  outfit); lace and the clasp keep their own color.
+- **Skirt:** Pleated Skirt, Ruffled Tiered Skirt, Long Flowing Skirt (clean front slit that opens with your stride),
+  Tutu (translucent tulle), Kilt (swinging pouch with a gold clasp) and Maid Skirt (apron, scalloped cutout white lace
+  hem, bow with fluttering tails). Rendered as smooth UV-mapped curved cloth meshes with `256×128` dual-channel cloth
+  textures instead of blocky voxels. The waistband follows the **Waist** and **Belly** sliders like the shaped torso
+  and bent armor and sits outside leggings; below the waist one piece of cloth follows your legs, the hem bounces,
+  flares and sways, and Sway Speed 0 stops it. Color tints the main fabric, Second Color the accents; lace and the
+  gold clasp keep their own color.
 - **Trail** (slot `trail`): effects left behind in the world where you walk, then fading after one to two seconds;
   nothing spawns while you stand still. Flame Footprints (`flame_footprints`), Flower Steps (`flower_steps`, they
   sprout and wilt), Sparkle Trail (`sparkle_trail`), Rainbow Ribbon (`rainbow_ribbon`, a continuous strip behind
@@ -2213,13 +2278,20 @@ reopen the menu (until the game closes).
   them; the trail still fades). Only players you can see in third person are recorded (your own trail needs the
   F5 view), and the trail pauses while swimming, gliding or dying.
 - **Cape** (slot `cape`): replaces the vanilla cape and moves exactly like it (same lean, flap and sway, hidden
-  under an elytra, pushed out a little by a chestplate). Dragon Scale Cape (`dragon_scale`), Starfield Cape
-  (`starfield`, twinkling stars) and Royal Cape (`royal`, velvet with ermine trim). Color is the red areas (scales,
-  stars, velvet) and Second Color the dark areas (gaps, sky, collar); the gold clasp, white stars, the moon and the
-  fur keep their colors. Size scales the cape about the neck, Height and Depth move the hinge, the speed drives the
-  scale shimmer and the star twinkle.
-- **Body:** **Chest** and **Waist** sliders reshape your skin's torso. Worn chestplates and leggings bend to the
-  same shape, trims and enchant glint included.
+  under an elytra, pushed out a little by a chestplate), rendered as a smooth high-resolution textured `10×16×1` plate:
+  Dragon Scale Cape (`dragon_scale`), Starfield Cape (`starfield`, twinkling stars), Royal Cape (`royal`, velvet with
+  ermine trim), eight new cloaks — **Chinese Samurai Cloak** (`chinese_samurai`), **Chinese Pattern Cloak**
+  (`chinese_pattern`), **Ace Guild Cloak** (`ace_guild`), **Japanese Temple Cloak** (`japanese_temple`), **Japanese
+  Cat Cloak** (`japanese_cat`), **Koi Glitch Cloak** (`koi_glitch`), **Dragon Cloak** (`dragon_cloak`, dual-channel
+  recolorable filigree with 1-click Obsidian / Ice / Fire presets), and **Lava Cloak** (`lava_cloak`, glowing magma
+  cracks) — plus **Custom Cape** (`custom`, local-only). Click **Upload / Edit Custom Cape…** in Cape settings (or
+  drop an image file onto the Cosmetics menu) to upload via file picker, drag-and-drop, or `Ctrl+V` clipboard paste,
+  drag on the `10:16` canvas to pan, scroll or slide to zoom, toggle Fill/Fit/Flip H and the Inner Lining (Dark Mirror, Edge Color or Charcoal on the inside), and save up to 24
+  custom capes locally in `config/geileraddons/cosmetics/capes/` (`library.json` + downscaled `≤ 512×512` PNGs).
+- **Body:** **Chest**, **Waist** and **Belly** sliders reshape your skin's torso. **Belly** makes the body fat: a
+  round belly, a wider torso and thicker arms and legs. Worn chestplates and leggings bend to the same shape, trims
+  and enchant glint included, and armor on the arms and legs thickens with them. Players on an older GeilerAddons
+  version see a hosted body with a belly as unshaped.
 
 Cosmetics the owner gave you in the hosted profile show as worn in the menu. You can change them on your side:
 pick another style in that slot to replace the hosted piece, or click the worn card (or **None** in the slot's
@@ -2235,11 +2307,13 @@ Hosted format, for the owner: inside a player entry of the hosted player profile
 `style` (`angel`, `devil`, `demon_horns`, `cute_horns`, `ram_horns`, `cat_ears`, `unicorn_horn`, `bunny_ears`,
 `fox_ears`, `deer_antlers`, `top_hat`, `royal_crown`, `witch_hat`, `propeller_beanie`, `flower_crown`,
 `headphones`, `pizza_rod`, `straight`, `curled`, `fluffy`, `glow`, `stink`, `storm_cloud`, `flame_ring`, `heart_aura`,
-`music_notes`, `frost`, `cherry_blossom`; wings also `dragon`, `fairy`, `phoenix`, `mechanical`, `crystal`; tails
-also `dragon`, `fox`, `devil`; for `pet`: `baby_dragon`, `ghost`, `bee`, `slime_cube`, `axolotl`, `owl`; for
-`skirt`: `pleated`, `ruffled`, `long`, `tutu`, `kilt`, `maid`; for `trail`: `flame_footprints`, `flower_steps`,
-`sparkle_trail`, `rainbow_ribbon`, `bubble_trail`, `ender_sparks`; for `cape`: `dragon_scale`, `starfield`,
-`royal`; optional for `halo`), and optional
+`music_notes`, `frost`, `cherry_blossom`; wings also `dragon`, `fairy`, `phoenix`, `mechanical`, `crystal`,
+`green_neon_dragon`, `mystic_feather`, `constellation`, `purple_lightning`, `chroma`; tails
+also `dragon`, `fox`, `devil`; for `pet`: `baby_dragon`, `ghost`, `bee`, `slime_cube`, `axolotl`, `owl`, `kitsune`,
+`wither`, `enderman`, `creeper`; for `skirt`: `pleated`, `ruffled`, `long`, `tutu`, `kilt`, `maid`; for `trail`:
+`flame_footprints`, `flower_steps`, `sparkle_trail`, `rainbow_ribbon`, `bubble_trail`, `ender_sparks`; for `cape`:
+`dragon_scale`, `starfield`, `royal`, `chinese_samurai`, `chinese_pattern`, `ace_guild`, `japanese_temple`,
+`japanese_cat`, `koi_glitch`, `dragon_cloak`, `lava_cloak` (`custom` is local-only); optional for `halo`), and optional
 `color` / `color2` (`#RRGGBB`), `size` (0.25 to 2.5), `up` and `back` (pixels, -12 to 12) and `speed` (0 to 4);
 a left-out field uses the tuned default. `"body": {"chest": 0.5, "waist": 1}` (0 to 1) shapes the body. Example:
 `{"name": "Player", "effect": {"cosmetics": {"wings": {"style": "devil"}, "halo": {}, "body": {"chest": 0.3}}}}`.
@@ -2338,7 +2412,8 @@ tick them and press Done. Each tracker has its own Island Filter, price mode, HU
 Data: `config/geileraddons/collection-trackers.json` (trackers, folders, totals).
 
 **Spotify** shows what Spotify plays: cover, title, artist, progress bar and time, play controls and up to five
-custom buttons. Click them while chat or an inventory is open (in an inventory, outside the menu panel). Settings: style (Card, Compact, Minimal), width, accent color,
+custom buttons. Click them while chat or an inventory is open. In an inventory the panel draws over the Item List and
+other container overlays. Click the progress bar to jump to that point in the song. Settings: style (Card, Compact, Minimal), width, accent color,
 background, hide when paused, and a switch per element. Position and scale come from Move Elements.
 
 - **Source: Web API** needs your own Spotify app: create one at developer.spotify.com, add the redirect URI the mod
@@ -2347,22 +2422,33 @@ background, hide when paused, and a switch per element. Position and scale come 
   allow 5 users, which is why the mod cannot ship a shared app. Playback controls (play, pause, skip, seek,
   shuffle, repeat, volume) need Premium; without it the HUD shows "Premium needed for controls".
 - **Source: Windows** reads the Windows media controls through a hidden PowerShell process: no login and no
-  Premium, but only play/pause and skip; Like, Shuffle, Repeat, Volume and Restart are greyed out. The cover is
+  Premium, but only play/pause, skip and seeking on the progress bar; Like, Add to Favorite Songs, Shuffle, Repeat, Volume and Restart are greyed out. The cover is
   retried each second until Spotify provides it, and when Windows reports no song length the time shows only the
   elapsed part.
   **Auto** uses the Web API when logged in, else Windows, and sends play/pause/skip through Windows when the Web
   API refuses them.
-- **Custom buttons:** Like/Unlike (Liked Songs), Shuffle, Repeat, Volume -/+, Restart Song, Open in Spotify, Block
+- **Custom buttons:** Like/Unlike (Liked Songs), Add to Favorite Songs (saves the song to Liked Songs, never removes it;
+  shows `Fav*` once saved), Shuffle, Repeat, Volume -/+, Restart Song, Open in Spotify, Block
   Artist (mod) and Block Song (mod). Spotify has no API to remove a song from your taste profile or to stop
   recommending an artist or song. The block buttons keep a list in this mod and skip matching songs when they
   start; Spotify itself is not changed. **Clear Blocklist** empties it.
 
 Data: `config/geileraddons/spotify-token.json` (login, never logged) and `spotify-blocklist.json`.
 
+### Friends Autofill (General settings)
+
+**Friends Autofill** is not a module: it is always on, with a switch in General settings (gear icon, **Friends**
+group, on by default; unreleased). It adds your Hypixel friends to the Tab suggestions of commands that
+take a player name: `/msg`, `/w`, `/tell`, `/visit`, `/pv`, `/boop`, `/trade`, `/invite`, `/ah`, `/p <name>`,
+`/p invite|transfer|kick|promote|demote`, `/f add|remove`. The server's own suggestions stay; friends are merged in.
+It learns names from `/fl` pages (run `/fl` and flip the pages once), `You are now friends with`, `Friend > Name
+joined.` and drops names on `You removed ... from your friends list!`. **Clear Friends** forgets them all.
+Data: `config/geileraddons/friends.json` (names only).
+
 ### Discord Chat (Miscellaneous)
 
 **Discord Chat** reads and writes the Discord server's channels inside the game. Open it with the **Discord** button
-in the top right of the chat screen (setting **Chat Button**) or `/ga discord`. Channels are on the left: every text
+in the top right of the chat screen (setting **Chat Button**; mouse only, so the arrow keys and Enter stay with the chat box) or `/ga discord`. Channels are on the left: every text
 and announcement channel a normal member can see, plus forums (marked `»`), grouped by category. Read-only channels
 (such as announcements) show messages but no input. A forum lists its posts, newest activity first; click one to read
 and reply, or **New Post** to start one (type the title, Enter, then the first message). Mentions show names
@@ -2389,6 +2475,92 @@ for older ones. Click an image to open it in the browser.
 Data: `config/geileraddons/discord-token.json` (token and server ID; never logged, not part of config profiles or
 exports). Emoji images are Twemoji (CC-BY 4.0), loaded from jsDelivr; the shortcode table (`geileraddons/discord-emoji.json`,
 5,940 names) comes from the MIT-licensed discord_emoji project, licence in `geileraddons/discord-emoji.LICENSE.txt`. Not verified in a live client yet.
+
+### Config Sync (Miscellaneous)
+
+**Config Sync** keeps this mod's settings, and any other files of the instance you pick, in one secret GitHub Gist,
+for players who move between PCs. At launch the mod downloads the Gist before any mod (this one or others) reads its
+settings; when the game closes it uploads the picked files if anything changed. The local files stay and are used
+whenever GitHub cannot be reached.
+
+- **Connect**: copy a GitHub token, then click Connect. The mod reads the token from the clipboard, checks it with
+  GitHub and saves it in `%USERPROFILE%\.geileraddons\config-sync.json`, outside the synced folder. Connect turns the
+  module on. A classic token needs the `gist` scope; a fine-grained token needs the account permission
+  **Gists: Read and write**.
+- **Choose Folders**: a folder browser of the Minecraft instance folder. Each file and folder has a tick box; ticking a
+  folder syncs everything in it, also files added later. Open a folder (click its name) to untick single files or
+  subfolders; its box then shows a dash. By default only `config/geileraddons` is ticked, and it can be unticked too.
+  The footer counts the ticked files and their size against the Gist limit (7 MB zipped). **Save** keeps the choice;
+  **Cancel** or Escape drops it. The choice travels with the backup, so a new PC picks it up with the token.
+- **Status**: whether sync is connected, the Gist ID, whether uploads are on this session, and the last result.
+- **Upload Now**: upload at once instead of at close.
+- **Download Next Launch**: the next start replaces this PC's settings with the GitHub copy; uploads stop until then.
+- **Disconnect**: removes the token from this PC and turns the module off. The Gist stays on GitHub.
+- Turning the module off stops uploads and the launch download.
+- A status box under the buttons shows what sync is doing: `Checking GitHub…`, `Reading config files…`, `Packing…`,
+  `Uploading 412 / 1203 KB (34%)` with a progress bar, `Sent; waiting for GitHub…`, then the last result or
+  `Failed: <reason>`. The bar counts bytes leaving the PC; the launch download happens before the menu exists, so
+  its result shows there afterwards.
+
+Rules:
+
+- Only one copy is kept: each upload replaces the Gist's files. The Gist is found by its description
+  `GeilerAddons Config Sync`, so a new PC needs only the token.
+- At launch, the GitHub copy wins when it changed since this PC last synced. The replaced local files are saved to
+  `%USERPROFILE%\.geileraddons\config-sync-backup.zip` first.
+- If GitHub cannot be reached at launch, or holds a newer copy that this session has not loaded, nothing is uploaded
+  this session, so an out-of-date PC never overwrites the backup.
+- A copy saved by a newer GeilerAddons version is not loaded; update the mod first.
+- Never uploaded, even when ticked: the folders `mods`, `saves`, `logs`, `crash-reports`, `screenshots`, `versions`,
+  `libraries`, `assets`, `natives`, `.fabric`, `debug`, `downloads`, `backups` and `.git` (greyed out as
+  `never synced`); any file with `token`, `secret`, `password`, `credential`, `session` or `account` in its name (logins
+  of this and other mods); programs and scripts (`.jar`, `.exe`, `.dll`, `.bat`, `.cmd`, `.ps1`, `.sh`, `.vbs`);
+  this mod's `exports/`, `captures/`, item list and NEU caches, shard price history and player presentation cache;
+  `config.json.*` backups and temp files.
+- Files deleted on one PC are not deleted on the other.
+- A mod that writes its settings after the game starts closing is caught at the next close.
+- Backups made before the folder browser load into `config/geileraddons` as before; the next close uploads them in the
+  new layout.
+- Launch waits at most 6 seconds for GitHub, closing at most 8 seconds.
+
+### Bazaar order alerts
+
+**Bazaar** (Miscellaneous, off by default) watches your bazaar buy orders and sell offers. When another player
+outbids one (a higher buy order, or a cheaper sell offer), or places an order at exactly your price (matched), you
+get a title (`Outbid!` or `Matched`, with the item, how many coins you are behind, and how many items in how many
+orders are priced better than yours, for example `+0.1 coins, 253x in 1 order`), a ping and a chat line. A small
+movable panel (`Bazaar`) lists only the orders that are outbid or matched and hides when none are.
+
+- Orders are picked up from the Bazaar chat lines when you place, fill, claim, cancel or flip them. Opening
+  **Your Bazaar Orders** (or Co-op Bazaar Orders) replaces the list with exactly what the menu shows, so open it once
+  after enabling the module, after a restart on another PC, or when the panel looks wrong.
+- The order book comes from Hypixel's public bazaar data, fetched every **Refresh (s)** seconds (20 to 120, default
+  20) while you have open orders. Hypixel updates it about every 20 seconds, so an alert can come up to about 40
+  seconds after the other order was placed.
+- A price from the chat line is the total divided by the amount, so it is treated as accurate to about a coin over the
+  amount until the orders menu gives the exact price.
+- **Show All Orders** (off by default) lists every order on the panel with how many were sold or bought so far
+  (`12/873`): outbid in red, filled in green, still open (or matched) in yellow. Up to 10 rows.
+- **Highlight Outbid In Orders Menu** (on by default) puts a red box on every outbid order while Your Bazaar Orders
+  (or Co-op Bazaar Orders) is open. It shows once the prices for those orders have loaded.
+- Settings: **Refresh (s)**, **Show Outbid Amount**, **Show All Orders**, **Title**, **Sound**, **Chat Message**, **Alert When Matched**, **Highlight Outbid In Orders Menu**.
+- Shard orders get their bazaar id from the shard name. Expired orders and fully filled orders never alert.
+- Each order alerts once when it gets worse; it alerts again only after it was fine in between. Filled orders never
+  alert.
+- Local data: `config/geileraddons/bazaar-orders.json` (your open orders: side, item, product id, price, amount, filled).
+
+### Bazaar Volume
+
+**Bazaar Volume** (Miscellaneous, off by default) turns the glass pane above the product on a bazaar product page
+(slot 4, above the item) into a sign. Hover it to see how many units are insta-bought and insta-sold per day and
+per week. The numbers come from Hypixel's public bazaar data (the rolling 7-day totals); per day is the 7-day total
+divided by 7, because Hypixel sends no day-by-day history. They load up to about 20 seconds after you open the
+first product and refresh every 2 minutes while a product page is open. Only the open product's numbers are kept;
+nothing is fetched at launch or before you open a product page. Enchanted books and shards carry no item id in the
+Bazaar menu, so their id comes from the name (`Sharpness VII` is `ENCHANTMENT_SHARPNESS_7`); when no id or no data is
+found, the sign says so. The sign is drawn only on your screen; the
+real slot stays a glass pane. With Fancy Auction House skinning the Bazaar, the product page is drawn by the skin and
+the sign does not show.
 
 ### Bazaar Buy Presets and the lucky wheel
 
@@ -2424,7 +2596,10 @@ Arachne's Brood (Spider's Den); Ashfang, Barbarian Duke X, Mage Outlaw, Magma Bo
 (Crimson Isle); Minos Inquisitor, King Minos, Manticore and Sphinx (Hub); Scatha (Crystal Hollows). Options:
 **Tracer**, **World Label** (name and distance), **Screen Title**, **Sound** and **Send Party Chat Message** (off;
 sends the mob and its coordinates, at most once per mob and once every 10 seconds, only in a party). Zealot and
-Arachne's Brood are common: they get a box but no title, sound or message.
+Arachne's Brood are common: they get a box but no title, sound or message. Special Zealot, Vanquisher, Scatha and
+the four Diana mobs alert only when Hypixel's own spawn line for you arrives within 10 seconds of the sighting (for
+example `A special Zealot has spawned nearby!` or `You dug out a Minos Inquisitor!`); other players' copies are still
+boxed but stay quiet.
 
 **Legion Display** (Miscellaneous) shows HUD rows for Legion (real players within 30 blocks, up to 20) and Bobbin'
 Time (fishing bobbers within 30 blocks, up to 5) with the bonus your armor levels give. **Only Show A Row While You
@@ -2541,7 +2716,9 @@ it with no rate yet. Right click a row to remove it. Shards you get the same way
 their names to select them, then **Group (n)** at the top. The group gets a header row with the combined coins per hour,
 and it is ranked (and compared in Lost/h) as one unit; its members are listed under it. Click the header's **Kills/h**
 to type the group's total kills per hour: members without their own rate split what is left after the members that
-have one, evenly (shown as `~n`). A member's own rate always wins. Right click a group header to ungroup; removing
+have one, evenly (shown as `~n`). A member's own rate always wins. A new group is named after its mobs; click the
+header's name to rename it (Enter saves, up to 64 characters), and the Hunting Profit Tracker shows that name.
+Right click a group header to ungroup; removing
 members down to one dissolves the group. Groups are saved in `hunting-methods.json` (`groups`, and `group` per shard).
 A file from before this change (every Critter Safari shard) is
 emptied once on load. Shards can still be added in the file by bazaar id (`SHARD_...`), then **Reload file**. Prices come from Hypixel's order book; while that is not loaded, the Bazaar data Price Display uses fills in
@@ -2549,6 +2726,30 @@ emptied once on load. Shards can still be added in the file by bazaar id (`SHARD
 show `—` and sort last. Hover a shard name for its mob and place. Hypixel gives
 no price history, so the averages use the prices this client saw on each day while the module was on
 (`shard-price-history.json`, 8 days).
+
+**Shard Fusion** (Hunting) has its own screen, opened with `/ga fusion` (or `/ga fuse`) or **Open Shard Fusion**. It
+ranks shard fusion routes of 1 to 5 fusion actions by profit from the live bazaar order books, using the bundled
+recipe list. It only shows information: it clicks, buys and sends nothing. Pick how inputs are bought and the output
+is sold at the top (**Buy Order → Sell Offer**, **Insta Buy → Sell Offer**, **Insta Buy → Insta Sell**, **Buy Order →
+Insta Sell**). Insta prices walk down the visible order book, so several units cost what the book really asks, and a
+shard used twice in a route is priced at its combined amount. Filter by an input shard (only routes that use it) or an
+output shard, by the number of fusion actions (**Any**, 1 to 5), and turn on **Crocodile X** to count its 20% chance
+to double reptile yields. **Tax %** (default 1.25) comes off every sale; **s/fusion** (default 10) is your pace, and
+Profit/h is the slowest of your pace, the inputs' buy volume and the output's 7-day sales. Each output shard is one
+row with its best route for the sort in use (click **Profit**, **Profit/h**, **Profit %** or **Sales/7d**); the ▸
+arrow opens its other routes, one per number of fusion actions, ranked the same way. Hover a shard name for its recipe.
+Click a route to see it on the right: type a **Target amount** to get the shopping list and numbered fusion order for
+that many shards. The list is repriced and an input is swapped for a fusion where that is cheaper (shown as **Saves**).
+**Copy route** puts the list on the clipboard. **Pin to HUD** shows the same list and fusion order on a movable
+**Shard Fusion** HUD panel (place it in the HUD editor) as priced when you pinned it, and turns the module on if it is
+off; **Unpin HUD** or `/ga fusion unpin` removes it. The pin lasts until the game restarts. Mode, sort, action filter, Crocodile X, tax and pace are saved; the
+searches and target reset when the game restarts. Prices come from the same Hypixel request Hunting Methods uses,
+reading every shard's full book while the screen is open. Icons are the shard heads from the Item List. Recipe data:
+SkyShards (MIT), shipped with its licence in `geileraddons/fusion/`.
+
+**Fusion Keybinds** (Hunting, off by default): **Repeat Fusion** repeats the previous fusion when pressed in a Fusion
+Box menu, **Confirm Fusion** confirms it in the Confirm Fusion menu. One click per key press. Both keys start
+unbound and must differ: setting one to the other's key clears it again with a chat warning.
 
 **Animations** pull-out (group **Pull-Out**): **Pull-Out Style** Vanilla, Rise (comes up from below), Spin (turns in),
 Pop (grows in) or Swing In (swings in from the side), and **Pull-Out Speed**. It plays on the main hand when you
@@ -2669,15 +2870,25 @@ level up, to max and to unlock (**Rows Per List**, default 3). Coins use the ins
 or buy orders when nobody sells. Shard prices refresh every two minutes while the module is on, so the numbers show
 as soon as the menu opens.
 
+**Hunting Box Value** (Hunting): in the Hunting Box, a panel left of the menu lists every shard on the open page with
+how many you own and what they sell for, most valuable first, and the page total. Values are after the bazaar tax and
+use instant sell (the highest buy order), or the lowest sell offer with **Sell Offer Prices**. Only the open page
+counts; shards with no bazaar price say "no price" and add nothing.
+
 **Hunting Profit Tracker** (Hunting): a movable panel that counts the shards you get from every hunting method:
-captures, nets and black holes ("You caught..."), fishing ("GOOD CATCH!"), loot share and charms. It shows hunting time,
-shard count, mob count, total coins after bazaar tax, shards per hour, mobs per hour, coins per hour and the best shards
-(**Shard Rows**). A mob is each catch, capture or charm line; loot share adds shards but not a mob, since someone else
-caught it. **Price** picks insta-sell or sell offer; a left click on the panel (with chat open) switches it, and the
-header shows the mode. After **Pause After (s)** (default 30) without a shard the clock stops and the panel hides;
-the totals stay, and the next shard brings the panel back and restarts the clock. Fusion results and "sent to your Hunting Box" lines are
-not counted. `/ga huntprofit reset` starts a new session. **Hide Until First Shard** keeps the panel hidden until a
-shard arrives.
+captures, nets and black holes ("You caught..."), fishing ("GOOD CATCH!"), loot share and charms. Only shards
+you added in `/ga hunting` count; any other shard is ignored, so an empty list tracks nothing. **View** picks
+**Session** or **Total** (all time); the panel shows that view's hunting time, shard count, mob count, profit after
+bazaar tax, shards per hour, mobs per hour, coins per hour and the best shards (**Shard Rows**). A left click on the
+time line (with chat open) switches the view. A mob is each catch, capture or charm line; loot share adds shards but
+not a mob, since someone else caught it. The line under the header
+shows the name of its group (rename it in `/ga hunting`), or its mob for a shard without a group. **Price** picks
+insta-sell or sell offer; a left click on the price text in the header (with chat open) switches it. The Total profit
+uses today's prices for all shards counted. After **Pause After (s)** (default 30) without a shard the clock stops and
+the panel hides; the totals stay, and the next shard brings the panel back and restarts the clock. Fusion results and
+"sent to your Hunting Box" lines are not counted. `/ga huntprofit reset` starts a new session; the Total (time, shards
+and mobs) is saved in `config/geileraddons/hunting-profit-total.json` and resets only with `/ga huntprofit reset total`.
+**Hide Until First Shard** keeps the panel hidden until a shard arrives.
 
 **Auto Clicker** (Miscellaneous, Player): while **Hold Key** is down, clicks **Left Click**, **Right Click** or a
 **Custom Key** at a random rate between **Min CPS** and **Max CPS** (default 9 to 12). Each gap varies by about 12% and
@@ -2763,6 +2974,31 @@ Area Killer are a port of the CC0 "Area Killer" mod (see `docs/provenance/extern
   creature under your crosshair (up to 64 blocks). A kill list entry is an entity id (`zombie`) or the words of a name
   (`name:treasure hoarder`) for a server's own creatures. What the macro has read of the world and learned about the
   area is kept under `.minecraft/config/geileraddons/macros/worlds/` and is never exported.
+- **Dojo Macro** (category Crimson Isles). While on, it plays each Crimson Isle Dojo test you start whose *Play* switch
+  is on, from the `Test of ... OBJECTIVES` line to CHALLENGE COMPLETED/FAILED; it does not start tests. The arena floor is
+  read once when the test starts (up to 32 blocks round the player) and then kept current from block changes. While it
+  waits or walks the view looks ahead, a little below the horizon, never straight down, and glances a little to the side
+  now and then. Pressing any movement, jump, sneak, sprint, attack, use, drop, inventory or hotbar key, a mouse click, or
+  opening any screen stops it and switches it off; turning the camera does not (a key already held at the test start counts
+  once you let go of it). Walks hold W with the view leading
+  and sprint on longer stretches. **Swiftness**: the view looks ahead and down at the next wool block; a big turn is made
+  standing still first (smaller ones turn while walking); a two-block gap backs up for a run-up, then sprint-jumps from the
+  edge; on landing it pushes back against a slide that would carry it off. **Tenacity**: a smooth circle on an outer ring
+  so fireballs break the edge; the view follows the nearest fireball in the air, or sweeps round the arena; it keeps 2.5
+  blocks off every fireball's whole flight line, checks the walk there as well as the spot, and runs off a line it stands
+  on; the ring shrinks as it breaks. **Force**: picks zombies by points over effort and stays on its target unless another
+  is clearly better, sprints to stand so the hit knocks them toward the nearest lava, never hits negative zombies. **Mastery**: keeps the bow drawn,
+  plans the order for the most points (one target at yellow rather than missing one; of equal plans the one that turns
+  least) and lets go when the block turns red, aiming well inside the block for arrow drop. **Discipline**: sprints to the
+  nearest zombie a sword in the hotbar can hit (anywhere on the platform, also at its rim), switches to that sword and hits
+  it; with none it stands and waits. **Control**: aims at the helper's predicted point (auto) or ahead by *Control
+  prediction* (0 to 500 ms); when the server lags the aim eases to the new point instead of flicking. It side-steps arrows
+  flying at it, dodges mobs within 4.5 blocks sideways toward the most floor, and otherwise walks back to where the test
+  started. **Stamina**: looks at the hole of the next wall and lines up with it; for a raised hole it simulates the jump
+  (with your Jump Boost and your ping) and jumps so it is at the top of the jump as the wall arrives, holding W toward the
+  hole; it backs away when no hole can be reached. Every walk keeps *Edge margin* (default 1
+  block) from the edge. Each test has its own rotation preset. A server teleport or turn, a world change or leaving the
+  Crimson Isle stops it and switches it off.
 - **Human Recorder** (category Engine). Records how you play by hand, to tune the Rotation Engine and the Area Killer's
   targeting against a real player: turn it on (or `/ga record start`), `/ga spawnmob 30 30 creeper`, kill them yourself, turn
   it off (`/ga record stop`). It writes the view every frame, the keys and position every tick, the kill-list mobs around you
@@ -2826,5 +3062,7 @@ collision both would otherwise fire from one press.
 
 ## License
 
-Original GeilerAddons code is [CC0 1.0](LICENSE). The Primer Octicons artwork license notice is
+GeilerAddons is licensed under the [GNU LGPL 3.0](LICENSE) (with the GPL 3.0 text in [COPYING](COPYING)). Code
+adapted from Odin stays under its BSD 3-Clause notice (`data/licenses/`). Releases up to 2.1.0 were published under CC0 1.0
+and stay available under that license. The Primer Octicons artwork license notice is
 included at `26.2/src/main/resources/META-INF/licenses/OCTICONS-MIT.txt`.

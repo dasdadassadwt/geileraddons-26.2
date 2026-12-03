@@ -134,10 +134,10 @@ public final class DungeonPuzzleVisualRendererChecks {
 		var start = new Vec3(10, 70, 12);
 
 		equals(List.of(), DungeonPuzzleVisualRenderer.waterTracerSegments(
-			new WaterBoardVisual(List.of(first, second), false), start, settings),
+			WaterBoardVisual.of(List.of(first, second), false), start, settings),
 			"unconfirmed route draws no tracer");
 		var segments = DungeonPuzzleVisualRenderer.waterTracerSegments(
-			new WaterBoardVisual(List.of(first, second), true), start, settings);
+			WaterBoardVisual.of(List.of(first, second), true), start, settings);
 		equals(2, segments.size(), "confirmed route draws camera-to-next and next-to-following segments");
 		equals(start, segments.getFirst().from(), "first segment starts at the camera tracer origin");
 		equals(new Vec3(1.5, 64.5, 2.5), segments.getFirst().to(), "first segment ends at the first upcoming lever center");

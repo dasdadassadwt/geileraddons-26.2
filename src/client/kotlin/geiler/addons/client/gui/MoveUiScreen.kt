@@ -8,7 +8,6 @@ import geiler.addons.client.hud.HudManager
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.impl.VisualModule
-import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.MouseButtonEvent
@@ -63,10 +62,10 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
         // Keep the larger selection outline inside the viewport even when HUD positions are clamped.
         graphics.enableScissor(0, 0, width, height)
         for (element in elements) {
-            val x = HudManager.previewX(element, currentFont, width)
-            val y = HudManager.previewY(element, currentFont, height)
-            val w = HudManager.scaledPreviewWidth(element, currentFont)
-            val h = HudManager.scaledPreviewHeight(element, currentFont)
+            val x = HudManager.x(element, currentFont, width, true)
+            val y = HudManager.y(element, currentFont, height, true)
+            val w = HudManager.scaledWidth(element, currentFont, true)
+            val h = HudManager.scaledHeight(element, currentFont, true)
             val hovered = dragging === element ||
                 (dragging == null && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h)
             if (hovered) {
@@ -130,8 +129,8 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
         val element = elementAt(mouseX, mouseY)
         if (element != null) {
             dragging = element
-            grabX = mouseX - HudManager.previewX(element, font, width)
-            grabY = mouseY - HudManager.previewY(element, font, height)
+            grabX = mouseX - HudManager.x(element, font, width, true)
+            grabY = mouseY - HudManager.y(element, font, height, true)
             return true
         }
         return super.mouseClicked(event, doubleClick)
@@ -142,10 +141,10 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
         val elements = visibleElements()
         for (index in elements.indices.reversed()) {
             val element = elements[index]
-            val x = HudManager.previewX(element, font, width)
-            val y = HudManager.previewY(element, font, height)
-            if (mouseX >= x && mouseX < x + HudManager.scaledPreviewWidth(element, font) &&
-                mouseY >= y && mouseY < y + HudManager.scaledPreviewHeight(element, font)
+            val x = HudManager.x(element, font, width, true)
+            val y = HudManager.y(element, font, height, true)
+            if (mouseX >= x && mouseX < x + HudManager.scaledWidth(element, font, true) &&
+                mouseY >= y && mouseY < y + HudManager.scaledHeight(element, font, true)
             ) return element
         }
         return null
@@ -165,7 +164,8 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
 
     override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean {
         val element = dragging ?: return super.mouseDragged(event, dragX, dragY)
-        HudManager.setPreviewPosition(element, event.x().toInt() - grabX, event.y().toInt() - grabY, font, width, height)
+        HudManager.setPosition(element, event.x().toInt() - grabX, event.y().toInt() - grabY, font, width, height, true)
+        ModConfig.markDirty()
         return true
     }
 
@@ -192,9 +192,9 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
         }
         val element = elementAt(mouseX.toInt(), mouseY.toInt())
         if (element != null) {
-            HudManager.setPreviewScalePreservingTopLeft(
+            HudManager.setScalePreservingTopLeft(
                 element, HudManager.scale(element) + (if (scrollY > 0) 0.1f else -0.1f),
-                font, width, height,
+                font, width, height, true,
             )
             logInteraction("RESIZE element=${element.id()},category=${HudManager.category(element)},scale=${HudManager.scale(element)}")
             ModConfig.markDirty()

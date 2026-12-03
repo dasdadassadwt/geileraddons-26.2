@@ -1,7 +1,5 @@
 package geiler.addons.client.carnival
 
-import java.util.Base64
-import java.util.Locale
 
 /**
  * Fruit Digging contents, after SkyHanni's `CarnivalFruitDigging.Fruit` (LGPL-2.1). Counts and points are the board's
@@ -30,16 +28,19 @@ enum class CarnivalFruit(
 
     /** Points this fruit is worth now: apples and cherries grow with each one dug, pomegranate/durian scale the next dig. */
     fun pointValue(alreadyDug: Int, lastDug: CarnivalFruit): Int {
-        val multiplier = when (lastDug) {
-            POMEGRANATE -> 1.5
-            DURIAN -> 0.5
-            else -> 1.0
-        }
+        val multiplier = lastDug.nextDigMultiplier()
         return when (this) {
             APPLE -> (multiplier * (points + 100 * alreadyDug)).toInt()
             CHERRY -> (multiplier * (points + 300 * alreadyDug)).toInt()
             else -> (multiplier * points).toInt()
         }
+    }
+
+    /** How this fruit, when it was the last one dug, scales the next dig. */
+    fun nextDigMultiplier(): Double = when (this) {
+        POMEGRANATE -> 1.5
+        DURIAN -> 0.5
+        else -> 1.0
     }
 
     companion object {
@@ -57,14 +58,7 @@ enum class CarnivalFruit(
 
         /** The skin hash inside a base64 `textures` property (the timestamp and profile parts differ between servers). */
         @JvmStatic
-        fun textureHash(base64: String?): String? {
-            if (base64.isNullOrBlank()) return null
-            val json = try {
-                String(Base64.getDecoder().decode(base64.trim()), Charsets.UTF_8)
-            } catch (_: IllegalArgumentException) {
-                return null
-            }
-            return HASH.find(json.lowercase(Locale.ROOT))?.groupValues?.get(1)
-        }
+        fun textureHash(base64: String?): String? =
+            geiler.addons.client.utility.SkullTextures.textureHash(base64)
     }
 }

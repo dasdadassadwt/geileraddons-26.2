@@ -21,10 +21,10 @@ import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.world.level.block.BeehiveBlock
+import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.SeaPickleBlock
 import net.minecraft.world.level.block.state.BlockState
-import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
 
@@ -52,7 +52,7 @@ class ForagingHighlightsModule private constructor(settings: Settings) : Module(
     private val honeyColor = settings.honeyColor
     private val depth = settings.depth
 
-    private val diagnostics = ModuleDiagnostics(Category.FORAGING, { name() }, 8, 100L, 512)
+    private val diagnostics = moduleDiagnostics(Category.FORAGING, 8, 100L, 512)
     private val lumies = ArrayList<BlockPos>()
     private val shrooms = ArrayList<BlockPos>()
     private val hives = ArrayList<BlockPos>()
@@ -102,10 +102,6 @@ class ForagingHighlightsModule private constructor(settings: Settings) : Module(
     fun tick() {
         if (!isEnabled()) return
         val minecraft = Minecraft.getInstance()
-        if (!minecraft.isSameThread) {
-            minecraft.execute { tick() }
-            return
-        }
         diagnostics.advance()
         val level = minecraft.level
         val player = minecraft.player
@@ -139,7 +135,8 @@ class ForagingHighlightsModule private constructor(settings: Settings) : Module(
     }
 
     private fun scan(level: ClientLevel, player: LocalPlayer, center: BlockPos, island: Island) {
-        val wantSea = island == Island.GALATEA && ForagingRules.seaLumiesActive(seaLumies.value(), player.isInWater)
+        // Collected out of the water too: render() hides them live while dry, so entering water shows them at once.
+        val wantSea = island == Island.GALATEA && seaLumies.value()
         val wantVeil = island == Island.TORRHUS_CANYON && veilshroom.value()
         val wantHive = island == Island.TORRHUS_CANYON && honeyhive.value()
         val foundSea = ArrayList<BlockPos>()
@@ -220,9 +217,9 @@ class ForagingHighlightsModule private constructor(settings: Settings) : Module(
         val buffer = WorldRenderBuffer.current()
         // Lumies drop out the moment you leave the water; the other two follow only their own switch.
         val lumiesShown = ForagingRules.seaLumiesActive(seaLumies.value(), minecraft.player?.isInWater == true)
-        if (lumiesShown) boxes(poseStack, buffer, camera, level, lumies, seaColor)
-        boxes(poseStack, buffer, camera, level, shrooms, veilColor)
-        boxes(poseStack, buffer, camera, level, hives, honeyColor)
+        if (lumiesShown) boxes(poseStack, buffer, camera, level, lumies, seaColor, Blocks.SEA_PICKLE)
+        boxes(poseStack, buffer, camera, level, shrooms, veilColor, Blocks.CRIMSON_FUNGUS)
+        boxes(poseStack, buffer, camera, level, hives, honeyColor, Blocks.BEE_NEST)
         GeilerAddonsRenderTypes.endBatches(buffer)
         lastRender = "lumies=${if (lumiesShown) lumies.size else 0},veilshrooms=${shrooms.size},honeyhives=${hives.size},depth=${depth.value()}"
     }
@@ -234,13 +231,18 @@ class ForagingHighlightsModule private constructor(settings: Settings) : Module(
         level: ClientLevel,
         positions: List<BlockPos>,
         color: ColorSetting,
+        block: Block,
     ) {
         val fill = color.argb()
         val line = fill or OPAQUE
         for (pos in positions) {
             // Sea pickles and fungus are far smaller than a block, so the box follows the block's own outline.
-            val shape = level.getBlockState(pos).getShape(level, pos)
-            val box = if (shape.isEmpty) AABB(0.0, 0.0, 0.0, 1.0, 1.0, 1.0) else shape.bounds()
+            // Harvested since the last scan (up to 20 ticks ago): draw nothing rather than a block box over air.
+            val state = level.getBlockState(pos)
+            if (!state.`is`(block)) continue
+            val shape = state.getShape(level, pos)
+            if (shape.isEmpty) continue
+            val box = shape.bounds()
             EspRenderer.renderBox(
                 poseStack, buffer, pos.x + box.minX - camera.x, pos.y + box.minY - camera.y, pos.z + box.minZ - camera.z,
                 box.xsize, box.ysize, box.zsize, fill, line, BOX_LINE_WIDTH, depth.value(),

@@ -30,7 +30,7 @@ class HeatAndColdModule private constructor(settings: Settings) : Module(
     private val threshold = settings.threshold
     private val maxOpacity = settings.maxOpacity
 
-    private val diagnostics = ModuleDiagnostics(Category.MINING, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.MINING, 8, 100L, 400)
     private var heat: Int? = null
     private var cold = 0
     private var tick = 0L
@@ -60,10 +60,6 @@ class HeatAndColdModule private constructor(settings: Settings) : Module(
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         diagnostics.advance()
         tick++
         if (mc.level == null || mc.player == null) {

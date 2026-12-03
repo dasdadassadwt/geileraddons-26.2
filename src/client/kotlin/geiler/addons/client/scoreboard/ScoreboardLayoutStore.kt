@@ -1,26 +1,22 @@
 package geiler.addons.client.scoreboard
 
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.AtomicFiles
+import geiler.addons.client.utility.ModPaths
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.nio.charset.StandardCharsets
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
 import java.util.Optional
 
 /** Atomic persistence kept separate from the shared module configuration registry. */
 object ScoreboardLayoutStore {
     private val MAX_LAYOUT_BYTES = ScoreboardLayoutCodec.MAX_JSON_CHARS * 4
-    private val DIRECTORY: Path = FabricLoader.getInstance().configDir
-        .resolve("geileraddons")
+    private val DIRECTORY: Path = ModPaths.dir()
         .resolve("scoreboard")
     private val FILE: Path = DIRECTORY.resolve("layout.json")
-    private val TEMP: Path = DIRECTORY.resolve("layout.json.tmp")
 
     @JvmStatic
     fun load(): ScoreboardLayout = loadForReload().orElseGet { ScoreboardLayout() }
@@ -65,41 +61,25 @@ object ScoreboardLayoutStore {
 
     /** Writes an already-serialized client-thread snapshot without touching its mutable model. */
     @JvmStatic
-    fun saveJson(json: String?): Boolean = saveJson(json, DIRECTORY, FILE, TEMP)
+    fun saveJson(json: String?): Boolean = saveJson(json, DIRECTORY, FILE)
 
     /** Writes serialized layout JSON to an isolated path using the active store's bounds and move policy. */
     @JvmStatic
     fun saveJson(json: String?, file: Path): Boolean {
         val target = file.toAbsolutePath().normalize()
         val directory = target.parent ?: return false
-        val temp = target.resolveSibling(target.fileName.toString() + ".tmp")
-        return saveJson(json, directory, target, temp)
+        return saveJson(json, directory, target)
     }
 
-    private fun saveJson(json: String?, directory: Path, file: Path, temp: Path): Boolean {
+    private fun saveJson(json: String?, directory: Path, file: Path): Boolean {
         if (json == null || json.length > ScoreboardLayoutCodec.MAX_JSON_CHARS) return false
         try {
             Files.createDirectories(directory)
             val bytes = json.toByteArray(StandardCharsets.UTF_8)
             if (bytes.size > ScoreboardLayoutCodec.MAX_JSON_CHARS * 4L) return false
-            Files.write(
-                temp,
-                bytes,
-                StandardOpenOption.CREATE,
-                StandardOpenOption.TRUNCATE_EXISTING,
-                StandardOpenOption.WRITE,
-            )
-            try {
-                Files.move(temp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING)
-            }
+            AtomicFiles.writeBytes(file, bytes)
             return true
         } catch (_: IOException) {
-            try {
-                Files.deleteIfExists(temp)
-            } catch (_: IOException) {
-            }
             return false
         }
     }

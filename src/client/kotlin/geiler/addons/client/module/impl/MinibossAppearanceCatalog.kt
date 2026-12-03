@@ -147,7 +147,7 @@ class MinibossAppearanceCatalog private constructor(reviewedLabels: Map<Identity
                 }
             }
             reader.endObject()
-            if (signature == null || !signature.matches(Regex("^sha256:[0-9a-f]{64}$"))
+            if (signature == null || !signature.matches(CATALOG_SHA256_SIGNATURE)
                 || !isModel(skinModel) || label == null || !MINIBOSS_LABELS.containsKey(label)
                 || !boundedText(source, MAX_SOURCE_CHARS) || !boundedText(sourceReference, MAX_REFERENCE_CHARS)
                 || !boundedText(license, MAX_LICENSE_CHARS) || !boundedText(evidence, MAX_EVIDENCE_CHARS)
@@ -207,3 +207,5 @@ class MinibossAppearanceCatalog private constructor(reviewedLabels: Map<Identity
         }
     }
 }
+
+private val CATALOG_SHA256_SIGNATURE = Regex("^sha256:[0-9a-f]{64}$")

@@ -38,10 +38,24 @@ class DungeonRoomOrientationDetector private constructor() {
                     return null
                 }
             }
-            return DungeonRoomOrientationRules.uniqueMarkedCandidate(candidates) { candidate ->
+            val blueTerracotta = Blocks.DYED_TERRACOTTA.pick(DyeColor.BLUE)
+            val direct = DungeonRoomOrientationRules.uniqueMarkedCandidate(candidates) { candidate ->
                 if (candidate == null) return@uniqueMarkedCandidate false
                 level.getBlockState(BlockPos(candidate.markerX, candidate.markerY, candidate.markerZ))
-                    .`is`(Blocks.DYED_TERRACOTTA.pick(DyeColor.BLUE))
+                    .`is`(blueTerracotta)
+            }
+            if (direct != null || cells == null || cells.size <= 1) return direct
+            // Multi-tile rooms can contain decorative roof clay; match Odin/SRM's air-or-blue-terracotta neighbor rule.
+            return DungeonRoomOrientationRules.uniqueMarkedCandidate(candidates) { candidate ->
+                if (candidate == null) return@uniqueMarkedCandidate false
+                val pos = BlockPos(candidate.markerX, candidate.markerY, candidate.markerZ)
+                if (!level.getBlockState(pos).`is`(blueTerracotta)) return@uniqueMarkedCandidate false
+                val neighbors = arrayOf(pos.north(), pos.south(), pos.east(), pos.west())
+                neighbors.all { n ->
+                    if (!level.hasChunkAt(n)) return@all false
+                    val state = level.getBlockState(n)
+                    state.isAir || state.`is`(blueTerracotta)
+                }
             }
         }
     }

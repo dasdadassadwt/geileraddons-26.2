@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class SoundEngineMuteMixin {
 	@Inject(method = "play", at = @At("HEAD"), cancellable = true)
 	private void geileraddons$mute(SoundInstance sound, CallbackInfoReturnable<SoundEngine.PlayResult> result) {
-		if (MuteEndermanSoundsModule.INSTANCE.onPlay(sound.getIdentifier().toString())) {
+		if (MuteEndermanSoundsModule.INSTANCE.isEnabled() && MuteEndermanSoundsModule.INSTANCE.onPlay(sound.getIdentifier().toString())) {
 			result.setReturnValue(SoundEngine.PlayResult.NOT_STARTED);
 		}
 	}

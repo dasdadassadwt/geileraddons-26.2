@@ -9,8 +9,8 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 @Mixin(SectionOcclusionGraph.class)
 public interface SectionOcclusionGraphSpiritLeapAccessor {
 	@Accessor("loadedChunks")
-	LongOpenHashSet geiler$loadedChunks();
+	LongOpenHashSet geileraddons$loadedChunks();
 
 	@Accessor("emptySections")
-	LongOpenHashSet geiler$emptySections();
+	LongOpenHashSet geileraddons$emptySections();
 }

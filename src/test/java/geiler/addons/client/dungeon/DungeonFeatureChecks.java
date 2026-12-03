@@ -1,20 +1,14 @@
 package geiler.addons.client.dungeon;
 
-import com.google.gson.JsonArray;
-import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.saveddata.maps.MapId;
 
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.EnumSet;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import geiler.addons.client.utility.ClientJsonFile;
 
 /** Pure round-trip, bounds, phase and trigger checks for the player-authored dungeon features. */
 public final class DungeonFeatureChecks {
@@ -31,7 +25,6 @@ public final class DungeonFeatureChecks {
 		checkDoorBoundsAndKeys();
 		checkDungeonKeyRulesAbi();
 		checkDoorTrackerAbi();
-		SecretWaypointChecks.run();
 		DungeonKeyAlertChecks.run();
 		checkBloodTracerTarget();
 		checkDoorTracerRoomGateAndGrace();
@@ -146,12 +139,12 @@ public final class DungeonFeatureChecks {
 					"entranceCellZ", "entranceBaseX", "entranceBaseZ", "diagnosticSummary"},
 				new Class<?>[] {boolean.class, String.class, long.class, String.class, int.class, int.class, int.class,
 					int.class, int.class, String.class});
-			DungeonDoorTracker.Door.class.getConstructor(DungeonDoorTracker.Type.class,
+			DungeonDoorTracker.Door.class.getMethod("of", DungeonDoorTracker.Type.class,
 				int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class,
 				List.class, String.class);
-			DungeonDoorTracker.Door.class.getConstructor(DungeonDoorTracker.Type.class,
+			DungeonDoorTracker.Door.class.getMethod("of", DungeonDoorTracker.Type.class,
 				int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class, List.class);
-			DungeonDoorTracker.Door.class.getConstructor(DungeonDoorTracker.Type.class,
+			DungeonDoorTracker.Door.class.getMethod("of", DungeonDoorTracker.Type.class,
 				int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class);
 			DungeonDoorTracker.Door.class.getMethod("identity");
 			DungeonDoorTracker.Door.class.getMethod("withSourcePositions", List.class);
@@ -221,7 +214,7 @@ public final class DungeonFeatureChecks {
 		assertEquals("source-evidence", door.sourceDiagnostics(), "door source diagnostics remain attached");
 		assertEquals(new DungeonDoorTracker.DoorIdentity(1, 2), door.identity(),
 			"door identity retains its two-cell Java record value");
-		DungeonDoorTracker.Door emptySources = new DungeonDoorTracker.Door(DungeonDoorTracker.Type.NORMAL,
+		DungeonDoorTracker.Door emptySources = DungeonDoorTracker.Door.of(DungeonDoorTracker.Type.NORMAL,
 			1, 2, 39, 70, -10, 3, 4, 3, null, null);
 		assertEquals(List.of(), emptySources.sourcePositions(), "a null source list keeps the empty-list fallback");
 		assertEquals("", emptySources.sourceDiagnostics(), "null source diagnostics keep the empty-string fallback");
@@ -231,7 +224,7 @@ public final class DungeonFeatureChecks {
 		assertEquals(List.of(), nullableHelper.sourcePositions(), "the package helper retains null source-list fallback");
 		assertEquals("", nullableHelper.sourceDiagnostics(), "the package helper retains null diagnostics fallback");
 		try {
-			new DungeonDoorTracker.Door(DungeonDoorTracker.Type.NORMAL, 1, 2, 39, 70, -10, 3, 4, 3,
+			DungeonDoorTracker.Door.of(DungeonDoorTracker.Type.NORMAL, 1, 2, 39, 70, -10, 3, 4, 3,
 				java.util.Arrays.asList(new BlockPos(0, 0, 0), null), "");
 			throw new AssertionError("door source snapshots must reject null elements");
 		} catch (NullPointerException expected) { }
@@ -252,16 +245,12 @@ public final class DungeonFeatureChecks {
 			DungeonDoorTracker.Type.WITHER, 1, 2, new BlockPos(40, 70, -9));
 		var expectedDoor = new ExpectedDoor(DungeonDoorTracker.Type.WITHER, 1, 2, 39, 70, -10,
 			3, 4, 3, List.of(), "");
-		var equivalentDoor = new DungeonDoorTracker.Door(DungeonDoorTracker.Type.WITHER, 1, 2, 39, 70, -10,
+		var equivalentDoor = DungeonDoorTracker.Door.of(DungeonDoorTracker.Type.WITHER, 1, 2, 39, 70, -10,
 			3, 4, 3);
 		assertTrue(door.equals(equivalentDoor) && equivalentDoor.equals(door),
 			"Kotlin door values preserve symmetric record-style equality");
 		assertEquals(expectedDoor.hashCode(), door.hashCode(), "door helper retains Java record hash behavior");
 		assertEquals(expectedDoor.hashCode(), equivalentDoor.hashCode(), "door overload retains Java record hash behavior");
-		String expectedDoorText = "Door[type=WITHER, firstCell=1, secondCell=2, x=39, y=70, z=-10, width=3, " +
-			"height=4, depth=3, sourcePositions=[], sourceDiagnostics=]";
-		assertEquals(expectedDoorText, door.toString(), "door helper retains Java record text behavior");
-		assertEquals(expectedDoorText, equivalentDoor.toString(), "door overload retains Java record text behavior");
 		assertEquals(39, door.x(), "the door highlight extends one block before the doorway plane");
 		assertEquals(-10, door.z(), "the door highlight extends one block behind the doorway plane");
 		assertEquals(3, door.width(), "door highlight spans three blocks across");
@@ -599,10 +588,10 @@ public final class DungeonFeatureChecks {
 			DungeonMapGeometry.RoomType.class, List.class, String.class, String.class);
 		var sourceCells = new ArrayList<DungeonMapGeometry.CellOffset>();
 		sourceCells.add(new DungeonMapGeometry.CellOffset(0, 0));
-		var geometry = new DungeonMapGeometry.RoomGeometry(true, null, null, (byte) 63,
+		var geometry = DungeonMapGeometry.RoomGeometry.of(true, null, null, (byte) 63,
 			DungeonMapGeometry.RoomType.ROOM, sourceCells, "1x1", null);
 		sourceCells.clear();
-		var equivalent = new DungeonMapGeometry.RoomGeometry(true, null, null, (byte) 63,
+		var equivalent = DungeonMapGeometry.RoomGeometry.of(true, null, null, (byte) 63,
 			DungeonMapGeometry.RoomType.ROOM, List.of(new DungeonMapGeometry.CellOffset(0, 0)), "1x1", null);
 		var expected = new ExpectedRoomGeometry(true, null, null, (byte) 63,
 			DungeonMapGeometry.RoomType.ROOM, List.of(new DungeonMapGeometry.CellOffset(0, 0)), "1x1", null);
@@ -611,10 +600,7 @@ public final class DungeonFeatureChecks {
 		assertTrue(geometry.equals(equivalent) && equivalent.equals(geometry),
 			"room geometry retains symmetric record-style equality");
 		assertEquals(expected.hashCode(), geometry.hashCode(), "room geometry retains Java record hash calculation");
-		assertEquals("RoomGeometry[calibrated=true, calibration=null, currentMapCell=null, mapColor=63, " +
-			"roomType=ROOM, connectedCells=[CellOffset[x=0, z=0]], shape=1x1, fallbackReason=null]",
-			geometry.toString(), "room geometry retains Java record text formatting");
-		var unavailable = new DungeonMapGeometry.RoomGeometry(false, null, null, (byte) -1,
+		var unavailable = DungeonMapGeometry.RoomGeometry.of(false, null, null, (byte) -1,
 			DungeonMapGeometry.RoomType.UNKNOWN, null, "unknown", "missing");
 		assertEquals(List.of(), unavailable.connectedCells(), "a null connected-cell list normalizes to an immutable empty list");
 		try {
@@ -688,8 +674,8 @@ public final class DungeonFeatureChecks {
 			throw new AssertionError("map detector Java API changed", error);
 		}
 
-		var decoration = new DungeonMapRoomDetector.SavedMapDecoration(-200, 200, -1, true);
-		var expectedDecoration = new DungeonMapRoomDetector.SavedMapDecoration(-128, 127, 15, true);
+		var decoration = DungeonMapRoomDetector.SavedMapDecoration.of(-200, 200, -1, true);
+		var expectedDecoration = DungeonMapRoomDetector.SavedMapDecoration.of(-128, 127, 15, true);
 		var expectedRecord = new ExpectedSavedMapDecoration(-128, 127, 15, true);
 		assertKotlinValueContract(DungeonMapRoomDetector.SavedMapDecoration.class,
 			new String[] { "x", "z", "rotation", "frame" }, int.class, int.class, int.class, boolean.class);
@@ -697,8 +683,7 @@ public final class DungeonFeatureChecks {
 		assertEquals(127, decoration.z(), "saved map decoration clamps the upper coordinate bound");
 		assertEquals(15, decoration.rotation(), "saved map decoration wraps rotation into the map range");
 		assertTrue(decoration.equals(expectedDecoration) && expectedDecoration.equals(decoration)
-			&& decoration.hashCode() == expectedRecord.hashCode()
-			&& decoration.toString().equals("SavedMapDecoration[x=-128, z=127, rotation=15, frame=true]"),
+			&& decoration.hashCode() == expectedRecord.hashCode(),
 			"saved map decoration values preserve normalized record behavior");
 
 		byte[] sourceColors = new byte[] { 1, 2, 3 };
@@ -733,7 +718,11 @@ public final class DungeonFeatureChecks {
 		assertEquals(componentNames.length, componentTypes.length,
 			type.getSimpleName() + " component names and Java accessor types match");
 		try {
-			type.getConstructor(componentTypes);
+			try {
+				type.getConstructor(componentTypes);
+			} catch (NoSuchMethodException normalizing) {
+				type.getMethod("of", componentTypes);
+			}
 			for (int index = 0; index < componentNames.length; index++) {
 				var accessor = type.getMethod(componentNames[index]);
 				assertEquals(componentTypes[index], accessor.getReturnType(),

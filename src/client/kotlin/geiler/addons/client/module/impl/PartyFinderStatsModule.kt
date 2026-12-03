@@ -26,6 +26,8 @@ import geiler.addons.client.party.PartyLookupAttempts
 import geiler.addons.client.party.PartyMember
 import geiler.addons.client.party.PartySnapshot
 import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.CoinFormat
+import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
@@ -46,17 +48,10 @@ import java.util.LinkedHashMap
 import java.util.Locale
 import java.util.Objects
 import java.util.UUID
-import java.util.regex.Matcher
 import java.util.regex.Pattern
 
-// Keep Java String.trim()/isBlank() semantics from the frozen 26.1.2 module.
-private fun javaStringIsBlank(value: String?): Boolean =
-    value == null || ChatStringSemantics.isBlank(value)
-
-private fun javaStringTrim(value: String): String = ChatStringSemantics.trim(value)
-
 /** Displays cached profile statistics when a Party Finder player joins. */
-class PartyFinderStatsModule private constructor(private val settings: Settings = Settings()) :
+class PartyFinderStatsModule private constructor(internal val settings: Settings = Settings()) :
     Module(
         "Party Finder Stats",
         "Shows dungeon statistics for Party Finder members.",
@@ -69,23 +64,23 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
         @JvmField
         val INSTANCE = PartyFinderStatsModule()
 
-        private val DUNGEON_JOIN = Pattern.compile(
+        internal val DUNGEON_JOIN = Pattern.compile(
             "^Party Finder > (?:\\[[^]]*]\\s*)?([A-Za-z0-9_]{1,16}) joined the dungeon group! \\(([^)]+) Level \\d+\\)$",
         )
-        private val PARTY_MEMBER_JOINED = Pattern.compile(
+        internal val PARTY_MEMBER_JOINED = Pattern.compile(
             "^.*?([A-Za-z0-9_]{1,16}) joined the party\\.$",
         )
-        private val QUEUE_SUCCESS = Pattern.compile(
+        internal val QUEUE_SUCCESS = Pattern.compile(
             "^Party Finder\\s*>\\s*Your party has been queued in the dungeon finder!$",
         )
-        private const val LIST_FALLBACK_TICKS = 20
-        private const val CHAT_CARD_GAP_TICKS = 5
-        private const val MAX_QUEUED_CHAT_CARDS = 16
-        private const val MAX_REDISPLAY_STATS_CARDS = MAX_QUEUED_CHAT_CARDS - 1
-        private const val MAX_DIAGNOSTIC_EVENTS_PER_TICK = 16
-        private const val MAX_AUTOMATIC_DIAGNOSTIC_LINE_CHARS = 512
-        private const val DSTATS_DIAGNOSTIC_SOURCE = "DStats"
-        private const val MAX_DSTATS_DIAGNOSTIC_EVENTS_PER_WINDOW = 16
+        internal const val LIST_FALLBACK_TICKS = 20
+        internal const val CHAT_CARD_GAP_TICKS = 5
+        internal const val MAX_QUEUED_CHAT_CARDS = 16
+        internal const val MAX_REDISPLAY_STATS_CARDS = MAX_QUEUED_CHAT_CARDS - 1
+        internal const val MAX_DIAGNOSTIC_EVENTS_PER_TICK = 16
+        internal const val MAX_AUTOMATIC_DIAGNOSTIC_LINE_CHARS = 512
+        internal const val DSTATS_DIAGNOSTIC_SOURCE = "DStats"
+        internal const val MAX_DSTATS_DIAGNOSTIC_EVENTS_PER_WINDOW = 16
 
         @JvmStatic
         fun laterJoinDisposition(
@@ -117,29 +112,29 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
 
         @JvmStatic
         fun apiUnavailableStatus(name: String, error: String?): String {
-            val reason = if (javaStringIsBlank(error)) "unavailable" else error
+            val reason = if (JavaStringSemantics.isBlank(error)) "unavailable" else error
             return "Dungeon stats API unavailable: $name ($reason)"
         }
 
-        private fun partyFinderJoinContext(): String {
+        internal fun partyFinderJoinContext(): String {
             val island = HypixelModApi.currentIsland()
             if (island == Island.DUNGEON_HUB) return "dungeon_hub"
             if (island == Island.CATACOMBS || DungeonContextTracker.inDungeon()) return "catacombs"
             return "other"
         }
 
-        private fun localName(): String? =
+        internal fun localName(): String? =
             Minecraft.getInstance().player?.getGameProfile()?.name()
 
-        private fun findMember(snapshot: PartySnapshot, name: String): PartyMember? =
+        internal fun findMember(snapshot: PartySnapshot, name: String): PartyMember? =
             snapshot.members().firstOrNull { it.name().equals(name, ignoreCase = true) }
 
-        private fun identityCompatible(requested: PartyMember?, current: PartyMember?): Boolean {
+        internal fun identityCompatible(requested: PartyMember?, current: PartyMember?): Boolean {
             if (requested == null || current == null || !requested.name().equals(current.name(), true)) return false
             return requested.uuid() == null || current.uuid() == null || requested.uuid() == current.uuid()
         }
 
-        private fun allPbs(stats: DungeonStats, master: Boolean): String {
+        internal fun allPbs(stats: DungeonStats, master: Boolean): String {
             val lines = ArrayList<String>()
             for (floor in DungeonFloor.values()) {
                 if (floor.number() == 0) continue
@@ -150,7 +145,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
             return lines.joinToString("\n")
         }
 
-        private fun isPartyLifecycleReset(message: String): Boolean {
+        internal fun isPartyLifecycleReset(message: String): Boolean {
             val lower = message.lowercase(Locale.ROOT)
             return lower == "you left the party."
                 || lower.contains("the party was disbanded")
@@ -160,11 +155,9 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
                 || lower == "you are not in a party."
         }
 
-        private fun format(value: Double): String = String.format(Locale.ROOT, "%.2f", value)
+        internal fun formatBank(value: Long): String = String.format(Locale.ROOT, "%,d", value)
 
-        private fun formatBank(value: Long): String = String.format(Locale.ROOT, "%,d", value)
-
-        private fun classColor(dungeonClass: DungeonClass?): ChatFormatting {
+        internal fun classColor(dungeonClass: DungeonClass?): ChatFormatting {
             if (dungeonClass == null) return ChatFormatting.YELLOW
             return when (dungeonClass) {
                 DungeonClass.TANK -> ChatFormatting.GREEN
@@ -175,13 +168,13 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
             }
         }
 
-        private fun mark(known: Boolean, present: Boolean): Component {
+        internal fun mark(known: Boolean, present: Boolean): Component {
             val marker = Component.literal(if (!known) "?" else if (present) "✓" else "X")
                 .withStyle(if (known && present) ChatFormatting.GREEN else if (known) ChatFormatting.RED else ChatFormatting.YELLOW)
             return if (known) marker else hover(marker, "Inventory API data unavailable")
         }
 
-        private fun pvAction(name: String): Component =
+        internal fun pvAction(name: String): Component =
             Component.literal("PV").withStyle { style ->
                 style.withColor(ChatFormatting.GREEN)
                     .withUnderlined(true)
@@ -189,7 +182,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
                     .withHoverEvent(HoverEvent.ShowText(Component.literal("Run /pv $name")))
             }
 
-        private fun kickAction(name: String): Component =
+        internal fun kickAction(name: String): Component =
             Component.literal("[Kick]").withStyle { style ->
                 style.withColor(ChatFormatting.RED)
                     .withUnderlined(true)
@@ -197,13 +190,13 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
                     .withHoverEvent(HoverEvent.ShowText(Component.literal("/party kick $name")))
             }
 
-        private fun hover(component: Component, text: String): Component =
+        internal fun hover(component: Component, text: String): Component =
             hover(component, Component.literal(text))
 
-        private fun hover(component: Component, text: Component): Component =
+        internal fun hover(component: Component, text: Component): Component =
             component.copy().withStyle { style -> style.withHoverEvent(HoverEvent.ShowText(text)) }
 
-        private fun joinParts(parts: List<Component>): Component {
+        internal fun joinParts(parts: List<Component>): Component {
             val joined = Component.empty()
             for (index in parts.indices) {
                 if (index > 0) joined.append(separator())
@@ -212,7 +205,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
             return joined
         }
 
-        private fun joinLines(lines: List<Component>): Component {
+        internal fun joinLines(lines: List<Component>): Component {
             val joined = Component.empty()
             for (index in lines.indices) {
                 if (index > 0) joined.append("\n")
@@ -221,7 +214,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
             return joined
         }
 
-        private fun cardTop(font: Font?, width: Int, label: String): Component {
+        internal fun cardTop(font: Font?, width: Int, label: String): Component {
             val title = Component.literal(label).withStyle { style ->
                 style.withColor(ChatFormatting.AQUA).withBold(true)
             }
@@ -234,15 +227,15 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
                 .append(Component.literal("━".repeat(right) + "╮").withStyle(ChatFormatting.DARK_AQUA))
         }
 
-        private fun cardBottom(font: Font?, width: Int): Component {
+        internal fun cardBottom(font: Font?, width: Int): Component {
             val available = maxOf(0, width - textWidth(font, "╰╯"))
             val dashCount = available / maxOf(1, textWidth(font, "━"))
             return Component.literal("╰" + "━".repeat(dashCount) + "╯").withStyle(ChatFormatting.DARK_AQUA)
         }
 
-        private fun textWidth(font: Font?, text: String): Int = font?.width(text) ?: text.length
+        internal fun textWidth(font: Font?, text: String): Int = font?.width(text) ?: text.length
 
-        private fun chatTextWidth(mc: Minecraft): Int {
+        internal fun chatTextWidth(mc: Minecraft): Int {
             val scale = maxOf(0.01, mc.options.chatScale().get())
             return maxOf(
                 20,
@@ -250,7 +243,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
             )
         }
 
-        private fun separator(): Component = Component.literal(" │ ").withStyle(ChatFormatting.DARK_GRAY)
+        internal fun separator(): Component = Component.literal(" │ ").withStyle(ChatFormatting.DARK_GRAY)
     }
 
     enum class LaterJoinDisposition {
@@ -259,7 +252,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
         IGNORE,
     }
 
-    private class Settings {
+    internal class Settings {
         val compact = BooleanSetting("Compact", false)
         val showCata = BooleanSetting("Cata", true)
         val showOverflowCata = BooleanSetting("Show overflow Cata", true)
@@ -291,54 +284,53 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
         )
     }
 
-    private val compact = settings.compact
-    private val debug = settings.debug
-    private val showCata = settings.showCata
-    private val showOverflowCata = settings.showOverflowCata
-    private val showClass = settings.showClass
-    private val showClassAverage = settings.showClassAverage
-    private val showMagicalPower = settings.showMagicalPower
-    private val showSecretAverage = settings.showSecretAverage
-    private val showPersonalBest = settings.showPersonalBest
-    private val showTerminator = settings.showTerminator
-    private val showHyperion = settings.showHyperion
-    private val showGoldenDragon = settings.showGoldenDragon
-    private val showBank = settings.showBank
-    private val lookupAttempts = PartyLookupAttempts()
-    private val partyListRequestGate = PartyListRequestGate()
-    private var requestedFloor: DungeonFloor? = null
-    private var fetchRequested = false
-    private var cycleStarted = false
-    private var ticksSinceRequest = 0
-    private var cycleTargetName: String? = null
-    private var pendingResults = 0
-    private var initialDispatching = false
-    private var initialScanFinished = false
-    private var localJoinedThroughFinder = false
-    private var reminderShownForPartySession = false
-    private var suppressInitialScanCards = false
-    private var suppressedInitialScanCards = 0
-    private var chatCardCooldown = 0
-    private var scanSequence = 0L
-    private var activeScanToken = -1L
-    private var partySessionGeneration = Long.MIN_VALUE
-    private var clientTick = 0L
-    private val diagnostics = ModuleDiagnostics(
-        Category.F7, { name() }, MAX_DIAGNOSTIC_EVENTS_PER_TICK, 100L, MAX_AUTOMATIC_DIAGNOSTIC_LINE_CHARS,
+    internal val compact = settings.compact
+    internal val debug = settings.debug
+    internal val showCata = settings.showCata
+    internal val showOverflowCata = settings.showOverflowCata
+    internal val showClass = settings.showClass
+    internal val showClassAverage = settings.showClassAverage
+    internal val showMagicalPower = settings.showMagicalPower
+    internal val showSecretAverage = settings.showSecretAverage
+    internal val showPersonalBest = settings.showPersonalBest
+    internal val showTerminator = settings.showTerminator
+    internal val showHyperion = settings.showHyperion
+    internal val showGoldenDragon = settings.showGoldenDragon
+    internal val showBank = settings.showBank
+    internal val lookupAttempts = PartyLookupAttempts()
+    internal val partyListRequestGate = PartyListRequestGate()
+    internal var requestedFloor: DungeonFloor? = null
+    internal var fetchRequested = false
+    internal var cycleStarted = false
+    internal var ticksSinceRequest = 0
+    internal var cycleTargetName: String? = null
+    internal var pendingResults = 0
+    internal var initialDispatching = false
+    internal var initialScanFinished = false
+    internal var localJoinedThroughFinder = false
+    internal var reminderShownForPartySession = false
+    internal var suppressInitialScanCards = false
+    internal var suppressedInitialScanCards = 0
+    internal var chatCardCooldown = 0
+    internal var scanSequence = 0L
+    internal var activeScanToken = -1L
+    internal var partySessionGeneration = Long.MIN_VALUE
+    internal var clientTick = 0L
+    internal val diagnostics = moduleDiagnostics(Category.F7, MAX_DIAGNOSTIC_EVENTS_PER_TICK, 100L, MAX_AUTOMATIC_DIAGNOSTIC_LINE_CHARS,
     )
-    private var dStatsTraceRequests = 0
-    private var dStatsTraceSequence = 0L
-    private var dStatsDiagnosticWindow = Long.MIN_VALUE
-    private var dStatsDiagnosticEvents = 0
-    private var suppressedDStatsDiagnostics = 0
+    internal var dStatsTraceRequests = 0
+    internal var dStatsTraceSequence = 0L
+    internal var dStatsDiagnosticWindow = Long.MIN_VALUE
+    internal var dStatsDiagnosticEvents = 0
+    internal var suppressedDStatsDiagnostics = 0
     /** Invalidates display-owned later-join callbacks when the module is disabled. */
-    private var displayLifecycleEpoch = 0L
-    private val cycleStats = HashMap<String, DungeonStats>()
+    internal var displayLifecycleEpoch = 0L
+    internal val cycleStats = HashMap<String, DungeonStats>()
     /** UUID captured with each result so a late callback cannot be applied to a replacement name. */
-    private val cycleStatUuids = HashMap<String, UUID?>()
-    private val deferredJoins = LinkedHashMap<String, DungeonClass?>()
-    private val scanPending = HashMap<Long, ScanState>()
-    private val pendingChatCards = ArrayDeque<Component>()
+    internal val cycleStatUuids = HashMap<String, UUID?>()
+    internal val deferredJoins = LinkedHashMap<String, DungeonClass?>()
+    internal val scanPending = HashMap<Long, ScanState>()
+    internal val pendingChatCards = ArrayDeque<Component>()
 
     init {
         group(
@@ -362,7 +354,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
     }
 
     fun onChatMessage(message: String?) {
-        val normalized = javaStringTrim(ChatText.plain(message ?: ""))
+        val normalized = JavaStringSemantics.trim(ChatText.plain(message ?: ""))
         if (QUEUE_SUCCESS.matcher(normalized).matches()) {
             val floor = DungeonQueueFloorTracker.confirmQueued()
             requestedFloor = floor
@@ -613,459 +605,6 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
         }
     }
 
-    private fun onResult(
-        scanToken: Long,
-        requestedGeneration: Long,
-        handle: PartyLookupAttempts.RequestHandle,
-        floor: DungeonFloor?,
-        targetName: String?,
-        requestedMember: PartyMember,
-        result: DungeonStatsService.Result,
-    ) {
-        val requestedName = requestedMember.name()
-        val snapshot = PartyListBackend.snapshot()
-        syncPartySession(snapshot.generation())
-        val attemptAccepted = lookupAttempts.complete(
-            handle,
-            snapshot.generation(),
-            if (result.available()) result.stats else null,
-            result.error,
-        )
-        val scan = scanPending[scanToken] ?: return
-        val sameGeneration = snapshot.generation() == scan.generation()
-            && requestedGeneration == scan.generation()
-        var member = if (snapshot.inParty() && requestedName != null) {
-            findMember(snapshot, requestedName)
-        } else {
-            null
-        }
-        val sameIdentity = sameGeneration && member != null && identityCompatible(requestedMember, member)
-        diagnostics.event(
-            "lookup_result source=initial generation=" + snapshot.generation()
-                + " requestedGeneration=" + requestedGeneration + " scan=" + scanToken
-                + " attempt=" + handle.token + " available=" + result.available()
-                + " accepted=" + attemptAccepted + " sameGeneration=" + sameGeneration
-                + " memberPresent=" + (member != null) + " sameIdentity=$sameIdentity"
-                + " suppressedDisplay=" + scan.suppressDisplay()
-                + " errorType=" + (result.error?.let { it.substringBefore(':').take(48) } ?: "none"),
-        )
-        if (sameGeneration && !result.available()) {
-            debug("Stats unavailable for %s: %s", requestedName, result.error)
-            val rosterTemporarilyIncomplete = member == null && snapshot.inParty()
-                && !PartyListBackend.hasStableList()
-            if (attemptAccepted && (sameIdentity || rosterTemporarilyIncomplete)
-                && (isEnabled() || AutoKickModule.INSTANCE.wantsData())
-                && lookupAttempts.markUnavailableReported(snapshot.generation(), requestedMember)
-            ) {
-                if (scan.suppressDisplay()) recordSuppressedInitialScanCard("unavailable")
-                else requestedName?.let { showUnavailable(it, result.error) }
-            } else if (member != null && !sameIdentity) {
-                debug("Ignored unavailable result for replaced member %s", requestedName)
-            }
-        } else if (sameGeneration && result.available()) {
-            val stats = result.stats!!
-            debug(
-                "Stats loaded for %s: cata=%d, class=%s, secrets=%d, mp=%d",
-                stats.name(),
-                stats.catacombsLevel(),
-                stats.selectedClass()?.displayName() ?: "unknown",
-                stats.totalSecrets(),
-                stats.magicalPower(),
-            )
-            if (attemptAccepted && (member == null || sameIdentity)) {
-                putCycleStats(stats, member ?: requestedMember)
-            }
-            if (attemptAccepted && sameIdentity) {
-                PartyListBackend.setUuid(stats.name(), stats.uuid())
-                PartyListBackend.setClassIfUnknown(stats.name(), stats.selectedClass())
-                member = findMember(PartyListBackend.snapshot(), stats.name())
-                if (member != null) putCycleStats(stats, member)
-                if (member != null && isEnabled()) {
-                    if (scan.suppressDisplay()) recordSuppressedInitialScanCard("stats")
-                    else showStats(floor, member, stats)
-                }
-                AutoKickModule.INSTANCE.onStats(floor, PartyListBackend.snapshot().generation(), stats)
-                recheckRetainedAutoKickStats(floor, snapshot.generation())
-            } else if (member != null && !sameIdentity) {
-                debug("Ignored stale stats result for replaced member %s", requestedName)
-            }
-        }
-
-        val next = scan.remaining() - 1
-        if (next <= 0) {
-            scanPending.remove(scanToken)
-            if (scanToken == activeScanToken) {
-                pendingResults = 0
-                if (!sameGeneration) {
-                    // A disband/rejoin creates a new backend generation. Retire the old callbacks, but do
-                    // not leave the state machine waiting forever for results that are being discarded.
-                    activeScanToken = -1L
-                    initialScanFinished = false
-                    cycleStarted = false
-                    cycleTargetName = null
-                    cycleStats.clear()
-                    cycleStatUuids.clear()
-                    deferredJoins.clear()
-                    debug("Retired stale party scan %d after generation changed", scanToken)
-                } else {
-                    debug("Stats result received for %s (0 remaining)", requestedName)
-                    if (!initialDispatching) finishInitialScan(scanToken, floor, scan.generation(), targetName)
-                }
-            }
-            return
-        }
-        scanPending[scanToken] = ScanState(scan.generation(), next, scan.suppressDisplay())
-        if (scanToken == activeScanToken) pendingResults = next
-        debug("Stats result received for %s (%d remaining)", requestedName, next)
-    }
-
-    private fun finishInitialScan(
-        scanToken: Long,
-        floor: DungeonFloor?,
-        generation: Long,
-        targetName: String?,
-    ) {
-        if (scanToken != activeScanToken) return
-        if (PartyListBackend.snapshot().generation() != generation) {
-            activeScanToken = -1L
-            pendingResults = 0
-            initialScanFinished = false
-            cycleStarted = false
-            return
-        }
-        if (initialScanFinished) {
-            debug("Ignored duplicate completion for party scan generation %d", generation)
-            return
-        }
-        initialScanFinished = true
-        val suppressDeferredDisplay = suppressInitialScanCards
-        val deferredCount = deferredJoins.size
-        val currentParty = PartyListBackend.snapshot()
-        val targetMember = if (targetName == null) null else findMember(currentParty, targetName)
-        val target = statsFor(targetMember)
-        debug("Stats scan finished; target=%s; auto-kick evaluation floor=%s", targetName, floor?.displayName() ?: "unknown")
-        if (target != null) AutoKickModule.INSTANCE.onStats(floor, PartyListBackend.snapshot().generation(), target)
-        // A /p list refresh can briefly hide a member while its callback arrives. The result is
-        // retained above; replay every retained result against the now-stable active party so that
-        // transient list timing cannot permanently skip an enforcement decision.
-        val activeParty = PartyListBackend.snapshot()
-        for (stats in cycleStats.values) {
-            val member = findMember(activeParty, stats.name())
-            if (member != null && statsFor(member) === stats) {
-                AutoKickModule.INSTANCE.onStats(floor, activeParty.generation(), stats)
-            }
-        }
-        for ((name, dungeonClass) in deferredJoins) {
-            val member = findMember(PartyListBackend.snapshot(), name)
-            val stats = statsFor(member)
-            if (stats != null) {
-                AutoKickModule.INSTANCE.onStats(floor, PartyListBackend.snapshot().generation(), stats)
-            } else {
-                fetchJoinedPlayer(floor, name, dungeonClass, suppressDeferredDisplay)
-            }
-        }
-        deferredJoins.clear()
-        suppressInitialScanCards = false
-        diagnostics.event(
-            "initial_scan_complete generation=$generation deferred=$deferredCount suppressedDisplay=$suppressDeferredDisplay suppressedCards=$suppressedInitialScanCards",
-        )
-        val snapshot = PartyListBackend.snapshot()
-        if (localJoinedThroughFinder && snapshot.inParty() && !snapshot.isLeader(localName()) && isEnabled()) {
-            queueChatCard(partyStatsCompletionAction())
-            debug("Queued one Leave Party action after the joined-party stats scan")
-        }
-    }
-
-    private fun fetchJoinedPlayer(floor: DungeonFloor?, name: String, joinedClass: DungeonClass?) {
-        fetchJoinedPlayer(floor, name, joinedClass, false)
-    }
-
-    private fun fetchJoinedPlayer(
-        floor: DungeonFloor?,
-        name: String,
-        joinedClass: DungeonClass?,
-        suppressDisplay: Boolean,
-    ) {
-        val local = localName()
-        if (local != null && name.equals(local, ignoreCase = true)) {
-            debug("Skipping local player %s", name)
-            return
-        }
-        val snapshot = PartyListBackend.snapshot()
-        val currentMember = findMember(snapshot, name) ?: return
-        val begin = lookupAttempts.beginAutomatic(snapshot.generation(), currentMember)
-        if (!begin.started()) {
-            val attempt = begin.attempt
-            if (attempt != null && attempt.state == PartyLookupAttempts.State.SUCCESS && attempt.stats != null) {
-                putCycleStats(attempt.stats, currentMember)
-                if (isEnabled()) {
-                    if (suppressDisplay) recordSuppressedInitialScanCard("stats")
-                    else showStats(floor, currentMember, attempt.stats)
-                }
-                AutoKickModule.INSTANCE.onStats(floor, snapshot.generation(), attempt.stats)
-            } else if (attempt != null && attempt.state == PartyLookupAttempts.State.UNAVAILABLE
-                && (isEnabled() || AutoKickModule.INSTANCE.wantsData())
-                && lookupAttempts.markUnavailableReported(snapshot.generation(), currentMember)
-            ) {
-                if (suppressDisplay) recordSuppressedInitialScanCard("unavailable")
-                else showUnavailable(currentMember.name() ?: name, attempt.error)
-            }
-            debug("Reused %s stats attempt for %s", attempt?.state ?: "unknown", name)
-            return
-        }
-        val requestedMember = currentMember
-        val requestedGeneration = snapshot.generation()
-        val requestedDisplayEpoch = displayLifecycleEpoch
-        diagnostics.event(
-            "lookup_dispatch source=later generation=$requestedGeneration attempt=" + begin.handle!!.token
-                + " uuidKnown=" + (requestedMember.uuid() != null)
-                + " suppressDisplay=$suppressDisplay",
-        )
-        DungeonStatsService.fetch(name) { result ->
-            onLaterJoinResult(
-                requestedDisplayEpoch,
-                begin.handle!!,
-                floor,
-                name,
-                joinedClass,
-                requestedMember,
-                requestedGeneration,
-                suppressDisplay,
-                false,
-                result,
-            )
-        }
-    }
-
-    private fun onLaterJoinResult(
-        requestedDisplayEpoch: Long,
-        handle: PartyLookupAttempts.RequestHandle,
-        floor: DungeonFloor?,
-        name: String,
-        joinedClass: DungeonClass?,
-        requestedMember: PartyMember,
-        requestedGeneration: Long,
-        suppressDisplay: Boolean,
-        explicitRetry: Boolean,
-        result: DungeonStatsService.Result,
-    ) {
-        val snapshot = PartyListBackend.snapshot()
-        syncPartySession(snapshot.generation())
-        val attemptAccepted = lookupAttempts.complete(
-            handle,
-            snapshot.generation(),
-            if (result.available()) result.stats else null,
-            result.error,
-        )
-        val autoKickActive = AutoKickModule.INSTANCE.wantsData()
-        val disposition = if (explicitRetry) LaterJoinDisposition.DISPLAY
-            else laterJoinDisposition(requestedDisplayEpoch, displayLifecycleEpoch, isEnabled(), autoKickActive)
-        // If neither consumer remains active, a callback from before disablement must not recreate
-        // chat cards or repopulate the display's party caches after onDisable cleared them.
-        if (disposition == LaterJoinDisposition.IGNORE) {
-            diagnostics.event(
-                "lookup_result source=later generation=" + snapshot.generation()
-                    + " requestedGeneration=$requestedGeneration attempt=" + handle.token
-                    + " available=" + result.available() + " accepted=$attemptAccepted disposition=ignore",
-            )
-            return
-        }
-        val displayCurrent = disposition == LaterJoinDisposition.DISPLAY
-        val sameGeneration = snapshot.generation() == requestedGeneration
-        var member = if (snapshot.inParty()) findMember(snapshot, name) else null
-        val sameIdentity = sameGeneration && member != null && identityCompatible(requestedMember, member)
-        diagnostics.event(
-            "lookup_result source=" + (if (explicitRetry) "retry" else "later")
-                + " generation=" + snapshot.generation() + " requestedGeneration=" + requestedGeneration
-                + " attempt=" + handle.token + " available=" + result.available()
-                + " accepted=$attemptAccepted disposition=" + disposition.name.lowercase(Locale.ROOT)
-                + " sameGeneration=$sameGeneration memberPresent=" + (member != null)
-                + " sameIdentity=$sameIdentity suppressDisplay=$suppressDisplay"
-                + " errorType=" + (result.error?.substringBefore(':')?.take(48) ?: "none"),
-        )
-        if (!sameGeneration) {
-            debug("Discarded stale later-join result for %s after party generation changed", name)
-            return
-        }
-        if (member == null) {
-            if (displayCurrent && attemptAccepted && result.available()) {
-                putCycleStats(result.stats, requestedMember)
-            } else if (displayCurrent && attemptAccepted && snapshot.inParty()
-                && !PartyListBackend.hasStableList()
-                && lookupAttempts.markUnavailableReported(snapshot.generation(), requestedMember)
-            ) {
-                if (suppressDisplay) recordSuppressedInitialScanCard("unavailable")
-                else showUnavailable(name, result.error)
-            }
-            debug("Discarded stale stats result for %s", name)
-            return
-        }
-        if (!attemptAccepted || !identityCompatible(requestedMember, member)) {
-            debug("Ignored stale later-join result for replaced member %s", name)
-            return
-        }
-        if (!result.available()) {
-            debug("Stats unavailable for later join %s: %s", name, result.error)
-            val rosterTemporarilyIncomplete = snapshot.inParty() && !PartyListBackend.hasStableList()
-            if ((displayCurrent || autoKickActive) && (member != null || rosterTemporarilyIncomplete)
-                && lookupAttempts.markUnavailableReported(snapshot.generation(), requestedMember)
-            ) {
-                if (suppressDisplay) recordSuppressedInitialScanCard("unavailable")
-                else showUnavailable(name, result.error)
-            }
-            return
-        }
-        val stats = result.stats!!
-        // Auto Kick may still need the shared party identity enrichment after the display module was
-        // disabled, but display-owned maps are only updated by a current display request.
-        PartyListBackend.setUuid(stats.name(), stats.uuid())
-        PartyListBackend.setClassIfUnknown(stats.name(), joinedClass)
-        PartyListBackend.setClassIfUnknown(stats.name(), stats.selectedClass())
-        member = findMember(PartyListBackend.snapshot(), stats.name())
-        if (displayCurrent && member != null) putCycleStats(stats, member)
-        debug(
-            "Later-join stats loaded for %s: cata=%d, mp=%d, class=%s",
-            stats.name(),
-            stats.catacombsLevel(),
-            stats.magicalPower(),
-            member?.dungeonClass()?.displayName() ?: "unknown",
-        )
-        if (displayCurrent && member != null) {
-            if (suppressDisplay) recordSuppressedInitialScanCard("stats")
-            else showStats(floor, member, stats)
-        }
-        if (autoKickActive) {
-            AutoKickModule.INSTANCE.onStats(floor, PartyListBackend.snapshot().generation(), stats)
-            recheckRetainedAutoKickStats(floor, snapshot.generation())
-        }
-    }
-
-    /** Re-evaluates cached member stats after a roster class becomes available, without another request. */
-    private fun recheckRetainedAutoKickStats(floor: DungeonFloor?, generation: Long) {
-        if (floor == null || !AutoKickModule.INSTANCE.wantsData()) return
-        val snapshot = PartyListBackend.snapshot()
-        if (!snapshot.inParty() || snapshot.generation() != generation) return
-        for (member in snapshot.members()) {
-            val attempt = lookupAttempts.get(generation, member)
-            if (attempt != null && attempt.state == PartyLookupAttempts.State.SUCCESS && attempt.stats != null) {
-                AutoKickModule.INSTANCE.onStats(floor, generation, attempt.stats)
-            }
-        }
-    }
-
-    private fun wantsData(): Boolean = isEnabled() || AutoKickModule.INSTANCE.wantsData()
-
-    private fun showPartyStatsReminder() {
-        if (reminderShownForPartySession) return
-        val mc = Minecraft.getInstance()
-        if (mc.gui == null) return
-        mc.gui.hud.getChat().addClientSystemMessage(
-            Component.literal("[PF] Check party stats.").withStyle(ChatFormatting.GRAY),
-        )
-        reminderShownForPartySession = true
-        diagnostics.event("party_stats_reminder displayed=true")
-    }
-
-    private fun suppressActiveInitialScanCards() {
-        suppressInitialScanCards = true
-        scanPending.replaceAll { _, scan -> scan.withSuppressedDisplay(true) }
-        diagnostics.event("initial_scan_card_suppression enabled=true")
-    }
-
-    private fun recordSuppressedInitialScanCard(kind: String) {
-        if (suppressedInitialScanCards < Int.MAX_VALUE) suppressedInitialScanCards++
-        diagnostics.event("initial_scan_card_suppressed kind=$kind total=$suppressedInitialScanCards")
-    }
-
-    private fun tickAutomaticDiagnostics() {
-        if (!isEnabled()) return
-        diagnostics.advance()
-        diagnostics.statusOnChange(20L) { "${automaticDiagnosticStatus()} sampleTicks=20 heartbeatTicks=100" }
-    }
-
-    private fun automaticDiagnosticStatus(): String {
-        val party = PartyListBackend.snapshot()
-        return "enabled=true context=" + partyFinderJoinContext() +
-            " inParty=" + party.inParty() + " generation=" + party.generation() +
-            " stableList=" + PartyListBackend.hasStableList() + " members=" + party.members().size +
-            " floor=" + (requestedFloor?.name ?: "unknown") +
-            " cycleStarted=$cycleStarted fetchRequested=$fetchRequested" +
-            " initialDispatching=$initialDispatching initialScanFinished=$initialScanFinished" +
-            " scanToken=$activeScanToken pending=$pendingResults deferred=" + deferredJoins.size +
-            " lookupRequests=" + partyListRequestGate.requestCount(party.generation()) +
-            " queuedCards=" + pendingChatCards.size + " reminderShown=$reminderShownForPartySession" +
-            " suppressInitialCards=$suppressInitialScanCards suppressedCards=$suppressedInitialScanCards"
-    }
-
-    private fun syncPartySession(generation: Long) {
-        if (partySessionGeneration == generation) return
-        partySessionGeneration = generation
-        lookupAttempts.reset(generation)
-        cycleStats.clear()
-        cycleStatUuids.clear()
-        fetchRequested = false
-        cycleStarted = false
-        ticksSinceRequest = 0
-        cycleTargetName = null
-        pendingResults = 0
-        initialDispatching = false
-        initialScanFinished = false
-        localJoinedThroughFinder = false
-        reminderShownForPartySession = false
-        suppressInitialScanCards = false
-        suppressedInitialScanCards = 0
-        activeScanToken = -1L
-        scanPending.clear()
-        deferredJoins.clear()
-        debug("Started party lookup session %d", generation)
-        diagnostics.event("party_session generation=$generation")
-    }
-
-    private fun clearDepartedMemberLookup(name: String) {
-        AutoKickModule.INSTANCE.onMemberDeparted(name)
-        val snapshot = PartyListBackend.snapshot()
-        syncPartySession(snapshot.generation())
-        val attemptCleared = lookupAttempts.forgetMember(snapshot.generation(), name)
-        val key = name.lowercase(Locale.ROOT)
-        cycleStats.remove(key)
-        cycleStatUuids.remove(key)
-        deferredJoins.remove(key)
-        debug(
-            "Observed confirmed departure for %s; cleared per-membership lookup state (attempt=%s)",
-            name,
-            attemptCleared,
-        )
-        diagnostics.event("member_departure attemptCleared=$attemptCleared")
-    }
-
-    private fun requestPartyList(snapshot: PartySnapshot?): Boolean {
-        if (snapshot == null || !snapshot.inParty() || PartyListBackend.hasStableList()) return false
-        if (PartyListBackend.listResponsePending()) {
-            diagnostics.statusOnChange(20L) { "party_list_request outcome=waiting_for_open_response generation=${snapshot.generation()}" }
-            return false
-        }
-        val mc = Minecraft.getInstance()
-        val connection = mc.player?.connection
-        if (connection == null) {
-            debug("Could not request a party-list bootstrap/recovery because the client connection is unavailable")
-            diagnostics.event("party_list_request outcome=no_connection")
-            return false
-        }
-        if (!partyListRequestGate.shouldRequest(snapshot.generation(), clientTick, PartyListBackend.hasStableList())) {
-            return false
-        }
-        connection.sendCommand("p list")
-        debug(
-            "Requested /p list for roster bootstrap/recovery (%d request(s) this party session)",
-            partyListRequestGate.requestCount(snapshot.generation()),
-        )
-        diagnostics.event(
-            "party_list_request outcome=sent generation=" + snapshot.generation()
-                + " count=" + partyListRequestGate.requestCount(snapshot.generation()),
-        )
-        return true
-    }
-
     /** Manually retries an unavailable or incomplete lookup for a current party member. */
     fun retryPlayer(name: String?) {
         if (name == null || !ChatStringSemantics.isMinecraftUsername(name)) {
@@ -1123,77 +662,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
         showRetryFeedback("Retrying dungeon stats for $name.")
     }
 
-    private fun showRetryFeedback(text: String) {
-        val mc = Minecraft.getInstance()
-        if (mc.gui != null) {
-            mc.gui.hud.getChat().addClientSystemMessage(
-                Component.literal("[PF] $text").withStyle(ChatFormatting.GRAY),
-            )
-        }
-    }
-
-    private fun retryAction(name: String): Component {
-        val command = retryCommand(name)
-        return Component.literal("[Retry]").withStyle { style ->
-            style.withColor(ChatFormatting.YELLOW)
-                .withUnderlined(true)
-                .withClickEvent(ClickEvent.RunCommand(command))
-                .withHoverEvent(HoverEvent.ShowText(Component.literal("Retry dungeon stats for $name")))
-        }
-    }
-
-    /**
-     * A repeated /p list is only a view refresh, not a new party session. Keep the results already
-     * shown, but pick up members that appeared while the original asynchronous scan was running.
-     */
-    private fun reconcileStableList() {
-        val snapshot = PartyListBackend.snapshot()
-        if (!snapshot.inParty()) return
-        val local = localName()
-        for (member in snapshot.members()) {
-            val memberName = member.name() ?: continue
-            if (local != null && memberName.equals(local, ignoreCase = true)) continue
-            val stats = statsFor(member)
-            val attempt = lookupAttempts.get(snapshot.generation(), member)
-            if (stats != null) {
-                putCycleStats(stats, member)
-                // Re-apply retained results to the current party view. AutoKick's handled key keeps
-                // completed actions idempotent, while a changed class/UUID gets a fresh evaluation.
-                AutoKickModule.INSTANCE.onStats(requestedFloor, snapshot.generation(), stats)
-            } else if (attempt == null) {
-                fetchJoinedPlayer(requestedFloor, memberName, member.dungeonClass())
-            } else if (attempt.state == PartyLookupAttempts.State.UNAVAILABLE) {
-                // Report a failure that arrived during a list rebuild once the member reappears.
-                if ((isEnabled() || AutoKickModule.INSTANCE.wantsData())
-                    && lookupAttempts.markUnavailableReported(snapshot.generation(), member)
-                ) {
-                    showUnavailable(memberName, attempt.error)
-                }
-            }
-        }
-    }
-
-    private fun putCycleStats(stats: DungeonStats?, member: PartyMember?) {
-        if (stats == null || member == null) return
-        val key = member.name()?.lowercase(Locale.ROOT) ?: return
-        cycleStats[key] = stats
-        cycleStatUuids[key] = member.uuid()
-    }
-
-    private fun statsFor(member: PartyMember?): DungeonStats? {
-        if (member == null) return null
-        val memberName = member.name() ?: return null
-        val generation = PartyListBackend.snapshot().generation()
-        val attempt = lookupAttempts.get(generation, member)
-        if (attempt != null) return if (attempt.state == PartyLookupAttempts.State.SUCCESS) attempt.stats else null
-        val key = memberName.lowercase(Locale.ROOT)
-        val stats = cycleStats[key] ?: return null
-        val storedUuid = cycleStatUuids[key]
-        if ((storedUuid != null || member.uuid() != null) && !Objects.equals(storedUuid, member.uuid())) return null
-        return stats
-    }
-
-    private data class ScanState(val generation: Long, val remaining: Int, val suppressDisplay: Boolean) {
+    internal data class ScanState(val generation: Long, val remaining: Int, val suppressDisplay: Boolean) {
         fun generation() = generation
         fun remaining() = remaining
         fun suppressDisplay() = suppressDisplay
@@ -1202,31 +671,9 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
             ScanState(generation, remaining, suppressDisplay || suppress)
     }
 
-    private data class LookupWork(val member: PartyMember, val handle: PartyLookupAttempts.RequestHandle) {
+    internal data class LookupWork(val member: PartyMember, val handle: PartyLookupAttempts.RequestHandle) {
         fun member() = member
         fun handle() = handle
-    }
-
-    private fun showUnavailable(name: String, error: String?) {
-        val message = Component.literal("[PF] ").withStyle(ChatFormatting.YELLOW)
-            .append(Component.literal(apiUnavailableStatus(name, error) + " ").withStyle(ChatFormatting.GRAY))
-            .append(pvAction(name))
-            .append(Component.literal(" "))
-            .append(retryAction(name))
-        if (!ModConfig.hypixelModApi()) {
-            message.append("\n").append(
-                Component.literal("[PF] Island detection API is off").withStyle(ChatFormatting.YELLOW),
-            )
-        }
-        queueChatCard(message)
-    }
-
-    private fun showStats(floor: DungeonFloor?, member: PartyMember, stats: DungeonStats) {
-        val mc = Minecraft.getInstance()
-        if (mc.gui == null) return
-        val dungeonClass = member.dungeonClass() ?: stats.selectedClass()
-        val view = StatsView.from(floor, member, stats, dungeonClass)
-        queueChatCard(joinLines(formatCard(mc.font, view, chatTextWidth(mc), true, false, stats.cacheable())))
     }
 
     /** Requeues only stats already retained for the active roster; this action performs no lookups. */
@@ -1317,131 +764,8 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
         }
     }
 
-    private fun beginDStatsTrace(name: String): Long {
-        if (dStatsTraceRequests == 0) {
-            GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.F7, DSTATS_DIAGNOSTIC_SOURCE, true)
-        }
-        dStatsTraceRequests++
-        dStatsTraceSequence = if (dStatsTraceSequence == Long.MAX_VALUE) 1L else dStatsTraceSequence + 1L
-        val requestId = dStatsTraceSequence
-        recordDStatsDiagnostic(
-            dStatsDiagnosticTick(),
-            "REQUEST id=$requestId command=dstats nameLength=${name.length}",
-        )
-        return requestId
-    }
-
-    private fun finishDStatsTrace(
-        requestId: Long,
-        outcome: String,
-        available: Boolean,
-        cached: Boolean,
-        partyMemberFound: Boolean,
-        elapsedMillis: Long,
-    ) {
-        recordDStatsDiagnostic(
-            dStatsDiagnosticTick(),
-            "RESULT id=$requestId outcome=$outcome available=$available cached=$cached " +
-                "partyMemberFound=$partyMemberFound elapsedMs=$elapsedMillis",
-        )
-        dStatsTraceRequests = (dStatsTraceRequests - 1).coerceAtLeast(0)
-        if (dStatsTraceRequests == 0) {
-            GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.F7, DSTATS_DIAGNOSTIC_SOURCE, false)
-        }
-    }
-
-    private fun recordDStatsDiagnostic(window: Long, payload: String) {
-        if (dStatsDiagnosticWindow != window) {
-            if (dStatsDiagnosticWindow != Long.MIN_VALUE && suppressedDStatsDiagnostics > 0) {
-                GeilerAddonsLog.write(
-                    Category.F7,
-                    DSTATS_DIAGNOSTIC_SOURCE,
-                    dStatsDiagnosticWindow,
-                    "EVENTS_SUPPRESSED count=$suppressedDStatsDiagnostics " +
-                        "limit=$MAX_DSTATS_DIAGNOSTIC_EVENTS_PER_WINDOW",
-                )
-            }
-            dStatsDiagnosticWindow = window
-            dStatsDiagnosticEvents = 0
-            suppressedDStatsDiagnostics = 0
-        }
-        if (dStatsDiagnosticEvents >= MAX_DSTATS_DIAGNOSTIC_EVENTS_PER_WINDOW) {
-            if (suppressedDStatsDiagnostics < Int.MAX_VALUE) suppressedDStatsDiagnostics++
-            return
-        }
-        GeilerAddonsLog.write(
-            Category.F7,
-            DSTATS_DIAGNOSTIC_SOURCE,
-            window,
-            payload.take(MAX_AUTOMATIC_DIAGNOSTIC_LINE_CHARS),
-        )
-        dStatsDiagnosticEvents++
-    }
-
-    private fun dStatsDiagnosticTick(): Long = System.nanoTime() / 50_000_000L
-
-    private fun showLookupUnavailable(name: String, error: String?) {
-        val message = Component.literal("[DStats] ").withStyle(ChatFormatting.YELLOW)
-            .append(Component.literal(apiUnavailableStatus(name, error) + " ").withStyle(ChatFormatting.GRAY))
-            .append(pvAction(name))
-        if (!ModConfig.hypixelModApi()) {
-            message.append("\n").append(
-                Component.literal("[DStats] Island detection API is off").withStyle(ChatFormatting.YELLOW),
-            )
-        }
-        queueChatCard(message)
-    }
-
     override fun previewLines(font: Font, width: Int): List<Component> =
         formatCard(font, StatsView.preview(), maxOf(40, width), false)
-
-    private fun formatCard(font: Font?, view: StatsView, width: Int, includeActions: Boolean): List<Component> =
-        formatCard(font, view, width, includeActions, false)
-
-    private fun formatCard(
-        font: Font?,
-        view: StatsView,
-        width: Int,
-        includeActions: Boolean,
-        manualLookup: Boolean,
-    ): List<Component> = formatCard(font, view, width, includeActions, manualLookup, false)
-
-    private fun formatCard(
-        font: Font?,
-        view: StatsView,
-        width: Int,
-        includeActions: Boolean,
-        manualLookup: Boolean,
-        completeStats: Boolean,
-    ): List<Component> {
-        val actions = if (includeActions) liveActions(view, completeStats) else emptyList()
-        return CardFormatter.format(font, view, displayOptions(), width, actions, manualLookup, !ModConfig.hypixelModApi())
-    }
-
-    private fun displayOptions() = DisplayOptions(
-        compact.value(),
-        showCata.value(),
-        showOverflowCata.value(),
-        showClass.value(),
-        showClassAverage.value(),
-        showMagicalPower.value(),
-        showSecretAverage.value(),
-        showPersonalBest.value(),
-        showTerminator.value(),
-        showHyperion.value(),
-        showGoldenDragon.value(),
-        showBank.value(),
-    )
-
-    private fun liveActions(view: StatsView, completeStats: Boolean): List<Component> {
-        val actions = ArrayList<Component>()
-        val party = PartyListBackend.snapshot()
-        val kickHidden = kickHiddenReason(party.inParty(), party.leaderName(), localName(), findMember(party, view.name()) != null)
-        if (kickHidden == null) actions.add(kickAction(view.name()))
-        diagnostics.event("card_actions kick=${kickHidden == null} kickHidden=${kickHidden ?: "none"} completeStats=$completeStats")
-        if (!view.gearKnown() || !view.bankKnown()) actions.add(pvAction(view.name()))
-        return actions
-    }
 
     class DisplayOptions(
         private val compactValue: Boolean,
@@ -1545,13 +869,13 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
                 if (options.showClassAverage()) {
                     val classAverage = Component.literal("CA ").withStyle(ChatFormatting.GRAY)
                         .append(
-                        Component.literal(if (view.classAverageKnown()) PartyFinderStatsModule.format(view.classAverage()) else "?")
+                        Component.literal(if (view.classAverageKnown()) CoinFormat.fixed(view.classAverage()) else "?")
                                 .withStyle(ChatFormatting.AQUA),
                         )
                     overviewParts.add(
                         PartyFinderStatsModule.hover(
                             classAverage,
-                            if (view.classAverageKnown()) "Class average: " + PartyFinderStatsModule.format(view.classAverage())
+                            if (view.classAverageKnown()) "Class average: " + CoinFormat.fixed(view.classAverage())
                                 + "\n" + view.allClassLevels()
                             else "Class level data unavailable in profile",
                         ),
@@ -1577,7 +901,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
                     val secretPart = Component.literal("SA ").withStyle(ChatFormatting.GRAY)
                         .append(
                             Component.literal(
-                                if (view.secretsKnown() && view.runsKnown()) PartyFinderStatsModule.format(view.secretAverage()) else "?",
+                                if (view.secretsKnown() && view.runsKnown()) CoinFormat.fixed(view.secretAverage()) else "?",
                             ).withStyle(ChatFormatting.AQUA),
                         )
                     val secrets = if (view.secretsKnown()) String.format(Locale.ROOT, "%,d", view.totalSecrets())
@@ -1874,14 +1198,14 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
                 true,
                 true,
                 listOf(
-                    DungeonStats.ItemDetails(
+                    DungeonStats.ItemDetails.of(
                         DungeonStats.Gear.TERMINATOR,
                         "TERMINATOR",
                         "§6Terminator",
                         "Inventory",
                         listOf("§7Shortbow: Instantly shoots!"),
                     ),
-                    DungeonStats.ItemDetails(
+                    DungeonStats.ItemDetails.of(
                         DungeonStats.Gear.HYPERION,
                         "HYPERION",
                         "§dHyperion",
@@ -1890,7 +1214,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
                     ),
                 ),
                 listOf(
-                    DungeonStats.GoldenDragonPet(
+                    DungeonStats.GoldenDragonPet.of(
                         "LEGENDARY",
                         "200",
                         "1,000,000,000",
@@ -1903,49 +1227,6 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
         }
     }
 
-    private fun queueChatCard(card: Component?) {
-        if (card == null) return
-        if (pendingChatCards.size >= MAX_QUEUED_CHAT_CARDS) {
-            pendingChatCards.removeFirst()
-            GeilerAddons.LOGGER.debug("[Party Finder Stats] Dropped oldest queued chat card to keep output bounded")
-        }
-        pendingChatCards.addLast(card)
-    }
-
-    private fun tickChatCards() {
-        if (chatCardCooldown > 0) chatCardCooldown--
-        if (chatCardCooldown > 0 || pendingChatCards.isEmpty()) return
-        val mc = Minecraft.getInstance()
-        if (mc.gui == null) return
-        mc.gui.hud.getChat().addClientSystemMessage(pendingChatCards.removeFirst())
-        chatCardCooldown = CHAT_CARD_GAP_TICKS
-    }
-
-    private fun partyStatsCompletionAction(): Component =
-        Component.literal("[PF] ").withStyle { style ->
-            style.withColor(ChatFormatting.AQUA).withBold(true)
-        }
-            .append(Component.literal("Finished loading this party  ").withStyle(ChatFormatting.GRAY))
-            .append(
-                Component.literal("[Show Stats]").withStyle { style ->
-                    style.withColor(ChatFormatting.GREEN)
-                        .withBold(true)
-                        .withUnderlined(true)
-                        .withClickEvent(ClickEvent.RunCommand(showStatsCommand()))
-                        .withHoverEvent(HoverEvent.ShowText(Component.literal("Re-show loaded party stats")))
-                },
-            )
-            .append(Component.literal("  "))
-            .append(
-                Component.literal("[Leave Party]").withStyle { style ->
-                    style.withColor(ChatFormatting.RED)
-                        .withBold(true)
-                        .withUnderlined(true)
-                        .withClickEvent(ClickEvent.RunCommand("/party leave"))
-                        .withHoverEvent(HoverEvent.ShowText(Component.literal("Run /party leave")))
-                },
-            )
-
     override fun onEnable() {
         diagnostics.enable("automaticDiagnostics=true eventLimit=$MAX_DIAGNOSTIC_EVENTS_PER_TICK statusSampleTicks=20")
     }
@@ -1955,6 +1236,11 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
         displayLifecycleEpoch++
         pendingChatCards.clear()
         chatCardCooldown = 0
+        reminderShownForPartySession = false
+        suppressInitialScanCards = false
+        suppressedInitialScanCards = 0
+        // Auto Kick reads the same scan cycle: keep it running while Auto Kick still wants the data (M-45).
+        if (AutoKickModule.INSTANCE.wantsData()) return
         fetchRequested = false
         cycleStarted = false
         ticksSinceRequest = 0
@@ -1963,9 +1249,6 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
         initialDispatching = false
         initialScanFinished = false
         localJoinedThroughFinder = false
-        reminderShownForPartySession = false
-        suppressInitialScanCards = false
-        suppressedInitialScanCards = 0
         activeScanToken = -1L
         scanPending.clear()
         cycleStats.clear()
@@ -1973,20 +1256,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
         deferredJoins.clear()
     }
 
-    private fun debug(format: String, vararg arguments: Any?) {
-        val message = String.format(Locale.ROOT, format, *arguments)
-        GeilerAddons.LOGGER.debug("[Party Finder Stats] {}", message)
-        if (!debug.value()) return
-        val mc = Minecraft.getInstance()
-        if (mc.gui != null) {
-            mc.gui.hud.getChat().addClientSystemMessage(
-                Component.literal("[PF Debug] ").withStyle(ChatFormatting.AQUA)
-                    .append(Component.literal(message).withStyle(ChatFormatting.GRAY)),
-            )
-        }
-    }
-
-    private object ComponentFormatting {
+    internal object ComponentFormatting {
         fun gearPart(label: String, known: Boolean, present: Boolean, tooltip: Component): Component {
             val indicator = Component.literal(if (!known) "?" else if (present) "✓" else "X")
                 .withStyle(if (known && present) ChatFormatting.GREEN else if (known) ChatFormatting.RED else ChatFormatting.YELLOW)
@@ -2021,12 +1291,12 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
                         .withStyle(ChatFormatting.GOLD),
                 )
                 tooltip.append("\n").append(profileTooltipText(item.displayName()))
-                if (!javaStringIsBlank(item.identifier())) {
+                if (!JavaStringSemantics.isBlank(item.identifier())) {
                     tooltip.append("\n").append(
                         Component.literal("Item ID: " + item.identifier()).withStyle(ChatFormatting.DARK_GRAY),
                     )
                 }
-                if (!javaStringIsBlank(item.source())) {
+                if (!JavaStringSemantics.isBlank(item.source())) {
                     tooltip.append("\n").append(
                         Component.literal("From: " + item.source()).withStyle(ChatFormatting.DARK_GRAY),
                     )
@@ -2051,7 +1321,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
                 if (tooltip.string.length > 0) tooltip.append("\n\n")
                 val title = "Golden Dragon" +
                     (if (pets.size > 1) " " + (index + 1) else "") +
-                    (if (javaStringIsBlank(pet.rarity())) "" else " · " + pet.rarity())
+                    (if (JavaStringSemantics.isBlank(pet.rarity())) "" else " · " + pet.rarity())
                 tooltip.append(Component.literal(title).withStyle(ChatFormatting.GOLD))
                 appendTooltipField(tooltip, "Level", pet.level())
                 appendTooltipField(tooltip, "Experience", pet.experience())
@@ -2064,14 +1334,14 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
                 if (tooltip.getString().length > 0) tooltip.append("\n\n")
                 tooltip.append(itemTooltip("Golden Dragon item", DungeonStats.Gear.GOLDEN_DRAGON, true, true, items))
             }
-            if (javaStringIsBlank(tooltip.getString())) {
+            if (JavaStringSemantics.isBlank(tooltip.getString())) {
                 return Component.literal("Golden Dragon found; detailed pet data was not included in the profile response")
             }
             return tooltip
         }
 
         fun appendTooltipField(tooltip: MutableComponent, label: String, value: String?) {
-            if (javaStringIsBlank(value)) return
+            if (JavaStringSemantics.isBlank(value)) return
             tooltip.append("\n").append(Component.literal("$label: ").withStyle(ChatFormatting.GRAY))
                 .append(profileTooltipText(value))
         }
@@ -2119,7 +1389,7 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
 
         fun profileTooltipText(text: String?): Component {
             if (text.isNullOrEmpty()) return Component.empty()
-            val trimmed = javaStringTrim(text)
+            val trimmed = JavaStringSemantics.trim(text)
             if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
                 try {
                     val component = ComponentSerialization.CODEC
@@ -2158,4 +1428,30 @@ class PartyFinderStatsModule private constructor(private val settings: Settings 
         }
     }
 
+
+    @JvmName("partyStatsCompletionAction")
+    internal fun partyStatsCompletionAction(): Component =
+        Component.literal("[PF] ").withStyle { style ->
+            style.withColor(ChatFormatting.AQUA).withBold(true)
+        }
+            .append(Component.literal("Finished loading this party  ").withStyle(ChatFormatting.GRAY))
+            .append(
+                Component.literal("[Show Stats]").withStyle { style ->
+                    style.withColor(ChatFormatting.GREEN)
+                        .withBold(true)
+                        .withUnderlined(true)
+                        .withClickEvent(ClickEvent.RunCommand(showStatsCommand()))
+                        .withHoverEvent(HoverEvent.ShowText(Component.literal("Re-show loaded party stats")))
+                },
+            )
+            .append(Component.literal("  "))
+            .append(
+                Component.literal("[Leave Party]").withStyle { style ->
+                    style.withColor(ChatFormatting.RED)
+                        .withBold(true)
+                        .withUnderlined(true)
+                        .withClickEvent(ClickEvent.RunCommand("/party leave"))
+                        .withHoverEvent(HoverEvent.ShowText(Component.literal("Run /party leave")))
+                },
+            )
 }

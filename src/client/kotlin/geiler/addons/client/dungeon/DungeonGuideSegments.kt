@@ -1,6 +1,6 @@
 package geiler.addons.client.dungeon
 
-import geiler.addons.client.chat.ChatStringSemantics
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Locale
 import kotlin.jvm.JvmRecord
 import kotlin.jvm.JvmStatic
@@ -35,9 +35,14 @@ class DungeonGuideSegments private constructor() {
             Segment("BOSS_ENTRY", "Boss Entry"),
         )
 
+        private val BUILT_IN_BY_FLOOR: Map<DungeonFloor, List<Segment>> =
+            DungeonFloor.entries.associateWith { floor -> buildBuiltIn(floor) }
+
         @JvmStatic
-        fun builtIn(floor: DungeonFloor?): List<Segment> {
-            if (floor == null) return emptyList()
+        fun builtIn(floor: DungeonFloor?): List<Segment> =
+            if (floor == null) emptyList() else BUILT_IN_BY_FLOOR[floor] ?: buildBuiltIn(floor)
+
+        private fun buildBuiltIn(floor: DungeonFloor): List<Segment> {
             val result = ArrayList(COMMON)
             when (floor.number()) {
                 0 -> result.add(Segment("BONZO", "Bonzo"))
@@ -99,7 +104,7 @@ class DungeonGuideSegments private constructor() {
             if (floor == null || id == null) return false
             for (segment in builtIn(floor)) if (segment.id == id) return true
             if (floor.number() == 3 && id == "TRANSFORMED_PROFESSOR") return true
-            if (floor.number() == 7 && Regex("S[1-4]").matches(id)) return true
+            if (floor.number() == 7 && TERMINAL_STAGE.matches(id)) return true
             return false
         }
 
@@ -127,7 +132,7 @@ class DungeonGuideSegments private constructor() {
         @JvmStatic
         fun fromChat(floor: DungeonFloor?, message: String?): Event? {
             if (floor == null || message == null) return null
-            val line = ChatStringSemantics.trim(message.lowercase(Locale.ROOT))
+            val line = JavaStringSemantics.trim(message.lowercase(Locale.ROOT))
             if (line == "starting in 1 second.") return Event("ENTRY", "Run countdown chat")
             if (line.contains("mort: here, i found this map when i first entered the dungeon.")) {
                 return Event("CLEAR", "Mort map chat")
@@ -210,7 +215,7 @@ class DungeonGuideSegments private constructor() {
             line.contains("the watcher:") && WATCHER_BLOOD_OPEN_CUES.any(line::endsWith)
 
         private fun terminalProgress(line: String): Boolean =
-            Regex("[a-z0-9_]+ (?:activated|completed) a (?:terminal|lever|device)! \\([0-9]/[0-9]\\)").matches(line)
+            geiler.addons.client.dungeon.f7.TerminalTaskLine.matches(line)
 
         private fun defeatBoss(floor: DungeonFloor, line: String): Boolean = when (floor.number()) {
             0, 1 -> line.contains("bonzo")
@@ -224,3 +229,5 @@ class DungeonGuideSegments private constructor() {
         }
     }
 }
+
+private val TERMINAL_STAGE = Regex("S[1-4]")

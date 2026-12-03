@@ -2,7 +2,6 @@ package geiler.addons.client.config
 
 import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.Module
-import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.impl.ChatChannelsModule
 import geiler.addons.client.module.impl.ChatModule
 import geiler.addons.client.module.impl.CritterMarkersModule
@@ -20,9 +19,7 @@ import geiler.addons.client.module.impl.GeneralModule
 import geiler.addons.client.module.impl.PlayerNamesModule
 import geiler.addons.client.module.impl.PlayerSizeModule
 import geiler.addons.client.module.impl.SecretClickedModule
-import geiler.addons.client.module.impl.SecretWaypointsModule
 import geiler.addons.client.module.impl.SpiritLeapMenuModule
-import geiler.addons.client.presentation.PlayerPresentationPolicy
 
 /** Kotlin implementations of config migrations whose Java entrypoints remain stable. */
 object ModConfigMigrations {
@@ -445,19 +442,8 @@ object ModConfigMigrations {
 
     /** Copies presentation settings into the split modules without migrating the old master toggle. */
     @JvmStatic
-    fun migrateLegacyPlayerPresentation(
-        enabled: MutableMap<String, Boolean?>,
-        toggles: MutableMap<String, Boolean?>,
-    ): Boolean {
+    fun migrateLegacyPlayerPresentation(toggles: MutableMap<String, Boolean?>): Boolean {
         var changed = false
-        val oldEnabled = enabled["Player Presentation"]
-        val namesKey = PlayerNamesModule.INSTANCE.configName()
-        val sizeKey = PlayerSizeModule.INSTANCE.configName()
-        val savedNamesEnabled = PlayerPresentationPolicy.splitModuleEnable(enabled[namesKey], oldEnabled)
-        val savedSizeEnabled = PlayerPresentationPolicy.splitModuleEnable(enabled[sizeKey], oldEnabled)
-        if (savedNamesEnabled != null && savedNamesEnabled != enabled.put(namesKey, savedNamesEnabled)) changed = true
-        if (savedSizeEnabled != null && savedSizeEnabled != enabled.put(sizeKey, savedSizeEnabled)) changed = true
-
         val oldPrefix = "Player Presentation."
         val namesPrefix = PlayerNamesModule.INSTANCE.configName() + "."
         val sizePrefix = PlayerSizeModule.INSTANCE.configName() + "."
@@ -509,28 +495,8 @@ object ModConfigMigrations {
         texts: MutableMap<String, String?>,
     ): Boolean {
         val sourcePrefix = "Secret Waypoints."
-        val targetPrefix = SecretWaypointsModule.INSTANCE.configName() + "."
         val legacyDungeonPrefix = "Dungeon Secret Waypoints."
         var changed = false
-        val renames = arrayOf(
-            arrayOf("Scan Loaded Room Candidates", "Find Live Markers"),
-            arrayOf("Chest Candidates", "Chests"),
-            arrayOf("Dropped Item Candidates", "Dropped Items"),
-            arrayOf("Essence Drop Candidates", "Essence"),
-            arrayOf("Bat Candidates", "Bats"),
-            arrayOf("Item Frame Candidates", "Item Frames"),
-            arrayOf("Redstone Key Candidates", "Redstone Keys"),
-            arrayOf("Lever Candidates", "Levers"),
-            arrayOf("Candidate Color", "Live Marker Color"),
-        )
-        for (rename in renames) {
-            changed = ConfigSettingKeys.copyFirstSetting(
-                toggles, sourcePrefix + rename[0], legacyDungeonPrefix + rename[0], targetPrefix + rename[1],
-            ) || changed
-            changed = ConfigSettingKeys.copyFirstSetting(
-                colors, sourcePrefix + rename[0], legacyDungeonPrefix + rename[0], targetPrefix + rename[1],
-            ) || changed
-        }
 
         val clickedPrefix = SecretClickedModule.INSTANCE.configName() + "."
         val clickedRenames = arrayOf(

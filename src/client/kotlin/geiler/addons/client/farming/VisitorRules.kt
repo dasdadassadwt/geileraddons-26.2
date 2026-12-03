@@ -1,12 +1,14 @@
 package geiler.addons.client.farming
 
+import geiler.addons.client.tree.ChatText
+import java.util.Locale
+
 /**
  * Garden visitor chat and menus, as Hypixel words them: the arrival line is `NEW VISITOR <rank> <name> has arrived on your Garden!`.
  * The visitor menu reading follows SkyHanni's visitor listener and tooltip parser (slot 13 is the visitor, slot 29 `Accept Offer`).
  */
 object VisitorRules {
     private val ARRIVAL = Regex("^NEW VISITOR [^ ].* has arrived on your Garden!$")
-    private val FORMATTING = Regex("§.")
     private val HEADER = Regex("^Visitors:? ?[(]([0-9]{1,2})[)]$")
     private val AMOUNT = Regex("^(.+?)(?: x([0-9,]+))?$")
     private const val MAX_ITEMS = 12
@@ -81,7 +83,7 @@ object VisitorRules {
     /** The Bazaar product id of a visitor's item: `Enchanted Melon` is `ENCHANTED_MELON`, with a few renamed ones. */
     @JvmStatic
     fun bazaarId(name: String): String {
-        val id = name.trim().uppercase().replace(Regex("[^A-Z0-9]+"), "_").trim('_')
+        val id = name.trim().uppercase(Locale.ROOT).replace(NON_ID_RUN, "_").trim('_')
         return ID_ALIASES[id] ?: id
     }
 
@@ -121,5 +123,7 @@ object VisitorRules {
         return listOf(header) + footer
     }
 
-    private fun clean(text: String): String = text.replace(FORMATTING, "").trim()
+    private fun clean(text: String): String = ChatText.stripSection(text).trim()
 }
+
+private val NON_ID_RUN = Regex("[^A-Z0-9]+")

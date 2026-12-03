@@ -1,6 +1,7 @@
 package geiler.addons.client.macro
 
 import geiler.addons.client.module.ModuleKeybind
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.UUID
 
 /** One independently-triggered Scratch-style stack inside a macro. */
@@ -32,7 +33,7 @@ class MacroScript {
     constructor(trigger: Trigger?) : this(UUID.randomUUID().toString(), trigger)
 
     constructor(id: String?, trigger: Trigger?) {
-        idValue = if (MacroJavaStrings.isBlank(id)) UUID.randomUUID().toString() else id!!
+        idValue = if (JavaStringSemantics.isBlank(id)) UUID.randomUUID().toString() else id!!
         triggerValue = trigger ?: Trigger.KEY_PRESS
     }
 

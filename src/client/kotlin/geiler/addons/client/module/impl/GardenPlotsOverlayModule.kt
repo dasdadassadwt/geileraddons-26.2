@@ -37,7 +37,7 @@ class GardenPlotsOverlayModule private constructor() : Module(
     false,
     style, closeOnClick,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.FARMING, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 300)
     private var plots = arrayOfNulls<GardenPlotStore.Entry>(GardenPlotsRules.GRID * GardenPlotsRules.GRID)
     private var loadedFor: UUID? = null
     private var infested: Set<Int> = emptySet()
@@ -49,6 +49,7 @@ class GardenPlotsOverlayModule private constructor() : Module(
 
     override fun onEnable() {
         loadedFor = null
+        infested = emptySet()
         captures = 0
         clicks = 0
         drawn = 0
@@ -56,6 +57,7 @@ class GardenPlotsOverlayModule private constructor() : Module(
     }
 
     override fun onDisable() {
+        infested = emptySet()
         diagnostics.event("DISABLE captures=$captures clicks=$clicks drawn=$drawn")
         diagnostics.disable()
     }
@@ -72,7 +74,9 @@ class GardenPlotsOverlayModule private constructor() : Module(
             plots = GardenPlotStore.load(player.uuid, player.connection.registryAccess())
             diagnostics.event("LOAD plots=${plots.count { it != null }}")
         }
-        if (++ticks % INFESTED_TICKS == 0L && inGarden()) {
+        if (!inGarden()) {
+            infested = emptySet()
+        } else if (++ticks % INFESTED_TICKS == 0L) {
             infested = TabWidgetText.parse(PestWidgetReader.currentTabList()).map { ids -> ids.map { GardenPlotsRules.gridIndexOfPlot(it) }.toSet() }
                 .orElse(infested)
         }

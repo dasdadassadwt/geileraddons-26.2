@@ -108,7 +108,7 @@ final class LegacyMacroCatalogParityChecks {
 		if (saved.enabled != null) macro.setEnabled(saved.enabled);
 		if (saved.key != null) {
 			try {
-				macro.setKeybind(new ModuleKeybind(InputConstants.getKey(saved.key), saved.modifiers));
+				macro.setKeybind(ModuleKeybind.of(InputConstants.getKey(saved.key), saved.modifiers));
 			} catch (RuntimeException ignored) { }
 		}
 		if (saved.triggerContext != null) {

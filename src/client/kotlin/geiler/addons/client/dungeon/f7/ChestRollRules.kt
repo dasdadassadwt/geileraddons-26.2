@@ -1,8 +1,10 @@
 package geiler.addons.client.dungeon.f7
 
+import geiler.addons.client.tree.ChatText
 import geiler.addons.client.utility.RomanNumerals
 import com.google.gson.JsonParser
 import java.util.Random
+import java.util.Locale
 
 /**
  * Pure rules of the Chest Roll case-opening animation: chest tier and floor parsing, the card strip, landing maths, the
@@ -60,7 +62,7 @@ object ChestRollRules {
     private fun roman(text: String): Int = RomanNumerals.parse(text) ?: 0
 
     @JvmStatic
-    fun rarityIndex(name: String): Int = RARITIES.indexOf(name.uppercase()).coerceAtLeast(0)
+    fun rarityIndex(name: String): Int = RARITIES.indexOf(name.uppercase(Locale.ROOT)).coerceAtLeast(0)
 
     /**
      * The strip of [size] cards with [winner] at [winnerIndex]. Every third filler card is drawn by drop weight, the others
@@ -239,12 +241,11 @@ object ChestRollRules {
         return if (end > start) start until end else null
     }
 
-    private val COLOR_CODE = Regex("""§.""")
     private val COUNT_SUFFIX = Regex("""\s+x\d+$""")
 
     /** A loot name compared across the preview lore and the opened chest: no colour codes, counts or book enchant names. */
     private fun lootName(name: String): String {
-        val plain = COLOR_CODE.replace(name, "").trim().replace(COUNT_SUFFIX, "").lowercase()
+        val plain = ChatText.stripSection(name).trim().replace(COUNT_SUFFIX, "").lowercase(Locale.ROOT)
         return if (plain.startsWith("enchanted book")) "enchanted book" else plain
     }
 
@@ -257,6 +258,14 @@ object ChestRollRules {
     @JvmStatic
     fun covers(tierEnabled: Boolean, known: Boolean, elapsedMs: Long): Boolean =
         tierEnabled && !known && elapsedMs < COVER_MAX_MS
+
+    /**
+     * [covers], judged on the frame itself: a chest with no loot in its slots yet shows nothing to hide, and a chest
+     * whose loot already rolled shows at once, so neither flashes the dark cover before the tick catches up.
+     */
+    @JvmStatic
+    fun coversNow(tierEnabled: Boolean, hasLoot: Boolean, known: Boolean, elapsedMs: Long): Boolean =
+        hasLoot && covers(tierEnabled, known, elapsedMs)
 
     /** The longest a chest stays covered while waiting for its roll; past it the chest shows (an item packet never came). */
     const val COVER_MAX_MS = 1500L

@@ -1,14 +1,13 @@
 package geiler.addons.client.macros.module
 
+import geiler.addons.client.hud.HudFrameMemo
 import geiler.addons.client.hud.TextLinesPanel
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
-import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.hud.HudElement
 import geiler.addons.client.macros.MacroRuntime
-import geiler.addons.client.macros.area.GateArea
 import geiler.addons.client.macros.area.GateBounds
 import geiler.addons.client.macros.config.AreaKillerConfig
 import geiler.addons.client.macros.sim.InstantTransmission
@@ -26,10 +25,10 @@ import geiler.addons.client.module.RangeSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
-import geiler.addons.client.module.impl.ModuleDiagnostics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import java.util.Locale
 
 /**
  * The Area Killer's settings, its start/stop switch and its stats card. Turning the module on starts the macro; it turns
@@ -44,7 +43,7 @@ class AreaKillerModule private constructor(private val c: Carrier) : Module(
     false,
     *c.all(),
 ), HudElement {
-    private val diagnostics = ModuleDiagnostics(Category.AREA_KILLER, { name() })
+    private val diagnostics = moduleDiagnostics(Category.AREA_KILLER)
     private val config: AreaKillerConfig get() = MacroRuntime.config
 
     init {
@@ -152,6 +151,8 @@ class AreaKillerModule private constructor(private val c: Carrier) : Module(
         diagnostics.disable()
     }
 
+    override fun onWorldChanged() = TeleportDetect.clear()
+
     override fun isActive(): Boolean = AreaKillerMacro.isRunning()
 
     /** Called every client tick: copies the settings into the shared configuration and follows the macro's state. */
@@ -242,6 +243,7 @@ class AreaKillerModule private constructor(private val c: Carrier) : Module(
             k.useEtherwarp = c.useEtherwarp.rawValue()
             k.etherRange = c.etherRange.value().toDouble()
             k.etherMinDistance = c.etherMinDistance.value().toDouble()
+            k.canInstantHop = true
             if (c.autoItem.rawValue() && isEnabled()) {
                 val player = Minecraft.getInstance().player
                 if (player != null) TeleportDetect.apply(player, k)?.let { diagnostics.event(it) }
@@ -266,7 +268,12 @@ class AreaKillerModule private constructor(private val c: Carrier) : Module(
     // ------------------------------------------------------------------ the stats card
 
     /** What the card says now, one line each: the title with the status, then the session, then everything together. */
-    private fun lines(): Array<String> {
+    /** `width`, `height` and `render` each need the lines; build them once per draw pass (S18-14). */
+    private val frameLines = HudFrameMemo { buildLines() }
+
+    private fun lines(): Array<String> = frameLines.get()
+
+    private fun buildLines(): Array<String> {
         val status = AreaKillerMacro.hudLine()
         if (status == null && PathfindMacro.isRunning()) return arrayOf("Pathfinder", PathfindMacro.hudLine() ?: "")
         val millis = AreaKillerMacro.sessionMillis()
@@ -276,8 +283,8 @@ class AreaKillerModule private constructor(private val c: Carrier) : Module(
             status ?: "Stopped",
             "Session: " + AreaKillerMacro.clock(millis),
             "Kills: $kills",
-            "Kills / hour: " + (if (millis < 30_000L) "-" else String.format("%.0f", kills * 3_600_000.0 / millis)),
-            "Total kills: " + String.format("%,d", config.totalKills),
+            "Kills / hour: " + (if (millis < 30_000L) "-" else String.format(Locale.ROOT, "%.0f", kills * 3_600_000.0 / millis)),
+            "Total kills: " + String.format(Locale.ROOT, "%,d", config.totalKills),
             "Total time: " + AreaKillerMacro.clock(config.totalRunMillis),
         )
     }

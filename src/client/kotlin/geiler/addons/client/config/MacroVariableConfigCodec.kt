@@ -1,11 +1,10 @@
 package geiler.addons.client.config
 
 import com.google.gson.JsonArray
-import com.google.gson.JsonElement
 import com.google.gson.JsonObject
-import geiler.addons.client.macro.MacroJavaStrings
 import geiler.addons.client.macro.MacroValue
 import geiler.addons.client.macro.MacroVariableStore
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Locale
 
 /** Bounded local-config codec for global variable definitions and opted-in values. */
@@ -40,7 +39,7 @@ object MacroVariableConfigCodec {
             val objectValue = entry.asJsonObject
             val id = string(objectValue, "id", "")
             val name = string(objectValue, "name", "")
-            if (MacroJavaStrings.isBlank(id) || id.length > 64 || MacroJavaStrings.isBlank(name)) continue
+            if (JavaStringSemantics.isBlank(id) || id.length > 64 || JavaStringSemantics.isBlank(name)) continue
             val definition = MacroVariableStore.Definition(id, name,
                 parseType(string(objectValue, "type", "TEXT")), bool(objectValue, "persistValue", false))
             val value = if (definition.persistValue() && objectValue.has("savedValue")) {

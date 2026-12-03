@@ -5,7 +5,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import geiler.addons.GeilerAddons
 import geiler.addons.client.pricing.NeuRecipeStore
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
@@ -15,16 +15,17 @@ import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.time.Duration
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipInputStream
+import java.util.Locale
+import geiler.addons.client.utility.AtomicFiles
 
 /**
  * The NotEnoughUpdates item repository compiled once: every item file under `items/` plus the essence costs, streamed out of the
  * repository zip and kept as one gzip-compressed JSON file so the next session starts without a download. The cache is
- * larger than the 1 MB limit of [geiler.addons.client.dungeon.ClientJsonFile], so it is written here directly.
+ * larger than the 1 MB limit of [geiler.addons.client.utility.ClientJsonFile], so it is written here directly.
  */
 object NeuRepo {
     const val VERSION = 1
@@ -33,8 +34,8 @@ object NeuRepo {
     private const val MAX_ENTRY_BYTES = 1 shl 20
     private const val MAX_CACHE_BYTES = 64L * 1024 * 1024
     private const val COMMIT_URL = "https://api.github.com/repos/NotEnoughUpdates/NotEnoughUpdates-REPO/commits/master"
-    private val PATH: Path = FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("neu-item-list.json.gz")
-    private val COMMIT_PATH: Path = PATH.resolveSibling("neu-item-list.commit")
+    private val PATH: Path by lazy { ModPaths.dir().resolve("neu-item-list.json.gz") }
+    private val COMMIT_PATH: Path by lazy { PATH.resolveSibling("neu-item-list.commit") }
     private val SHA = Regex("[0-9a-f]{40}")
 
     class Repo(val entries: List<Entry>, val recipes: List<ItemRecipe>)
@@ -47,7 +48,7 @@ object NeuRepo {
     fun parse(stream: InputStream): Repo {
         val entries = ArrayList<Entry>()
         val recipes = ArrayList<ItemRecipe>()
-        ZipInputStream(NeuRecipeStore.CappedInputStream(stream, MAX_ZIP_BYTES)).use { zip ->
+        ZipInputStream(geiler.addons.client.utility.HttpFetch.CappedInputStream(stream, MAX_ZIP_BYTES)).use { zip ->
             while (true) {
                 val file = zip.nextEntry ?: break
                 val name = file.name
@@ -71,7 +72,7 @@ object NeuRepo {
 
     /** A commit id from [text], or null when it is not one. */
     @JvmStatic
-    fun parseSha(text: String): String? = text.trim().lowercase().takeIf { SHA.matches(it) }
+    fun parseSha(text: String): String? = text.trim().lowercase(Locale.ROOT).takeIf { SHA.matches(it) }
 
     /** The commit the repository's master branch is at now, from one tiny request; null when it cannot be read. */
     fun latestCommit(client: HttpClient): String? = try {
@@ -192,10 +193,8 @@ object NeuRepo {
 
     fun writeCache(repo: Repo) {
         try {
-            Files.createDirectories(PATH.parent)
-            val temp = PATH.resolveSibling(PATH.fileName.toString() + ".tmp")
-            GZIPOutputStream(Files.newOutputStream(temp)).use { it.write(encode(repo).toString().toByteArray(Charsets.UTF_8)) }
-            Files.move(temp, PATH, StandardCopyOption.REPLACE_EXISTING)
+            val bytes = encode(repo).toString().toByteArray(Charsets.UTF_8)
+            AtomicFiles.write(PATH) { out -> GZIPOutputStream(out).use { it.write(bytes) } }
         } catch (_: IOException) {
             // The next session downloads again.
         }

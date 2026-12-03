@@ -24,7 +24,7 @@ class FishingBobberTimerModule private constructor(settings: Settings) : Module(
     settings.startOnLiquidTouch,
 ), HudElement {
     private val startOnLiquidTouch = settings.startOnLiquidTouch
-    private val diagnostics = ModuleDiagnostics(Category.FISHING, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.FISHING, 8, 100L, 240)
 
     private var deployNanos = FishingBobberRules.INACTIVE
     private var bobberPresent = false

@@ -57,6 +57,11 @@ public final class ThreeWeirdosLogicChecks {
 		for (String clue : pinnedClues) {
 			require(ThreeWeirdosLogic.supportsStatement(clue), "recognized pinned clue: " + clue);
 		}
+		// M-10: "chest" in "my chest has the reward" and "us" in "one of us" are not NPC names.
+		require(ThreeWeirdosLogic.solve(List.of("Alice", "Bob", "Carl"),
+				List.of("My chest has the reward.", "My chest has the reward.", "One of us is telling the truth!"))
+				.equals(OptionalInt.of(2)),
+			"own-chest and 'one of us' clues solve instead of giving up");
 		require(!ThreeWeirdosLogic.supportsStatement("My chest has the reward, and Bob is lying."),
 			"an unrecognized compound clue is rejected instead of partially parsed");
 		require(ThreeWeirdosLogic.solve(null, List.of("x", "y", "z")).isEmpty(), "a null speaker roster is unknown");

@@ -2,6 +2,11 @@ package geiler.addons.client.profileviewer
 
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import geiler.addons.client.utility.bool
+import geiler.addons.client.utility.double
+import geiler.addons.client.utility.long
+import geiler.addons.client.utility.obj
+import geiler.addons.client.utility.str
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
 import net.minecraft.nbt.NbtAccounter
@@ -64,8 +69,8 @@ object PvParser {
             val pet = element.obj() ?: return@forEach
             pets.add(
                 PvProfile.Pet(
-                    pet.string("type") ?: "UNKNOWN", pet.string("tier") ?: "COMMON", pet.long("exp") ?: 0L,
-                    pet.bool("active"), pet.string("heldItem"), pet.string("skin"), pet.string("uuid"),
+                    pet.str("type") ?: "UNKNOWN", pet.str("tier") ?: "COMMON", pet.long("exp") ?: 0L,
+                    pet.bool("active"), pet.str("heldItem"), pet.str("skin"), pet.str("uuid"),
                     pet.long("candyUsed")?.toInt() ?: 0,
                 ),
             )
@@ -90,7 +95,7 @@ object PvParser {
         }
         val containers = LinkedHashMap<String, String>()
         fun keep(key: String, value: JsonElement?) {
-            val data = value?.obj()?.string("data") ?: return
+            val data = value?.obj()?.str("data") ?: return
             if (containers.size < MAX_CONTAINERS && data.length <= MAX_DATA_CHARS) containers[key] = data
         }
         inventory?.entrySet()?.forEach { (key, value) ->
@@ -109,15 +114,15 @@ object PvParser {
             val l = value.obj() ?: return@mapNotNull null
             val armor = l.long("armor_set_id")?.toInt()
             val equipment = l.long("equipment_set_id")?.toInt()
-            val pet = l.string("pet")
+            val pet = l.str("pet")
             if (armor == null && equipment == null && pet == null) return@mapNotNull null
-            PvProfile.Loadout(l.long("id")?.toInt() ?: 0, l.string("name") ?: "Loadout", armor, equipment, pet, l.string("power_stone"))
+            PvProfile.Loadout(l.long("id")?.toInt() ?: 0, l.str("name") ?: "Loadout", armor, equipment, pet, l.str("power_stone"))
         }?.sortedBy { it.id }?.take(MAX_SETS) ?: emptyList()
         return PvProfile(
-            id = profile.string("profile_id") ?: "",
-            cuteName = profile.string("cute_name") ?: "Profile",
+            id = profile.str("profile_id") ?: "",
+            cuteName = profile.str("cute_name") ?: "Profile",
             selected = profile.bool("selected"),
-            gameMode = profile.string("game_mode") ?: "normal",
+            gameMode = profile.str("game_mode") ?: "normal",
             bank = profile.obj("banking")?.double("balance"),
             purse = m.obj("currencies")?.double("coin_purse") ?: 0.0,
             fairySouls = m.obj("fairy_soul")?.long("total_collected")?.toInt() ?: 0,
@@ -127,7 +132,7 @@ object PvParser {
             slayerKills = slayerKills,
             catacombsXp = cata?.long("experience") ?: 0L,
             classXp = classXp,
-            selectedClass = dungeons?.string("selected_dungeon_class"),
+            selectedClass = dungeons?.str("selected_dungeon_class"),
             secrets = dungeons?.long("secrets") ?: 0L,
             completions = floors(cata?.obj("tier_completions")) { it.toInt() },
             masterCompletions = floors(master?.obj("tier_completions")) { it.toInt() },
@@ -146,7 +151,7 @@ object PvParser {
             memberIds = members.keySet().map { it.replace("-", "") }.take(MAX_PROFILES),
             sacks = sacks,
             personalBank = m.obj("profile")?.double("bank_account"),
-            cata = lazy { runCatching { geiler.addons.client.dungeon.DungeonStatsServiceCore.cataProfile(m) }.getOrNull() },
+            cata = lazy { runCatching { geiler.addons.client.dungeon.DungeonStatsService.cataProfile(m) }.getOrNull() },
         )
     }
 
@@ -160,7 +165,7 @@ object PvParser {
             val set = value.obj() ?: return@forEach
             if (out.size >= MAX_SETS) return@forEach
             var any = false
-            for ((jsonKey, name) in slots) set.get(jsonKey)?.let { keep(id, name, it); any = true }
+            for ((jsonKey, name) in slots) set.get(jsonKey)?.takeIf { !it.isJsonNull }?.let { keep(id, name, it); any = true }
             if (any) out.add(id)
         }
         return out.sorted()
@@ -200,12 +205,4 @@ object PvParser {
         return out
     }
 
-    private fun JsonElement.obj(): JsonObject? = if (isJsonObject) asJsonObject else null
-    private fun JsonObject.obj(key: String): JsonObject? = get(key)?.obj()
-    private fun JsonElement.long(): Long? = try { if (isJsonPrimitive && asJsonPrimitive.isNumber) asDouble.toLong() else null } catch (_: RuntimeException) { null }
-    private fun JsonObject.long(key: String): Long? = get(key)?.long()
-    private fun JsonObject.double(key: String): Double? =
-        get(key)?.let { try { if (it.isJsonPrimitive && it.asJsonPrimitive.isNumber) it.asDouble else null } catch (_: RuntimeException) { null } }
-    private fun JsonObject.string(key: String): String? = get(key)?.let { if (it.isJsonPrimitive) it.asString else null }
-    private fun JsonObject.bool(key: String): Boolean = get(key)?.let { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean } ?: false
 }

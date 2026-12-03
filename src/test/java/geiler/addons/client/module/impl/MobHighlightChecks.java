@@ -66,6 +66,7 @@ public final class MobHighlightChecks {
 		check(" folder id ".equals(highlight.folderId()), "nonblank folder IDs are preserved without rewriting");
 
 		SettingGroupCheck.check(highlight);
+		check(highlight.dueForScan(), "a new highlight scans on its first tick");
 		for (int tick = 1; tick < 20; tick++) {
 			check(!highlight.dueForScan(), "the scan does not run before its configured interval");
 		}

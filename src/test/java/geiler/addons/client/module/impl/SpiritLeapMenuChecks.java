@@ -600,10 +600,8 @@ public final class SpiritLeapMenuChecks {
 			&& SpiritLeapRoster.classColorCode("Healer") == 'd'
 			&& SpiritLeapRoster.classColorCode("Mage") == 'b'
 			&& SpiritLeapRoster.classColorCode("Tank") == '2'
-			&& SpiritLeapRoster.classColorCode("unknown") == 'f'
-			&& SpiritLeapRoster.classColorArgb("Mage") == 0xFF55FFFF
-			&& SpiritLeapRoster.classColorArgb("unknown") == 0xFFFFFFFF,
-			"class codes and packed colors preserve the Odin palette and unknown-class fallback");
+			&& SpiritLeapRoster.classColorCode("unknown") == 'f',
+			"class codes preserve the Odin palette and unknown-class fallback");
 
 		SpiritLeapRoster.Member blank = new SpiritLeapRoster.Member(" \t ", null, 0, false, false);
 		List<SpiritLeapRoster.Card> emptyCards = SpiritLeapRoster.odinCards(List.of());
@@ -710,8 +708,6 @@ public final class SpiritLeapMenuChecks {
 			new String[] { "cardWidth", "cardHeight", "maxHoverGrowth", "topLeft", "topRight", "bottomLeft", "bottomRight" },
 			int.class, int.class, int.class, SpiritLeapLayout.Bounds.class, SpiritLeapLayout.Bounds.class,
 			SpiritLeapLayout.Bounds.class, SpiritLeapLayout.Bounds.class);
-		checkRecordComponents(geiler.addons.client.dungeon.helpers.SpiritLeapIncomingTracker.Position.class,
-			new String[] { "playerName", "x", "y", "z" }, String.class, double.class, double.class, double.class);
 
 		var recordBounds = new SpiritLeapLayout.Bounds(1, 2, 3, 4);
 		checkRecordValue(recordBounds, new SpiritLeapLayout.Bounds(1, 2, 3, 4),
@@ -740,11 +736,6 @@ public final class SpiritLeapMenuChecks {
 			&& nullableLayout.quadrant(1).equals(recordBounds) && nullableLayout.quadrant(2) == null
 			&& nullableLayout.quadrant(3) == null && nullableLayout.quadrant(-1) == null,
 			"the canonical layout record constructor preserves nullable bounds and quadrant lookup behavior");
-		var position = new geiler.addons.client.dungeon.helpers.SpiritLeapIncomingTracker.Position(null, 1.0, 2.0, 3.0);
-		checkRecordValue(position,
-			new geiler.addons.client.dungeon.helpers.SpiritLeapIncomingTracker.Position(null, 1.0, 2.0, 3.0),
-			new geiler.addons.client.dungeon.helpers.SpiritLeapIncomingTracker.Position(null, 1.0, 2.0, 4.0),
-			"Position[playerName=null, x=1.0, y=2.0, z=3.0]", "Spirit Leap incoming position");
 
 		checkRecordComponents(SpiritLeapCameraHud.Panel.class,
 			new String[] { "quadrant", "targetName", "targetId", "bounds" },
@@ -1256,7 +1247,7 @@ public final class SpiritLeapMenuChecks {
 		}
 		require(mixinSource.contains("target = \"Lnet/minecraft/world/entity/Entity;getViewYRot(F)F\"")
 			&& mixinSource.contains("camera.entity() != Minecraft.getInstance().player")
-			&& mixinSource.contains("fixedProbe ? Mth.wrapDegrees(entityYaw + 90.0f) : entityYaw"),
+			&& mixinSource.contains("fixedCameraProbeEnabled() ? Mth.wrapDegrees(entityYaw + 90.0f) : entityYaw"),
 			"the 90-degree diagnostic yaw applies only to the local entity on a private POV camera");
 		String mixinConfig;
 		try {
@@ -1276,16 +1267,20 @@ public final class SpiritLeapMenuChecks {
 		try {
 			java.nio.file.Path kotlinSource = java.nio.file.Path.of("src", "client", "kotlin", "geiler",
 				"addons", "client", "module", "impl", "SpiritLeapPovRenderer.kt");
-			java.nio.file.Path source = java.nio.file.Files.exists(kotlinSource) ? kotlinSource
-				: java.nio.file.Path.of("src", "client", "java", "geiler", "addons", "client", "module", "impl",
-					"SpiritLeapPovRenderer.java");
-			povSource = java.nio.file.Files.readString(source);
+			StringBuilder all = new StringBuilder();
+			try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.list(kotlinSource.getParent())) {
+				for (java.nio.file.Path file : (Iterable<java.nio.file.Path>) files.filter(p -> p.getFileName().toString().startsWith("SpiritLeapPov")
+					&& p.getFileName().toString().endsWith(".kt")).sorted()::iterator) {
+					all.append(java.nio.file.Files.readString(file)).append('\n');
+				}
+			}
+			povSource = all.toString();
 		} catch (java.io.IOException failure) {
 			throw new AssertionError("could not inspect POV global-uniform restoration", failure);
 		}
 		require(povSource.contains("bindPovGlobalSettingsUniform(target, deltaTracker, cameraState)")
 			&& povSource.contains("RenderSystem.setGlobalSettingsUniform(")
-			&& povSource.contains("originalGlobalSettingsUniform")
+			&& povSource.contains("access.globalSettingsUniform(snapshot.globalSettingsUniform())")
 			&& povSource.contains("device.getDeviceInfo()")
 			&& povSource.contains("deviceInfo.backendName()")
 			&& !povSource.contains("device.getBackendName()")
@@ -2314,16 +2309,16 @@ public final class SpiritLeapMenuChecks {
 			Field depthField = Matrix4fStack.class.getDeclaredField("curr");
 			require(depthField.trySetAccessible(), "the pinned JOML stack depth is accessible to the focused check");
 			Matrix4fStackAccess depthAccess = new Matrix4fStackAccess() {
-				@Override public int geiler$getStackDepth() {
+				@Override public int geileraddons$getStackDepth() {
 					try { return depthField.getInt(stack); }
 					catch (IllegalAccessException failure) { throw new AssertionError(failure); }
 				}
-				@Override public void geiler$setStackDepth(int depth) {
+				@Override public void geileraddons$setStackDepth(int depth) {
 					try { depthField.setInt(stack, depth); }
 					catch (IllegalAccessException failure) { throw new AssertionError(failure); }
 				}
 			};
-			int depth = depthAccess.geiler$getStackDepth();
+			int depth = depthAccess.geileraddons$getStackDepth();
 			try {
 				stack.pushMatrix();
 				stack.translate(7.0f, 8.0f, 9.0f);
@@ -2333,7 +2328,7 @@ public final class SpiritLeapMenuChecks {
 			} catch (IllegalStateException expected) {
 				SpiritLeapPovRenderer.restoreModelViewStack(stack, depthAccess, depth, before);
 			}
-			require(depthAccess.geiler$getStackDepth() == depth && stack.equals(before),
+			require(depthAccess.geileraddons$getStackDepth() == depth && stack.equals(before),
 				"secondary-render cleanup restores the exact model-view matrix and stack depth after failure");
 		} catch (ReflectiveOperationException failure) {
 			throw new AssertionError("focused JOML stack restoration check could not inspect its pinned field", failure);

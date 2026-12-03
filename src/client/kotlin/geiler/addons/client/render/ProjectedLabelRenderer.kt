@@ -162,11 +162,7 @@ object ProjectedLabelRenderer {
             projected[1] + textHeight / 2 < 0 || projected[1] - textHeight / 2 > height
         ) return false
 
-        graphics.pose().pushMatrix()
-        graphics.pose().translate(projected[0] - textWidth / 2, projected[1] - textHeight / 2 + pixelOffsetY)
-        graphics.pose().scale(scale, scale)
-        graphics.text(font, text, 0, 0, color)
-        graphics.pose().popMatrix()
+        drawText(graphics, font, text, projected[0] - textWidth / 2, projected[1] - textHeight / 2 + pixelOffsetY, scale, color)
         return true
     }
 

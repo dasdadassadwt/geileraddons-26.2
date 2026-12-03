@@ -1,12 +1,10 @@
 package geiler.addons.client.cosmetics
 
-import geiler.addons.client.cosmetics.VoxelKit.capsule
 import geiler.addons.client.cosmetics.VoxelKit.hash01
 import geiler.addons.client.cosmetics.VoxelKit.hypot
 import geiler.addons.client.cosmetics.VoxelKit.inside
 import geiler.addons.client.cosmetics.VoxelKit.edgeDistance
 import geiler.addons.client.cosmetics.VoxelKit.lerp
-import geiler.addons.client.cosmetics.VoxelKit.p
 import geiler.addons.client.cosmetics.VoxelKit.q
 import kotlin.math.PI
 import kotlin.math.abs

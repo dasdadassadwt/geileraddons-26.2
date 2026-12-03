@@ -15,7 +15,6 @@ import net.minecraft.client.input.MouseButtonEvent;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -25,7 +24,6 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
-import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -96,7 +94,6 @@ public final class ConfigProfileChecks {
 		try {
 			checkStaticMethod("isBusy", boolean.class);
 			checkStaticMethod("configDirectory", Path.class);
-			checkStaticMethod("exportDirectory", Path.class);
 			checkStaticMethod("openFolder", void.class, Path.class);
 			checkStaticMethod("saveCurrent", void.class, java.util.function.Consumer.class);
 			checkStaticMethod("exportProfile", void.class, String.class, java.util.function.Consumer.class);
@@ -126,7 +123,7 @@ public final class ConfigProfileChecks {
 				ConfigTransferService.ResetArea.SCOREBOARD)),
 				"config reset areas keep their names and declaration order");
 			EnumSet<ConfigTransferService.ResetArea> selected = EnumSet.of(ConfigTransferService.ResetArea.MODULES);
-			ConfigTransferService.ResetSelection selection = new ConfigTransferService.ResetSelection(selected);
+			ConfigTransferService.ResetSelection selection = ConfigTransferService.ResetSelection.of(selected);
 			selected.add(ConfigTransferService.ResetArea.MACROS);
 			assertTrue(selection.includes(ConfigTransferService.ResetArea.MODULES)
 				&& !selection.includes(ConfigTransferService.ResetArea.MACROS)
@@ -150,9 +147,16 @@ public final class ConfigProfileChecks {
 
 	private static void checkValueType(Class<?> type, String[] componentNames, Class<?>... parameterTypes)
 		throws ReflectiveOperationException {
-		Constructor<?> constructor = type.getConstructor(parameterTypes);
-		boolean matches = componentNames.length == parameterTypes.length
-			&& constructor.getParameterCount() == parameterTypes.length;
+		int arity;
+		try {
+			arity = type.getConstructor(parameterTypes).getParameterCount();
+		} catch (NoSuchMethodException normalizing) {
+			Method factory = type.getMethod("of", parameterTypes);
+			assertTrue(Modifier.isStatic(factory.getModifiers()) && factory.getReturnType() == type,
+				"normalizing value type exposes a static of factory: " + type.getSimpleName());
+			arity = factory.getParameterCount();
+		}
+		boolean matches = componentNames.length == parameterTypes.length && arity == parameterTypes.length;
 		for (int index = 0; matches && index < componentNames.length; index++) {
 			matches = type.getMethod(componentNames[index]).getReturnType() == parameterTypes[index];
 		}
@@ -169,20 +173,20 @@ public final class ConfigProfileChecks {
 			assertTrue(Modifier.isStatic(ConfigProfileCodec.class.getMethod("safePath", String.class).getModifiers())
 				&& Modifier.isStatic(ConfigProfileCodec.class.getMethod("validateJsonBounds", byte[].class).getModifiers()),
 				"Java callers retain static path and bounded JSON validation entrypoints");
-			Constructor<ConfigProfileCodec.Archive> constructor = ConfigProfileCodec.Archive.class
-				.getConstructor(Map.class, String.class, long.class);
-			assertTrue(constructor.getParameterCount() == 3
+			Method archiveFactory = ConfigProfileCodec.Archive.class
+				.getMethod("of", Map.class, String.class, long.class);
+			assertTrue(Modifier.isStatic(archiveFactory.getModifiers())
 				&& ConfigProfileCodec.Archive.class.getMethod("files").getReturnType() == Map.class
 				&& ConfigProfileCodec.Archive.class.getMethod("createdAt").getReturnType() == String.class
 				&& ConfigProfileCodec.Archive.class.getMethod("totalBytes").getReturnType() == long.class,
-				"Java callers retain the Archive constructor and named accessors");
+				"Java callers retain the Archive factory and named accessors");
 			Map<String, byte[]> source = new LinkedHashMap<>();
 			source.put("config.json", bytes("{}"));
 			ConfigProfileCodec.Archive copied = ConfigProfileCodec.decode(ConfigProfileCodec.encode(source));
 			assertTrue(copied.files().containsKey("config.json"), "decoded Archive retains the profile payload snapshot");
 			Map<String, byte[]> constructorSource = new LinkedHashMap<>();
 			constructorSource.put("config.json", bytes("{}"));
-			ConfigProfileCodec.Archive constructorSnapshot = new ConfigProfileCodec.Archive(
+			ConfigProfileCodec.Archive constructorSnapshot = ConfigProfileCodec.Archive.of(
 				constructorSource, "2026-10-19T00:00:00Z", 2);
 			constructorSource.put("later.json", bytes("{}"));
 			assertTrue(!constructorSnapshot.files().containsKey("later.json"),
@@ -325,7 +329,7 @@ public final class ConfigProfileChecks {
 		assertTrue(selectedWithoutAll.namedModules().containsAll(esp) && selectedWithoutAll.namedModules().contains("Macros"),
 			"selecting only macro and ESP areas resets their named module settings");
 		Set<String> mutable = new java.util.HashSet<>(esp);
-		ConfigResetPlan.Plan copiedPlan = new ConfigResetPlan.Plan(true, mutable, Set.of(), false, false, false);
+		ConfigResetPlan.Plan copiedPlan = ConfigResetPlan.Plan.of(true, mutable, Set.of(), false, false, false);
 		mutable.clear();
 		assertTrue(copiedPlan.excludedModules().containsAll(esp),
 			"reset plans copy caller-owned exclusion sets");
@@ -345,7 +349,7 @@ public final class ConfigProfileChecks {
 			ConfigProfileInstaller.Result successful = ConfigProfileInstaller.install(successRoot,
 				Map.of("config.json", bytes("new-config")), Map.of("config.json", bytes("old-config")),
 				path -> path.equals("config.json"), files -> { }, null);
-			assertTrue(successful.installed() && successful.recoveryRestored(), "successful installation reports the imported files as installed");
+			assertTrue(successful.installed() && !successful.recoveryRestored(), "successful installation reports the imported files as installed");
 			assertFile(successRoot.resolve("config.json"), "new-config", "successful installation writes the new config");
 			assertTrue(ConfigProfileInstaller.shouldReloadRestoredFiles(true, true), "a completed install whose recovery snapshot was restored may reload authoritative disk files");
 			assertTrue(!ConfigProfileInstaller.shouldReloadRestoredFiles(true, false), "a failed recovery must not be re-read as authoritative");

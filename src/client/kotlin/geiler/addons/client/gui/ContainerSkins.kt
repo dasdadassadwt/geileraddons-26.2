@@ -21,13 +21,16 @@ interface ContainerSkin {
     fun owns(screen: AbstractContainerScreen<*>): Boolean
     fun render(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int)
 
-    /** True consumes the click; vanilla never sees a click on its hidden slots either way. */
+    /** The return value is kept for skins' own bookkeeping; vanilla never sees a click on its hidden slots either way. */
     fun click(screen: AbstractContainerScreen<*>, event: MouseButtonEvent): Boolean = true
     fun scroll(screen: AbstractContainerScreen<*>, mouseX: Double, mouseY: Double, amount: Double): Boolean = true
 
     /** True consumes the key. Escape is never offered, so closing always works. */
     fun key(screen: AbstractContainerScreen<*>, event: KeyEvent): Boolean = false
     fun type(screen: AbstractContainerScreen<*>, event: CharacterEvent): Boolean = false
+
+    /** Called when any container screen closes so skins can release screen references and per-container bypass state. */
+    fun onClose(screen: AbstractContainerScreen<*>) = Unit
 }
 
 object ContainerSkins {
@@ -64,8 +67,13 @@ object ContainerSkins {
             if (screen !is AbstractContainerScreen<*>) return@register
             ScreenMouseEvents.allowMouseClick(screen).register { target, event ->
                 val s = target as AbstractContainerScreen<*>
-                owner(s)?.let { !it.click(s, event) } ?: true
+                val skin = owner(s) ?: return@register true
+                skin.click(s, event)
+                false
             }
+            // Vanilla would read a release or drag against its hidden slot layout (quick-craft, throwing the carried stack).
+            ScreenMouseEvents.allowMouseRelease(screen).register { target, _ -> !owns(target as AbstractContainerScreen<*>) }
+            ScreenMouseEvents.allowMouseDrag(screen).register { target, _, _, _ -> !owns(target as AbstractContainerScreen<*>) }
             ScreenMouseEvents.allowMouseScroll(screen).register { target, x, y, _, vertical ->
                 val s = target as AbstractContainerScreen<*>
                 owner(s)?.let { !it.scroll(s, x, y, vertical) } ?: true
@@ -77,6 +85,10 @@ object ContainerSkins {
             ScreenKeyboardEvents.allowCharType(screen).register { target, event ->
                 val s = target as AbstractContainerScreen<*>
                 owner(s)?.let { !it.type(s, event) } ?: true
+            }
+            ScreenEvents.remove(screen).register { target ->
+                val s = target as AbstractContainerScreen<*>
+                for (skin in skins) skin.onClose(s)
             }
         }
     }

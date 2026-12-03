@@ -72,7 +72,7 @@ class SpiritLeapMenuModule private constructor(private val settings: Settings) :
         SpiritLeapPovRenderer.INSTANCE.close()
         DungeonAssistModule.INSTANCE.clearLeapRoster()
         lastStatusTick = Long.MIN_VALUE
-        lastStatus = null
+        lastStatusSignature = null
         eventBudget.reset()
     }
 
@@ -189,7 +189,7 @@ class SpiritLeapMenuModule private constructor(private val settings: Settings) :
         @JvmField val INSTANCE = SpiritLeapMenuModule(defaultSettings)
 
         private var lastStatusTick = Long.MIN_VALUE
-        private var lastStatus: String? = null
+        private var lastStatusSignature: String? = null
         private val eventBudget = DiagnosticEventBudget(MAX_DIAGNOSTIC_EVENTS_PER_TICK)
 
         @JvmStatic
@@ -271,13 +271,15 @@ class SpiritLeapMenuModule private constructor(private val settings: Settings) :
             cardsAndKeysVisible && inDungeon && hasValidMenuHead && leapMenu
 
         @JvmStatic
-        fun recordStatus(tick: Long, state: String?) {
+        fun recordStatus(tick: Long, signature: () -> String, state: () -> String) {
             rollDiagnosticTick(tick)
-            if (!INSTANCE.isEnabled() || state == null) return
-            if (state != lastStatus || tick - lastStatusTick >= 100L) {
-                lastStatus = state
+            if (!INSTANCE.isEnabled()) return
+            // The full state carries per-tick counters and is ~3 KB: it is built only when a line is written (S30-07).
+            val current = signature()
+            if (current != lastStatusSignature || tick - lastStatusTick >= 100L) {
+                lastStatusSignature = current
                 lastStatusTick = tick
-                GeilerAddonsLog.write(Category.F7, INSTANCE.name(), tick, "STATUS $state")
+                GeilerAddonsLog.write(Category.F7, INSTANCE.name(), tick, "STATUS ${state()}")
             }
         }
 

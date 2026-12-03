@@ -3,13 +3,9 @@ package geiler.addons.client.slayer
 import geiler.addons.client.entity.ClientEntitySnapshot
 import geiler.addons.client.farming.SlayerScoreboardParser
 import geiler.addons.client.entity.Nameplates
-import geiler.addons.client.location.HypixelModApi
-import geiler.addons.client.location.Island
 import geiler.addons.client.tree.ChatText
-import geiler.addons.client.utility.SkyblockItems
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
-import net.minecraft.core.component.DataComponents
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.EntityTypes
@@ -18,7 +14,6 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
-import net.minecraft.world.item.component.ResolvableProfile
 
 /**
  * One bounded scan per two client ticks that every Slayer module reads: the live boss labels and the mob body each
@@ -48,7 +43,7 @@ object SlayerBossTracker {
 
     class Boss(val family: SlayerRules.Family, val body: LivingEntity, val label: ArmorStand, val own: Boolean)
 
-    class Mini(val body: LivingEntity, val name: String)
+    class Mini(val body: LivingEntity, val label: ArmorStand, val name: String)
 
     class Snapshot(
         val scanTick: Long,
@@ -71,10 +66,6 @@ object SlayerBossTracker {
         /** True while the sidebar says "Boss slain!". */
         val bossSlain: Boolean = false,
     ) {
-        fun hasFamily(family: SlayerRules.Family): Boolean = bosses.any { it.family == family }
-
-        fun ownFamily(): SlayerRules.Family? = ownBoss?.family
-
         /** Plain texts of the labels within [radius] blocks of [around]. */
         fun labelTextsNear(around: Entity, radius: Double): List<String> {
             val limit = radius * radius
@@ -98,11 +89,7 @@ object SlayerBossTracker {
         private set
 
     /** Slayer bosses are fought on SkyBlock islands; dungeons and Kuudra reuse boss-like labels and are excluded. */
-    fun eligible(): Boolean {
-        if (!SkyblockItems.inSkyblock()) return false
-        val island = HypixelModApi.currentIsland()
-        return island != Island.CATACOMBS && island != Island.KUUDRA
-    }
+    fun eligible(): Boolean = geiler.addons.client.utility.SkyblockEligibility.isOpenWorldSkyblock()
 
     fun reset() {
         snapshot = EMPTY
@@ -146,7 +133,8 @@ object SlayerBossTracker {
         val ichors = ArrayList<ArmorStand>()
         val springs = ArrayList<ArmorStand>()
         val glyphs = HashMap<Int, DoubleArray>()
-        for (entity in nearby) {
+        // Nearest first, so the body and label caps drop far crowd entities, never the boss at hand (M-59).
+        for (entity in nearby.sortedBy { it.distanceToSqr(player) }) {
             if (entity === player || entity.isRemoved || entity.distanceToSqr(player) > limit) continue
             if (entity is ArmorStand) {
                 collectStand(entity, labels, skulls, ichors, springs, glyphs)
@@ -219,7 +207,7 @@ object SlayerBossTracker {
             if (!SlayerRules.isMinibossName(label.text, null)) continue
             val body = nearestBody(label.entity, bodies) { it !is net.minecraft.world.entity.player.Player } ?: continue
             if (found.any { it.body === body }) continue
-            minis.add(Mini(body, label.text))
+            minis.add(Mini(body, label.entity, label.text))
         }
         return Snapshot(
             tick, found.firstOrNull { it.own }, java.util.List.copyOf(found), java.util.List.copyOf(minis),
@@ -260,11 +248,6 @@ object SlayerBossTracker {
         SlayerRules.Family.VAMPIRE -> type === EntityTypes.PLAYER
     }
 
-    private fun headTexture(stack: ItemStack): String {
-        if (!stack.`is`(Items.PLAYER_HEAD)) return ""
-        val profile: ResolvableProfile = stack.get(DataComponents.PROFILE) ?: return ""
-        return profile.partialProfile().properties().get("textures").asSequence()
-            .mapNotNull { it?.value() }
-            .firstOrNull() ?: ""
-    }
+    private fun headTexture(stack: ItemStack): String =
+        geiler.addons.client.utility.SkullTextures.headTexture(stack)
 }

@@ -8,6 +8,7 @@ public final class DungeonMapChecks {
 	private DungeonMapChecks() { }
 
 	public static void run() {
+		bloodRoomTicksOnceBloodIsDone();
 		catalogContainsBundledRoomIdentity();
 		independentMinibossMetadataUsesItsOwnRoomCategory();
 		catalogMatchesPinnedOdinAssetAndCounts();
@@ -96,7 +97,6 @@ public final class DungeonMapChecks {
 		try {
 			DungeonMapGrid.class.getMethod("scan", byte[].class);
 			DungeonMapGrid.class.getMethod("puzzleCountFromTabLines", Iterable.class);
-			DungeonMapGrid.class.getMethod("dungeonClassFromTabLine", String.class);
 			DungeonMapGrid.class.getMethod("dungeonPlayerFromTabLine", String.class);
 			DungeonMapGrid.class.getMethod("detectLayout", byte[].class);
 			DungeonMapGrid.Room.class.getMethod("segments");
@@ -108,32 +108,30 @@ public final class DungeonMapChecks {
 		var tile = new DungeonMapGrid.Tile(1, 1, 0, DungeonMapGrid.MapRoomType.NORMAL,
 			63, 30, DungeonMapGrid.Checkmark.GREEN);
 		var mutableSegments = new java.util.ArrayList<>(java.util.List.of(1, 2));
-		var room = new DungeonMapGrid.Room(mutableSegments, DungeonMapGrid.MapRoomType.NORMAL,
+		var room = DungeonMapGrid.Room.of(mutableSegments, DungeonMapGrid.MapRoomType.NORMAL,
 			DungeonMapGrid.Checkmark.GREEN, "1x2");
 		mutableSegments.clear();
 		var expectedRoom = new ExpectedRoom(java.util.List.of(1, 2), DungeonMapGrid.MapRoomType.NORMAL,
 			DungeonMapGrid.Checkmark.GREEN, "1x2");
-		var sameRoom = new DungeonMapGrid.Room(java.util.List.of(1, 2),
+		var sameRoom = DungeonMapGrid.Room.of(java.util.List.of(1, 2),
 			DungeonMapGrid.MapRoomType.NORMAL, DungeonMapGrid.Checkmark.GREEN, "1x2");
 		require(room.segments().equals(java.util.List.of(1, 2)) && room.equals(sameRoom)
-			&& sameRoom.equals(room) && room.hashCode() == expectedRoom.hashCode()
-			&& room.toString().equals(expectedRoom.toString().replaceFirst("^ExpectedRoom", "Room")),
+			&& sameRoom.equals(room) && room.hashCode() == expectedRoom.hashCode(),
 			"room values snapshot segments and retain record-style value semantics");
-		require(new DungeonMapGrid.Room(null, null, null, null).segments().isEmpty(),
+		require(DungeonMapGrid.Room.of(null, null, null, null).segments().isEmpty(),
 			"room records normalize a null segment list to an immutable empty list");
 		var mutableTiles = new java.util.ArrayList<>(java.util.List.of(tile));
-		var scan = new DungeonMapGrid.ScanResult(true, layout, mutableTiles,
+		var scan = DungeonMapGrid.ScanResult.of(true, layout, mutableTiles,
 			new java.util.ArrayList<>(java.util.List.of(room)), java.util.List.of(), null);
 		mutableTiles.clear();
 		var expectedScan = new ExpectedScanResult(true, layout, java.util.List.of(tile), java.util.List.of(room),
 			java.util.List.of(), "");
-		var sameScan = new DungeonMapGrid.ScanResult(true, layout, java.util.List.of(tile),
+		var sameScan = DungeonMapGrid.ScanResult.of(true, layout, java.util.List.of(tile),
 			java.util.List.of(room), java.util.List.of(), "");
 		require(scan.tiles().equals(java.util.List.of(tile)) && scan.equals(sameScan) && sameScan.equals(scan)
-			&& scan.hashCode() == expectedScan.hashCode()
-			&& scan.toString().equals(expectedScan.toString().replaceFirst("^ExpectedScanResult", "ScanResult")),
+			&& scan.hashCode() == expectedScan.hashCode(),
 			"scan results snapshot lists and retain record-style value semantics");
-		var normalized = new DungeonMapGrid.ScanResult(false, null, null, null, null, null);
+		var normalized = DungeonMapGrid.ScanResult.of(false, null, null, null, null, null);
 		require(normalized.tiles().isEmpty() && normalized.rooms().isEmpty() && normalized.doors().isEmpty()
 			&& normalized.reason().isEmpty(), "null scan-result components keep the former empty defaults");
 		require(tile.mapSeen() && !new DungeonMapGrid.Tile(-1, -1, -1,
@@ -391,9 +389,9 @@ public final class DungeonMapChecks {
 			"tab-list parser reads Odin's Puzzles row");
 		require(DungeonMapGrid.puzzleCountFromTabLines(java.util.List.of("Puzzles: (x)")) == -1,
 			"missing or malformed puzzle counter stays unknown");
-		require("Mage".equals(DungeonMapGrid.dungeonClassFromTabLine("[1] [MVP+] Alice (Mage L)"))
-			&& "DEAD".equals(DungeonMapGrid.dungeonClassFromTabLine("[2] Bob (DEAD)"))
-			&& DungeonMapGrid.dungeonClassFromTabLine("[3] Charlie (Archer) extra") == null,
+		require("Mage".equals(DungeonMapGrid.dungeonPlayerFromTabLine("[1] [MVP+] Alice (Mage L)").dungeonClass())
+			&& "DEAD".equals(DungeonMapGrid.dungeonPlayerFromTabLine("[2] Bob (DEAD)").dungeonClass())
+			&& DungeonMapGrid.dungeonPlayerFromTabLine("[3] Charlie (Archer) extra") == null,
 			"dungeon roster parser accepts plus-suffixed ranks and keeps Odin's tab-row class/death markers");
 		DungeonPlayerRoster.reset();
 		DungeonPlayerRoster.updateRows(java.util.List.of("[1] [MVP+] Alice (Mage L)", "[2] Bob (Tank XL)"));
@@ -433,19 +431,19 @@ public final class DungeonMapChecks {
 
 	private static void playerMapRequiresLoadedIdentityMatch() {
 		DungeonMapGrid.Layout layout = mapWithVisibleCells(new int[0][]).layout();
-		var frame = new geiler.addons.client.dungeon.DungeonMapRoomDetector.SavedMapDecoration(0, 0, 0, true);
-		var mageDecoration = new geiler.addons.client.dungeon.DungeonMapRoomDetector.SavedMapDecoration(-12, 66, 4, false);
-		var tankDecoration = new geiler.addons.client.dungeon.DungeonMapRoomDetector.SavedMapDecoration(32, 22, 8, false);
+		var frame = geiler.addons.client.dungeon.DungeonMapRoomDetector.SavedMapDecoration.of(0, 0, 0, true);
+		var mageDecoration = geiler.addons.client.dungeon.DungeonMapRoomDetector.SavedMapDecoration.of(-12, 66, 4, false);
+		var tankDecoration = geiler.addons.client.dungeon.DungeonMapRoomDetector.SavedMapDecoration.of(32, 22, 8, false);
 		var roster = java.util.List.of(
 			new DungeonPlayerMap.TabPlayer("MageOne", "Mage", false),
 			new DungeonPlayerMap.TabPlayer("DeadOne", "DEAD", true),
 			new DungeonPlayerMap.TabPlayer("TankOne", "Tank", false));
 		var loaded = java.util.List.of(
-			new geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.PlayerMarker(
+			geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.PlayerMarker.of(
 				1, 1, "MageOne", false, 0.25, 0.75, "Mage", 10.0f),
-			new geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.PlayerMarker(
+			geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.PlayerMarker.of(
 				0, 0, "Local", true, 0.5, 0.5, "Healer", 45.0f));
-		var projection = DungeonPlayerMap.projectWithDiagnostics(roster,
+		var projection = DungeonPlayerMap.projectWithDiagnostics(null, roster,
 			java.util.List.of(frame, mageDecoration, tankDecoration), loaded, "Local");
 		var markers = projection.players();
 		require(markers.size() == 2, "frame icons and unresolved roster identities do not create player markers");
@@ -463,14 +461,14 @@ public final class DungeonMapChecks {
 
 	private static void playerMapPairsOrderedDecorationsWithLivingRoster() {
 		var layout = new DungeonMapGrid.Layout(true, 16, 20, 22, 22, "fixture");
-		var frame = new geiler.addons.client.dungeon.DungeonMapRoomDetector.SavedMapDecoration(0, 0, 0, true);
-		var firstIcon = new geiler.addons.client.dungeon.DungeonMapRoomDetector.SavedMapDecoration(-34, 16, 4, false);
-		var secondIcon = new geiler.addons.client.dungeon.DungeonMapRoomDetector.SavedMapDecoration(80, 52, 8, false);
+		var frame = geiler.addons.client.dungeon.DungeonMapRoomDetector.SavedMapDecoration.of(0, 0, 0, true);
+		var firstIcon = geiler.addons.client.dungeon.DungeonMapRoomDetector.SavedMapDecoration.of(-34, 16, 4, false);
+		var secondIcon = geiler.addons.client.dungeon.DungeonMapRoomDetector.SavedMapDecoration.of(80, 52, 8, false);
 		var roster = java.util.List.of(
 			new DungeonPlayerMap.TabPlayer("Alice", "Mage", false),
 			new DungeonPlayerMap.TabPlayer("Downed", "", true),
 			new DungeonPlayerMap.TabPlayer("Bob", "Tank", false));
-		var local = new geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.PlayerMarker(
+		var local = geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.PlayerMarker.of(
 			5, 5, "Local", true, 0.5, 0.5, "Healer", 25.0f);
 
 		var projection = DungeonPlayerMap.projectWithDiagnostics(layout, roster,
@@ -485,7 +483,7 @@ public final class DungeonMapChecks {
 			&& projection.diagnostics().contains("paired=2"),
 			"the local marker remains entity-positioned and pairing is reported");
 
-		var loadedAlice = new geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.PlayerMarker(
+		var loadedAlice = geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.PlayerMarker.of(
 			1, 2, "Alice", false, 0.25, 0.75, "Mage", 10.0f);
 		var mismatch = DungeonPlayerMap.projectWithDiagnostics(layout,
 			java.util.List.of(new DungeonPlayerMap.TabPlayer("Alice", "Mage", false),
@@ -707,7 +705,7 @@ public final class DungeonMapChecks {
 		var palette = new geiler.addons.client.dungeon.DungeonRoomOverlayStyle.DoorColors(
 			11, 12, 13, 14, 15, 16, 17);
 		for (var kind : geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.DoorKind.values()) {
-			var detected = new geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.ObservedDoor(7, 8, kind);
+			var detected = geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.ObservedDoor.of(7, 8, kind);
 			var projected = DungeonMapProjection.project(map, java.util.Map.of(), currentCell,
 				java.util.List.of(), 4, 1, false, java.util.List.of(detected));
 			var exit = projected.rooms().stream().flatMap(room -> room.exits().stream()).findFirst().orElseThrow();
@@ -727,7 +725,7 @@ public final class DungeonMapChecks {
 				kind + " exit selects its configured map color");
 		}
 		var witherMap = mapWithDoorPixelColor(119);
-		var conflictingTracker = new geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.ObservedDoor(7, 8,
+		var conflictingTracker = geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.ObservedDoor.of(7, 8,
 			geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.DoorKind.GLASS);
 		var preservedMapKind = DungeonMapProjection.project(witherMap, java.util.Map.of(), currentCell,
 			java.util.List.of(), 4, 1, false, java.util.List.of(conflictingTracker));
@@ -739,7 +737,7 @@ public final class DungeonMapChecks {
 	private static void trackerOnlyDoorsAttachOnlyToVisibleRooms() {
 		var map = mapWithVisibleCells(new int[][]{{1, 1}});
 		var currentCell = geiler.addons.client.dungeon.DungeonGridRules.cellAtOrigin(-168, -168);
-		var trackerDoor = new geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.ObservedDoor(7, 8,
+		var trackerDoor = geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.ObservedDoor.of(7, 8,
 			geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.DoorKind.WITHER);
 		var projected = DungeonMapProjection.project(map, java.util.Map.of(), currentCell,
 			java.util.List.of(), 4, 1, false, java.util.List.of(trackerDoor));
@@ -769,7 +767,7 @@ public final class DungeonMapChecks {
 
 		var rejected = DungeonMapProjection.project(map, java.util.Map.of(), currentCell,
 			java.util.List.of(), 4, 1, false, java.util.List.of(
-				new geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.ObservedDoor(7, 14)));
+				geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.ObservedDoor.of(7, 14)));
 		require(rejected.reason().contains("trackerInvalidRejected=1")
 			&& rejected.rooms().stream().allMatch(room -> room.exits().isEmpty()),
 			"non-adjacent tracker coordinates are rejected instead of projected as doors");
@@ -780,7 +778,7 @@ public final class DungeonMapChecks {
 		var playerCell = geiler.addons.client.dungeon.DungeonGridRules.cellAtOrigin(-200, -200);
 		var multiTile = new DungeonRoomCatalog.RoomData("Unconfirmed Multi", "NORMAL", "1x2", 0, 6, 0);
 		var core = new DungeonMapCoreScanner.RoomCore(9_201, 90, multiTile);
-		var door = new geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.ObservedDoor(7, 8,
+		var door = geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.ObservedDoor.of(7, 8,
 			geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.DoorKind.NORMAL);
 		var partialSnapshot = DungeonMapProjection.project(map, java.util.Map.of(7, core), playerCell,
 			java.util.List.of(), 4, 1, false, java.util.List.of(door));
@@ -839,7 +837,7 @@ public final class DungeonMapChecks {
 	private static void worldFallbackKeepsPartialCoreOccupancyAndConfirmedDoors() {
 		var multiTile = new DungeonRoomCatalog.RoomData("Fallback Multi", "NORMAL", "1x2", 0, 6, 0);
 		var core = new DungeonMapCoreScanner.RoomCore(9_301, 90, multiTile);
-		var door = new geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.ObservedDoor(7, 8,
+		var door = geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.ObservedDoor.of(7, 8,
 			geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.DoorKind.NORMAL);
 		var playerCell = geiler.addons.client.dungeon.DungeonGridRules.cellAtOrigin(-200, -200);
 		var fallback = DungeonWorldRoomProjection.project(java.util.Map.of(7, core), playerCell,
@@ -1117,7 +1115,7 @@ public final class DungeonMapChecks {
 			cell.x() == 5 && cell.z() == 1 && cell.visibility()
 				== geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED),
 			"reveal on adds the map-observed but still undiscovered room: " + revealOn.visibleCells());
-		var marker = new geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.PlayerMarker(
+		var marker = geiler.addons.client.dungeon.DungeonRoomOverlayGeometry.PlayerMarker.of(
 			2, 3, "Player", false, -0.5, 1.5, "Mage");
 		require(marker.offsetX() == 0.0 && marker.offsetZ() == 1.0 && marker.dungeonClass().equals("Mage"),
 			"in-cell player offsets stay bounded and class metadata is retained");
@@ -1303,6 +1301,18 @@ public final class DungeonMapChecks {
 	}
 
 	private static void pixel(byte[] colors, int x, int z, int value) { colors[z * 128 + x] = (byte) value; }
+	private static void bloodRoomTicksOnceBloodIsDone() {
+		DungeonMapGrid.MapRoomType blood = DungeonMapGrid.MapRoomType.BLOOD;
+		require("GREEN".equals(DungeonMapProjection.roomCheckmark(blood, DungeonMapGrid.Checkmark.NONE, true)),
+			"blood shows a green tick once the Watcher is done");
+		require("NONE".equals(DungeonMapProjection.roomCheckmark(blood, DungeonMapGrid.Checkmark.NONE, false)),
+			"blood keeps no tick before that");
+		require("NONE".equals(DungeonMapProjection.roomCheckmark(DungeonMapGrid.MapRoomType.NORMAL, DungeonMapGrid.Checkmark.NONE, true)),
+			"other rooms keep their map pixel tick");
+		require("".equals(DungeonMapProjection.roomCheckmark(DungeonMapGrid.MapRoomType.NORMAL, null, true)),
+			"a missing tick stays empty");
+	}
+
 	private static void require(boolean condition, String message) {
 		if (!condition) throw new AssertionError(message);
 	}
@@ -1313,7 +1323,11 @@ public final class DungeonMapChecks {
 		require(componentNames.length == componentTypes.length,
 			type.getSimpleName() + " component names and Java accessor types match");
 		try {
-			type.getConstructor(componentTypes);
+			try {
+				type.getConstructor(componentTypes);
+			} catch (NoSuchMethodException normalizing) {
+				type.getMethod("of", componentTypes);
+			}
 			for (int index = 0; index < componentNames.length; index++) {
 				require(type.getMethod(componentNames[index]).getReturnType() == componentTypes[index],
 					type.getSimpleName() + " keeps Java accessor " + componentNames[index] + "() with its original type");

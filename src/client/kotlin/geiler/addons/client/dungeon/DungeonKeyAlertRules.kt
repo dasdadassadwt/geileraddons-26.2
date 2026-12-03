@@ -2,6 +2,7 @@ package geiler.addons.client.dungeon
 
 import geiler.addons.client.chat.ChatStringSemantics
 import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.ArrayList
 import java.util.HashMap
 import java.util.LinkedHashMap
@@ -101,7 +102,7 @@ object DungeonKeyAlertRules {
 
     /** Correlates a real key item entity with its pickup packet while giving the server chat line priority. */
     class KeyPickupArbitrator {
-        private val observedKeys = HashMap<Int, KeyEntity>()
+        private val observedKeys = LinkedHashMap<Int, KeyEntity>()
         private val pendingPackets = LinkedHashMap<Int, PendingPickup>()
         private val recentPacketAlerts = HashMap<KeyKind, Long>()
         private val recentChatConfirmations = HashMap<KeyKind, Long>()
@@ -110,6 +111,7 @@ object DungeonKeyAlertRules {
         fun observeKeyEntity(entityId: Int, kind: KeyKind?, nowNanos: Long) {
             if (entityId < 0 || kind == null) return
             prune(nowNanos)
+            observedKeys.remove(entityId)
             observedKeys[entityId] = KeyEntity(kind, nowNanos)
             while (observedKeys.size > MAX_TRACKED_KEY_ENTITIES) {
                 val oldest = observedKeys.keys.iterator()
@@ -217,20 +219,13 @@ object DungeonKeyAlertRules {
     @JvmStatic
     fun parsePickup(line: String?): PickupEvent? {
         if (line == null) return null
-        val clean = ChatStringSemantics.trim(ChatText.plain(line)).replace(Regex("\\s+"), " ")
+        val clean = JavaStringSemantics.trim(ChatText.plain(line)).replace(WHITESPACE_RUN, " ")
         if (clean == "A Wither Key was picked up!") return PickupEvent(KeyKind.WITHER, null)
         if (clean == "A Blood Key was picked up!") return PickupEvent(KeyKind.BLOOD, null)
         val named = NAMED_PICKUP.matcher(clean)
         if (!named.matches()) return null
         val kind = if (named.group(2) == "Wither") KeyKind.WITHER else KeyKind.BLOOD
         return PickupEvent(kind, named.group(1))
-    }
-
-    /** Compatibility helper for callers that only consume actorless server announcements. */
-    @JvmStatic
-    fun parseConfirmedPickup(line: String?): KeyKind? {
-        val event = parsePickup(line)
-        return if (event != null && event.actor == null) event.keyKind else null
     }
 
     /** Resolves names only against a fresh, complete party roster; an unlisted local name is not enough. */
@@ -264,8 +259,8 @@ object DungeonKeyAlertRules {
 
         fun shouldSuppress(line: String?, nowNanos: Long): Boolean {
             if (line == null) return false
-            val key = ChatStringSemantics.trim(ChatText.plain(line))
-                .replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
+            val key = JavaStringSemantics.trim(ChatText.plain(line))
+                .replace(WHITESPACE_RUN, " ").lowercase(Locale.ROOT)
             if (key.isEmpty()) return false
             val previous = recent[key]
             val duplicate = previous != null && nowNanos >= previous &&
@@ -289,3 +284,5 @@ object DungeonKeyAlertRules {
         first != null && second != null && isUsername(first) && isUsername(second) &&
             first.equals(second, ignoreCase = true)
 }
+
+private val WHITESPACE_RUN = Regex("\\s+")

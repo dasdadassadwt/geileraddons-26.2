@@ -15,7 +15,7 @@ class CursorTrackerModule private constructor() : Module(
     "Debug: records your raw mouse movement and clicks in terminals, so Auto Terms can be fitted to how you really move.",
     Category.DEV,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.DEV, { name() })
+    private val diagnostics = moduleDiagnostics(Category.DEV)
     private var runs = 0
     private var moves = 0L
 

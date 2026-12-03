@@ -9,5 +9,5 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 @Mixin(GameRenderer.class)
 public interface GameRendererResourcePoolSpiritLeapAccessor {
 	@Accessor("resourcePool")
-	CrossFrameResourcePool geiler$getResourcePool();
+	CrossFrameResourcePool geileraddons$getResourcePool();
 }

@@ -12,6 +12,10 @@ public final class MiningConditionsChecks {
 	}
 
 	public static void run() {
+		java.util.Set<geiler.addons.client.location.Island> events =
+			geiler.addons.client.module.impl.MiningEventsModule.INSTANCE.hudIslands();
+		require(events.equals(java.util.Set.of(geiler.addons.client.location.Island.DWARVEN_MINES,
+			geiler.addons.client.location.Island.CRYSTAL_HOLLOWS)), "mining events default to the Mines and the Hollows: " + events);
 		require(Integer.valueOf(14).equals(MiningConditions.heat(List.of("Purse: 5", "Heat: 14♨"))), "heat is read");
 		require(Integer.valueOf(0).equals(MiningConditions.heat(List.of("Heat: IMMUNE"))), "immune heat reads as zero");
 		require(MiningConditions.heat(List.of("Cold: -3❄")) == null, "no heat line is unknown");

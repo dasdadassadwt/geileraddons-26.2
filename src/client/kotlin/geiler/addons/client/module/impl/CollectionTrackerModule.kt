@@ -1,5 +1,8 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.CoinFormat
+import geiler.addons.client.utility.DurationText
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.collection.CollectionPricing
 import geiler.addons.client.collection.CollectionTracker
 import geiler.addons.client.collection.CollectionTrackerStore
@@ -26,7 +29,6 @@ import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.HoverEvent
 import java.util.Collections
@@ -47,7 +49,7 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
     false,
     s.create, s.folders, s.resetSessions,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
     private val trackers = ArrayList<CollectionTracker>()
     private val folders = FolderTree()
     private val huds = HashMap<Int, TrackerHud>()
@@ -176,13 +178,20 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
         diagnostics.enable("trackers=${trackers.size} enabled=${trackers.count { it.enabled.value() }}")
     }
 
+    private var lastLevel: Any? = null
+    private var lastWanted = false
+
     override fun onDisable() {
-        PriceDisplayModule.INSTANCE.setCollectionDemand(false)
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.COLLECTION, false)
         saveIfChanged()
+        lastLevel = null
+        lastWanted = false
         diagnostics.disable()
     }
 
-    fun onWorldChanged() {
+    override fun onWorldChanged() {
+        lastLevel = null
+        lastWanted = false
         gains.suppress(System.currentTimeMillis())
     }
 
@@ -193,11 +202,18 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
         tickCount++
         val mc = Minecraft.getInstance()
         val now = System.currentTimeMillis()
+        val level = mc.level
+        if (level !== lastLevel) {
+            lastLevel = level
+            gains.suppress(now)
+        }
         val island = HypixelModApi.currentIsland()
         val wanted = trackers.any { it.enabled.value() && it.items.isNotEmpty() && it.allowedOn(island) }
+        if (wanted && !lastWanted) gains.suppress(now)
+        lastWanted = wanted
         if (wanted && tickCount % INVENTORY_POLL_TICKS == 0L) scanInventory(mc, now)
         for (tracker in trackers) tracker.stats.tick(tracker.active(island, now), now)
-        PriceDisplayModule.INSTANCE.setCollectionDemand(trackers.any { it.enabled.value() && it.showProfit.value() })
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.COLLECTION, trackers.any { it.enabled.value() && it.showProfit.value() })
         if (tickCount % SAVE_CHECK_TICKS == 0L) saveIfChanged()
         diagnostics.statusOnChange(200L) {
             "island=$island trackers=${trackers.size} active=${trackers.count { it.active(island, now) }} " +
@@ -225,7 +241,7 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
         for (slot in 0 until PLAYER_SLOTS) {
             val stack = inventory.getItem(slot)
             if (stack.isEmpty) continue
-            val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: continue
+            val tag = SkyblockItems.readTag(stack) ?: continue
             val id = SkyblockItemIds.neuName(tag)
             if (id in tracked) counts.merge(id, stack.count.toLong(), Long::plus)
         }
@@ -261,12 +277,13 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
         }
     }
 
-    private fun hoverText(message: Component): String = message.toFlatList().mapNotNull {
+    /** Plain hover text of a chat line (the sack summary keeps its rows there); shared with Slayer Profit Tracker. */
+    fun hoverText(message: Component): String = message.toFlatList().mapNotNull {
         (it.style.hoverEvent as? HoverEvent.ShowText)?.value()?.string
     }.joinToString("\n") { ChatText.plain(it) }
 
-    /** Item id for a display name, from the loaded item list (exact name, case-insensitive). */
-    private fun itemId(name: String): String? {
+    /** Item id for a display name, from the loaded item list (exact name, case-insensitive); shared with Slayer Profit Tracker. */
+    fun itemId(name: String): String? {
         val compiled = ItemListRepository.compiled
         if (compiled == null) {
             ItemListRepository.request()
@@ -381,8 +398,8 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
         for (id in t.items) {
             val count = t.stats.count(id, totals)
             val name = compiled?.byId?.get(id)?.plainName ?: id
-            val text = StringBuilder("$name: ${"%,d".format(count)}")
-            if (t.showRates.value()) t.stats.perHour(id, totals)?.let { text.append("  ${CollectionPricing.coins(it)}/h") }
+            val text = StringBuilder("$name: ${"%,d".format(Locale.ROOT, count)}")
+            if (t.showRates.value()) t.stats.perHour(id, totals)?.let { text.append("  ${CoinFormat.coins(it)}/h") }
             if (t.showProfit.value()) {
                 val quote = CollectionPricing.quote(id, mode, prices.bazaar, prices.lowestBin)
                 val unit = quote.price
@@ -391,13 +408,13 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
                     if (t.showItemValues.value()) text.append("  no price")
                 } else {
                     earnings += unit * count
-                    if (t.showItemValues.value()) text.append("  @${CollectionPricing.coins(unit)} = ${CollectionPricing.coins(unit * count)}")
+                    if (t.showItemValues.value()) text.append("  @${CoinFormat.coins(unit)} = ${CoinFormat.coins(unit * count)}")
                 }
             }
             rows.add(Row(text.toString(), 0xFFFFFFFF.toInt(), id))
         }
         val activeMs = t.stats.activeMs(totals)
-        rows.add(Row("Time: ${CollectionPricing.duration(activeMs)}", GuiTheme.TEXT_SECONDARY))
+        rows.add(Row("Time: ${DurationText.padded(activeMs)}", GuiTheme.TEXT_SECONDARY))
         if (t.showProfit.value()) {
             val age = when (mode) {
                 CollectionTracker.PriceMode.LOWEST_BIN -> PriceDisplayModule.INSTANCE.lowestBinAgeMillis()
@@ -410,8 +427,8 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
                 stale -> " (stale prices)"
                 else -> " (est., ${mode.label})"
             }
-            rows.add(Row("Earnings: ${CollectionPricing.coins(earnings)}$suffix", color))
-            CollectionStatsRate.coinsPerHour(earnings, activeMs)?.let { rows.add(Row("≈ ${CollectionPricing.coins(it)}/h", color)) }
+            rows.add(Row("Earnings: ${CoinFormat.coins(earnings)}$suffix", color))
+            CollectionStatsRate.coinsPerHour(earnings, activeMs)?.let { rows.add(Row("≈ ${CoinFormat.coins(it)}/h", color)) }
             if (missing > 0) rows.add(Row("$missing item(s) without a price", 0xFFAAAAAA.toInt()))
         }
         return rows

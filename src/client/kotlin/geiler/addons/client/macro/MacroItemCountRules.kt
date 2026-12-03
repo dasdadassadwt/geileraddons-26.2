@@ -1,5 +1,6 @@
 package geiler.addons.client.macro
 
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Locale
 import java.util.regex.Matcher
 import java.util.regex.Pattern
@@ -42,7 +43,7 @@ object MacroItemCountRules {
     /** Extracts the item id only from the ExtraAttributes compound of serialized custom NBT. */
     @JvmStatic
     fun skyBlockIdFromCustomData(encoded: String?): String {
-        if (encoded == null || MacroJavaStrings.isBlank(encoded)) return ""
+        if (encoded == null || JavaStringSemantics.isBlank(encoded)) return ""
         val bounded = if (encoded.length > CUSTOM_DATA_SCAN_LIMIT) encoded.substring(0, CUSTOM_DATA_SCAN_LIMIT) else encoded
         val attributes = bounded.lowercase(Locale.ROOT).indexOf("extraattributes")
         if (attributes < 0) return topLevelId(bounded)
@@ -69,7 +70,7 @@ object MacroItemCountRules {
         return if (matcher.find()) matcher.group(1) else ""
     }
 
-    private fun actualSafe(value: String?): String = MacroJavaStrings.strip(value) ?: ""
+    private fun actualSafe(value: String?): String = JavaStringSemantics.stripOrNull(value) ?: ""
     private fun normalize(value: String): String = value.lowercase(Locale.ROOT)
 
     @JvmRecord

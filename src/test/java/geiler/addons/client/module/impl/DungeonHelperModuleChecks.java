@@ -1,6 +1,5 @@
 package geiler.addons.client.module.impl;
 
-import geiler.addons.client.dungeon.DungeonContextTracker;
 import geiler.addons.client.dungeon.DungeonFloor;
 import geiler.addons.client.dungeon.DungeonGuidePhaseOutputState;
 import geiler.addons.client.dungeon.DungeonGuideSegments;
@@ -13,7 +12,6 @@ import geiler.addons.client.module.Setting;
 import geiler.addons.client.module.SettingGroup;
 import net.minecraft.client.gui.screens.Screen;
 
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 

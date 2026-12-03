@@ -27,7 +27,7 @@ class TunerSolverModule private constructor() : Module(
     "Shows the clicks needed on the Tune Frequency colour, speed and pitch buttons.",
     Category.FORAGING,
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.FORAGING, { name() }, 8, 100L, 512)
+    private val diagnostics = moduleDiagnostics(Category.FORAGING, 8, 100L, 512)
     private val overlay = IdentityHashMap<ItemStack, Int>()
 
     private var open = false
@@ -75,10 +75,6 @@ class TunerSolverModule private constructor() : Module(
     fun tick() {
         if (!isEnabled()) return
         val minecraft = Minecraft.getInstance()
-        if (!minecraft.isSameThread) {
-            minecraft.execute { tick() }
-            return
-        }
         diagnostics.advance()
         val screen = minecraft.gui.screen() as? AbstractContainerScreen<*>
         val isTuner = screen != null && screen.title.string.trim().equals(TITLE, ignoreCase = true)

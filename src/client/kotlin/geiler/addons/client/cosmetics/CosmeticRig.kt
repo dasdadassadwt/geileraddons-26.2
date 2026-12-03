@@ -28,9 +28,30 @@ object CosmeticRig {
         val color2: Int,
         val kind: Kind,
         val alpha: Int,
+        val textured: TexturedMesh? = null,
+        val tintOverride: Int = -1,
     ) {
         constructor(anchor: Anchor, mesh: VoxelMesh, transform: Matrix4f, color: Int, color2: Int) :
-            this(anchor, mesh, transform, color, color2, Kind.SOLID, 255)
+            this(anchor, mesh, transform, color, color2, Kind.SOLID, 255, null, -1)
+
+        constructor(anchor: Anchor, mesh: VoxelMesh, transform: Matrix4f, color: Int, color2: Int, kind: Kind, alpha: Int) :
+            this(anchor, mesh, transform, color, color2, kind, alpha, null, -1)
+
+        /** Vertex position buffer (3 floats per vertex) for either voxel or textured geometry. */
+        fun vertexPositions(): FloatArray = textured?.positions ?: mesh.positions
+
+        /** Effective RGB vertex tint when drawing [textured]. */
+        fun effectiveTexturedTint(): Int {
+            if (tintOverride >= 0) return tintOverride and 0xFFFFFF
+            val t = textured ?: return 0xFFFFFF
+            return when (t.tintMode) {
+                TexturedMesh.TintMode.TINT_C0 -> color and 0xFFFFFF
+                TexturedMesh.TintMode.TINT_C1 -> color2 and 0xFFFFFF
+                TexturedMesh.TintMode.CHROMA -> color and 0xFFFFFF
+                TexturedMesh.TintMode.FULL_TINTABLE -> color and 0xFFFFFF
+                else -> 0xFFFFFF
+            }
+        }
     }
 
     /**
@@ -90,28 +111,37 @@ object CosmeticRig {
                 CosmeticRigA.place(piece, motion, out)
                 continue
             }
-            when (piece.style.slot) {
-                CosmeticSlot.WINGS -> wings(piece, motion, out)
-                CosmeticSlot.HEAD -> head(piece, motion, out)
-                CosmeticSlot.HALO -> halo(piece, motion, out)
-                CosmeticSlot.TAIL -> tail(piece, motion, out)
-                CosmeticSlot.AURA -> {
-                    // The storm cloud floats over tall ears, horns and hats instead of cutting through them.
-                    val top = if (piece.style == CosmeticStyle.STORM_CLOUD) headTop(loadout) else null
-                    val p = if (top != null) CosmeticRigD.clearHead(piece, top) else piece
-                    if (CosmeticRigE.handles(p.style)) CosmeticRigE.aura(p, motion, out) else aura(p, motion, out)
-                }
-                CosmeticSlot.HAT -> CosmeticRigB.hat(piece, motion, out)
-                CosmeticSlot.FACE -> CosmeticRigC.face(piece, motion, out)
-                CosmeticSlot.BACK -> CosmeticRigC.back(piece, motion, out)
-                CosmeticSlot.PET -> CosmeticRigD.pet(piece, motion, out)
-                CosmeticSlot.SKIRT -> SkirtRig.place(piece, motion, loadout.body(), out)
-                CosmeticSlot.TRAIL -> if (!live) TrailRig.preview(piece, motion, out)
-                CosmeticSlot.CAPE -> if (!live) CapeRig.preview(piece, motion, out)
-            }
+            val placer = PLACERS[piece.style.slot] ?: error("no cosmetic placer for slot ${piece.style.slot}")
+            placer.place(piece, motion, loadout, live, out)
         }
         return out
     }
+
+    /** Places one piece of a slot; [loadout] and [live] matter only to the slots that read the rest of the worn set or the world. */
+    private fun interface Placer {
+        fun place(piece: CosmeticPiece, motion: Motion, loadout: CosmeticLoadout, live: Boolean, out: MutableList<Placement>)
+    }
+
+    /** The one route from a slot to the code that places it; the every-style check fails when a slot has none. */
+    private val PLACERS: Map<CosmeticSlot, Placer> = mapOf(
+        CosmeticSlot.WINGS to Placer { piece, motion, _, _, out -> FlatWingRig.place(piece, motion, out) },
+        CosmeticSlot.HEAD to Placer { piece, motion, _, _, out -> head(piece, motion, out) },
+        CosmeticSlot.HALO to Placer { piece, motion, _, _, out -> halo(piece, motion, out) },
+        CosmeticSlot.TAIL to Placer { piece, motion, _, _, out -> tail(piece, motion, out) },
+        CosmeticSlot.AURA to Placer { piece, motion, loadout, _, out ->
+            // The storm cloud floats over tall ears, horns and hats instead of cutting through them.
+            val top = if (piece.style == CosmeticStyle.STORM_CLOUD) headTop(loadout) else null
+            val p = if (top != null) CosmeticRigD.clearHead(piece, top) else piece
+            if (CosmeticRigE.handles(p.style)) CosmeticRigE.aura(p, motion, out) else aura(p, motion, out)
+        },
+        CosmeticSlot.HAT to Placer { piece, motion, _, _, out -> CosmeticRigB.hat(piece, motion, out) },
+        CosmeticSlot.FACE to Placer { piece, motion, _, _, out -> CosmeticRigC.face(piece, motion, out) },
+        CosmeticSlot.BACK to Placer { piece, motion, _, _, out -> CosmeticRigC.back(piece, motion, out) },
+        CosmeticSlot.PET to Placer { piece, motion, _, _, out -> CosmeticRigD.pet(piece, motion, out) },
+        CosmeticSlot.SKIRT to Placer { piece, motion, loadout, _, out -> SkirtRig.place(piece, motion, loadout.body(), out) },
+        CosmeticSlot.TRAIL to Placer { piece, motion, _, live, out -> if (!live) TrailRig.preview(piece, motion, out) },
+        CosmeticSlot.CAPE to Placer { piece, motion, _, live, out -> if (!live) CapeRig.preview(piece, motion, out) },
+    )
 
     private val headTops = HashMap<List<CosmeticPiece?>, Float>()
 
@@ -130,7 +160,7 @@ object CosmeticRig {
         val v = org.joml.Vector3f()
         for (p in place(CosmeticLoadout.of(listOfNotNull(head, hat)), Motion.REST)) {
             if (p.anchor != Anchor.HEAD || p.kind != Kind.SOLID) continue
-            val pos = p.mesh.positions
+            val pos = p.vertexPositions()
             for (i in pos.indices step 3) {
                 p.transform.transformPosition(pos[i], pos[i + 1], pos[i + 2], v)
                 if (v.y < top) top = v.y
@@ -147,27 +177,6 @@ object CosmeticRig {
     @JvmStatic
     fun wingBeat(motion: Motion, speed: Float): Float = sin(motion.wingPhase * speed)
 
-    private fun wings(piece: CosmeticPiece, motion: Motion, out: MutableList<Placement>) {
-        val devil = piece.style == CosmeticStyle.DEVIL_WINGS
-        val mesh = if (devil) CosmeticModels.DEVIL_WING else CosmeticModels.ANGEL_WING
-        val rootY = if (devil) CosmeticModels.DEVIL_ROOT_Y else CosmeticModels.ANGEL_ROOT_Y
-        val swing = wingBeat(motion, piece.speed) * (0.3f + motion.air * 0.45f)
-        // Moving sweeps the wings back and tilts them down a little, like they trail in the wind.
-        val sweep = motion.moving * 0.35f
-        for (side in intArrayOf(1, -1)) {
-            val m = Matrix4f()
-                // Upper back, just behind the body (which is 4 deep, so its back face is at z = 2).
-                .translate(side * 0.8f, 1.5f - piece.up, 2.3f + piece.back)
-                .scale(piece.size)
-                .scale(side.toFloat(), 1f, 1f)
-                .rotateY(-(0.5f + sweep + swing * 0.85f))
-                .rotateZ(-0.1f + sweep * 0.25f - swing * 0.4f)
-                .rotateX(0.12f + sweep * 0.3f + swing * 0.15f)
-                .translate(0f, -rootY, 0f)
-            out.add(Placement(Anchor.BODY, mesh, m, piece.color, piece.color2))
-        }
-    }
-
     // ---- head pieces: ears twitch, horns stay put ----------------------------------------------
 
     /**
@@ -176,16 +185,21 @@ object CosmeticRig {
      */
     @JvmStatic
     fun earTwitch(seconds: Float, seed: Int, ear: Int, speed: Float): Float {
-        if (speed <= 0f) return 0f
+        val t = twitchTime(seconds, seed, ear, speed)
+        val flick = 0.35f
+        if (t < 0f || t > flick) return 0f
+        return sin(t / flick * TAU) * exp(-t * 6f)
+    }
+
+    /** Seconds into this ear's twitch cycle, or -1 when speed is 0 or this cycle rests (some skip, so the rhythm is not mechanical). */
+    @JvmStatic
+    fun twitchTime(seconds: Float, seed: Int, ear: Int, speed: Float): Float {
+        if (speed <= 0f) return -1f
         val period = 2.6f / speed
         val local = seconds + ((seed * 31 + ear * 17) and 0xFF) / 255f * period
         val cycle = floor(local / period).toInt()
-        // Some cycles skip the twitch so the rhythm is not mechanical.
-        if (((cycle * 1103515245 + seed + ear) ushr 7) % 3 == 0) return 0f
-        val t = local - cycle * period
-        val flick = 0.35f
-        if (t > flick) return 0f
-        return sin(t / flick * TAU) * exp(-t * 6f)
+        if (((cycle * 1103515245 + seed + ear) ushr 7) % 3 == 0) return -1f
+        return local - cycle * period
     }
 
     private fun head(piece: CosmeticPiece, motion: Motion, out: MutableList<Placement>) {
@@ -347,5 +361,5 @@ object CosmeticRig {
         return (r shl 16) or (g shl 8) or b
     }
 
-    private fun fract(value: Float): Float = value - floor(value)
+    private fun fract(value: Float): Float = RigMath.fract(value)
 }

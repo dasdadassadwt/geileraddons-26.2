@@ -10,9 +10,9 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 @Mixin(LevelRenderer.class)
 public interface LevelRenderStateSpiritLeapAccessor {
 	@Accessor("levelRenderState")
-	LevelRenderState geiler$getLevelRenderState();
+	LevelRenderState geileraddons$getLevelRenderState();
 
 	@Accessor("levelRenderState")
 	@Mutable
-	void geiler$setLevelRenderState(LevelRenderState levelRenderState);
+	void geileraddons$setLevelRenderState(LevelRenderState levelRenderState);
 }

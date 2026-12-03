@@ -1,5 +1,6 @@
 package geiler.addons.client.enchanting
 
+import geiler.addons.client.tree.ChatText
 import java.util.Locale
 import java.util.Optional
 
@@ -30,7 +31,7 @@ enum class ExperimentTier(
         @JvmStatic
         fun fromTitle(title: String?): Optional<ExperimentTier> {
             if (title == null) return Optional.empty()
-            val stripped = stripFormatting(title)
+            val stripped = ChatText.stripSection(title)
             val open = stripped.indexOf('(')
             val close = stripped.lastIndexOf(')')
             if (open < 0 || close <= open || close != stripped.length - 1
@@ -51,23 +52,6 @@ enum class ExperimentTier(
                 }
             }
             return Optional.empty()
-        }
-
-        private fun stripFormatting(value: String): String {
-            val result = StringBuilder(value.length)
-            var formatting = false
-            for (character in value) {
-                if (formatting) {
-                    formatting = false
-                    continue
-                }
-                if (character == '\u00A7') {
-                    formatting = true
-                    continue
-                }
-                result.append(character)
-            }
-            return result.toString()
         }
     }
 }

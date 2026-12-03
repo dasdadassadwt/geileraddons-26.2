@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.ChatNotice
 import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.location.Island
 import geiler.addons.client.dungeon.DungeonContextTracker
@@ -56,7 +57,7 @@ class CroesusModule private constructor() : Module(
     private var chestCount = 0
     private var livePrices: Map<String, Double> = emptyMap()
     private var liveKey: List<Any?> = emptyList()
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 320)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 320)
 
     init {
         group(*spec.groups.toTypedArray())
@@ -162,7 +163,7 @@ class CroesusModule private constructor() : Module(
     }
 
     override fun onDisable() {
-        PriceDisplayModule.INSTANCE.setCroesusDemand(false)
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.CROESUS, false)
         clearScreenState()
         diagnostics.event("DISABLE")
         diagnostics.disable()
@@ -177,7 +178,7 @@ class CroesusModule private constructor() : Module(
     /** Fetches the price list again and reports the result in chat. */
     fun refreshNow() {
         CroesusPrices.refresh { status ->
-            Minecraft.getInstance().execute { PlayerAlerts.chat("§6[GeilerAddons] §aCroesus prices: $status") }
+            Minecraft.getInstance().execute { ChatNotice.sendGold("§aCroesus prices: $status") }
             diagnostics.event("PRICES $status")
         }
     }
@@ -198,12 +199,12 @@ class CroesusModule private constructor() : Module(
     fun tick() {
         if (!isEnabled()) return
         diagnostics.advance()
-        PriceDisplayModule.INSTANCE.setCroesusDemand(liveSource())
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.CROESUS, liveSource())
         val screen = Minecraft.getInstance().gui.screen() as? AbstractContainerScreen<*>
         if (screen == null) {
             if (trackedScreen != null) clearScreenState()
         } else {
-            scan(screen)
+            scanIfChanged(screen)
         }
         diagnostics.status {
             "enabled=true screen=$kind prices=${CroesusPrices.status}(${CroesusPrices.prices.size}) source=${priceSource.value()} " +
@@ -304,7 +305,7 @@ class CroesusModule private constructor() : Module(
     private fun skyblockId(stack: ItemStack): String? = SkyblockItems.skyBlockIdOrNull(stack)
 
     private fun bookSlot(stack: ItemStack): CroesusRules.OpenedSlot {
-        val enchantments = stack.get(DataComponents.CUSTOM_DATA)?.copyTag()?.getCompoundOrEmpty("enchantments")
+        val enchantments = SkyblockItems.readTag(stack)?.getCompoundOrEmpty("enchantments")
         val key = enchantments?.keySet()?.firstOrNull()
         if (enchantments == null || key == null) return CroesusRules.OpenedSlot.item(stack.hoverName.string, skyblockId(stack))
         return CroesusRules.OpenedSlot.book(stack.hoverName.string, key, enchantments.getIntOr(key, 0))
@@ -360,9 +361,12 @@ class CroesusModule private constructor() : Module(
     }
 
     private fun setChestCount(value: Int, source: String) {
-        if (value != chestCount) diagnostics.event("CHESTS $source count=$value")
+        if (value == chestCount) return
+        diagnostics.event("CHESTS $source count=$value")
+        val wasOver = chestCount > chestWarning.intValue()
         chestCount = value
-        if (chestCount > chestWarning.intValue()) PlayerAlerts.alert("§cChest limit reached!")
+        // warn once when the count crosses the limit, not on every tab-list update that repeats it
+        if (chestCount > chestWarning.intValue() && !wasOver) PlayerAlerts.alert("§cChest limit reached!")
     }
 
     fun chestCountText(): String? = CroesusRules.chestCountText(isEnabled(), DungeonContextTracker.inDungeon(), chestCount)

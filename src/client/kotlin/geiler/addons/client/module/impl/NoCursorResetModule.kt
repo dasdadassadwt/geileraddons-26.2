@@ -27,16 +27,22 @@ class NoCursorResetModule private constructor(
             containerScreen && sinceMs < timeoutMs
     }
 
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() })
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS)
     private var clock = System.currentTimeMillis()
     private var wasOpen = false
     private var kept = 0
 
     override fun onEnable() {
+        wasOpen = false
+        kept = 0
+        clock = System.currentTimeMillis()
         diagnostics.enable("timeoutMs=${timeout.intValue()}")
     }
 
     override fun onDisable() {
+        wasOpen = false
+        kept = 0
+        clock = System.currentTimeMillis()
         diagnostics.disable()
     }
 

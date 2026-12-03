@@ -7,17 +7,17 @@ import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.module.TextSetting
 import geiler.addons.client.utility.PlayerAlerts
 import net.minecraft.client.Minecraft
-import net.minecraft.core.component.DataComponents
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.world.inventory.ContainerInput
 
-/** Clicks the container slot a rule chose, as a plain left click, and reports what happened. */
-private fun clickSlot(screen: AbstractContainerScreen<*>, slot: Int): Boolean {
+/** Clicks the container slot a rule chose, as a plain left click (or a middle click), and reports what happened. */
+private fun clickSlot(screen: AbstractContainerScreen<*>, slot: Int, middle: Boolean = false): Boolean {
     val client = Minecraft.getInstance()
     val player = client.player ?: return false
     val gameMode = client.gameMode ?: return false
     if (!client.isSameThread || slot !in screen.menu.slots.indices) return false
-    gameMode.handleContainerInput(screen.menu.containerId, slot, 0, ContainerInput.PICKUP, player)
+    if (middle) gameMode.handleContainerInput(screen.menu.containerId, slot, 2, ContainerInput.CLONE, player)
+    else gameMode.handleContainerInput(screen.menu.containerId, slot, 0, ContainerInput.PICKUP, player)
     return true
 }
 
@@ -38,7 +38,7 @@ class WardrobeKeybindsModule private constructor() : Module(
     private val setKeys = (1..9).map { spec.text("wardrobe$it") }
     private var clicks = 0L
     private var blocked = 0L
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
 
     init {
         group(*spec.groups.toTypedArray())
@@ -66,10 +66,16 @@ class WardrobeKeybindsModule private constructor() : Module(
         if (!isEnabled()) return false
         val title = screen.title.string
         if (!ContainerKeybindRules.isWardrobeTitle(title)) return false
+        // A key bound to nothing here must not cost a scan of every slot (L-119).
+        val next = key(nextPage)
+        val previous = key(previousPage)
+        val unequipKey = key(unequip)
+        val sets = setKeys.map(::key)
+        if (pressedKeyName != next && pressedKeyName != previous && pressedKeyName != unequipKey && pressedKeyName !in sets) return false
         val slots = screen.menu.slots
         val equipped = ContainerKeybindRules.equippedWardrobeSlot(slots.map { it.index to it.item.hoverName.string })
         val outcome = ContainerKeybindRules.wardrobe(
-            title, pressedKeyName, key(nextPage), key(previousPage), key(unequip), setKeys.map(::key), equipped,
+            title, pressedKeyName, next, previous, unequipKey, sets, equipped,
             disableUnequip.value(),
         ) { slots.getOrNull(it)?.item?.isEmpty ?: true }
         outcome.message?.let {
@@ -110,7 +116,7 @@ class PetKeybindsModule private constructor() : Module(
     private val petKeys = (1..9).map { spec.text("pet$it") }
     private var clicks = 0L
     private var blocked = 0L
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
 
     init {
         group(*spec.groups.toTypedArray())
@@ -137,11 +143,16 @@ class PetKeybindsModule private constructor() : Module(
     fun onKey(screen: AbstractContainerScreen<*>, pressedKeyName: String): Boolean {
         if (!isEnabled()) return false
         if (!ContainerKeybindRules.isPetsTitle(screen.title.string)) return false
+        val next = key(nextPage)
+        val previous = key(previousPage)
+        val unequipKey = key(unequip)
+        val pets = petKeys.map(::key)
+        if (pressedKeyName != next && pressedKeyName != previous && pressedKeyName != unequipKey && pressedKeyName !in pets) return false
         val equipped = ContainerKeybindRules.equippedPetSlot(screen.menu.slots.map { slot ->
             slot.index to SkyblockItems.loreLines(slot.item)
         })
         val outcome = ContainerKeybindRules.pets(
-            screen.title.string, pressedKeyName, key(nextPage), key(previousPage), key(unequip), petKeys.map(::key),
+            screen.title.string, pressedKeyName, next, previous, unequipKey, pets,
             equipped, disableUnequip.value(), closeIfEquipped.value(),
         )
         if (!outcome.handled) return false
@@ -178,7 +189,7 @@ class CommandKeybindsModule private constructor() : Module(
 ) {
     private val keys = ContainerKeybindRules.COMMAND_PRESETS.map { spec.text(it.id) }
     private var sent = 0L
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
 
     // No group(): module-settings.json declares no groups for these keys, and an empty list would hide them all.
 
@@ -228,7 +239,7 @@ class LoadoutKeybindsModule private constructor() : Module(
     private val previousPage = spec.text("previousPage")
     private val loadoutKeys = (1..12).map { spec.text("loadout$it") }
     private var clicks = 0L
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
 
     init {
         group(*spec.groups.toTypedArray())
@@ -236,7 +247,7 @@ class LoadoutKeybindsModule private constructor() : Module(
 
     override fun onEnable() {
         clicks = 0L
-        diagnostics.enable("")
+        diagnostics.enable("loadoutKeys=${loadoutKeys.count { it.value().isNotBlank() }} nextPage=${nextPage.value().isNotBlank()} previousPage=${previousPage.value().isNotBlank()}")
     }
 
     override fun onDisable() {
@@ -272,5 +283,76 @@ class LoadoutKeybindsModule private constructor() : Module(
 
         @JvmField
         val INSTANCE = LoadoutKeybindsModule()
+    }
+}
+
+/** Repeat Fusion and Confirm Fusion keys for the Fusion Machine menus, after SkyHanni Fusion Keybinds. */
+class FusionKeybindsModule private constructor() : Module(
+    "Fusion Keybinds",
+    "Keys to repeat the previous shard fusion and to confirm it in the Fusion Machine. The two keys must differ.",
+    Category.HUNTING,
+    false,
+    *spec.settings.toTypedArray(),
+) {
+    private val repeatFusion = spec.text("repeatFusion")
+    private val confirmFusion = spec.text("confirmFusion")
+    private var lastRepeat = ""
+    private var lastConfirm = ""
+    private var clicks = 0L
+    private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 100L, 300)
+
+    override fun onEnable() {
+        clicks = 0L
+        lastRepeat = key(repeatFusion)
+        lastConfirm = key(confirmFusion)
+        diagnostics.enable("repeat=$lastRepeat confirm=$lastConfirm")
+    }
+
+    override fun onDisable() {
+        diagnostics.event("DISABLE clicks=$clicks")
+        diagnostics.disable()
+    }
+
+    fun tick() {
+        if (!isEnabled()) return
+        clearDuplicateKey()
+        diagnostics.advance()
+        diagnostics.status { "enabled=true clicks=$clicks repeat=$lastRepeat confirm=$lastConfirm suppressedEvents=$it" }
+    }
+
+    /** Like SkyHanni: a key set to the other key's value is cleared again, with a chat warning. */
+    private fun clearDuplicateKey() {
+        val repeat = key(repeatFusion)
+        val confirm = key(confirmFusion)
+        if (repeat.isNotEmpty() && repeat == confirm) {
+            val changed = if (repeat != lastRepeat) repeatFusion else confirmFusion
+            changed.setValue("")
+            PlayerAlerts.chat(ContainerKeybindRules.DUPLICATE_FUSION_KEYS)
+            diagnostics.event("DUPLICATE key=$repeat cleared=${if (changed === repeatFusion) "repeat" else "confirm"}")
+        }
+        lastRepeat = key(repeatFusion)
+        lastConfirm = key(confirmFusion)
+    }
+
+    /** A key press in a container screen; true means the press was used and must not reach the screen. */
+    fun onKey(screen: AbstractContainerScreen<*>, pressedKeyName: String): Boolean {
+        if (!isEnabled()) return false
+        val outcome = ContainerKeybindRules.fusion(
+            screen.title.string, pressedKeyName, key(repeatFusion), key(confirmFusion),
+        )
+        if (!outcome.handled) return false
+        val clicked = clickSlot(screen, outcome.slot, outcome.middle)
+        if (clicked) {
+            clicks++
+            diagnostics.event("click slot=${outcome.slot} title=${screen.title.string} key=$pressedKeyName")
+        }
+        return clicked
+    }
+
+    companion object {
+        private val spec = ModuleSettingsSpec.of("Fusion Keybinds")
+
+        @JvmField
+        val INSTANCE = FusionKeybindsModule()
     }
 }

@@ -129,6 +129,7 @@ object CritterSafari {
         moundsBroken = 0
         moundRockmites = 0
         macawVisible = false
+        outbox.clear()
         CritterSafariWorld.reset()
         CritterAlertsModule.INSTANCE.onRunStart()
     }
@@ -148,6 +149,7 @@ object CritterSafari {
         if (!active()) {
             if (run != null) endRun()
             sightingList.clear()
+            outbox.clear()
             return
         }
         flushOutbox()
@@ -156,7 +158,7 @@ object CritterSafari {
         if (inSafari()) {
             if (ticksAway >= AWAY_TICKS) arrivalStartsRun = true
             ticksAway = 0
-            if (arrivalStartsRun) {
+            if (arrivalStartsRun || run == null) {
                 arrivalStartsRun = false
                 startRun("arrival")
             } else if (worldSwapped(true, run != null, lastWorld, world)) {

@@ -1,7 +1,6 @@
 package geiler.addons.client.dungeon
 
 import com.google.gson.JsonParseException
-import com.google.gson.JsonParser
 import java.nio.charset.StandardCharsets
 import java.util.ArrayList
 import java.util.HashSet
@@ -9,6 +8,8 @@ import java.util.UUID
 import kotlin.jvm.JvmRecord
 import kotlin.jvm.JvmStatic
 import kotlin.jvm.JvmSuppressWildcards
+import geiler.addons.client.utility.ClientJsonFile
+import geiler.addons.client.utility.BoundedDungeonJsonParser
 
 /** Bounded versioned JSON codec for player-authored Dungeon Guide content. */
 @JvmSuppressWildcards
@@ -65,7 +66,10 @@ class DungeonPackageCodec private constructor() {
                 return false
             }
             return try {
-                JsonParser.parseString(encoded).isJsonObject
+                // depth/node limits on top of the byte cap: a shared package is untrusted input
+                BoundedDungeonJsonParser.parse(encoded, 32, 500_000).isJsonObject
+            } catch (_: java.io.IOException) {
+                false
             } catch (_: JsonParseException) {
                 false
             } catch (_: IllegalStateException) {

@@ -1,7 +1,6 @@
 package geiler.addons.client.module.impl
 
 import com.mojang.blaze3d.vertex.PoseStack
-import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
 import geiler.addons.client.module.Category
@@ -24,7 +23,6 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
 import java.util.HashMap
-import java.util.Iterator
 
 /** Boxes floor drops in Critter Safari from their announcing particle and string-display model. */
 class SafariFloorDropsModule private constructor(settings: Settings) : Module(
@@ -44,12 +42,9 @@ class SafariFloorDropsModule private constructor(settings: Settings) : Module(
     private var ticksSinceScan = 0
     private var lastLevel: ClientLevel? = null
 
-    private var diagnosticTick = 0L
-    private var lastDiagnosticTick = Long.MIN_VALUE
-    private var lastDiagnosticState = ""
-    private var suppressedDiagnosticChanges = 0
-    private var detailsThisTick = 0
-    private var suppressedDetails = 0
+    private val diagnostics = moduleDiagnostics(
+        Category.HUNTING, MAX_DETAILS_PER_TICK, DIAGNOSTIC_HEARTBEAT_TICKS, MAX_DIAGNOSTIC_LINE_LENGTH,
+    )
     private var happyParticles = 0
     private var acceptedParticles = 0
     private var rejectedParticles = 0
@@ -71,31 +66,23 @@ class SafariFloorDropsModule private constructor(settings: Settings) : Module(
     }
 
     override fun onEnable() {
-        diagnosticTick = 0
-        lastDiagnosticTick = Long.MIN_VALUE
-        lastDiagnosticState = ""
-        suppressedDiagnosticChanges = 0
-        detailsThisTick = 0
-        suppressedDetails = 0
         resetDiagnosticWindow()
         lastReconfirm = "not-run"
         lastRender = "not-rendered"
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.HUNTING, name(), true)
-        writeDiagnostic("STATUS enabled=true;awaiting=client-tick;scanDelayTicks=${scanDelay.intValue()}")
+        diagnostics.enable("awaiting=client-tick;scanDelayTicks=${scanDelay.intValue()}")
     }
 
     override fun onDisable() {
         val removed = nodes.size
         nodes.clear()
-        writeDiagnostic("STATUS enabled=false;cleared=$removed;reason=module-disabled")
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.HUNTING, name(), false)
+        diagnostics.event("CLEARED count=$removed reason=module-disabled")
+        diagnostics.disable()
     }
 
     fun tick() {
         if (!isEnabled()) return
 
-        diagnosticTick++
-        detailsThisTick = 0
+        diagnostics.advance()
 
         val island = HypixelModApi.currentIsland()
         val active = SafariFloorDropsRules.isActive(isEnabled(), island == Island.SAFARI)
@@ -246,67 +233,38 @@ class SafariFloorDropsModule private constructor(settings: Settings) : Module(
                 poseStack.popPose()
             }
         }
-        GeilerAddonsRenderTypes.endBatches(bufferSource)
+        if (submitted > 0) GeilerAddonsRenderTypes.endBatches(bufferSource)
         lastRender = "eligible=$eligible,submitted=$submitted,depth=$depth"
     }
 
     private fun reportDiagnostics(island: Island?, level: ClientLevel?, active: Boolean) {
-        val state = buildString {
-            append("enabled=true,active=").append(active)
-            append(",island=").append(island?.name ?: "unknown")
-            append(",level=").append(level != null)
-            append(",scanDelayTicks=").append(scanDelay.intValue())
-            append(",depthCheck=").append(depthCheck.value())
-            append(",colorArgb=").append(color.argb())
-            append(",tracked=").append(nodes.size)
-            append(",ticksSinceScan=").append(ticksSinceScan)
-            append(",particles{happy=").append(happyParticles)
-            append(",accepted=").append(acceptedParticles)
-            append(",rejected=").append(rejectedParticles)
-            append(",duplicates=").append(duplicateParticles)
-            append(",noLevel=").append(particlesWithoutLevel).append('}')
-            append(",reconfirm{").append(lastReconfirm).append('}')
-            append(",render{").append(lastRender).append('}')
+        fun state(): String {
+            return buildString {
+                append("enabled=true,active=").append(active)
+                append(",island=").append(island?.name ?: "unknown")
+                append(",level=").append(level != null)
+                append(",scanDelayTicks=").append(scanDelay.intValue())
+                append(",depthCheck=").append(depthCheck.value())
+                append(",colorArgb=").append(color.argb())
+                append(",tracked=").append(nodes.size)
+                append(",ticksSinceScan=").append(ticksSinceScan)
+                append(",particles{happy=").append(happyParticles)
+                append(",accepted=").append(acceptedParticles)
+                append(",rejected=").append(rejectedParticles)
+                append(",duplicates=").append(duplicateParticles)
+                append(",noLevel=").append(particlesWithoutLevel).append('}')
+                append(",reconfirm{").append(lastReconfirm).append('}')
+                append(",render{").append(lastRender).append('}')
+            }
         }
-        val changed = state != lastDiagnosticState
-        val heartbeat = lastDiagnosticTick == Long.MIN_VALUE ||
-            diagnosticTick - lastDiagnosticTick >= DIAGNOSTIC_HEARTBEAT_TICKS
-        if (!changed && !heartbeat) return
-        if (changed && lastDiagnosticTick != Long.MIN_VALUE &&
-            diagnosticTick - lastDiagnosticTick < DIAGNOSTIC_MIN_INTERVAL_TICKS
-        ) {
-            suppressedDiagnosticChanges = (suppressedDiagnosticChanges + 1).coerceAtMost(MAX_SUPPRESSED_EVENTS)
-            return
+        diagnostics.statusOnChangeBy(DIAGNOSTIC_MIN_INTERVAL_TICKS, { state() }) {
+            val text = state()
+            resetDiagnosticWindow()
+            text
         }
-
-        writeDiagnostic(
-            "STATUS $state,suppressedChanges=$suppressedDiagnosticChanges,suppressedDetails=$suppressedDetails," +
-                "lineLimit=$MAX_DIAGNOSTIC_LINE_LENGTH",
-        )
-        lastDiagnosticState = state
-        lastDiagnosticTick = diagnosticTick
-        suppressedDiagnosticChanges = 0
-        suppressedDetails = 0
-        resetDiagnosticWindow()
     }
 
-    private fun recordDetail(line: String) {
-        if (detailsThisTick >= MAX_DETAILS_PER_TICK) {
-            suppressedDetails = (suppressedDetails + 1).coerceAtMost(MAX_SUPPRESSED_EVENTS)
-            return
-        }
-        detailsThisTick++
-        writeDiagnostic("EVENT $line")
-    }
-
-    private fun writeDiagnostic(line: String) {
-        GeilerAddonsLog.write(
-            Category.HUNTING,
-            name(),
-            diagnosticTick,
-            line.take(MAX_DIAGNOSTIC_LINE_LENGTH),
-        )
-    }
+    private fun recordDetail(line: String) = diagnostics.event(line)
 
     private fun resetDiagnosticWindow() {
         happyParticles = 0
@@ -336,7 +294,6 @@ class SafariFloorDropsModule private constructor(settings: Settings) : Module(
         private const val MAX_DETAILS_PER_TICK = 8
         private const val MAX_DIAGNOSTIC_LINE_LENGTH = 2048
         private const val MAX_DIAGNOSTIC_COUNTER = 1_000_000
-        private const val MAX_SUPPRESSED_EVENTS = 1_000_000
     }
 }
 

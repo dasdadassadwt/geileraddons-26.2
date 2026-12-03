@@ -36,5 +36,5 @@ object SuperpairsViewLogic {
     fun waitingForReveal(awaitingRevealSlot: Int): Boolean = awaitingRevealSlot >= 0
 
     @JvmStatic
-    fun empty(): SuperpairsBoard.View = SuperpairsBoard.View(emptyList(), -1, -1, emptyMap())
+    fun empty(): SuperpairsBoard.View = SuperpairsBoard.View.of(emptyList(), -1, -1, emptyMap())
 }

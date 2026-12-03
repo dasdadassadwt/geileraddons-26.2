@@ -3,9 +3,7 @@ package geiler.addons.client.module.impl
 import geiler.addons.client.utility.DurationText
 import geiler.addons.client.hud.TextLinesPanel
 import geiler.addons.client.location.Island
-import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.config.ModConfig
-import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.hud.HudElement
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
@@ -37,11 +35,7 @@ class TreeTrackerModule private constructor(settings: Settings) : Module(
     private var cachedSecond = -1L
     private var cachedTotals = false
 
-    private var diagnosticTick = 0L
-    private var lastStatusTick = 0L
-    private var eventBudgetTick = Long.MIN_VALUE
-    private var eventsThisTick = 0
-    private var suppressedEvents = 0
+    private val diagnostics = moduleDiagnostics(Category.FORAGING, MAX_DIAGNOSTIC_EVENTS_PER_TICK, STATUS_INTERVAL_TICKS, MAX_DIAGNOSTIC_LINE_CHARS)
     private var acceptedGifts = 0
     private var duplicateGiftLines = 0
     private var unmatchedChatLines = 0
@@ -119,54 +113,39 @@ class TreeTrackerModule private constructor(settings: Settings) : Module(
     // ---- diagnostics ------------------------------------------------------------------
 
     override fun onEnable() {
-        lastStatusTick = diagnosticTick
-        acceptedGifts = 0
-        duplicateGiftLines = 0
-        unmatchedChatLines = 0
-        liveRenderCalls = 0
-        suppressedEvents = 0
-        eventBudgetTick = Long.MIN_VALUE
-        eventsThisTick = 0
+        resetCounters()
         lastRenderX = 0
         lastRenderY = 0
         lastRenderWidth = 0
         lastRenderHeight = 0
         lastRenderLines = "none"
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.FORAGING, name(), true)
-        recordDiagnostic("EVENT FEATURE_ENABLED ${diagnosticState()} suppressedEvents=$suppressedEvents")
+        diagnostics.enable(diagnosticState())
     }
 
     override fun onDisable() {
-        recordDiagnostic("EVENT FEATURE_DISABLED ${diagnosticState()} suppressedEvents=$suppressedEvents")
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.FORAGING, name(), false)
+        diagnostics.event("FINAL ${diagnosticState()}")
+        diagnostics.disable()
     }
 
-    private fun clientTick() {
-        if (diagnosticTick < Long.MAX_VALUE) diagnosticTick++
-        if (!isEnabled()) return
-        if (diagnosticTick - lastStatusTick < STATUS_INTERVAL_TICKS) return
-
-        recordDiagnostic("STATUS intervalTicks=$STATUS_INTERVAL_TICKS ${diagnosticState()} " +
-            "suppressedEvents=$suppressedEvents")
-        lastStatusTick = diagnosticTick
+    private fun resetCounters() {
         acceptedGifts = 0
         duplicateGiftLines = 0
         unmatchedChatLines = 0
         liveRenderCalls = 0
-        suppressedEvents = 0
+    }
+
+    private fun clientTick() {
+        if (!isEnabled()) return
+        diagnostics.advance()
+        diagnostics.status { suppressed ->
+            val line = "intervalTicks=$STATUS_INTERVAL_TICKS ${diagnosticState()} suppressedEvents=$suppressed"
+            resetCounters()
+            line
+        }
     }
 
     private fun diagnosticEvent(event: String) {
-        if (eventBudgetTick != diagnosticTick) {
-            eventBudgetTick = diagnosticTick
-            eventsThisTick = 0
-        }
-        if (eventsThisTick >= MAX_DIAGNOSTIC_EVENTS_PER_TICK) {
-            suppressedEvents = saturatedIncrement(suppressedEvents)
-            return
-        }
-        eventsThisTick++
-        recordDiagnostic("EVENT $event ${diagnosticState()} suppressedEvents=$suppressedEvents")
+        if (diagnostics.active) diagnostics.event("$event ${diagnosticState()}")
     }
 
     private fun diagnosticState(): String {
@@ -187,11 +166,6 @@ class TreeTrackerModule private constructor(settings: Settings) : Module(
             "unmatchedChatLines=$unmatchedChatLines liveRenderCalls=$liveRenderCalls " +
             "lastRender=${lastRenderX},${lastRenderY},${lastRenderWidth}x$lastRenderHeight " +
             "lastRenderLines=$lastRenderLines"
-    }
-
-    private fun recordDiagnostic(line: String) {
-        GeilerAddonsLog.write(Category.FORAGING, name(), diagnosticTick,
-            line.take(MAX_DIAGNOSTIC_LINE_CHARS))
     }
 
     // ---- HUD --------------------------------------------------------------------------
@@ -285,13 +259,17 @@ class TreeTrackerModule private constructor(settings: Settings) : Module(
      * several times a frame to produce the same three strings - nothing in them changes faster
      * than the seconds in the duration.
      */
+    private var cachedTimeout = -1L
+
     private fun lines(): Array<String> {
         val second = System.currentTimeMillis() / 1000L
         val totals = totalMode.value()
+        val timeout = timeoutMillis()
         val current = cachedLines
-        if (current == null || second != cachedSecond || totals != cachedTotals) {
+        if (current == null || second != cachedSecond || totals != cachedTotals || timeout != cachedTimeout) {
             cachedSecond = second
             cachedTotals = totals
+            cachedTimeout = timeout
             cachedLines = buildLines(totals)
         }
         return checkNotNull(cachedLines)

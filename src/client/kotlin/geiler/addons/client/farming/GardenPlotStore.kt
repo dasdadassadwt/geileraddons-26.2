@@ -1,7 +1,8 @@
 package geiler.addons.client.farming
 
 import geiler.addons.GeilerAddons
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.AtomicFiles
+import geiler.addons.client.utility.ModPaths
 import net.minecraft.core.HolderLookup
 import net.minecraft.nbt.CompoundTag
 import net.minecraft.nbt.ListTag
@@ -12,10 +13,8 @@ import net.minecraft.nbt.Tag
 import net.minecraft.resources.RegistryOps
 import net.minecraft.world.item.ItemStack
 import java.io.IOException
-import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.util.UUID
 
 /**
@@ -29,7 +28,7 @@ object GardenPlotStore {
     class Entry(val name: String, val icon: ItemStack)
 
     private fun file(playerId: UUID): Path? = try {
-        FabricLoader.getInstance().configDir.resolve("geileraddons").resolve("garden-plots").resolve("$playerId.nbt")
+        ModPaths.dir().resolve("garden-plots").resolve("$playerId.nbt")
     } catch (_: NullPointerException) {
         // A bare offline harness can reach module singletons before Fabric installs its config path.
         null
@@ -78,24 +77,13 @@ object GardenPlotStore {
         val root = CompoundTag()
         root.putInt("version", VERSION)
         root.put("plots", list)
-        var temp: Path? = null
         try {
-            Files.createDirectories(path.parent)
-            temp = Files.createTempFile(path.parent, "plots-", ".tmp")
-            NbtIo.writeCompressed(root, temp)
-            if (Files.size(temp) > MAX_BYTES) return false
-            try {
-                Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            } catch (_: AtomicMoveNotSupportedException) {
-                Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING)
-            }
-            temp = null
-            return true
+            if (AtomicFiles.writeNbt(path, root, MAX_BYTES)) return true
+            GeilerAddons.LOGGER.warn("Garden Plots file not saved: it exceeds the {} byte limit", MAX_BYTES)
+            return false
         } catch (error: IOException) {
             GeilerAddons.LOGGER.warn("Could not save the Garden Plots file {}", path, error)
             return false
-        } finally {
-            temp?.let { runCatching { Files.deleteIfExists(it) } }
         }
     }
 }

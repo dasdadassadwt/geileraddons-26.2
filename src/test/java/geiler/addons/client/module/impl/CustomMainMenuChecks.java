@@ -20,6 +20,24 @@ public final class CustomMainMenuChecks {
 			check(!setting.value(), "hidden by default: " + name);
 		}
 
+		BooleanSetting extras = module.booleanSettings().stream()
+			.filter(s -> s.name().equals("Realms and icon buttons")).findFirst().orElseThrow();
+		check(extras.value(), "Realms and icon buttons stay until switched off");
+
+		// Rows as {top, height}: singleplayer, multiplayer, realms, mods, three icons, options, quit.
+		int[] tops = {0, 24, 48, 72, 96, 96, 96, 120, 120};
+		int[] heights = {20, 20, 20, 20, 20, 20, 20, 20, 20};
+		boolean[] hidden = {false, false, true, false, true, true, true, false, false};
+		int[] moved = CustomMainMenuModule.closeGaps(tops, heights, hidden);
+		check(java.util.Arrays.equals(moved, new int[] {0, 24, 48, 48, 72, 72, 72, 72, 72}), "emptied rows close up: " + java.util.Arrays.toString(moved));
+		// Another mod's icon keeps the icon row.
+		hidden[6] = false;
+		moved = CustomMainMenuModule.closeGaps(tops, heights, hidden);
+		check(moved[6] == 72 && moved[7] == 96, "a row with a visible button stays: " + java.util.Arrays.toString(moved));
+		// Mod Menu can put its button beside Realms; that row stays too.
+		check(CustomMainMenuModule.closeGaps(new int[] {48, 48, 72}, new int[] {20, 20, 20}, new boolean[] {true, false, false})[2] == 72,
+			"a shared Realms row stays");
+
 		ChoiceSetting scene = module.choiceSettings().stream().filter(s -> s.name().equals("Scene")).findFirst().orElseThrow();
 		String saved = scene.value();
 		try {

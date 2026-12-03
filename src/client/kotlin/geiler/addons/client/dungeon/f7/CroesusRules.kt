@@ -6,7 +6,7 @@ import net.minecraft.network.chat.Component
 /** Pure Croesus rules: menu titles, item pricing, chest profit and menu highlight state (after Odin's Croesus). */
 object CroesusRules {
     private val CROESUS_MENU = Regex("""^(?:\(\d+/\d+\) )?Croesus$""")
-    private val CHEST_PREVIEW = Regex("""^(?:Master )?Catacombs - ([FloorVI\d ]*)$""")
+    private val CHEST_PREVIEW = Regex("""^(?:Master )?Catacombs - (Entrance|[FloorVI\d ]*)$""")
     private val OPENED_CHEST = Regex("""^(Wood|Iron|Gold|Diamond|Emerald|Obsidian|Bedrock)(?: Chest)?$""")
     private val BOOK = Regex("""^Enchanted Book \(?([\w ]+) (\w+)\)$""")
     private val ESSENCE = Regex("""^(\w+) Essence x(\d+)$""")
@@ -94,10 +94,9 @@ object CroesusRules {
     @JvmStatic
     @JvmOverloads
     fun previewChest(slot: Int, name: String, lore: List<String>, prices: Map<String, Double>, includeEssence: Boolean = true): ChestResult? {
-        val start = lore.indexOfFirst { it == "Contents" } + 1
-        if (start == 0) return null
-        val end = lore.indexOfFirst { it.isEmpty() }
-        if (end < start) return null
+        val range = ChestRollRules.lootLineRange(lore) ?: return null
+        val start = range.first
+        val end = range.last + 1
         val cost = lore.getOrNull(end + 2)?.let { COST.find(it)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull() } ?: 0.0
         val items = ArrayList<ChestItem>()
         var total = 0.0

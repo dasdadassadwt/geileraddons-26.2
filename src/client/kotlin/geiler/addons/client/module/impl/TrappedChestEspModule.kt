@@ -29,7 +29,7 @@ class TrappedChestEspModule private constructor() : Module(
     private var chests: List<BlockPos> = emptyList()
     private var ticks = 0
     private var drawn = 0
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     override fun onEnable() {
         chests = emptyList()

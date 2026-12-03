@@ -71,22 +71,24 @@ object PizzaRodRig {
         return m
     }
 
-    /** Head-frame matrix at the top of the string: plumb (head pitch undone), not swung, scaled by size. */
-    @JvmStatic
-    fun tip(piece: CosmeticPiece, pose: PizzaRodMotion.Pose): Matrix4f {
-        val cap = rod(piece, pose) { _, _ -> }
+    private fun tipFromCap(cap: Matrix4f, piece: CosmeticPiece, pose: PizzaRodMotion.Pose): Matrix4f {
         val end = cap.transformPosition(Vector3f(0f, -PizzaRodModels.TIP_LENGTH, 0f))
         return Matrix4f().translate(end).rotateX(-pose.headPitch).scale(piece.size)
     }
 
+    /** Head-frame matrix at the top of the string: plumb (head pitch undone), not swung, scaled by size. */
+    @JvmStatic
+    fun tip(piece: CosmeticPiece, pose: PizzaRodMotion.Pose): Matrix4f =
+        tipFromCap(rod(piece, pose) { _, _ -> }, piece, pose)
+
     /** Swung string frame: origin at the top of the string, +y along the string. */
-    private fun hang(piece: CosmeticPiece, pose: PizzaRodMotion.Pose): Matrix4f =
-        tip(piece, pose).rotateX(-pose.swingFore).rotateZ(-pose.swingSide)
+    private fun hangFromCap(cap: Matrix4f, piece: CosmeticPiece, pose: PizzaRodMotion.Pose): Matrix4f =
+        tipFromCap(cap, piece, pose).rotateX(-pose.swingFore).rotateZ(-pose.swingSide)
 
     /** Slice frame: origin at the knot, toppings toward -z (forward), turned by the twist. */
     @JvmStatic
     fun slice(piece: CosmeticPiece, pose: PizzaRodMotion.Pose): Matrix4f =
-        hang(piece, pose).translate(0f, STRING_LENGTH, 0f).rotateY(pose.twist)
+        hangFromCap(rod(piece, pose) { _, _ -> }, piece, pose).translate(0f, STRING_LENGTH, 0f).rotateY(pose.twist)
 
     @JvmStatic
     fun place(piece: CosmeticPiece, motion: CosmeticRig.Motion, out: MutableList<CosmeticRig.Placement>) {
@@ -95,9 +97,9 @@ object PizzaRodRig {
         add(out, PizzaRodModels.HEADBAND, base(piece), piece)
         val cap = rod(piece, pose) { i, m -> add(out, PizzaRodModels.ROD[i], m, piece) }
         add(out, PizzaRodModels.TIP, cap, piece)
-        val hang = hang(piece, pose)
+        val hang = hangFromCap(cap, piece, pose)
         add(out, PizzaRodModels.STRING, Matrix4f(hang).scale(1f, STRING_LENGTH / PizzaRodModels.STRING_MESH_LENGTH, 1f), piece)
-        val slice = slice(piece, pose)
+        val slice = Matrix4f(hang).translate(0f, STRING_LENGTH, 0f).rotateY(pose.twist)
         add(out, PizzaRodModels.SLICE, slice, piece)
         drips(piece, slice, t, out)
         steam(piece, slice, pose, t, out)
@@ -172,5 +174,5 @@ object PizzaRodRig {
         }
     }
 
-    private fun fract(v: Float): Float = v - floor(v)
+    private fun fract(v: Float): Float = RigMath.fract(v)
 }

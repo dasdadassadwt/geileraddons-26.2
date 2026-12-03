@@ -55,6 +55,11 @@ enum class CosmeticStyle(
     PHOENIX_WINGS(CosmeticSlot.WINGS, "phoenix", "Phoenix Wings", 0xE5481B, 0xFFC83A),
     MECHANICAL_WINGS(CosmeticSlot.WINGS, "mechanical", "Mechanical Wings", 0xC4202A, 0x25232A),
     CRYSTAL_WINGS(CosmeticSlot.WINGS, "crystal", "Crystal Wings", 0xD42A36, 0x1E1A1F),
+    GREEN_NEON_DRAGON_WINGS(CosmeticSlot.WINGS, "green_neon_dragon", "Green Neon Dragon Wings", 0x39FF14, 0x07240D),
+    MYSTIC_FEATHER_WINGS(CosmeticSlot.WINGS, "mystic_feather", "Mystic Feather Wings", 0x34D1D6, 0xE62E6B),
+    CONSTELLATION_WINGS(CosmeticSlot.WINGS, "constellation", "Constellation Wings", 0xE9D5FF, 0x6B21A8),
+    PURPLE_LIGHTNING_WINGS(CosmeticSlot.WINGS, "purple_lightning", "Purple Lightning Wings", 0xF5ECFF, 0x9333EA),
+    CHROMA_WINGS(CosmeticSlot.WINGS, "chroma", "Chroma Wings", 0xFFD000, 0x101014),
     DEMON_HORNS(CosmeticSlot.HEAD, "demon_horns", "Demon Horns", 0xB0141E, 0x5C0A12),
     CUTE_HORNS(CosmeticSlot.HEAD, "cute_horns", "Cute Horns", 0xEDE7DF, 0xA79D94),
     RAM_HORNS(CosmeticSlot.HEAD, "ram_horns", "Ram Horns", 0xD9C7A3, 0x8C7A5C),
@@ -98,6 +103,10 @@ enum class CosmeticStyle(
     SLIME_CUBE(CosmeticSlot.PET, "slime_cube", "Slime Cube", 0x6BCF5B, 0x2F8F3A),
     AXOLOTL(CosmeticSlot.PET, "axolotl", "Axolotl", 0xF4A6C8, 0xB5305F),
     OWL(CosmeticSlot.PET, "owl", "Owl", 0x8B5E3C, 0x3B2A1E),
+    KITSUNE(CosmeticSlot.PET, "kitsune", "Kitsune", 0x14121B, 0xA83BFF),
+    WITHER_PET(CosmeticSlot.PET, "wither", "Wither", 0x26262B, 0x52525C),
+    ENDERMAN_PET(CosmeticSlot.PET, "enderman", "Enderman", 0x16161B, 0xD946EF),
+    CREEPER_PET(CosmeticSlot.PET, "creeper", "Creeper", 0x4BB840, 0x182B16),
     MUSIC_AURA(CosmeticSlot.AURA, "music_notes", "Music Note Aura", 0xD42A33, 0x1C1B20),
     FROST_AURA(CosmeticSlot.AURA, "frost", "Frost Aura", 0x9FD8F5, 0xFFFFFF),
     BLOSSOM_AURA(CosmeticSlot.AURA, "cherry_blossom", "Cherry Blossom Aura", 0xF7A8C4, 0xDF6F98),
@@ -116,7 +125,41 @@ enum class CosmeticStyle(
     DRAGON_SCALE_CAPE(CosmeticSlot.CAPE, "dragon_scale", "Dragon Scale Cape", 0xC8121C, 0x0D0A0A),
     STARFIELD_CAPE(CosmeticSlot.CAPE, "starfield", "Starfield Cape", 0xE0242E, 0x0C0C12),
     ROYAL_CAPE(CosmeticSlot.CAPE, "royal", "Royal Cape", 0xB5121C, 0x1A1414),
+    CHINESE_SAMURAI_CLOAK(CosmeticSlot.CAPE, "chinese_samurai", "Chinese Samurai Cloak", 0xD92B2B, 0xF5B82E),
+    CHINESE_PATTERN_CLOAK(CosmeticSlot.CAPE, "chinese_pattern", "Chinese Pattern Cloak", 0x9E1F1F, 0xF0C442),
+    ACE_GUILD_CLOAK(CosmeticSlot.CAPE, "ace_guild", "Ace Guild Cloak", 0xE01B24, 0x1A0B0D),
+    JAPANESE_TEMPLE_CLOAK(CosmeticSlot.CAPE, "japanese_temple", "Japanese Temple Cloak", 0xF4A6C1, 0xD63B2F),
+    JAPANESE_CAT_CLOAK(CosmeticSlot.CAPE, "japanese_cat", "Japanese Cat Cloak", 0x5CC8F2, 0xF58FB7),
+    KOI_GLITCH_CLOAK(CosmeticSlot.CAPE, "koi_glitch", "Koi Glitch Cloak", 0x00E5FF, 0xFF1AE6),
+    DRAGON_CLOAK(CosmeticSlot.CAPE, "dragon_cloak", "Dragon Cloak", 0x1E162B, 0xA855F7),
+    LAVA_CLOAK(CosmeticSlot.CAPE, "lava_cloak", "Lava Cloak", 0xFF6B00, 0x231828),
+    CUSTOM_CAPE(CosmeticSlot.CAPE, "custom", "Custom Cape", 0xFFFFFF, 0x18181E),
     ;
+
+    /** Optional 1-click color presets shown inside the slot settings screen (e.g. Dragon Cloak & Kitsune). */
+    @JvmRecord
+    data class ColorPreset(val label: String, val color: Int, val color2: Int)
+
+    fun presets(): List<ColorPreset> = when (this) {
+        DRAGON_CLOAK -> listOf(
+            ColorPreset("Obsidian", 0x1E162B, 0xA855F7),
+            ColorPreset("Ice", 0x5E86A8, 0xEAF6FF),
+            ColorPreset("Fire", 0x6B2214, 0xFFB72B),
+        )
+        KITSUNE -> listOf(
+            ColorPreset("Purple Neon", 0x14121B, 0xA83BFF),
+            ColorPreset("Red Neon", 0x14121B, 0xFF2E2E),
+            ColorPreset("Blue Neon", 0x14121B, 0x18E0FF),
+            ColorPreset("Blossom", 0xFFF0F6, 0xF44D91),
+        )
+        GREEN_NEON_DRAGON_WINGS -> listOf(
+            ColorPreset("Neon Green", 0x39FF14, 0x07240D),
+            ColorPreset("Neon Cyan", 0x00F5FF, 0x062028),
+            ColorPreset("Neon Purple", 0xC04DFF, 0x1D0A2B),
+            ColorPreset("Neon Red", 0xFF2442, 0x26080E),
+        )
+        else -> emptyList()
+    }
 
     companion object {
         @JvmStatic
@@ -154,15 +197,17 @@ data class CosmeticPiece(
 
 /**
  * Body shape on the skin itself: [chest] adds a bust (0 = none, 1 = largest), [waist] narrows the waist
- * (0 = straight, 1 = narrowest). Both are 0..1.
+ * (0 = straight, 1 = narrowest), [belly] makes the body fat: a round belly, a wider torso and thicker arms and
+ * legs (0 = none, 1 = fattest). All are 0..1.
  */
 @JvmRecord
-data class BodyShape(val chest: Float, val waist: Float) {
-    fun isFlat(): Boolean = chest <= 0.001f && waist <= 0.001f
+data class BodyShape @JvmOverloads constructor(val chest: Float, val waist: Float, val belly: Float = 0f) {
+    fun isFlat(): Boolean = chest <= 0.001f && waist <= 0.001f && belly <= 0.001f
 }
 
 /** What one player wears: one piece per slot, plus an optional body shape. */
-class CosmeticLoadout private constructor(
+@ConsistentCopyVisibility
+data class CosmeticLoadout private constructor(
     private val pieces: Map<CosmeticSlot, CosmeticPiece>,
     private val bodyShape: BodyShape?,
 ) {
@@ -175,13 +220,8 @@ class CosmeticLoadout private constructor(
 
     fun isEmpty(): Boolean = pieces.isEmpty() && bodyShape == null
 
-    override fun equals(other: Any?): Boolean =
-        other is CosmeticLoadout && other.pieces == pieces && other.bodyShape == bodyShape
-
-    override fun hashCode(): Int = pieces.hashCode() * 31 + (bodyShape?.hashCode() ?: 0)
-
     override fun toString(): String =
-        pieces.values.joinToString(",", "[", "]") { it.style.id } + (bodyShape?.let { " body=${it.chest}/${it.waist}" } ?: "")
+        pieces.values.joinToString(",", "[", "]") { it.style.id } + (bodyShape?.let { " body=${it.chest}/${it.waist}/${it.belly}" } ?: "")
 
     companion object {
         @JvmField

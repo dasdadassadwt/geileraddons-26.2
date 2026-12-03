@@ -17,10 +17,12 @@ import geiler.addons.client.module.ModuleManager
 import geiler.addons.client.module.impl.GeneralModule
 import geiler.addons.client.module.impl.InventoryButtonRules
 import geiler.addons.client.module.impl.MacrosModule
+import geiler.addons.client.module.impl.ModuleSounds
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
 import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.JavaStringSemantics
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
@@ -32,11 +34,7 @@ import net.minecraft.client.gui.screens.inventory.InventoryScreen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.input.MouseButtonInfo
-import net.minecraft.client.resources.sounds.SimpleSoundInstance
-import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
-import net.minecraft.resources.Identifier
-import net.minecraft.sounds.SoundEvent
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
@@ -53,44 +51,44 @@ import java.util.SplittableRandom
 
 /** Client-thread workflow executor for the Macros module. */
 object MacroRunner {
-    private const val FAILURE_TIMEOUT_NANOS = 5_000_000_000L
-    private const val MAX_STRUCTURAL_STEPS = 32
-    private const val MAX_CHAT_LENGTH = 256
-    private const val MAX_CHAT_HISTORY = 128
-    private const val MAX_RUNTIME_DIAGNOSTICS_PER_BUCKET = 16
-    private const val DIAGNOSTIC_BUCKET_NANOS = 50_000_000L
-    private val RANDOM = SplittableRandom()
-    private var lastChat = ""
-    private var chatSequence = 0L
-    private var lastChatSequence = 0L
-    private val chatHistory: Deque<ChatLine> = ArrayDeque()
-    private var lastLevel: Level? = null
-    private val activeRuns: MutableList<Run> = ArrayList()
-    private val inputBlockOwners: MutableSet<Run> = HashSet()
-    private val heldKeyOwners: MutableMap<Int, MutableSet<Run>> = HashMap()
-    private val worldTriggerStates: MutableMap<String, WorldTriggerState> = HashMap()
-    private val chatTriggerStarts: MutableMap<String, Long> = HashMap()
+    internal const val FAILURE_TIMEOUT_NANOS = 5_000_000_000L
+    internal const val MAX_STRUCTURAL_STEPS = 32
+    internal const val MAX_CHAT_HISTORY = 128
+    internal const val MAX_RUNTIME_DIAGNOSTICS_PER_BUCKET = 16
+    internal const val DIAGNOSTIC_BUCKET_NANOS = 50_000_000L
+    internal val RANDOM = SplittableRandom()
+    internal var lastChat = ""
+    internal var chatSequence = 0L
+    internal var lastChatSequence = 0L
+    internal val chatHistory: Deque<ChatLine> = ArrayDeque()
+    internal var lastLevel: Level? = null
+    internal val activeRuns: MutableList<Run> = ArrayList()
+    internal val inputBlockOwners: MutableSet<Run> = HashSet()
+    internal val heldKeyOwners: MutableMap<Int, MutableSet<Run>> = HashMap()
+    internal val worldTriggerStates: MutableMap<String, WorldTriggerState> = HashMap()
+    internal val chatTriggerStarts: MutableMap<String, Long> = HashMap()
     /** Chat this client sent from a macro recently enough that its echo could still arrive. */
-    private var sentChatLines: List<MacroChatTrigger.SentLine> = java.util.List.of<MacroChatTrigger.SentLine>()
+    internal var sentChatLines: List<MacroChatTrigger.SentLine> = java.util.List.of<MacroChatTrigger.SentLine>()
     /** The last chat-triggered stack that matched a line but could not start. */
-    private var lastBlockedChatTrigger: MacroChatTrigger.Blocked? = null
-    private val finishedScripts: MutableMap<String, Long> = HashMap()
-    private var triggerWorldKey = ""
-    private var triggerLevel: Level? = null
-    private var worldInstanceSequence = 0L
-    private var applyingSyntheticInput = false
-    private var diagnosticBucket = Long.MIN_VALUE
-    private var diagnosticsInBucket = 0
-    private var suppressedDiagnostics = 0L
-    private var lastStatusTick = Long.MIN_VALUE
-    private const val MAX_ACTIVE_RUNS = 64
-    private const val MAX_CALL_DEPTH = 16
+    internal var lastBlockedChatTrigger: MacroChatTrigger.Blocked? = null
+    internal val finishedScripts: MutableMap<String, Long> = HashMap()
+    internal var triggerWorldKey = ""
+    internal var triggerLevel: Level? = null
+    internal var applyingSyntheticInput = false
+    internal var diagnosticBucket = Long.MIN_VALUE
+    internal var diagnosticsInBucket = 0
+    internal var suppressedDiagnostics = 0L
+    internal var lastStatusTick = Long.MIN_VALUE
+    internal const val MAX_ACTIVE_RUNS = 64
+    internal const val MAX_CALL_DEPTH = 16
     /** A Set View step ends once the view is this close (degrees) to the wanted angles. */
-    private const val VIEW_AIMED_DEGREES = 0.5
+    internal const val VIEW_AIMED_DEGREES = 0.5
     /** One shared control: a LookControl registers with the frame pump for the life of the game. */
-    private val viewLook by lazy { LookControl() }
+    internal val viewLook by lazy { LookControl() }
+    /** The run whose Set View steers [viewLook]; the newest Set View takes over and only the owner releases it. */
+    internal var viewOwner: Any? = null
 
-    private enum class ConditionResult {
+    internal enum class ConditionResult {
         TRUE, FALSE, UNKNOWN;
 
         fun not(): ConditionResult = if (this == TRUE) FALSE else if (this == FALSE) TRUE else UNKNOWN
@@ -148,9 +146,6 @@ object MacroRunner {
         return false
     }
 
-    @JvmStatic
-    fun activeMacro(): MacroDefinition? = if (activeRuns.isEmpty()) null else activeRuns.first().macro
-
     @JvmStatic fun isPlayerInputBlocked(): Boolean = inputBlockOwners.isNotEmpty()
     @JvmStatic fun isApplyingSyntheticInput(): Boolean = applyingSyntheticInput
 
@@ -181,28 +176,11 @@ object MacroRunner {
         return ""
     }
 
-    @JvmStatic
-    fun canResumePausedScript(scriptId: String?): Boolean {
-        if (scriptId == null) return false
-        for (run in activeRuns) if (run.isExecutingScript(scriptId) && run.isPaused()) return run.canResumeAfterUnknownResolution()
-        return false
-    }
-
     /** Resumes only after the exact unsupported node that paused the run has been removed or replaced. */
     @JvmStatic
     fun resumePausedScript(scriptId: String?): Boolean {
         if (scriptId == null) return false
         for (run in activeRuns) if (run.isExecutingScript(scriptId) && run.isPaused()) return run.resumeAfterUnknownResolution()
-        return false
-    }
-
-    @JvmStatic
-    fun cancelPausedScript(scriptId: String?, reason: String?): Boolean {
-        if (scriptId == null) return false
-        for (run in java.util.List.copyOf(activeRuns)) if (run.isExecutingScript(scriptId) && run.isPaused()) {
-            finishRun(run, reason ?: "paused run cancelled", false)
-            return true
-        }
         return false
     }
 
@@ -222,62 +200,23 @@ object MacroRunner {
 
     /** Invoked on the client thread before Minecraft forwards a raw key event. */
     @JvmStatic
-    fun handleKeyEvent(minecraft: Minecraft?, action: Int, event: KeyEvent?): Boolean {
-        if (action != InputConstants.PRESS || minecraft == null || minecraft.level == null || minecraft.player == null ||
-            !MacrosModule.INSTANCE.isActive()) return false
-        if (isTextOrEditorScreen(minecraft.gui.screen())) return false
-        val matches = ArrayList<MacroScriptOwner>()
-        for (macro in MacrosModule.INSTANCE.macros()) {
-            if (!macro.enabled() || !contextAllowed(macro.triggerContext(), minecraft.gui.screen()) ||
-                !macro.allowsIsland(HypixelModApi.currentIsland())) continue
-            for (script in macro.scripts()) {
-                val hotkeyed = script.trigger() == MacroScript.Trigger.KEY_PRESS || script.trigger() == MacroScript.Trigger.CHAT
-                if (hotkeyed && event != null && script.keybind().matches(event) && !isScriptRunning(script.id())) {
-                    matches.add(MacroScriptOwner(macro, script))
-                }
-            }
-        }
-        if (matches.isEmpty()) return false
-        for (module in ModuleManager.modules()) if (module.showsKeybindControl() && event != null && module.keybind().matches(event)) {
-            message(minecraft, "Macro hotkey conflicts with module '" + module.name() + "'; nothing started.")
-            return true
-        }
-        for (owner in matches) start(owner.macro, owner.script)
-        return true
-    }
+    fun handleKeyEvent(minecraft: Minecraft?, action: Int, event: KeyEvent?): Boolean =
+        event != null && handleHotkey(minecraft, action, { it.keybind().matches(event) }, { it.keybind().matches(event) })
 
     /** Mouse hotkeys share the keyboard trigger rules and can use every GLFW mouse button. */
     @JvmStatic
-    fun handleMouseButtonEvent(minecraft: Minecraft?, action: Int, event: MouseButtonInfo?): Boolean {
-        if (action != InputConstants.PRESS || event == null || minecraft == null || minecraft.level == null ||
-            minecraft.player == null || !MacrosModule.INSTANCE.isActive()) return false
-        if (isTextOrEditorScreen(minecraft.gui.screen())) return false
-        val matches = ArrayList<MacroScriptOwner>()
-        for (macro in MacrosModule.INSTANCE.macros()) {
-            if (!macro.enabled() || !contextAllowed(macro.triggerContext(), minecraft.gui.screen()) ||
-                !macro.allowsIsland(HypixelModApi.currentIsland())) continue
-            for (script in macro.scripts()) {
-                val hotkeyed = script.trigger() == MacroScript.Trigger.KEY_PRESS || script.trigger() == MacroScript.Trigger.CHAT
-                if (hotkeyed && script.keybind().matchesMouse(event.button(), event.modifiers()) && !isScriptRunning(script.id())) {
-                    matches.add(MacroScriptOwner(macro, script))
-                }
-            }
-        }
-        if (matches.isEmpty()) return false
-        for (module in ModuleManager.modules()) if (module.showsKeybindControl() &&
-            module.keybind().matchesMouse(event.button(), event.modifiers())) {
-            message(minecraft, "Macro hotkey conflicts with module '" + module.name() + "'; nothing started.")
-            return true
-        }
-        for (owner in matches) start(owner.macro, owner.script)
-        return true
-    }
+    fun handleMouseButtonEvent(minecraft: Minecraft?, action: Int, event: MouseButtonInfo?): Boolean =
+        event != null && handleHotkey(minecraft, action,
+            { it.keybind().matchesMouse(event.button(), event.modifiers()) },
+            { it.keybind().matchesMouse(event.button(), event.modifiers()) })
 
     @JvmStatic
     fun tick() {
         val minecraft = Minecraft.getInstance()
         if (lastLevel !== minecraft.level) {
-            if (lastLevel != null) for (run in java.util.List.copyOf(activeRuns)) run.markLevelChanged()
+            if (lastLevel != null && minecraft.level != null) {
+                for (run in java.util.List.copyOf(activeRuns)) run.markLevelChanged()
+            }
             lastLevel = minecraft.level
             lastChat = ""
             lastChatSequence = chatSequence
@@ -315,51 +254,10 @@ object MacroRunner {
         if (content == null) return
         val normalized = ChatText.stripForMatch(content)
         lastChatSequence = ++chatSequence
-        lastChat = if (normalized.length > MAX_CHAT_LENGTH) normalized.substring(normalized.length - MAX_CHAT_LENGTH) else normalized
+        lastChat = if (normalized.length > MacroFlowRules.MAX_CHAT_LENGTH) normalized.substring(normalized.length - MacroFlowRules.MAX_CHAT_LENGTH) else normalized
         chatHistory.addLast(ChatLine(lastChatSequence, lastChat))
         while (chatHistory.size > MAX_CHAT_HISTORY) chatHistory.removeFirst()
         tickChatTriggers(normalized)
-    }
-
-    /** Starts every chat-triggered stack whose pattern matches a received line. */
-    private fun tickChatTriggers(normalized: String) {
-        val minecraft = Minecraft.getInstance()
-        val now = System.nanoTime()
-        sentChatLines = MacroChatTrigger.pruneSent(sentChatLines, now)
-        if (minecraft.level == null || minecraft.player == null || !MacrosModule.INSTANCE.isActive()) return
-        if (MacroChatTrigger.isOwnEcho(normalized, sentChatLines, now)) {
-            chatDebug(minecraft, "a chat trigger ignored this macro's own sent line")
-            return
-        }
-        val island = HypixelModApi.currentIsland()
-        val typing = isTextOrEditorScreen(minecraft.gui.screen())
-        val heldBack = if (typing && !GeneralModule.INSTANCE.chatTriggersInTextScreens().value())
-            "a text or editor screen is open" else null
-        for (macro in MacrosModule.INSTANCE.macros()) {
-            if (!macro.enabled() || !macro.allowsIsland(island)) continue
-            for (script in macro.scripts()) {
-                if (script.trigger() != MacroScript.Trigger.CHAT ||
-                    !MacroChatTrigger.matches(script.chatPattern(), script.chatContains(), normalized)) continue
-                if (heldBack != null) {
-                    blockChatTrigger(macro, script, heldBack, now, minecraft)
-                    continue
-                }
-                if (isScriptRunning(script.id())) {
-                    blockChatTrigger(macro, script, "that stack is already running", now, minecraft)
-                    continue
-                }
-                val lastStart = chatTriggerStarts.getOrDefault(script.id(), 0L)
-                if (!MacroChatTrigger.cooldownElapsed(lastStart, now, script.chatCooldownMillis())) {
-                    blockChatTrigger(macro, script, "its repeat delay has not elapsed", now, minecraft)
-                    continue
-                }
-                if (!start(macro, script)) {
-                    blockChatTrigger(macro, script, "the macro runner refused the start", now, minecraft)
-                    continue
-                }
-                chatTriggerStarts[script.id()] = System.nanoTime()
-            }
-        }
     }
 
     /** Starts the chat-triggered stack that was most recently refused. */
@@ -426,139 +324,8 @@ object MacroRunner {
         for (run in java.util.List.copyOf(activeRuns)) if (run.macro === macro) finishRun(run, reason, false)
     }
 
-    private fun start(macro: MacroDefinition?) {
-        if (macro == null) return
-        for (script in macro.scripts()) if (script.trigger() == MacroScript.Trigger.KEY_PRESS && script === macro.primaryKeyScript()) {
-            start(macro, script)
-            return
-        }
-    }
-
-    private fun start(macro: MacroDefinition?, script: MacroScript?): Boolean {
-        if (macro == null || !macro.enabled() || script == null) return false
-        if (script.steps().isEmpty()) {
-            message(Minecraft.getInstance(), "Macro '" + macro.name() + "' has no blocks in this event stack.")
-            return false
-        }
-        if (!MacroRuntimeRules.canStart(isScriptRunning(script.id()), activeRuns.size, MAX_ACTIVE_RUNS)) {
-            if (activeRuns.size >= MAX_ACTIVE_RUNS) {
-                message(Minecraft.getInstance(), "Macro runner is at its 64-stack safety limit; this trigger was ignored.")
-            }
-            return false
-        }
-        finishedScripts.remove(script.id())
-        activeRuns.add(Run(macro, script))
-        log(macro, "START trigger=" + script.trigger() + " activeRuns=" + activeRuns.size)
-        return true
-    }
-
-    private fun finishRun(run: Run?, reason: String?, completed: Boolean) {
-        if (run == null || !activeRuns.remove(run)) return
-        run.releaseAllInputs()
-        if (completed) finishedScripts[run.script.id()] = System.nanoTime()
-        if (run.script.trigger() == MacroScript.Trigger.WORLD_REGION) {
-            worldTriggerStates[run.script.id()]?.lastCompletedNanos = System.nanoTime()
-        }
-        val durationMillis = maxOf(0L, System.nanoTime() - run.startedNanos) / 1_000_000L
-        log(run.macro, (if (completed) "COMPLETE" else "STOP") + " durationMs=" + durationMillis +
-            (if (MacroJavaStrings.isBlank(reason)) "" else " reason=" + reason))
-    }
-
-    private fun acquireHeldKey(owner: Run?, key: InputConstants.Key?) {
-        if (owner == null || key == null || key == InputConstants.UNKNOWN) return
-        val owners = heldKeyOwners.getOrPut(key.value) { HashSet() }
-        if (owners.add(owner)) setKeyDown(key, true)
-    }
-
-    private fun releaseHeldKey(owner: Run?, key: InputConstants.Key?) {
-        if (owner == null || key == null) return
-        val owners = heldKeyOwners[key.value] ?: return
-        owners.remove(owner)
-        if (owners.isEmpty()) {
-            heldKeyOwners.remove(key.value)
-            setKeyDown(key, false)
-        }
-    }
-
-    private fun setKeyDown(key: InputConstants.Key, down: Boolean) {
-        val previous = applyingSyntheticInput
-        applyingSyntheticInput = true
-        try { KeyMapping.set(key, down) } finally { applyingSyntheticInput = previous }
-    }
-
-    private fun clickSyntheticKey(key: InputConstants.Key) {
-        val previous = applyingSyntheticInput
-        applyingSyntheticInput = true
-        try { KeyMapping.click(key) } finally { applyingSyntheticInput = previous }
-    }
-
-    private fun clearPhysicalGameInputs() {
-        val minecraft = Minecraft.getInstance()
-        if (minecraft.gui.screen() != null) return
-        val names = arrayOf(
-            "key.forward", "key.back", "key.left", "key.right", "key.jump", "key.sneak", "key.sprint",
-            "key.attack", "key.use", "key.pickItem", "key.hotbar.1", "key.hotbar.2", "key.hotbar.3",
-            "key.hotbar.4", "key.hotbar.5", "key.hotbar.6", "key.hotbar.7", "key.hotbar.8", "key.hotbar.9",
-        )
-        for (name in names) KeyMapping.get(name)?.setDown(false)
-    }
-
-    private fun tickWorldTriggers(minecraft: Minecraft?) {
-        if (!MacrosModule.INSTANCE.isActive() || minecraft == null || minecraft.level == null || minecraft.player == null) {
-            if (triggerLevel != null) {
-                triggerLevel = null
-                triggerWorldKey = ""
-                worldTriggerStates.clear()
-                worldInstanceSequence++
-            }
-            return
-        }
-        val level = minecraft.level ?: return
-        val player = minecraft.player ?: return
-        val worldKey = currentWorldKey(minecraft)
-        if (triggerLevel !== level || triggerWorldKey != worldKey) {
-            triggerLevel = level
-            triggerWorldKey = worldKey
-            worldTriggerStates.clear()
-            worldInstanceSequence++
-        }
-        if (minecraft.gui.screen() != null) return
-        val now = System.nanoTime()
-        val island = HypixelModApi.currentIsland()
-        for (macro in MacrosModule.INSTANCE.macros()) {
-            if (!macro.enabled() || !macro.allowsIsland(island)) continue
-            for (script in macro.scripts()) {
-                if (script.trigger() != MacroScript.Trigger.WORLD_REGION) continue
-                val region = script.worldRegion()
-                val state = worldTriggerStates.getOrPut(script.id()) { WorldTriggerState() }
-                val inside = region.contains(worldKey, player.x, player.y, player.z)
-                if (!inside) {
-                    state.inside = false
-                    continue
-                }
-                val entered = !state.inside
-                state.inside = true
-                val shouldStart = MacroRuntimeRules.shouldStartWorldRun(true, entered, isScriptRunning(script.id()),
-                    region.oncePerWorld(), state.firedThisWorld, state.lastCompletedNanos, now,
-                    region.repeatDelayMillis() * 1_000_000L)
-                if (shouldStart && start(macro, script) && region.oncePerWorld()) state.firedThisWorld = true
-            }
-        }
-    }
-
     @JvmStatic
     fun currentWorldKey(): String = currentWorldKey(Minecraft.getInstance())
-
-    private fun currentWorldKey(minecraft: Minecraft?): String {
-        if (minecraft == null) return ""
-        val level = minecraft.level ?: return ""
-        val owner = when {
-            minecraft.currentServer != null -> minecraft.currentServer!!.ip
-            minecraft.singleplayerServer != null -> "singleplayer:" + minecraft.singleplayerServer!!.worldData.levelName
-            else -> "singleplayer"
-        }
-        return owner + "|" + level.dimension().identifier()
-    }
 
     @JvmStatic
     fun captureWorldRegion(script: MacroScript?): Boolean {
@@ -590,57 +357,14 @@ object MacroRunner {
         if (drew) GeilerAddonsRenderTypes.endBatches(WorldRenderBuffer.current())
     }
 
-    private fun renderWorldRegion(context: LevelRenderContext, camera: Vec3, region: MacroWorldRegion) {
-        if (region.fillOpacity() > 0) {
-            val innerRadius = if (region.shape() == MacroWorldRegion.Shape.RING) region.innerSize() else 0.0
-            EspRenderer.renderFlatArea(context.poseStack(), WorldRenderBuffer.current(),
-                region.x() - camera.x, region.y() + 0.008 - camera.y, region.z() - camera.z,
-                region.size(), innerRadius, region.shape() == MacroWorldRegion.Shape.SQUARE,
-                MacroRuntimeRules.colorWithOpacity(region.color(), region.fillOpacity()), true)
-        }
-        val y = region.y() + 0.015
-        val half = region.size()
-        if (region.shape() == MacroWorldRegion.Shape.SQUARE) {
-            val x0 = region.x() - half
-            val x1 = region.x() + half
-            val z0 = region.z() - half
-            val z1 = region.z() + half
-            worldLine(context, camera, x0, y, z0, x1, y, z0, region)
-            worldLine(context, camera, x1, y, z0, x1, y, z1, region)
-            worldLine(context, camera, x1, y, z1, x0, y, z1, region)
-            worldLine(context, camera, x0, y, z1, x0, y, z0, region)
-            return
-        }
-        drawCircle(context, camera, region, half)
-        if (region.shape() == MacroWorldRegion.Shape.RING) drawCircle(context, camera, region, region.innerSize())
-    }
-
-    private fun drawCircle(context: LevelRenderContext, camera: Vec3, region: MacroWorldRegion, radius: Double) {
-        if (radius <= 0) return
-        val segments = 64
-        for (index in 0 until segments) {
-            val a = Math.PI * 2 * index / segments
-            val b = Math.PI * 2 * (index + 1) / segments
-            worldLine(context, camera, region.x() + Math.cos(a) * radius, region.y() + 0.015,
-                region.z() + Math.sin(a) * radius, region.x() + Math.cos(b) * radius,
-                region.y() + 0.015, region.z() + Math.sin(b) * radius, region)
-        }
-    }
-
-    private fun worldLine(context: LevelRenderContext, camera: Vec3, x0: Double, y0: Double, z0: Double,
-        x1: Double, y1: Double, z1: Double, region: MacroWorldRegion) {
-        EspRenderer.renderLine(context.poseStack(), WorldRenderBuffer.current(), x0 - camera.x, y0 - camera.y,
-            z0 - camera.z, x1 - camera.x, y1 - camera.y, z1 - camera.z, region.color(), region.lineWidth(), true)
-    }
-
-    private class WorldTriggerState {
+    internal class WorldTriggerState {
         var inside = false
         var firedThisWorld = false
         var lastCompletedNanos = 0L
     }
 
-    private data class MacroScriptOwner(val macro: MacroDefinition, val script: MacroScript)
-    private data class ChatLine(val sequence: Long, val text: String)
+    internal data class MacroScriptOwner(val macro: MacroDefinition, val script: MacroScript)
+    internal data class ChatLine(val sequence: Long, val text: String)
 
     /** Applies the same live macro, trigger-context and island gates to an inventory button. */
     @JvmStatic
@@ -666,339 +390,7 @@ object MacroRunner {
         return eligibility
     }
 
-    private fun contextAllowed(context: MacroTriggerContext, screen: Screen?): Boolean {
-        if (isTextOrEditorScreen(screen)) return false
-        val world = screen == null
-        val container = screen is AbstractContainerScreen<*>
-        return when (context) {
-            MacroTriggerContext.WORLD_ONLY -> world
-            MacroTriggerContext.CONTAINER_ONLY -> container
-            MacroTriggerContext.WORLD_AND_CONTAINER -> world || container
-            MacroTriggerContext.ANY_NON_TEXT_SCREEN -> true
-        }
-    }
-
-    private fun isTextOrEditorScreen(screen: Screen?): Boolean = screen is ChatScreen || screen is ClickGuiScreen || screen is geiler.addons.client.gui.ClickGuiClassicScreen ||
-        screen is ScratchMacroEditorScreen || screen is InventoryButtonPickerScreen ||
-        screen is InventoryButtonTextScreen
-
-    private fun message(minecraft: Minecraft?, text: String?) {
-        if (minecraft != null && minecraft.gui != null && text != null) {
-            minecraft.gui.hud.chat.addClientSystemMessage(Component.literal("[Macros] $text"))
-        }
-    }
-
-    private fun log(macro: MacroDefinition?, text: String?) {
-        if (macro == null || text == null) return
-        writeRuntimeDiagnostic(Minecraft.getInstance(), "macroId=${macro.id()} $text")
-    }
-
-    /** Remembers a refused chat trigger so the replay key can start exactly that stack later. */
-    private fun blockChatTrigger(macro: MacroDefinition, script: MacroScript, reason: String,
-        nowNanos: Long, minecraft: Minecraft) {
-        lastBlockedChatTrigger = MacroChatTrigger.Blocked(macro.id(), script.id(), reason, nowNanos)
-        log(macro, "CHAT_TRIGGER blocked contains=${script.chatContains()} patternLength=" +
-            (script.chatPattern()?.length ?: 0) + " reason=$reason")
-    }
-
-    private fun chatDebug(minecraft: Minecraft, text: String) = writeRuntimeDiagnostic(minecraft, text)
-
-    private fun writeRuntimeDiagnostic(minecraft: Minecraft?, text: String?) {
-        val bucket = System.nanoTime() / DIAGNOSTIC_BUCKET_NANOS
-        if (bucket != diagnosticBucket) {
-            diagnosticBucket = bucket
-            diagnosticsInBucket = 0
-            val suppressed = suppressedDiagnostics
-            suppressedDiagnostics = 0
-            if (suppressed > 0) {
-                writeRuntimeDiagnosticLine(minecraft, "SUPPRESSED events=$suppressed")
-                diagnosticsInBucket++
-            }
-        }
-        if (diagnosticsInBucket >= MAX_RUNTIME_DIAGNOSTICS_PER_BUCKET) {
-            suppressedDiagnostics++
-            return
-        }
-        writeRuntimeDiagnosticLine(minecraft, text)
-        diagnosticsInBucket++
-    }
-
-    private fun writeRuntimeDiagnosticLine(minecraft: Minecraft?, text: String?) {
-        if (text == null) return
-        var line = text.replace('\r', ' ').replace('\n', ' ')
-        if (line.length > 320) line = line.substring(0, 317) + "…"
-        GeilerAddonsLog.write(Category.MISCELLANEOUS, "Macros", tickOf(minecraft), line)
-    }
-
-    private fun logRuntimeStatus(minecraft: Minecraft?) {
-        if (minecraft == null || minecraft.level == null) return
-        val tick = tickOf(minecraft)
-        if (lastStatusTick != Long.MIN_VALUE && tick >= lastStatusTick && tick - lastStatusTick < 100) return
-        lastStatusTick = tick
-        val enabledMacros = MacrosModule.INSTANCE.macros().count { it.enabled() }
-        var waitingRuns = 0
-        var pausedRuns = 0
-        for (run in activeRuns) {
-            if (run.isPaused()) pausedRuns++ else if (run.isWaiting()) waitingRuns++
-        }
-        writeRuntimeDiagnostic(minecraft, "STATUS macros=${MacrosModule.INSTANCE.macros().size} enabledMacros=$enabledMacros " +
-            "activeRuns=${activeRuns.size} waitingRuns=$waitingRuns pausedRuns=$pausedRuns chatHistory=${chatHistory.size}")
-    }
-
-    /** Records chat this client just sent, so its echo cannot retrigger the stack that sent it. */
-    private fun rememberSentChat(value: String) {
-        val now = System.nanoTime()
-        val updated = ArrayList(sentChatLines)
-        updated.add(MacroChatTrigger.SentLine(value, now))
-        sentChatLines = MacroChatTrigger.pruneSent(updated, now)
-    }
-
-    private fun tickOf(minecraft: Minecraft?): Long {
-        val level = minecraft?.level ?: return 0
-        return level.gameTime
-    }
-
-    private fun parseKey(value: String?): InputConstants.Key {
-        if (MacroJavaStrings.isBlank(value)) return InputConstants.UNKNOWN
-        return try {
-            val trimmedValue = MacroJavaStrings.trim(value)!!
-            var key: InputConstants.Key? = InputConstants.getKey(trimmedValue)
-            if (key == null || key == InputConstants.UNKNOWN) {
-                val shorthand = trimmedValue.lowercase(Locale.ROOT)
-                if (shorthand.length == 1 || !shorthand.contains('.')) key = InputConstants.getKey("key.keyboard.$shorthand")
-            }
-            key ?: InputConstants.UNKNOWN
-        } catch (_: RuntimeException) {
-            InputConstants.UNKNOWN
-        }
-    }
-
-    private fun expandVariables(source: String?, variables: Map<String, Any?>?): String {
-        if (source.isNullOrEmpty()) return source ?: ""
-        val result = StringBuilder(minOf(MacroFlowRules.MAX_CHAT_LENGTH, source.length + 32))
-        var index = 0
-        while (index < source.length && result.length < MacroFlowRules.MAX_CHAT_LENGTH) {
-            if (source[index] == '$' && index + 1 < source.length && source[index + 1] == '{') {
-                val end = source.indexOf('}', index + 2)
-                if (end > index + 2) {
-                    val name = source.substring(index + 2, end)
-                    val value = if (name.startsWith("global:")) {
-                        MacrosModule.INSTANCE.globalVariables().value(name.substring("global:".length))
-                    } else {
-                        variables?.get(name)
-                    }
-                    result.append(value?.toString() ?: source.substring(index, end + 1))
-                    index = end + 1
-                    continue
-                }
-            }
-            result.append(source[index++])
-        }
-        return result.toString()
-    }
-
-    private fun itemMatches(stack: ItemStack?, wanted: String?, contains: Boolean): Boolean {
-        if (stack == null || stack.isEmpty) return false
-        val actual = ChatText.stripForMatch(geiler.addons.client.utility.SkyblockItems.realName(stack))
-        val needle = ChatText.stripForMatch(wanted ?: "")
-        return MacroFlowRules.itemNameMatchesAny(actual, needle, contains)
-    }
-
-    private fun condition(condition: MacroCondition?, minecraft: Minecraft, minimumChatSequence: Long): ConditionResult =
-        condition(condition, minecraft, minimumChatSequence, emptyMap())
-
-    private fun condition(condition: MacroCondition?, minecraft: Minecraft, minimumChatSequence: Long,
-        variables: Map<String, Any?>?): ConditionResult =
-        condition(condition, minecraft, minimumChatSequence, variables, false)
-
-    private fun condition(condition: MacroCondition?, minecraft: Minecraft, minimumChatSequence: Long,
-        variables: Map<String, Any?>?, matchAnyChatSinceSequence: Boolean): ConditionResult {
-        when (condition) {
-            null -> return ConditionResult.TRUE
-            is MacroCondition.Always -> return ConditionResult.of(condition.expected())
-            is MacroCondition.World -> return ConditionResult.of((minecraft.level != null && minecraft.player != null) == condition.mustBeInWorld())
-            is MacroCondition.Screen -> {
-                val open = minecraft.gui.screen() != null
-                val screenTitle = condition.title()
-                if (open != condition.mustBeOpen()) return ConditionResult.FALSE
-                if (!open || MacroJavaStrings.isBlank(screenTitle)) return ConditionResult.TRUE
-                val title = ChatText.stripForMatch(minecraft.gui.screen()!!.title.string).lowercase(Locale.ROOT)
-                val wanted = ChatText.stripForMatch(screenTitle ?: "").lowercase(Locale.ROOT)
-                return ConditionResult.of(if (condition.contains()) title.contains(wanted) else title == wanted)
-            }
-            is MacroCondition.Slot -> {
-                val exists = findSlot(minecraft.gui.screen(), condition.slotId()) != null
-                return ConditionResult.of(exists == condition.mustExist())
-            }
-            is MacroCondition.Item -> {
-                val found = hasItem(minecraft, condition.name(), condition.contains(), condition.scope())
-                return ConditionResult.of(condition.matches(found))
-            }
-            is MacroCondition.InventoryCount -> {
-                if (minecraft.player == null) return ConditionResult.UNKNOWN
-                val actual = MacroCarriedInventory.count(minecraft, condition.skyBlockItemId(), condition.vanillaItemId())
-                return ConditionResult.of(compareNumeric(actual.toDouble(), condition.threshold().toDouble(), condition.operator()))
-            }
-            is MacroCondition.Chat -> {
-                val wanted = ChatText.stripForMatch(condition.text() ?: "").lowercase(Locale.ROOT)
-                if (matchAnyChatSinceSequence) {
-                    for (line in chatHistory) {
-                        if (line.sequence <= minimumChatSequence) continue
-                        val actual = line.text.lowercase(Locale.ROOT)
-                        if (if (condition.contains()) actual.contains(wanted) else actual == wanted) return ConditionResult.TRUE
-                    }
-                    return ConditionResult.FALSE
-                }
-                if (lastChatSequence <= minimumChatSequence) return ConditionResult.FALSE
-                val actual = lastChat.lowercase(Locale.ROOT)
-                return ConditionResult.of(if (condition.contains()) actual.contains(wanted) else actual == wanted)
-            }
-            is MacroCondition.Variable -> {
-                val globals = MacrosModule.INSTANCE.globalVariables()
-                val leftValue: Any? = if (condition.comparesGlobal()) globals.value(condition.globalVariableId()) else variables?.get(condition.name())
-                val right = resolveValue(condition.value(), variables, globals, minecraft)
-                val left = leftValue ?: MacroValue.defaultValue(condition.value().type())
-                val comparison = MacroFlowRules.compareValues(left, right)
-                return ConditionResult.of(when (condition.operator()) {
-                    MacroCondition.Variable.Operator.EQUALS -> comparison == 0
-                    MacroCondition.Variable.Operator.NOT_EQUALS -> comparison != 0
-                    MacroCondition.Variable.Operator.GREATER_THAN -> comparison > 0
-                    MacroCondition.Variable.Operator.GREATER_OR_EQUAL -> comparison >= 0
-                    MacroCondition.Variable.Operator.LESS_THAN -> comparison < 0
-                    MacroCondition.Variable.Operator.LESS_OR_EQUAL -> comparison <= 0
-                })
-            }
-            is MacroCondition.Hypixel -> {
-                val value = HypixelConditionData.read(condition, minecraft)
-                if (!value.available) return ConditionResult.UNKNOWN
-                return compareHypixel(condition, value.value)
-            }
-            is MacroCondition.Player -> {
-                val matched = PlayerConditionData.evaluate(condition, minecraft) ?: return ConditionResult.UNKNOWN
-                return ConditionResult.of(matched)
-            }
-            is MacroCondition.All -> {
-                var unknown = false
-                for (child in condition.children()) {
-                    val result = condition(child, minecraft, minimumChatSequence, variables, matchAnyChatSinceSequence)
-                    if (result == ConditionResult.FALSE) return ConditionResult.FALSE
-                    if (result == ConditionResult.UNKNOWN) unknown = true
-                }
-                return if (unknown) ConditionResult.UNKNOWN else ConditionResult.TRUE
-            }
-            is MacroCondition.Any -> {
-                var unknown = false
-                for (child in condition.children()) {
-                    val result = condition(child, minecraft, minimumChatSequence, variables, matchAnyChatSinceSequence)
-                    if (result == ConditionResult.TRUE) return ConditionResult.TRUE
-                    if (result == ConditionResult.UNKNOWN) unknown = true
-                }
-                return if (unknown) ConditionResult.UNKNOWN else ConditionResult.FALSE
-            }
-            is MacroCondition.Not -> return condition(condition.child(), minecraft, minimumChatSequence,
-                variables, matchAnyChatSinceSequence).not()
-        }
-    }
-
-    private fun compareHypixel(condition: MacroCondition.Hypixel, actual: Any?): ConditionResult {
-        val expected = MacroJavaStrings.trim(condition.expected())!!
-        val comparison: Int
-        when (actual) {
-            is Number -> comparison = try { java.lang.Double.compare(actual.toDouble(), expected.toDouble()) }
-                catch (_: NumberFormatException) { return ConditionResult.UNKNOWN }
-            is Boolean -> {
-                if (!expected.equals("true", true) && !expected.equals("false", true)) return ConditionResult.UNKNOWN
-                comparison = java.lang.Boolean.compare(actual, expected.toBoolean())
-            }
-            else -> {
-                val value = actual.toString()
-                comparison = value.compareTo(expected, ignoreCase = true)
-                if (condition.operator() == MacroCondition.Hypixel.Operator.CONTAINS) {
-                    return ConditionResult.of(value.lowercase(Locale.ROOT).contains(expected.lowercase(Locale.ROOT)))
-                }
-            }
-        }
-        return ConditionResult.of(when (condition.operator()) {
-            MacroCondition.Hypixel.Operator.EQUALS -> comparison == 0
-            MacroCondition.Hypixel.Operator.NOT_EQUALS -> comparison != 0
-            MacroCondition.Hypixel.Operator.GREATER_THAN -> comparison > 0
-            MacroCondition.Hypixel.Operator.GREATER_OR_EQUAL -> comparison >= 0
-            MacroCondition.Hypixel.Operator.LESS_THAN -> comparison < 0
-            MacroCondition.Hypixel.Operator.LESS_OR_EQUAL -> comparison <= 0
-            MacroCondition.Hypixel.Operator.CONTAINS -> false
-        })
-    }
-
-    private fun switchCaseMatches(value: Any?, caseValue: String?): Boolean {
-        val expectedText = caseValue ?: ""
-        if (value is Number) {
-            return try {
-                val actual = value.toDouble()
-                val expected = MacroJavaStrings.trim(expectedText)!!.toDouble()
-                actual.isFinite() && expected.isFinite() && actual == expected
-            } catch (_: NumberFormatException) { false }
-        }
-        return (value?.toString() ?: "") == expectedText
-    }
-
-    private fun compareNumeric(left: Double, right: Double, operator: MacroCondition.Variable.Operator): Boolean {
-        val comparison = java.lang.Double.compare(left, right)
-        return when (operator) {
-            MacroCondition.Variable.Operator.EQUALS -> comparison == 0
-            MacroCondition.Variable.Operator.NOT_EQUALS -> comparison != 0
-            MacroCondition.Variable.Operator.GREATER_THAN -> comparison > 0
-            MacroCondition.Variable.Operator.GREATER_OR_EQUAL -> comparison >= 0
-            MacroCondition.Variable.Operator.LESS_THAN -> comparison < 0
-            MacroCondition.Variable.Operator.LESS_OR_EQUAL -> comparison <= 0
-        }
-    }
-
-    private fun resolveValue(value: MacroValue?, variables: Map<String, Any?>?,
-        globals: MacroVariableStore?, minecraft: Minecraft): Any? {
-        if (value != null && value.type() == MacroValue.Type.ITEM_COUNT && !value.variableReference()) {
-            return MacroCarriedInventory.count(minecraft, value.skyblockItemId(), value.vanillaItemId()).toDouble()
-        }
-        return value?.resolve(variables, globals) ?: MacroValue.defaultValue(MacroValue.Type.TEXT)
-    }
-
-    private fun findSlot(screen: Screen?, slotId: Int): Slot? {
-        if (screen !is AbstractContainerScreen<*>) return null
-        for (slot in screen.menu.slots) if (slot.index == slotId) return slot
-        return null
-    }
-
-    private fun findItem(minecraft: Minecraft, name: String?, contains: Boolean, scope: String?, occurrence: Int): Slot? {
-        val screen = minecraft.gui.screen()
-        if (screen !is AbstractContainerScreen<*>) return null
-        val playerInventory = minecraft.player?.inventory
-        val searchScope = MacroCondition.ItemScope.fromSerialized(scope, MacroCondition.ItemScope.CONTAINER_AND_PLAYER)
-        var found = 0
-        for (slot in screen.menu.slots) {
-            val playerSlot = playerInventory != null && slot.container === playerInventory
-            if (searchScope?.includesPlayerSlot(playerSlot) != true || !itemMatches(slot.item, name, contains)) continue
-            if (found++ == maxOf(0, occurrence)) return slot
-        }
-        return null
-    }
-
-    private fun hasItem(minecraft: Minecraft?, name: String?, contains: Boolean, scope: MacroCondition.ItemScope?): Boolean {
-        if (minecraft == null || scope == null) return false
-        val playerInventory: Inventory? = minecraft.player?.inventory
-        if (scope != MacroCondition.ItemScope.CONTAINER && playerInventory != null) {
-            for (slot in 0 until playerInventory.containerSize) if (itemMatches(playerInventory.getItem(slot), name, contains)) return true
-        }
-        val screen = minecraft.gui.screen()
-        if (scope == MacroCondition.ItemScope.PLAYER_INVENTORY || screen !is AbstractContainerScreen<*>) return false
-        for (slot in screen.menu.slots) {
-            if (playerInventory != null && slot.container === playerInventory) continue
-            if (itemMatches(slot.item, name, contains)) return true
-        }
-        return false
-    }
-
-    private fun delay(min: Int, max: Int): Int = MacroFlowRules.randomDelay(min, max, RANDOM)
-
-    private class Run(val macro: MacroDefinition, val script: MacroScript) {
+    internal class Run(val macro: MacroDefinition, val script: MacroScript) {
         private val frames: Deque<Frame> = ArrayDeque()
         private val waitChatSequenceFloors: MutableMap<MacroStep, Long> = IdentityHashMap()
         val startedNanos = System.nanoTime()
@@ -1166,11 +558,22 @@ object MacroRunner {
             return true
         }
 
+        private fun finishWorldSwitch() {
+            worldSwitchFrame!!.index++
+            worldSwitchFrame = null
+            worldSwitchTarget = null
+            levelChanged = false
+            clearBlocked()
+            pendingDelayStep = null
+            nextActionNanos = System.nanoTime()
+        }
+
         fun tick(minecraft: Minecraft) {
             if (isPaused()) return
             if (levelChanged && worldSwitchFrame == null) {
                 val waited = System.nanoTime() - levelChangedNanos
-                when (MacroFlowRules.levelChangeWithoutSwitch(ModConfig.hypixelModApi(), macro.islandRestricted(),
+                when (MacroFlowRules.levelChangeDecision(minecraft.level != null, minecraft.player != null,
+                        ModConfig.hypixelModApi(), macro.islandRestricted(),
                         HypixelModApi.currentIsland(), waited)) {
                     MacroFlowRules.LevelChange.WAIT -> return
                     MacroFlowRules.LevelChange.ABORT -> {
@@ -1184,6 +587,10 @@ object MacroRunner {
                 }
             }
             if (levelChanged) {
+                if (minecraft.level == null || minecraft.player == null) {
+                    waitIndefinitely(minecraft, "world switch to ${worldSwitchTarget!!.label()}")
+                    return
+                }
                 val current = HypixelModApi.currentIsland()
                 if (current == Island.NONE) {
                     waitIndefinitely(minecraft, "world switch to ${worldSwitchTarget!!.label()}")
@@ -1193,21 +600,17 @@ object MacroRunner {
                     abort("world changed to ${current.label()}, expected ${worldSwitchTarget!!.label()}")
                     return
                 }
-                val step = worldSwitchFrame!!.steps[worldSwitchFrame!!.index]
-                worldSwitchFrame!!.index++
-                worldSwitchFrame = null
-                worldSwitchTarget = null
-                levelChanged = false
-                clearBlocked()
-                pendingDelayStep = null
-                nextActionNanos = System.nanoTime()
+                finishWorldSwitch()
                 return
             }
+            if (minecraft.level == null || minecraft.player == null) return
             val now = System.nanoTime()
             if (inputBlockUntilNanos > 0 && now >= inputBlockUntilNanos) releaseInputBlock()
             if (viewUntilNanos > 0) {
                 val player = minecraft.player
-                if (player != null && now < viewUntilNanos && viewLook.residualDegrees(player) > VIEW_AIMED_DEGREES) {
+                if (player != null && viewOwner === this && now < viewUntilNanos &&
+                    viewLook.residualDegrees(player) > VIEW_AIMED_DEGREES
+                ) {
                     viewLook.lookAlong(viewYaw, viewPitch, false)
                     return
                 }
@@ -1332,24 +735,7 @@ object MacroRunner {
                 }
                 if (step is MacroStep.Repeat) {
                     if (step.mode() == MacroStep.Repeat.Mode.UNTIL) {
-                        val result = condition(step.condition(), minecraft, chatStartSequence, cursor.frame.variables, true)
-                        if (result == ConditionResult.UNKNOWN) {
-                            stopForUnknownCondition(minecraft, "Repeat Until")
-                            return
-                        }
-                        val decision = MacroFlowRules.repeatUntil(result == ConditionResult.TRUE, step.steps().isNotEmpty())
-                        if (decision == MacroFlowRules.UntilDecision.EXIT) {
-                            cursor.frame.index++
-                            clearBlocked()
-                            continue
-                        }
-                        if (decision == MacroFlowRules.UntilDecision.EMPTY_BODY) {
-                            abort("Repeat Until has no steps")
-                            return
-                        }
-                        if (!delayReady(step, now)) return
-                        cursor.frame.index++
-                        frames.push(Frame(step.steps(), 0, 1, false, step, cursor.frame))
+                        if (!enterRepeatUntil(step, step.condition(), step.steps(), cursor, minecraft, now)) return
                         continue
                     }
                     cursor.frame.index++
@@ -1358,24 +744,7 @@ object MacroRunner {
                     continue
                 }
                 if (step is MacroStep.RepeatUntil) {
-                    val result = condition(step.condition(), minecraft, chatStartSequence, cursor.frame.variables, true)
-                    if (result == ConditionResult.UNKNOWN) {
-                        stopForUnknownCondition(minecraft, "Repeat Until")
-                        return
-                    }
-                    val decision = MacroFlowRules.repeatUntil(result == ConditionResult.TRUE, step.steps().isNotEmpty())
-                    if (decision == MacroFlowRules.UntilDecision.EXIT) {
-                        cursor.frame.index++
-                        clearBlocked()
-                        continue
-                    }
-                    if (decision == MacroFlowRules.UntilDecision.EMPTY_BODY) {
-                        abort("Repeat Until has no steps")
-                        return
-                    }
-                    if (!delayReady(step, now)) return
-                    cursor.frame.index++
-                    frames.push(Frame(step.steps(), 0, 1, false, step, cursor.frame))
+                    if (!enterRepeatUntil(step, step.condition(), step.steps(), cursor, minecraft, now)) return
                     continue
                 }
                 if (step is MacroStep.FunctionCall) {
@@ -1412,6 +781,13 @@ object MacroRunner {
                     return
                 }
                 if (step is MacroStep.WorldSwitch) {
+                    // The island can reach the target without a new level object (NONE -> target after the
+                    // Mod API handshake); without this the step would wait forever.
+                    if (ModConfig.hypixelModApi() && HypixelModApi.currentIsland() == worldSwitchTarget) {
+                        log(macro, "WORLD_SWITCH reached target=${worldSwitchTarget!!.label()} without a level change")
+                        finishWorldSwitch()
+                        return
+                    }
                     waitIndefinitely(minecraft, "world switch to ${worldSwitchTarget!!.label()}")
                     return
                 }
@@ -1449,7 +825,7 @@ object MacroRunner {
                 val frame = frames.peek()
                 if (frame.index < frame.steps.size) return Cursor(frame, frame.steps[frame.index])
                 if (frame.repeatUntil != null) {
-                    val result = condition(untilCondition(frame.repeatUntil), minecraft, chatStartSequence, frame.variables, true)
+                    val result = condition(untilCondition(frame.repeatUntil), minecraft, untilFloor(frame), frame.variables, true)
                     if (result == ConditionResult.UNKNOWN) {
                         stopForUnknownCondition(minecraft, "Repeat Until")
                         return null
@@ -1481,7 +857,7 @@ object MacroRunner {
         private fun finishRepeatUntilWhenItemIsMissing(minecraft: Minecraft): Boolean {
             for (frame in frames) {
                 if (frame.repeatUntil == null) continue
-                val result = condition(untilCondition(frame.repeatUntil), minecraft, chatStartSequence, frame.variables, true)
+                val result = condition(untilCondition(frame.repeatUntil), minecraft, untilFloor(frame), frame.variables, true)
                 if (result == ConditionResult.UNKNOWN) {
                     stopForUnknownCondition(minecraft, "Repeat Until")
                     return true
@@ -1503,8 +879,12 @@ object MacroRunner {
             else -> MacroCondition.Always(false)
         }
 
+        private fun untilFloor(frame: Frame): Long = frame.repeatUntil?.let { waitChatSequenceFloors[it] } ?: chatStartSequence
+
         private fun popFrame(completed: Boolean) {
             val popped = frames.pop()
+            // Leaving a Repeat Until body in any way ends that loop; its next entry starts a fresh chat floor.
+            popped.repeatUntil?.let { waitChatSequenceFloors.remove(it) }
             val caller = popped.returnCaller ?: return
             caller.pendingCall = null
             if (completed && popped.eventScriptId != null) finishedScripts[popped.eventScriptId!!] = System.nanoTime()
@@ -1513,26 +893,35 @@ object MacroRunner {
         private fun execute(step: MacroStep, minecraft: Minecraft, now: Long, variables: MutableMap<String, Any?>): Boolean {
             if (step is MacroStep.Command) {
                 val player = minecraft.player ?: return false
-                if (MacroJavaStrings.isBlank(step.command())) {
+                if (JavaStringSemantics.isBlank(step.command())) {
                     log(macro, "SKIP step=command reason=empty")
                     return true
                 }
-                val value = expandVariables(MacroJavaStrings.strip(step.command())!!, variables)
-                player.connection.sendCommand(if (value.startsWith("/")) value.substring(1) else value)
-                log(macro, "COMMAND submitted length=${value.length}")
+                val value = expandVariables(JavaStringSemantics.stripOrNull(step.command())!!, variables)
+                val command = if (value.startsWith("/")) value.substring(1) else value
+                if (JavaStringSemantics.isBlank(command)) {
+                    log(macro, "SKIP step=command reason=empty_after_variables")
+                    return true
+                }
+                player.connection.sendCommand(command)
+                log(macro, "COMMAND submitted length=${command.length}")
                 return true
             }
             if (step is MacroStep.Chat) {
                 val player = minecraft.player ?: return false
-                if (MacroJavaStrings.isBlank(step.message())) {
+                if (JavaStringSemantics.isBlank(step.message())) {
                     log(macro, "SKIP step=chat reason=empty")
                     return true
                 }
                 val value = expandVariables(step.message(), variables)
-                val commandText = MacroJavaStrings.stripLeading(value)!!
+                if (JavaStringSemantics.isBlank(value)) {
+                    log(macro, "SKIP step=chat reason=empty_after_variables")
+                    return true
+                }
+                val commandText = JavaStringSemantics.stripLeadingOrNull(value)!!
                 if (commandText.startsWith("/")) {
                     val command = commandText.substring(1)
-                    if (MacroJavaStrings.isBlank(command)) return false
+                    if (JavaStringSemantics.isBlank(command)) return false
                     player.connection.sendCommand(command)
                     log(macro, "COMMAND submitted length=${command.length}")
                 } else {
@@ -1548,17 +937,13 @@ object MacroRunner {
             }
             if (step is MacroStep.Sound) {
                 val soundId = step.soundId()
-                val id = Identifier.tryParse(soundId)
-                val event: SoundEvent? = if (id == null || !BuiltInRegistries.SOUND_EVENT.keySet().contains(id)) null
-                    else BuiltInRegistries.SOUND_EVENT.getValue(id)
-                if (event == null) {
+                if (ModuleSounds.outcome(soundId) != ModuleSounds.PLAYED) {
                     message(minecraft, "Macro '" + macro.name() + "' stopped: sound ID is invalid or unavailable.")
                     log(macro, "SOUND rejected idLength=${soundId.length}")
                     abort("invalid or unavailable sound ID")
-                    return true
+                    return false
                 }
-                minecraft.soundManager.play(SimpleSoundInstance.forUI(event, 1.0f, 1.0f))
-                log(macro, "SOUND submitted id=$id")
+                log(macro, "SOUND submitted id=${soundId.trim()}")
                 return true
             }
             if (step is MacroStep.Wait) {
@@ -1584,6 +969,7 @@ object MacroRunner {
                 viewYaw = step.yaw()
                 viewPitch = step.pitch()
                 viewUntilNanos = now + step.maxMillis() * 1_000_000L
+                viewOwner = this
                 viewLook.lookAlong(viewYaw, viewPitch, false)
                 log(macro, "SET_VIEW yaw=$viewYaw pitch=$viewPitch maxMs=${step.maxMillis()}")
                 return true
@@ -1609,7 +995,7 @@ object MacroRunner {
                 val current = if (step.targetsGlobal()) globals.value(step.globalVariableId()) else variables[step.name()]
                 val number = when {
                     current is Number -> current.toDouble()
-                    current == null || MacroJavaStrings.isBlank(current.toString()) -> 0.0
+                    current == null || JavaStringSemantics.isBlank(current.toString()) -> 0.0
                     else -> MacroFlowRules.parsePlainNumber(current.toString()) ?: return false
                 }
                 val delta = if (step.operation() == MacroStep.UpdateVariable.Operation.ADD) step.amount() else -step.amount()
@@ -1770,6 +1156,36 @@ object MacroRunner {
             }
         }
 
+        /**
+         * One visit to a Repeat Until: exits when the condition holds, else pushes one pass of [body]. Like Wait Until,
+         * only chat that arrives after the loop is entered counts. False means the run stops ticking here (unknown
+         * condition, empty body, delay not ready).
+         */
+        private fun enterRepeatUntil(step: MacroStep, until: MacroCondition, body: List<MacroStep>, cursor: Cursor,
+            minecraft: Minecraft, now: Long): Boolean {
+            val chatFloor = waitChatSequenceFloors.getOrPut(step) { chatSequence }
+            val result = condition(until, minecraft, chatFloor, cursor.frame.variables, true)
+            if (result == ConditionResult.UNKNOWN) {
+                stopForUnknownCondition(minecraft, "Repeat Until")
+                return false
+            }
+            val decision = MacroFlowRules.repeatUntil(result == ConditionResult.TRUE, body.isNotEmpty())
+            if (decision == MacroFlowRules.UntilDecision.EXIT) {
+                waitChatSequenceFloors.remove(step)
+                cursor.frame.index++
+                clearBlocked()
+                return true
+            }
+            if (decision == MacroFlowRules.UntilDecision.EMPTY_BODY) {
+                abort("Repeat Until has no steps")
+                return false
+            }
+            if (!delayReady(step, now)) return false
+            cursor.frame.index++
+            frames.push(Frame(body, 0, 1, false, step, cursor.frame))
+            return true
+        }
+
         private fun clearBlocked() {
             val reason = blockedReason
             val waitedNanos = if (blockedSinceNanos == 0L) 0L else maxOf(0L, System.nanoTime() - blockedSinceNanos)
@@ -1833,7 +1249,10 @@ object MacroRunner {
         }
 
         private fun releaseView() {
-            if (viewUntilNanos > 0) viewLook.release()
+            if (viewUntilNanos > 0 && viewOwner === this) {
+                viewLook.release()
+                viewOwner = null
+            }
             viewUntilNanos = 0
         }
 
@@ -1867,7 +1286,7 @@ object MacroRunner {
         }
     }
 
-    private class Frame(
+    internal class Frame(
         val steps: List<MacroStep>,
         var index: Int,
         var repeatsRemaining: Int,
@@ -1899,13 +1318,6 @@ object MacroRunner {
         }
     }
 
-    private data class Cursor(val frame: Frame, val step: MacroStep)
+    internal data class Cursor(val frame: Frame, val step: MacroStep)
 }
-
-
-
-
-
-
-
 

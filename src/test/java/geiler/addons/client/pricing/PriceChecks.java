@@ -222,6 +222,16 @@ public final class PriceChecks {
 		// diamond: buy 50 vs craft 100 * 1 = 100 -> 50
 		require(Math.abs(buy.itemCost("BLOCK") - 210.0) < 1e-9, "buy order prices ingredients: " + buy.itemCost("BLOCK"));
 		require(sell.itemCost("COAL") == -1.0, "no recipe means no craft cost");
+		NeuRecipes.Calculator unpriced = new NeuRecipes.Calculator(
+			Map.of("BLOCK", new Recipe(1.0, Map.of("DIAMOND", 1.0, "MYSTERY", 1.0))), bazaar, Map.of(), false);
+		require(unpriced.itemCost("BLOCK") == -1.0, "an ingredient with no price and no recipe fails the craft, not costs 0 (M-54)");
+		java.util.HashMap<String, Recipe> chain = new java.util.HashMap<>();
+		for (int i = 0; i < 12; i++) chain.put("STEP" + i, new Recipe(1.0, Map.of("STEP" + (i + 1), 1.0)));
+		chain.put("STEP12", new Recipe(1.0, Map.of("COAL", 2.0)));
+		NeuRecipes.Calculator deep = new NeuRecipes.Calculator(chain, bazaar, Map.of(), false);
+		require(Math.abs(deep.itemCost("STEP0") - 1.0) < 1e-9, "a 13-step craft chain fits in the depth limit (one level per hop): " + deep.itemCost("STEP0"));
+		Map<String, Recipe> loop = Map.of("A", new Recipe(1.0, Map.of("B", 1.0)), "B", new Recipe(1.0, Map.of("A", 1.0)));
+		require(new NeuRecipes.Calculator(loop, bazaar, Map.of(), false).itemCost("A") == -1.0, "a recipe cycle fails instead of costing 0");
 
 		java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
 		try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(bytes)) {

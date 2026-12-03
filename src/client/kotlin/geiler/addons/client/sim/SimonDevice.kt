@@ -93,6 +93,7 @@ class SimonDevice(private val random: Random) {
             round = 0
             later(PRESS_TICKS) { up.fill(false) }
             later(FAIL_DELAY) {
+                running = true // the restarted round is a run: a start click must not overlap it (M-58)
                 pattern = newPattern()
                 round = 1
                 nextRound()

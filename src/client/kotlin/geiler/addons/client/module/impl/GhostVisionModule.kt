@@ -1,6 +1,7 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.location.HypixelModApi
+import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.misc.GhostRules
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
@@ -10,7 +11,6 @@ import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
-import net.minecraft.util.Mth
 import net.minecraft.world.entity.monster.Creeper
 
 /**
@@ -31,7 +31,7 @@ class GhostVisionModule private constructor() : Module(
 
     private var ghosts: Set<Int> = emptySet()
     private var drawn = 0
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 240)
 
     override fun onEnable() {
         ghosts = emptySet()
@@ -54,6 +54,11 @@ class GhostVisionModule private constructor() : Module(
         }
         diagnostics.advance()
         val island = HypixelModApi.currentIsland()
+        if (island != geiler.addons.client.location.Island.DWARVEN_MINES) {
+            if (ghosts.isNotEmpty()) ghosts = emptySet()
+            diagnostics.status { "enabled=true island=${island.label()} ghosts=0 drawn=$drawn suppressedEvents=$it" }
+            return
+        }
         val found = HashSet<Int>()
         for (entity in level.entitiesForRendering()) {
             val creeper = entity as? Creeper ?: continue
@@ -73,7 +78,6 @@ class GhostVisionModule private constructor() : Module(
         val client = Minecraft.getInstance()
         val level = client.level ?: return
         val camera = client.gameRenderer.mainCamera().position()
-        val partial = client.deltaTracker.getGameTimeDeltaPartialTick(true)
         val buffers = WorldRenderBuffer.current()
         val mode = style.value()
         val fill = mode == "FILLED" || mode == "FILLED_OUTLINE"
@@ -81,13 +85,10 @@ class GhostVisionModule private constructor() : Module(
         for (id in ghosts) {
             val creeper = level.getEntity(id) as? Creeper ?: continue
             if (!creeper.isAlive) continue
-            val box = creeper.boundingBox
-            val dx = Mth.lerp(partial.toDouble(), creeper.xOld, creeper.x) - creeper.x
-            val dy = Mth.lerp(partial.toDouble(), creeper.yOld, creeper.y) - creeper.y
-            val dz = Mth.lerp(partial.toDouble(), creeper.zOld, creeper.z) - creeper.z
+            val box = ProjectedLabelRenderer.entityBox(creeper)
             EspRenderer.renderBox(
                 context.poseStack(), buffers,
-                box.minX + dx - camera.x, box.minY + dy - camera.y, box.minZ + dz - camera.z,
+                box.minX - camera.x, box.minY - camera.y, box.minZ - camera.z,
                 box.xsize, box.ysize, box.zsize,
                 if (fill) fillColor.argb() else 0, if (outline) outlineColor.argb() else 0, 2.5f, true,
             )

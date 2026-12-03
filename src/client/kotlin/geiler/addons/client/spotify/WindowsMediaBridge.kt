@@ -1,17 +1,17 @@
 package geiler.addons.client.spotify
 
+import geiler.addons.client.utility.Platform
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.io.Writer
 import java.nio.charset.StandardCharsets
 import java.util.Base64
-import java.util.Locale
 
 /**
  * Reads Spotify from the Windows media controls (the same session the Windows volume flyout shows), without a
  * Spotify login or Premium. One hidden `powershell.exe` child loads the WinRT
  * `GlobalSystemMediaTransportControlsSessionManager`, prints a JSON line whenever the Spotify session changes and runs
- * `toggle` / `next` / `prev` commands read from its stdin. Windows only; no library, seek or queue actions.
+ * `toggle` / `next` / `prev` / `seek <ms>` commands read from its stdin. Windows only; no library or queue actions.
  */
 class WindowsMediaBridge {
     @Volatile var playback: SpotifyPlayback? = null
@@ -39,12 +39,16 @@ class WindowsMediaBridge {
         private set
     private var process: Process? = null
     private var input: Writer? = null
+    @Volatile private var lastStartAttemptNanos: Long = 0L
 
     val running: Boolean get() = process?.isAlive == true
 
     @Synchronized
     fun start() {
         if (running || !supported()) return
+        val now = System.nanoTime()
+        if (!canStart(lastStartAttemptNanos, now)) return
+        lastStartAttemptNanos = if (now == 0L) 1L else now
         try {
             val encoded = Base64.getEncoder().encodeToString(SCRIPT.toByteArray(StandardCharsets.UTF_16LE))
             val started = ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
@@ -99,7 +103,7 @@ class WindowsMediaBridge {
     }
 
     fun send(command: String) {
-        if (command !in COMMANDS) return
+        if (!validCommand(command)) return
         try {
             input?.apply { write(command + "\n"); flush() }
         } catch (_: Exception) {
@@ -113,12 +117,28 @@ class WindowsMediaBridge {
         process = null
         input = null
         playback = null
+        lastStartAttemptNanos = 0L
         status = "stopped"
+    }
+
+    /** Clears the respawn cooldown after a setting/enable change so the user can retry immediately. */
+    fun resetBackoff() {
+        lastStartAttemptNanos = 0L
     }
 
     companion object {
         private const val MAX_LINE = 2_000_000
+        const val RESTART_COOLDOWN_NANOS = 30_000_000_000L
+
+        @JvmStatic
+        fun canStart(lastAttemptNanos: Long, nowNanos: Long): Boolean =
+            lastAttemptNanos == 0L || nowNanos - lastAttemptNanos >= RESTART_COOLDOWN_NANOS
         private val COMMANDS = setOf("toggle", "next", "prev")
+        private val SEEK = Regex("seek \\d{1,9}")
+
+        /** `toggle`, `next`, `prev` or `seek <ms>`; anything else never reaches the PowerShell child. */
+        @JvmStatic
+        fun validCommand(command: String): Boolean = command in COMMANDS || SEEK.matches(command)
 
         /** A bridge state line with the song's names removed, so diagnostics never hold a title or artist. */
         @JvmStatic
@@ -132,7 +152,7 @@ class WindowsMediaBridge {
         }
 
         @JvmStatic
-        fun supported(): Boolean = System.getProperty("os.name", "").lowercase(Locale.ROOT).contains("windows")
+        fun supported(): Boolean = Platform.isWindows()
 
         /** `{"type":"art","key":"…","data":"<base64>"}` to its key and bytes. */
         @JvmStatic
@@ -143,6 +163,12 @@ class WindowsMediaBridge {
         } catch (_: Exception) {
             null
         }
+
+        /** Browser app ids in Windows media controls; used only when no Spotify app session exists. */
+        const val BROWSER_SESSION_PATTERN = "(?i)chrome|msedge|firefox|308046B0AF4A39CB|opera|brave|vivaldi"
+
+        @JvmStatic
+        fun isBrowserSession(appId: String?): Boolean = appId != null && BROWSER_SESSION.containsMatchIn(appId)
 
         // Windows PowerShell 5.1 script; awaits WinRT async calls through System.WindowsRuntimeSystemExtensions.AsTask.
         @JvmField
@@ -164,6 +190,8 @@ while (${'$'}true) {
   ${'$'}tick++
   ${'$'}session = ${'$'}null
   foreach (${'$'}s in ${'$'}mgr.GetSessions()) { if (${'$'}s.SourceAppUserModelId -like '*Spotify*') { ${'$'}session = ${'$'}s; break } }
+  # Web player: with no Spotify app session, a browser session counts (Firefox registers as 308046B0AF4A39CB).
+  if (${'$'}session -eq ${'$'}null) { foreach (${'$'}s in ${'$'}mgr.GetSessions()) { if (${'$'}s.SourceAppUserModelId -match '$BROWSER_SESSION_PATTERN') { ${'$'}session = ${'$'}s; break } } }
   if (${'$'}pending.IsCompleted) {
     ${'$'}cmd = ${'$'}pending.Result
     if (${'$'}cmd -eq ${'$'}null) { exit 0 }
@@ -173,6 +201,8 @@ while (${'$'}true) {
         if (${'$'}cmd -eq 'toggle') { ${'$'}ok = Await (${'$'}session.TryTogglePlayPauseAsync()) ([bool]) }
         elseif (${'$'}cmd -eq 'next') { ${'$'}ok = Await (${'$'}session.TrySkipNextAsync()) ([bool]) }
         elseif (${'$'}cmd -eq 'prev') { ${'$'}ok = Await (${'$'}session.TrySkipPreviousAsync()) ([bool]) }
+        # Position is in 100 ns ticks.
+        elseif (${'$'}cmd -match '^seek (\d+)${'$'}') { ${'$'}ok = Await (${'$'}session.TryChangePlaybackPositionAsync([long]${'$'}Matches[1] * 10000)) ([bool]); ${'$'}cmd = 'seek' }
       } catch {}
       [Console]::Out.WriteLine('{"type":"cmd","cmd":"' + ${'$'}cmd + '","ok":' + ([string][bool]${'$'}ok).ToLower() + '}'); [Console]::Out.Flush()
     } else { [Console]::Out.WriteLine('{"type":"cmd","cmd":"' + ${'$'}cmd + '","ok":false,"session":false}'); [Console]::Out.Flush() }
@@ -224,3 +254,5 @@ while (${'$'}true) {
 """.trimIndent()
     }
 }
+
+private val BROWSER_SESSION = Regex(WindowsMediaBridge.BROWSER_SESSION_PATTERN)

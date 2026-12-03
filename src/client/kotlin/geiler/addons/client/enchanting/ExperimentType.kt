@@ -1,5 +1,7 @@
 package geiler.addons.client.enchanting
 
+import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.Locale
 import java.util.Optional
 
@@ -31,20 +33,7 @@ enum class ExperimentType(private val label: String) {
 
         private fun normalize(value: String?): String {
             if (value == null) return ""
-            val result = StringBuilder(value.length)
-            var formatting = false
-            for (character in value) {
-                if (formatting) {
-                    formatting = false
-                    continue
-                }
-                if (character == '\u00A7') {
-                    formatting = true
-                    continue
-                }
-                result.append(character)
-            }
-            return result.toString().trim { it <= ' ' }.lowercase(Locale.ROOT)
+            return JavaStringSemantics.trim(ChatText.stripSection(value)).lowercase(Locale.ROOT)
         }
     }
 }

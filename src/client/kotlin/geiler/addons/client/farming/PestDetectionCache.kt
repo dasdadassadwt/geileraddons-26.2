@@ -9,9 +9,9 @@ import java.util.function.Supplier
 /**
  * Client-thread cache for ArmorStand head classification, including negative results.
  *
- * [SHARED] is the instance production uses. Two modules scan the same armour stands in the same
- * tick for the same reason, and a per-module cache meant the head texture was read and matched twice
- * for every pest in range. The class stays instantiable so a test can exercise it in isolation.
+ * [SHARED] is the instance production uses; [geiler.addons.client.module.impl.PestHighlighterModule] is its
+ * only consumer and clears it on disable and world leave. The class stays instantiable so a test can
+ * exercise it in isolation.
  */
 class PestDetectionCache {
     private val entries = HashMap<UUID, Entry>()
@@ -38,7 +38,7 @@ class PestDetectionCache {
     private data class Entry(val head: ItemStack, val kind: PestKind?)
 
     companion object {
-        /** The one cache behind every production scan; see the class comment for why it is shared. */
+        /** The production cache; see the class comment. */
         @JvmField
         val SHARED = PestDetectionCache()
     }

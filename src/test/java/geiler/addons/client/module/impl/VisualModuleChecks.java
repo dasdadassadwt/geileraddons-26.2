@@ -5,7 +5,6 @@ import geiler.addons.client.gui.GuiTheme;
 import geiler.addons.client.module.Category;
 import geiler.addons.client.module.ChoiceSetting;
 import geiler.addons.client.module.ColorSetting;
-import geiler.addons.client.module.ModuleAction;
 import geiler.addons.client.module.Setting;
 import geiler.addons.client.module.SettingGroup;
 

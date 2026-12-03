@@ -18,6 +18,7 @@ import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.tiki.TikiPlanTracker
 import geiler.addons.client.tiki.TikiSolver
 import geiler.addons.client.tiki.TikiStacks
 import geiler.addons.client.tree.ChatText
@@ -40,6 +41,7 @@ import net.minecraft.world.level.block.SkullBlock
 import net.minecraft.world.level.block.WallSkullBlock
 import net.minecraft.world.level.block.entity.SkullBlockEntity
 import net.minecraft.world.level.block.state.BlockState
+import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
@@ -63,7 +65,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
     settings.leftColor, settings.rightColor, settings.lockedColor, settings.range,
     settings.labelHeight, settings.textSize, settings.showLocked, settings.showUnknown,
     settings.worldLabels, settings.hypixelRule, settings.showFuturePlan, settings.futureColor,
-    settings.debugLogging, settings.trackRadius, settings.trackSounds, settings.trackChat,
+    settings.skullOutline, settings.debugLogging, settings.trackRadius, settings.trackSounds, settings.trackChat,
     settings.verifySolver, settings.echoToChat, settings.manageCoords,
 ) {
     private val waypoints = settings.waypoints
@@ -89,6 +91,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
     private val hypixelRule = settings.hypixelRule
     private val showFuturePlan = settings.showFuturePlan
     private val futureColor = settings.futureColor
+    private val skullOutline = settings.skullOutline
 
     private val trackRadius = settings.trackRadius
     private val trackSounds = settings.trackSounds
@@ -106,7 +109,8 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
                 settings.trackSounds, settings.trackChat, settings.verifySolver, settings.echoToChat),
             SettingGroup("Appearance", settings.leftColor, settings.rightColor, settings.lockedColor,
                 settings.range, settings.labelHeight, settings.textSize, settings.showLocked,
-                settings.showUnknown, settings.worldLabels, settings.showFuturePlan, settings.futureColor),
+                settings.showUnknown, settings.worldLabels, settings.showFuturePlan, settings.futureColor,
+                settings.skullOutline),
             SettingGroup.debug("Debug Logging", settings.debugLogging),
             SettingGroup("Coordinates", settings.manageCoords),
         )
@@ -139,6 +143,8 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         val hypixelRule = BooleanSetting("Hypixel Rule", false)
         val showFuturePlan = BooleanSetting("Show Future Clicks", true)
         val futureColor = ColorSetting("Future Color", 200, 200, 200, 130)
+        /** Boxes the head to click now in the Left or Right Color, visible through walls. */
+        val skullOutline = BooleanSetting("Skull Outline", true)
 
         val trackRadius = NumberSetting("Track Radius", 2.0f, 32.0f, 8.0f, true)
         val trackSounds = BooleanSetting("Track Sounds", true)
@@ -159,6 +165,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
     private var hiddenIndex = -1
     private var plan: TikiSolver.Plan? = null
     private var futurePlans: List<TikiSolver.Plan> = emptyList()
+    private val planTracker = TikiPlanTracker()
 
     private val tracked = HashMap<BlockPos, Skull>()
     private var wasActive = false
@@ -178,8 +185,9 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
     private var lastLevel: ClientLevel? = null
 
     private var lastWaypointScan = "not-run"
-    private var lastRenderSummary = "not-rendered"
-    private var lastHudSummary = "not-rendered"
+    /** Formatted only when a diagnostic line is written, not on every rendered frame (S31-18). */
+    private var lastRenderSummary: () -> String = { "not-rendered" }
+    private var lastHudSummary: () -> String = { "not-rendered" }
     private var lastAutomaticEvent = "none"
     private var lastDiagnosticState = ""
     private var lastDiagnosticClock = Long.MIN_VALUE
@@ -192,8 +200,8 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         ticksSinceScan = 0
         ticksSinceDebugScan = 0
         lastWaypointScan = "not-run"
-        lastRenderSummary = "not-rendered"
-        lastHudSummary = "not-rendered"
+        lastRenderSummary = { "not-rendered" }
+        lastHudSummary = { "not-rendered" }
         lastDiagnosticState = ""
         lastDiagnosticClock = Long.MIN_VALUE
         automaticEvent("ENABLED")
@@ -318,6 +326,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
             clearSolver()
             return
         }
+        if (base != slotBase) planTracker.clear()
         slotBase = base
 
         val read = IntArray(SCAN_HEIGHT)
@@ -334,8 +343,9 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         hiddenIndex = if (hiddenCount == 1) hidden else -1
         when (hiddenCount) {
             0 -> {
-                // A hidden slot's real rotation cannot be learned, so no future sequence exists.
-                val sequence = TikiSolver.solveSequence(read, rule())
+                // The tracker keeps the first shown solution while it is clicked through, so in-flight
+                // head updates and mid-animation reads do not swap in an equally short plan.
+                val sequence = planTracker.update(read, rule())
                 plan = sequence.firstOrNull()
                 futurePlans = if (sequence.size > 1) sequence.drop(1) else emptyList()
             }
@@ -357,7 +367,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         var best: BlockPos? = null
         var bestDistance = Double.MAX_VALUE
         for (coord in TikiCoords.all()) {
-            val distance = position.distanceToSqr(Vec3.atCenterOf(coord))
+            val distance = position.distanceToSqr(coord.x + 0.5, coord.y + 0.5, coord.z + 0.5)
             if (distance > rangeSq || distance >= bestDistance) continue
             val base = coord.above()
             if (TikiStacks.readableSlots(level, base) < REQUIRED_SKULLS) continue
@@ -371,6 +381,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
     private fun rule(): TikiSolver.Rule = if (hypixelRule.value()) TikiSolver.Rule.WIKI else TikiSolver.Rule.OBSERVED
 
     private fun clearSolver() {
+        planTracker.clear()
         slotBase = null
         rotations = null
         hiddenIndex = -1
@@ -406,7 +417,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         var best: BlockPos? = null
         var bestDistance = Double.MAX_VALUE
         for (coord in TikiCoords.all()) {
-            val distance = position.distanceToSqr(Vec3.atCenterOf(coord))
+            val distance = position.distanceToSqr(coord.x + 0.5, coord.y + 0.5, coord.z + 0.5)
             if (distance <= rangeSq && distance < bestDistance) {
                 bestDistance = distance
                 best = coord
@@ -576,7 +587,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
 
         val name = sound.unwrapKey().map { it.identifier().toString() }
             .orElseGet { sound.value().location().toString() }
-        log(String.format("SOUND  %s pitch=%.3f vol=%.2f at=%.1f,%.1f,%.1f d=%.1f", name, pitch, volume, x, y, z, distance))
+        log(String.format(Locale.ROOT, "SOUND  %s pitch=%.3f vol=%.2f at=%.1f,%.1f,%.1f d=%.1f", name, pitch, volume, x, y, z, distance))
     }
 
     /** Fed raw server text before chat-compacting mods can merge/cancel it. */
@@ -625,6 +636,9 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
             if (tracer.value()) tracerSubmitted = renderTracer(poseStack, bufferSource, camera, camPos)
         }
 
+        val outlined = solver.value() && skullOutline.value() && renderSkullOutline(poseStack, bufferSource, camPos)
+        if (outlined) boxCount++
+
         if (solver.value() && worldLabels.value()) {
             eachSolverLabel { index, text, color, height, verticalOffset ->
                 EspRenderer.renderLabel(poseStack, bufferSource, camera.rotation(),
@@ -648,19 +662,44 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
             bufferSource.endBatch(GeilerAddonsRenderTypes.ESP_QUADS)
             bufferSource.endBatch(GeilerAddonsRenderTypes.ESP_LINES)
         }
-        lastRenderSummary = "boxes=$boxCount tracer=$tracerSubmitted solverLabels=$solverLabels researchLabels=$debugLabels"
+        lastRenderSummary = {
+            "boxes=$boxCount skullOutline=$outlined tracer=$tracerSubmitted solverLabels=$solverLabels researchLabels=$debugLabels"
+        }
+    }
+
+    /** Boxes the head of the current run with the head's own shape, through walls, in the click direction's color. */
+    private fun renderSkullOutline(
+        poseStack: PoseStack,
+        bufferSource: WorldRenderBuffer.BufferSource,
+        camPos: Vec3,
+    ): Boolean {
+        val base = slotBase ?: return false
+        val currentPlan = plan ?: return false
+        val level = Minecraft.getInstance().level ?: return false
+        val pos = base.above(currentPlan.index)
+        val shape = level.getBlockState(pos).getShape(level, pos)
+        // A hidden slot has no readable head; fall back to the floor skull's 8x8x8 box.
+        val box = if (shape.isEmpty) AABB(0.25, 0.0, 0.25, 0.75, 0.5, 0.75) else shape.bounds()
+        val line = if (currentPlan.direction > 0) leftColor.argb() else rightColor.argb()
+        val fill = skullOutlineFill(line)
+        poseStack.pushPose()
+        poseStack.translate(pos.x - camPos.x, pos.y - camPos.y, pos.z - camPos.z)
+        EspRenderer.renderBox(poseStack, bufferSource, box.minX, box.minY, box.minZ, box.xsize, box.ysize, box.zsize,
+            fill, line, BOX_LINE_WIDTH)
+        poseStack.popPose()
+        return true
     }
 
     /** HUD-font advice projected from each head into the screen's GUI coordinates. */
     fun renderHud(graphics: GuiGraphicsExtractor) {
         val mc = Minecraft.getInstance()
         if (!isActive() || !solver.value() || worldLabels.value() || mc.level == null || mc.player == null || mc.gui.hud.isHidden) {
-            lastHudSummary = "hidden"
+            lastHudSummary = { "hidden" }
             return
         }
         val base = slotBase
         if (base == null) {
-            lastHudSummary = "no-slot"
+            lastHudSummary = { "no-slot" }
             return
         }
         val camera = mc.gameRenderer.mainCamera()
@@ -671,7 +710,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
             ProjectedLabelRenderer.draw(graphics, camera, mc.font, world, text, color, scale)
             count++
         }
-        lastHudSummary = "labels=$count scale=$scale"
+        lastHudSummary = { "labels=$count scale=$scale" }
     }
 
     /** Emits the next run, optional locked heads, and the remaining shortest-plan runs. */
@@ -762,7 +801,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         var closestDistance = Double.MAX_VALUE
         for ((pos, valid) in remembered) {
             if (!valid) continue
-            val distance = from.distanceToSqr(Vec3.atCenterOf(pos))
+            val distance = from.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5)
             if (distance < closestDistance) {
                 closestDistance = distance
                 closest = pos
@@ -857,7 +896,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         val solverState = if (!solver.value()) "off" else {
             val base = slotBase?.let(::format) ?: "none"
             val advice = plan?.let { "${it.index}:${it.direction}:${it.clicks}/${it.remaining}" } ?: "none"
-            "base=$base rotations=${rotations?.contentToString() ?: "none"} hidden=$hiddenIndex rule=${rule().name} next=$advice future=${futurePlans.size}"
+            "base=$base rotations=${rotations?.contentToString() ?: "none"} hidden=$hiddenIndex rule=${rule().name} next=$advice future=${futurePlans.size} solves=${planTracker.solves}"
         }
         val scanState = if (debugScanCurrent == null) "idle" else
             "${debugScanCursor}/${debugScanTotal},changed=${debugScanChanged.size}"
@@ -865,7 +904,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
             "waypoints=${waypoints.value()}/${TikiCoords.size()} remembered=$valid/${remembered.size} scan=[$lastWaypointScan] " +
             "solver={$solverState} research=${debugLogging.value()}/armed:$armed/tracked:${tracked.size}/scan:$scanState " +
             "pending=${pending != null} radius=${trackRadius.intValue()} sounds=${trackSounds.value()} chat=${trackChat.value()} " +
-            "render={$lastRenderSummary} hud={$lastHudSummary} event=$lastAutomaticEvent"
+            "render={${lastRenderSummary()}} hud={${lastHudSummary()}} event=$lastAutomaticEvent"
         val changed = state != lastDiagnosticState
         val elapsed = diagnosticClock - lastDiagnosticClock
         if (force || lastDiagnosticClock == Long.MIN_VALUE || changed && elapsed >= DIAGNOSTIC_CHANGE_INTERVAL || !changed && elapsed >= DIAGNOSTIC_HEARTBEAT) {
@@ -930,6 +969,10 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
 
         @JvmField
         val INSTANCE = TikiHelperModule(Settings())
+
+        /** Half-transparent fill for the skull outline: the line color at 40% of its alpha. */
+        @JvmStatic
+        fun skullOutlineFill(lineArgb: Int): Int = ((lineArgb ushr 24) * 2 / 5 shl 24) or (lineArgb and 0xFFFFFF)
 
         private fun openCoordManager() {
             val gui = Minecraft.getInstance().gui

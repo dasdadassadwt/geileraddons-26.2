@@ -106,10 +106,6 @@ class PlayerInventoryControls private constructor() {
     @JvmRecord
     data class RuntimeSnapshot(val settings: PlayerInventoryControlsData?)
 
-    /** Runs before a vanilla hotbar mapping can interpret the same press as a slot swap. */
-    fun handleKeyEvent(minecraft: Minecraft?, action: Int, event: KeyEvent?): Boolean =
-        PlayerInventoryControlsRuntime.handleKeyEvent(minecraft, action, event)
-
     /** Called by the inventory-screen mixin before the ordinary key handling path. */
     fun handleScreenKeyPressed(
         screen: AbstractContainerScreen<*>?,

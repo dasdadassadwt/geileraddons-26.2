@@ -1,6 +1,7 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.dungeon.DungeonContextTracker
+import geiler.addons.client.dungeon.SecretClickedFeedback
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
@@ -43,11 +44,11 @@ class SecretClickedModule private constructor() : Module(
         allowsChimeFeedback(isEnabled(), chime.value(), chimeInBoss.value(), bossPhase)
 
     override fun onEnable() {
-        SecretWaypointsModule.INSTANCE.onSecretClickedEnabled()
+        SecretClickedFeedback.onEnable()
     }
 
     override fun onDisable() {
-        SecretWaypointsModule.INSTANCE.onSecretClickedDisabled()
+        SecretClickedFeedback.onDisable()
     }
 
     companion object {

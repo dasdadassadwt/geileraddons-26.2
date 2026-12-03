@@ -51,7 +51,7 @@ object FancySignOverlay {
         ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
             if (screen !is AbstractSignEditScreen) return@register
             val sign = screen as AbstractSignEditScreenAccessor
-            val kind = kind(sign.`geiler$messages`().drop(1).toList())
+            val kind = kind(sign.`geileraddons$messages`().drop(1).toList())
             if (kind == null || !FancyAuctionHouseModule.INSTANCE.isEnabled()) return@register
             FancyAuctionHouseModule.INSTANCE.note("SIGN kind=$kind")
             active = java.lang.ref.WeakReference(screen)
@@ -75,7 +75,7 @@ object FancySignOverlay {
     ) {
         hits.clear()
         val font = Minecraft.getInstance().font
-        val lines = sign.`geiler$messages`()
+        val lines = sign.`geileraddons$messages`()
         val typed = lines[0]
         val hint = lines.drop(1).map { it.trim() }.filter { it.isNotEmpty() && !it.all { c -> c == '^' } }.joinToString(" ")
         val matches = if (kind == Kind.SEARCH) matches(typed) else emptyList()
@@ -113,8 +113,8 @@ object FancySignOverlay {
     }
 
     private fun fill(sign: AbstractSignEditScreenAccessor, text: String) {
-        sign.`geiler$messages`()[0] = text.take(MAX_LINE)
-        sign.`geiler$signField`()?.setCursorToEnd()
+        sign.`geileraddons$messages`()[0] = text.take(MAX_LINE)
+        sign.`geileraddons$signField`()?.setCursorToEnd()
     }
 
     private fun matches(query: String): List<geiler.addons.client.itemlist.Entry> {

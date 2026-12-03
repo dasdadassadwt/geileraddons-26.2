@@ -14,6 +14,7 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import geiler.addons.client.utility.ClientJsonFile;
 
 /** Focused offline checks for Dungeon Guide matching and route progression. */
 public final class DungeonGuideChecks {
@@ -66,11 +67,7 @@ public final class DungeonGuideChecks {
 		assertRecordComponents(DungeonGuidePhaseOutputState.Transition.class, List.of("floor", "phaseId"));
 		assertRecordComponents(DungeonGuidePhaseEntryBuffer.Pending.class,
 			List.of("floor", "level", "connection", "capturedAtNanos"));
-		assertFalse(DungeonGuideProgress.RouteStep.class.isRecord(),
-			"RouteStep uses a Kotlin class to normalize copied inputs, so Java record reflection metadata is unavailable");
-		assertEquals(null, DungeonGuideProgress.RouteStep.class.getRecordComponents(),
-			"RouteStep explicitly documents the loss of Java record components");
-		assertPublicConstructor(DungeonGuideProgress.RouteStep.class,
+		assertMethod(DungeonGuideProgress.RouteStep.class, "of", DungeonGuideProgress.RouteStep.class, true,
 			String.class, String.class, String.class, int.class, int.class, int.class, int.class,
 			float.class, float.class, int.class, int.class, int.class, float.class,
 			DungeonGuideNode.Shape.class, int.class, float.class, float.class, float.class, float.class,
@@ -295,7 +292,7 @@ public final class DungeonGuideChecks {
 		node.label = nonBreakingSpace;
 		node.sanitize();
 		assertEquals(nonBreakingSpace, node.id, "node sanitization retains the legacy Java blank check for ids");
-		assertEquals(nonBreakingSpace, node.phase, "node sanitization retains the legacy Java blank check for phases");
+		assertEquals("ENTRY", node.phase, "a phase that is not a folder-safe id (here a non-breaking space) falls back to ENTRY");
 		assertEquals(nonBreakingSpace, node.routeName, "node sanitization retains the legacy Java blank check for route names");
 		assertEquals(nonBreakingSpace, node.label, "node sanitization retains the legacy Java blank check for labels");
 
@@ -369,7 +366,7 @@ public final class DungeonGuideChecks {
 		}
 		assertTrue(rejectedNullCondition, "RouteStep preserves Set.copyOf null-element rejection");
 
-		DungeonGuideProgress.RouteStep nullableReferences = new DungeonGuideProgress.RouteStep(
+		DungeonGuideProgress.RouteStep nullableReferences = DungeonGuideProgress.RouteStep.of(
 			null, null, null, 0, 0, 0, 0, 0.0f, 0.0f, 0, 0, 0, 0.0f,
 			null, 0, 0.0f, 0.0f, 0.0f, 0.0f, false, null, null,
 			0.0f, 0.0f, null, 0, false, null);
@@ -384,9 +381,6 @@ public final class DungeonGuideChecks {
 			DungeonGuideNode.ChatMatch.CONTAINS).hashCode(), copied.hashCode(),
 			"RouteStep keeps the Java record component-order hash code");
 		assertFalse(copied.equals(defaults), "different RouteStep values remain unequal");
-		assertEquals(routeStepValue(java.util.Set.of(DungeonGuideNode.Condition.CHAT_EVENT), "door opened",
-			DungeonGuideNode.ChatMatch.CONTAINS).toString().replaceFirst("^RouteStepValue", "RouteStep"),
-			copied.toString(), "RouteStep preserves the Java record component order and field-labeled string");
 		assertFalse(routeStep(java.util.Set.of(DungeonGuideNode.Condition.CHAT_EVENT), "door opened",
 			DungeonGuideNode.ChatMatch.CONTAINS, 0.0f).equals(routeStep(
 			java.util.Set.of(DungeonGuideNode.Condition.CHAT_EVENT), "door opened",
@@ -476,7 +470,7 @@ public final class DungeonGuideChecks {
 		String eventText,
 		DungeonGuideNode.ChatMatch chatMatch,
 		float size) {
-		return new DungeonGuideProgress.RouteStep("abi", "ENTRY", "Label",
+		return DungeonGuideProgress.RouteStep.of("abi", "ENTRY", "Label",
 			1, 2, 3, 64, size, 0.0f, 0xff00ff00, 0x6600ff00, 0xffffffff, 1.0f,
 			DungeonGuideNode.Shape.BOX, 3, 0.25f, 1.5f, 1.0f, 2.0f, true,
 			conditions, DungeonGuideNode.ConditionRule.ANY, 2.5f, 3.5f, eventText, 17, true, chatMatch);

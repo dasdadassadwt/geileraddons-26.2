@@ -40,7 +40,7 @@ class AutoMaskModule private constructor() : Module(
     private var previousSlot = -1
     private var runs = 0
     private var failures = 0
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
     override fun onEnable() {
         stop("enable")

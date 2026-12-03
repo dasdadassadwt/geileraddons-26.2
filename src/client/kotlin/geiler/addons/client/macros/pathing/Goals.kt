@@ -43,8 +43,6 @@ class PositionGoal(private val block: BlockPos, terrain: Terrain) : Goal {
     private val costPerBlock = terrain.heuristicCostPerBlock()
     private val maxRise = terrain.maxRisePerMove()
 
-    fun block(): BlockPos = block
-
     override fun heuristic(stand: Terrain.Stand): Double {
         val dx = stand.centerX() - center.x
         val dz = stand.centerZ() - center.z
@@ -86,8 +84,6 @@ class EntityGoal(entities: List<Entity>, private val approachDistance: Double, t
     private val costPerBlock = terrain.heuristicCostPerBlock()
     private val maxRise = terrain.maxRisePerMove()
     private var matched: Entity? = null
-
-    fun isEmpty(): Boolean = candidates.isEmpty()
 
     /** The entity the reached stand can hit, once [reached] has said yes. */
     fun matched(): Entity? = matched

@@ -1,6 +1,7 @@
 package geiler.addons.client.foraging
 
 import geiler.addons.client.utility.DurationText
+import java.util.Locale
 
 /**
  * Pure Foraging rules with no Minecraft state, so the offline checks can prove them. The behavior follows what
@@ -38,12 +39,12 @@ object ForagingRules {
     @JvmStatic
     fun agathaContest(tabLines: List<String>): String? {
         val rows = tabLines.map { geiler.addons.client.tree.ChatText.stripForMatch(it).trim() }
-        val start = rows.indexOfFirst { it.lowercase().startsWith("agatha's contest:") }
+        val start = rows.indexOfFirst { it.lowercase(Locale.ROOT).startsWith("agatha's contest:") }
         if (start < 0) return null
         val parts = ArrayList<String>()
         rows[start].substringAfter(':').trim().takeIf { it.isNotEmpty() }?.let(parts::add)
         for (row in rows.drop(start + 1).take(4)) {
-            if (row.isEmpty() || geiler.addons.client.farming.TabWidgetText.isOtherWidget(row.lowercase())) break
+            if (row.isEmpty() || geiler.addons.client.farming.TabWidgetText.isOtherWidget(row.lowercase(Locale.ROOT))) break
             parts += row
         }
         return parts.joinToString(" ").ifEmpty { null }

@@ -4,7 +4,7 @@ import geiler.addons.client.utility.DurationText
 import geiler.addons.client.utility.RomanNumerals
 import geiler.addons.client.module.impl.rarityItem
 import geiler.addons.client.dungeon.CataCalculator
-import geiler.addons.client.dungeon.DungeonStatsServiceCore
+import geiler.addons.client.dungeon.DungeonStatsService
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.gui.InventorySurfaces
 import geiler.addons.client.module.impl.PriceDisplayModule
@@ -74,6 +74,9 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
     private var profiles: List<PvProfile> = emptyList()
     private var current: PvProfile? = null
     private var status: String? = "Loading $requested..."
+
+    /** The name whose lookup is in flight, so [init] (run again on every resize) does not start it twice. */
+    private var loadingName: String? = null
     private var page = Page.BASIC
     private var dropdown = false
     private var container = "inv_contents"
@@ -86,6 +89,8 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
     private val items = HashMap<String, List<ItemStack>>()
     private val pending = HashSet<String>()
     private var worth: PvNetworth.Result? = null
+    /** True once a networth count has been started for the current profile (it then only waits for its result). */
+    private var worthStarted = false
     private var worthMuseumTried = false
     private var ownedIds: Set<String>? = null
     private val targets = ArrayList<Pair<Rect, () -> Unit>>()
@@ -129,7 +134,8 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         skin?.let { removeWidget(it) }
         skin = null
         skinFor = null
-        if (uuid == null && status?.startsWith("Loading") == true && profiles.isEmpty()) load(requested)
+        // Re-init (a resize) while the lookup is still in flight must not fire it again (M-56).
+        if (uuid == null && loadingName == null && status?.startsWith("Loading") == true && profiles.isEmpty()) load(requested)
     }
 
     private fun load(player: String) {
@@ -145,10 +151,12 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             return
         }
         status = "Loading $player..."
+        loadingName = player
         ProfileViewerModule.INSTANCE.onLookup()
         val self = minecraft.player?.gameProfile?.takeIf { it.name().equals(player, ignoreCase = true) }?.id()?.toString()?.replace("-", "")
         val started = System.currentTimeMillis()
-        DungeonStatsServiceCore.fetchProfiles(player, self) { result ->
+        DungeonStatsService.fetchProfiles(player, self) { result ->
+            if (loadingName.equals(player, ignoreCase = true)) loadingName = null
             if (minecraft.gui.screen() !== this || !requested.equals(player, ignoreCase = true)) return@fetchProfiles
             val root = result.root
             val id = result.uuid
@@ -185,6 +193,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         items.clear()
         pending.clear()
         worth = null
+        worthStarted = false
         worthMuseumTried = false
         ownedIds = null
         cataLines = null
@@ -312,6 +321,8 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
 
     private fun drawBasic(graphics: GuiGraphicsExtractor, p: Rect, pr: PvProfile, mouseX: Int, mouseY: Int) {
         val left = p.x + 8
+        // Bazaar prices may arrive after the profile; start the networth once they exist.
+        if (worth == null && !worthStarted) computeNetworth(pr)
         skinWidget(p)
         skin?.setPosition(p.x + 26, p.y + 26)
         graphics.text(font, "§e$name", left, p.y + 18, GuiTheme.TEXT_PRIMARY, false)
@@ -322,7 +333,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             y += 11
         }
         val level = pr.skyblockLevel.toInt()
-        line("SkyBlock Level", PvLevels.sbLevelColor(level) + level) { listOf("§7XP: §f" + n((pr.skyblockLevel * 100).toLong()), "§7Next level: §f${((pr.skyblockLevel - level) * 100).toInt()}/100") }
+        line("SkyBlock Level", PvLevels.sbLevelColor(level) + level) { listOf("§7XP: §f" + n(Math.round(pr.skyblockLevel * 100)), "§7Next level: §f${Math.round((pr.skyblockLevel - level) * 100).coerceIn(0L, 99L)}/100") }
         line("Skill Avg", "§6" + String.format(Locale.ROOT, "%.2f", pr.skillAverage))
         line("Purse", "§6" + short(pr.purse)) { listOf("§6" + n(pr.purse.toLong()) + " coins") }
         line("Bank", pr.bank?.let { "§6" + short(it) } ?: "§8API off") { listOf(pr.bank?.let { "§6" + n(it.toLong()) + " coins" } ?: "§8Banking API off") }
@@ -469,7 +480,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             else -> {
                 mayorState = 1
                 cataLines = listOf("§7Reading the mayor...")
-                DungeonStatsServiceCore.fetchMayorAsync { result ->
+                DungeonStatsService.fetchMayorAsync { result ->
                     mayor = result
                     mayorState = 2
                     if (minecraft.gui.screen() === this && current === pr && cataBox.value.toIntOrNull() == target) show()
@@ -554,7 +565,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             total += (row.maxOrNull() ?: 0) + gap
         }
         val maxScroll = max(0, total - view.h)
-        scroll = scroll.coerceIn(0, maxScroll / SCROLL_PX + 1)
+        scroll = scroll.coerceIn(0, (maxScroll + SCROLL_PX - 1) / SCROLL_PX)
         val offset = min(scroll * SCROLL_PX, maxScroll)
         var hovered: ItemStack? = null
         graphics.enableScissor(view.x, view.y, view.right, view.bottom)
@@ -649,7 +660,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
                 if (pet != null) {
                     x += 6
                     graphics.rarityItem(icon("${pet.type};${RARITIES.indexOf(pet.tier).coerceAtLeast(0)}"), x, y)
-                    if (hover(mouseX, mouseY, x, y, 17, 17)) tooltip(graphics, listOf("${RARITY_COLORS[pet.tier] ?: "§f"}[Lvl ${pet.level}] ${title(pet.type)}"), mouseX, mouseY)
+                    if (view.contains(mouseX.toDouble(), mouseY.toDouble()) && hover(mouseX, mouseY, x, y, 17, 17)) tooltip(graphics, listOf("${RARITY_COLORS[pet.tier] ?: "§f"}[Lvl ${pet.level}] ${title(pet.type)}"), mouseX, mouseY)
                     x += 20
                 }
                 l.powerStone?.let { graphics.text(font, GuiTheme.fit(font, "§7Power: §f${title(it)}", view.right - x - 6), x + 4, y + 5, GuiTheme.TEXT_PRIMARY, false) }
@@ -875,6 +886,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         if (!pr.inventoryApi) return
         val prices = PriceDisplayModule.INSTANCE.prices()
         if (prices.bazaar == null) return
+        worthStarted = true
         val profile = pr
         val started = System.currentTimeMillis()
         CompletableFuture.supplyAsync({
@@ -908,7 +920,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
 
     private fun lookupBox() {
         val text = nameBox.value.trim()
-        if (text.matches(Regex("[A-Za-z0-9_]{1,16}"))) load(text)
+        if (geiler.addons.client.chat.ChatStringSemantics.isMinecraftUsername(text)) load(text)
     }
 
     /** Moves the scroll position to where the mouse is on the scrollbar track drawn last frame. */

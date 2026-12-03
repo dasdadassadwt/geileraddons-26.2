@@ -8,6 +8,7 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import geiler.addons.client.utility.ClientJsonFile;
 
 /** Focused checks for multi-file Dungeon Guide crash recovery. */
 public final class DungeonGuideStoreRecoveryChecks {

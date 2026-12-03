@@ -37,7 +37,7 @@ class QueenAntAlertModule private constructor(private val s: Settings) : Module(
     }
 
     private val tracker = LabeledMobTracker { name -> if (QueenAnt.matches(name.string)) true else null }
-    private val diagnostics = ModuleDiagnostics(Category.HUNTING, { name() }, 8, 100L, 480)
+    private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 100L, 480)
     private val alerted = HashSet<UUID>()
     private var lastAlertMs = 0L
     private var lastLevel: ClientLevel? = null
@@ -86,6 +86,10 @@ class QueenAntAlertModule private constructor(private val s: Settings) : Module(
                     alert(mc, player.blockPosition().x, player.blockPosition().y, player.blockPosition().z)
                 }
             }
+        } else {
+            tracker.clear()
+            alerted.clear()
+            ticks = 0
         }
         diagnostics.statusOnChangeBy(20L, { "${isActive()}|${tracker.sightings.size}" }) {
             "active=${isActive()} sightings=${tracker.sightings.size} scan=${tracker.lastScan} alerts=$alerts party=$partySent"
@@ -102,7 +106,7 @@ class QueenAntAlertModule private constructor(private val s: Settings) : Module(
         alerts++
         if (s.title.value()) TitleAlertStack.submit(name(), "§c§lQUEEN ANT!", 60, 0xFFFF5555.toInt())
         if (s.sound.value()) mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 1.5f, 1.0f))
-        if (s.party.value()) {
+        if (s.party.value() && geiler.addons.client.party.PartyListBackend.snapshot().inParty()) {
             mc.player?.connection?.sendCommand("pc ${QueenAnt.partyMessage(x, y, z)}")
             partySent++
         }

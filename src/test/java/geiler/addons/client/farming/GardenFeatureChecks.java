@@ -145,26 +145,26 @@ public final class GardenFeatureChecks {
 		PestCooldownTimer timer = new PestCooldownTimer();
 		long spawn = 1_000_000_000L;
 		timer.onSpawn(spawn);
-		timer.observeWidget(new PestCooldownText.Observation(PestCooldownText.State.READY, 0), spawn);
+		timer.observeWidget(PestCooldownText.Observation.of(PestCooldownText.State.READY, 0), spawn);
 		check(!timer.consumeReadyEvent(spawn, false, 0), "initial READY without a post-spawn countdown is ignored");
-		timer.observeWidget(new PestCooldownText.Observation(PestCooldownText.State.COUNTDOWN, 1), spawn);
-		timer.observeWidget(new PestCooldownText.Observation(PestCooldownText.State.READY, 0), spawn + 1_000_000_000L);
+		timer.observeWidget(PestCooldownText.Observation.of(PestCooldownText.State.COUNTDOWN, 1), spawn);
+		timer.observeWidget(PestCooldownText.Observation.of(PestCooldownText.State.READY, 0), spawn + 1_000_000_000L);
 		check(!timer.consumeReadyEvent(spawn + 1_999_000_000L, true, 2), "custom cooldown waits for deadline");
 		check(timer.consumeReadyEvent(spawn + 2_000_000_000L, true, 2), "READY plus custom deadline fires");
 		check(!timer.consumeReadyEvent(spawn + 2_100_000_000L, true, 2), "ready fires once per cycle");
-		timer.observeWidget(new PestCooldownText.Observation(PestCooldownText.State.COUNTDOWN, 1), spawn + 2_200_000_000L);
-		timer.observeWidget(new PestCooldownText.Observation(PestCooldownText.State.READY, 0), spawn + 3_200_000_000L);
+		timer.observeWidget(PestCooldownText.Observation.of(PestCooldownText.State.COUNTDOWN, 1), spawn + 2_200_000_000L);
+		timer.observeWidget(PestCooldownText.Observation.of(PestCooldownText.State.READY, 0), spawn + 3_200_000_000L);
 		check(!timer.consumeReadyEvent(spawn + 3_200_000_000L, false, 0),
 			"another widget countdown cannot emit a second ready event for the same spawn");
 
 		PestCooldownTimer warning = new PestCooldownTimer();
 		warning.onSpawn(spawn);
-		warning.observeWidget(new PestCooldownText.Observation(PestCooldownText.State.COUNTDOWN, 10), spawn);
+		warning.observeWidget(PestCooldownText.Observation.of(PestCooldownText.State.COUNTDOWN, 10), spawn);
 		check(!warning.consumeWarningEvent(spawn, false, 0, 5), "lead warning waits until the configured window");
 		check(warning.consumeWarningEvent(spawn + 5_000_000_000L, false, 0, 5), "five-second lead warning fires");
 		check(!warning.consumeWarningEvent(spawn + 5_100_000_000L, false, 0, 5), "lead warning fires once per cycle");
 		PestCooldownTimer negativeNanoClock = new PestCooldownTimer();
-		negativeNanoClock.observeWidget(new PestCooldownText.Observation(PestCooldownText.State.COUNTDOWN, 2), -8_000_000_000L);
+		negativeNanoClock.observeWidget(PestCooldownText.Observation.of(PestCooldownText.State.COUNTDOWN, 2), -8_000_000_000L);
 		near(2.0, negativeNanoClock.remainingSeconds(-8_000_000_000L, false, 0),
 			"countdown supports negative System.nanoTime values");
 	}
@@ -214,19 +214,19 @@ public final class GardenFeatureChecks {
 
 	private static void infestedPlotWarpSelection() {
 		InfestedPlotTracker tracker = new InfestedPlotTracker();
-		tracker.observeSpawn(new PestSpawnChatParser.Spawn(1, List.of("East Plot"), false), 10L);
-		tracker.observeSpawn(new PestSpawnChatParser.Spawn(2, List.of("West Plot"), false), 20L);
+		tracker.observeSpawn(PestSpawnChatParser.Spawn.of(1, List.of("East Plot"), false), 10L);
+		tracker.observeSpawn(PestSpawnChatParser.Spawn.of(2, List.of("West Plot"), false), 20L);
 		equals("West Plot", tracker.newestWarpTarget("East Plot").orElseThrow().name(), "alternate plot prefers newest other plot");
 		tracker.observeCleanPlot("East Plot");
 		tracker.observeCleanPlot("West Plot");
-		tracker.observeSpawn(new PestSpawnChatParser.Spawn(1, List.of("East Plot"), false), 30L);
+		tracker.observeSpawn(PestSpawnChatParser.Spawn.of(1, List.of("East Plot"), false), 30L);
 		equals("East Plot", tracker.newestWarpTarget("East Plot").orElseThrow().name(), "single current infested plot remains a fallback");
-		tracker.observeSpawn(new PestSpawnChatParser.Spawn(1, List.of("North Plot"), false), 40L);
+		tracker.observeSpawn(PestSpawnChatParser.Spawn.of(1, List.of("North Plot"), false), 40L);
 		check(tracker.contains("East Plot"), "ordinary same-session plot warps retain learned infested plots");
 		tracker.onDisconnect();
 		check(tracker.snapshot().isEmpty(), "disconnect clears every session-learned infested plot");
 		check(tracker.latest().isEmpty(), "disconnect clears the latest infested plot pointer");
-		tracker.observeSpawn(new PestSpawnChatParser.Spawn(1, List.of("South Plot"), false), 50L);
+		tracker.observeSpawn(PestSpawnChatParser.Spawn.of(1, List.of("South Plot"), false), 50L);
 		equals(List.of("South Plot"), tracker.snapshot().stream().map(InfestedPlotTracker.InfestedPlot::name).toList(),
 			"a new connection cannot select plots learned in the previous session");
 		equals("South Plot", GardenCurrentPlotParser.parse("Area: Garden\nPlot - South Plot\nGuests: 2").orElseThrow(), "current plot scoreboard parse");

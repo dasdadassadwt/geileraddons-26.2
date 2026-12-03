@@ -36,7 +36,7 @@ class BiggerSecretHitboxesModule private constructor(
     false,
     *toggles.values.toTypedArray(),
 ) {
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
     private val counts = EnumMap<Kind, Int>(Kind::class.java)
     private var lastPos: BlockPos? = null
     private var lastKind: Kind? = null
@@ -48,6 +48,8 @@ class BiggerSecretHitboxesModule private constructor(
     override fun onEnable() {
         counts.clear()
         lastPos = null
+        lastKind = null
+        lastUnknownSkull = null
         diagnostics.enable("types=${enabledKinds()}")
     }
 

@@ -20,7 +20,7 @@ class InventoryHudModule private constructor() : Module(
     false,
     style, opacity, showHotbar, behindVanilla, disableHotbar,
 ), HudElement {
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 240)
     private var drawn = 0L
     private var behindDraws = 0L
     private var lastDx = 0

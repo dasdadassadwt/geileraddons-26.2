@@ -23,7 +23,6 @@ import net.minecraft.client.input.CharacterEvent
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.core.HolderLookup
-import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.AbstractContainerMenu
@@ -71,6 +70,17 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         }
     }
 
+    /** A copy of the open page's live slots, rebuilt only when a slot changes, so its search match is cached too. */
+    private var livePage: Page? = null
+
+    private fun livePage(stacks: List<ItemStack>): Page {
+        val cached = livePage
+        if (cached != null && cached.items.size == stacks.size &&
+            cached.items.indices.all { ItemStack.matches(cached.items[it], stacks[it]) }
+        ) return cached
+        return Page(stacks.map { it.copy() }).also { livePage = it }
+    }
+
     private class Rect(val x: Int, val y: Int, val w: Int, val h: Int) {
         fun contains(px: Double, py: Double) = px >= x && py >= y && px < x + w && py < y + h
     }
@@ -106,11 +116,12 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
     private var loadResult: LoadResult? = null
     private var dirty = false
     private var saves = 0
+    private var lastSaveMs = 0L
     private var lastCommandMs = 0L
     private var screenTicks = 0
     private var slotClicks = 0
     private var switches = 0
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 320)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 320)
 
     override fun settingTooltip(setting: Setting): String? = when (setting) {
         s.style -> "Click GUI uses your theme; Minecraft uses the vanilla chest look."
@@ -200,8 +211,8 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         applyLoad()
         val screen = current
         if (screen != null && ++screenTicks % CAPTURE_INTERVAL_TICKS == 0) capture(screen)
-        // Saved shortly after the storage closes (not on every page switch), so a crash loses at most the last browse.
-        if (dirty && screen == null && System.currentTimeMillis() - closedAtMs > SAVE_DELAY_MS) save("idle")
+        // Saved live (throttled) as soon as a page is captured, so the file always matches what was last seen.
+        if (StorageOverlayRules.liveSaveDue(dirty, System.currentTimeMillis(), lastSaveMs)) save("live")
         diagnostics.status {
             "screen=${screen?.title?.string?.take(24)} cached=${pages.count { it != null }} search=${search.length}ch " +
                 "scroll=${scroll.toInt()} slotClicks=$slotClicks switches=$switches saves=$saves dirty=$dirty suppressedEvents=$it"
@@ -212,14 +223,18 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
     fun onDisconnect(registries: HolderLookup.Provider?) {
         if (registries != null) save("disconnect", registries)
         pages.fill(null)
+        livePage = null
         loadedFor = null
         loadingFor = null
         loadResult = null
+        loadFailed = false
         dirty = false
         current = null
         hidden = null
         loadedMenu = null
     }
+
+    private var loadFailed = false
 
     /** Client shutdown: saves what is unsaved and waits (bounded) for the file write. */
     fun flush() {
@@ -241,6 +256,7 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         if (loadedFor != null) pages.fill(null)
         loadedFor = null
         loadingFor = id
+        loadFailed = false
         val registries = player.connection.registryAccess()
         LOADER.execute {
             val started = System.nanoTime()
@@ -258,9 +274,16 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         loadedFor = result.id
         val loaded = result.loaded
         if (loaded == null) {
+            loadFailed = false
             diagnostics.event("LOAD none (no saved cache) ms=${result.millis} thread=worker")
             return
         }
+        if (loaded.failed) {
+            loadFailed = true
+            diagnostics.event("LOAD failed=true bytes=${loaded.bytes} ms=${result.millis} thread=worker savesBlocked=true")
+            return
+        }
+        loadFailed = false
         var filled = 0
         for ((index, items) in loaded.pages) {
             if (pages[index] == null) {
@@ -272,18 +295,17 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
     }
 
     private fun save(reason: String, registries: HolderLookup.Provider? = registries()) {
+        if (loadFailed) return
         val id = loadedFor ?: return
         if (!dirty || registries == null) return
         val snapshot = (0 until StorageOverlayRules.PAGE_COUNT).mapNotNull { index -> pages[index]?.let { index to it.items } }
-        val root = StorageOverlayStore.encode(snapshot, registries)
-        if (root == null) {
-            diagnostics.event("SAVE_FAILED reason=$reason a stack did not encode")
-            return
-        }
-        StorageOverlayStore.saveAsync(id, root)
+        val encoded = StorageOverlayStore.encode(snapshot, registries)
+        StorageOverlayStore.saveAsync(id, encoded.root)
         dirty = false
+        lastSaveMs = System.currentTimeMillis()
         saves++
-        diagnostics.event("SAVE reason=$reason pages=${snapshot.size}")
+        val fallback = if (encoded.fallbacks > 0) " fallbacks=${encoded.fallbacks} first=${encoded.firstFailure}" else ""
+        diagnostics.event("SAVE reason=$reason pages=${snapshot.size}$fallback")
     }
 
     /** True while the overlay replaces [screen]. */
@@ -442,7 +464,8 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         }
         for (card in lay.cards) {
             if (card.rect.y + card.rect.h < lay.view.y || card.rect.y > lay.view.y + lay.view.h) continue
-            val matched = if (filter.isEmpty()) null else card.page?.matches(filter)
+            // The open page draws live slots, so it is matched against them, not the cache refreshed every 10 ticks (M-51).
+            val matched = if (filter.isEmpty()) null else if (card.open) livePage(card.stacks).matches(filter) else card.page?.matches(filter)
             for (j in card.stacks.indices) {
                 val x = cellX(card, j)
                 val y = cellY(card, j)
@@ -674,7 +697,6 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         private const val CAPTURE_INTERVAL_TICKS = 10
         private const val COMMAND_GUARD_MS = 350L
         private const val REOPEN_WINDOW_MS = 1_500L
-        private const val SAVE_DELAY_MS = 2_000L
         private val LOADER = java.util.concurrent.Executors.newSingleThreadExecutor { task ->
             Thread(task, "geileraddons-storage-load").also { it.isDaemon = true; it.priority = Thread.NORM_PRIORITY - 1 }
         }

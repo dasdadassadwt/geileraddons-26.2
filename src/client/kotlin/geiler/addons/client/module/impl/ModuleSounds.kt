@@ -1,20 +1,32 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
 
 /**
- * Plays a registered UI sound by its id string. Returns false when the id does not parse or is not
- * registered; callers keep their own diagnostics. Call on the client thread.
+ * Plays a registered UI sound by its id string (surrounding whitespace is ignored). Callers keep their own
+ * diagnostics from the [outcome]. Call on the client thread.
  */
 object ModuleSounds {
+    const val PLAYED = "played"
+    const val INVALID_ID = "invalid-id"
+    const val UNREGISTERED = "unregistered"
+
+    /** Plays [id] and returns [PLAYED], or [INVALID_ID] / [UNREGISTERED] when nothing was played. */
     @JvmStatic
-    fun play(id: String?, volume: Float = 1f, pitch: Float = 1f): Boolean {
-        val identifier = Identifier.tryParse(id ?: return false) ?: return false
-        val event = BuiltInRegistries.SOUND_EVENT.getValue(identifier) ?: return false
+    @JvmOverloads
+    fun outcome(id: String?, volume: Float = 1f, pitch: Float = 1f): String {
+        val identifier = Identifier.tryParse(JavaStringSemantics.trim(id ?: return INVALID_ID)) ?: return INVALID_ID
+        val event = BuiltInRegistries.SOUND_EVENT.getValue(identifier) ?: return UNREGISTERED
         Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(event, pitch, volume))
-        return true
+        return PLAYED
     }
+
+    /** Plays [id]; false when it does not parse or is not registered. */
+    @JvmStatic
+    @JvmOverloads
+    fun play(id: String?, volume: Float = 1f, pitch: Float = 1f): Boolean = outcome(id, volume, pitch) == PLAYED
 }

@@ -12,6 +12,7 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Discord REST v10 with the bot token from [DiscordTokenStore]. One daemon worker runs requests in order and waits out
@@ -38,27 +39,31 @@ object DiscordApi {
         private set
     @Volatile var failures = 0
         private set
-    @Volatile var queued = 0
-        private set
+    private val pending = AtomicInteger()
+    val queued: Int get() = pending.get()
     val rateLimited: Int get() = limiter.limited
 
     class Reply(val status: Int, val body: String)
 
     private fun log(line: String) {
-        val safe = DiscordCore.safe(line, DiscordTokenStore.token())
+        val safe = redact(line)
         Minecraft.getInstance().execute { logger(safe) }
     }
 
+    /** Hides the bot token and every cached webhook token. */
+    private fun redact(text: String): String =
+        webhooks.values.fold(DiscordCore.safe(text, DiscordTokenStore.token())) { acc, hook -> DiscordCore.safe(acc, hook.second) }
+
     private fun <T> run(what: String, job: () -> T, done: (T?, String?) -> Unit) {
-        queued++
+        pending.incrementAndGet()
         worker.execute {
             val result = try {
                 job() to null
-            } catch (e: Exception) {
+            } catch (e: Throwable) { // an Error too, so the callback always runs
                 failures++
-                null to DiscordCore.safe(e.message ?: e.javaClass.simpleName, DiscordTokenStore.token())
+                null to redact(e.message ?: e.javaClass.simpleName)
             }
-            queued--
+            pending.decrementAndGet()
             if (result.second != null) log("FAIL $what error=${result.second}")
             Minecraft.getInstance().execute { done(result.first, result.second) }
         }

@@ -37,8 +37,10 @@ object BodyShapeGeometry {
         val inflate = if (jacket) 0.25f else 0f
         val v0 = if (jacket) JACKET_V else BODY_V
         val rows = 12
-        fun halfWidth(y: Float) = 4f + inflate - shape.waist * WAIST_IN * profile(y)
-        fun halfDepth(y: Float) = 2f + inflate - shape.waist * 0.35f * profile(y)
+        fun halfWidth(y: Float) = 4f + inflate - waistIn(shape, y)
+        fun halfDepth(y: Float) = 2f + inflate - depthIn(shape, y)
+        // The belly pushes the front out further than the back, so the front face has its own depth.
+        fun frontDepth(y: Float) = halfDepth(y) + bellyFront(shape, y)
         val top = -inflate
         val bottom = 12f + inflate
         for (row in 0 until rows) {
@@ -48,23 +50,27 @@ object BodyShapeGeometry {
             val wb = halfWidth(row + 1f)
             val da = halfDepth(row.toFloat())
             val db = halfDepth(row + 1f)
+            val fa = frontDepth(row.toFloat())
+            val fb = frontDepth(row + 1f)
             val va = v0 + 4f + row
             val vb = va + 1f
             // Front (-z): u 20..28 from the player's right (-x) to left (+x).
-            quad(out, -wa, ya, -da, 20f, va, wa, ya, -da, 28f, va, wb, yb, -db, 28f, vb, -wb, yb, -db, 20f, vb)
+            quad(out, -wa, ya, -fa, 20f, va, wa, ya, -fa, 28f, va, wb, yb, -fb, 28f, vb, -wb, yb, -fb, 20f, vb)
             // Back (+z): u 32..40 from the player's left (+x) to right (-x).
             quad(out, wa, ya, da, 32f, va, -wa, ya, da, 40f, va, -wb, yb, db, 40f, vb, wb, yb, db, 32f, vb)
             // Player's right side (-x): u 16..20 from back to front.
-            quad(out, -wa, ya, da, 16f, va, -wa, ya, -da, 20f, va, -wb, yb, -db, 20f, vb, -wb, yb, db, 16f, vb)
+            quad(out, -wa, ya, da, 16f, va, -wa, ya, -fa, 20f, va, -wb, yb, -fb, 20f, vb, -wb, yb, db, 16f, vb)
             // Player's left side (+x): u 28..32 from front to back.
-            quad(out, wa, ya, -da, 28f, va, wa, ya, da, 32f, va, wb, yb, db, 32f, vb, wb, yb, -db, 28f, vb)
+            quad(out, wa, ya, -fa, 28f, va, wa, ya, da, 32f, va, wb, yb, db, 32f, vb, wb, yb, -fb, 28f, vb)
         }
         val wt = halfWidth(0f)
         val dt = halfDepth(0f)
-        quad(out, -wt, top, dt, 20f, v0, wt, top, dt, 28f, v0, wt, top, -dt, 28f, v0 + 4f, -wt, top, -dt, 20f, v0 + 4f)
+        val ft = frontDepth(0f)
+        quad(out, -wt, top, dt, 20f, v0, wt, top, dt, 28f, v0, wt, top, -ft, 28f, v0 + 4f, -wt, top, -ft, 20f, v0 + 4f)
         val wbm = halfWidth(12f)
         val dbm = halfDepth(12f)
-        quad(out, -wbm, bottom, -dbm, 28f, v0, wbm, bottom, -dbm, 36f, v0, wbm, bottom, dbm, 36f, v0 + 4f, -wbm, bottom, dbm, 28f, v0 + 4f)
+        val fbm = frontDepth(12f)
+        quad(out, -wbm, bottom, -fbm, 28f, v0, wbm, bottom, -fbm, 36f, v0, wbm, bottom, dbm, 36f, v0 + 4f, -wbm, bottom, dbm, 28f, v0 + 4f)
         if (shape.chest > 0.001f) {
             bust(out, shape, inflate, v0, 1f)
             bust(out, shape, inflate, v0, -1f)
@@ -72,13 +78,22 @@ object BodyShapeGeometry {
         return out.toFloatArray()
     }
 
-    /** How far each side moves in at height [y] (pixels): the same for skin, jacket and armor, so they stay nested. */
+    /**
+     * How far each side moves in at height [y] (pixels): the same for skin, jacket and armor, so they stay nested.
+     * A belly makes it negative (the sides move out).
+     */
     @JvmStatic
-    fun waistIn(shape: BodyShape, y: Float): Float = shape.waist * WAIST_IN * profile(y)
+    fun waistIn(shape: BodyShape, y: Float): Float =
+        shape.waist * WAIST_IN * profile(y) - shape.belly * BELLY_WIDE * bellyProfile(y)
 
-    /** How far the front and back move in at height [y] (pixels). */
+    /** How far the front and back move in at height [y] (pixels); negative with a belly. */
     @JvmStatic
-    fun depthIn(shape: BodyShape, y: Float): Float = shape.waist * 0.35f * profile(y)
+    fun depthIn(shape: BodyShape, y: Float): Float =
+        shape.waist * 0.35f * profile(y) - shape.belly * BELLY_DEEP * bellyProfile(y)
+
+    /** How much further the front stands out than the back at height [y]: the round of the belly (pixels). */
+    @JvmStatic
+    fun bellyFront(shape: BodyShape, y: Float): Float = shape.belly * BELLY_FRONT * bellyProfile(y)
 
     /**
      * How far the jacket-layer bust stands out in front of the unshaped jacket front (z = -2.25) at height [y].
@@ -121,6 +136,8 @@ object BodyShapeGeometry {
         val wy = y.coerceIn(0f, 12f)
         out[0] = x * (halfW - waistIn(shape, wy)) / halfW
         var nz = z * (halfD - depthIn(shape, wy)) / halfD
+        // The belly bulges the front only, fading to nothing at the back like the bust.
+        if (shape.belly > 0.001f) nz -= bellyFront(shape, wy) * ((halfD - z) / (2f * halfD)).coerceIn(0f, 1f)
         // The bulge is the larger of the bust just above and below, so a half-pixel row never cuts into it.
         val bust = kotlin.math.max(bustOut(shape, y), kotlin.math.max(bustOut(shape, y - 0.5f), bustOut(shape, y + 0.5f)))
         if (bust > 0f) {
@@ -135,6 +152,19 @@ object BodyShapeGeometry {
     }
 
     private const val ARMOR_GAP = 0.12f
+
+    /** At belly = 1: each side moves out this far, front and back this far, and the front a further round. */
+    private const val BELLY_WIDE = 1.2f
+    private const val BELLY_DEEP = 0.6f
+    private const val BELLY_FRONT = 1.8f
+
+    /** Belly height: widest a little below the middle of the torso, still a little wide at the shoulders. */
+    private fun bellyProfile(y: Float): Float {
+        val d = (y - BELLY_ROW) / 4.2f
+        return exp(-d * d)
+    }
+
+    private const val BELLY_ROW = 8.5f
 
     /** 0 at the shoulders and hips, 1 at the waist. */
     private fun profile(y: Float): Float {
@@ -191,9 +221,10 @@ object BodyShapeGeometry {
     ) {
         out.addAll(listOf(ax, ay, az, au, av, bx, by, bz, bu, bv, cx, cy, cz, cu, cv, dx, dy, dz, du, dv))
         // Normal from the diagonals, pointing out of the body (away from the torso's center line).
-        var nx = (cy - ay) * (dz - bz) - (cz - az) * (dy - by)
-        var ny = (cz - az) * (dx - bx) - (cx - ax) * (dz - bz)
-        var nz = (cx - ax) * (dy - by) - (cy - ay) * (dx - bx)
+        val n = RigMath.crossDiagonals(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz)
+        var nx = n[0]
+        var ny = n[1]
+        var nz = n[2]
         val length = sqrt(nx * nx + ny * ny + nz * nz).takeIf { it > 0f } ?: 1f
         nx /= length
         ny /= length

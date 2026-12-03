@@ -17,6 +17,14 @@ public abstract class CroesusSlotMixin {
 		CallbackInfo ci) {
 		AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) (Object) this;
 		if (CroesusModule.INSTANCE.onExtractSlot(graphics, screen, slot)) ci.cancel();
+		else if (geiler.addons.client.module.impl.BazaarVolumeModule.INSTANCE.onExtractSlot(graphics, screen, slot)) ci.cancel();
+	}
+
+	/** Bazaar Volume: the sign's own tooltip replaces the filler pane's. */
+	@Inject(method = "extractTooltip", at = @At("HEAD"), cancellable = true)
+	private void geileraddons$bazaarVolumeTooltip(GuiGraphicsExtractor graphics, int mouseX, int mouseY, CallbackInfo ci) {
+		AbstractContainerScreen<?> screen = (AbstractContainerScreen<?>) (Object) this;
+		if (geiler.addons.client.module.impl.BazaarVolumeModule.INSTANCE.onExtractTooltip(graphics, screen, mouseX, mouseY)) ci.cancel();
 	}
 
 	/** The profit list goes above the chest screen, which would cover or dim the normal HUD layer. */

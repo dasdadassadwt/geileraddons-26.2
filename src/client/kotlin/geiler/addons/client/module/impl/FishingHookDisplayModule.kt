@@ -12,6 +12,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.level.entity.EntityTypeTest
+import java.util.Locale
 
 /**
  * Shows the game's own hook timer big: once a fish is on its way Hypixel puts an armor stand on the hook that counts
@@ -28,10 +29,10 @@ class FishingHookDisplayModule private constructor(settings: Settings) : Module(
 ), HudElement {
     private val scale = settings.scale
     private val sound = settings.sound
-    private val diagnostics = ModuleDiagnostics(Category.FISHING, { name() }, 12, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.FISHING, 12, 100L, 300)
 
     private var text: String? = null
-    private var hookPos: net.minecraft.world.phys.Vec3? = null
+    private var hookActive = false
     private var hookTicks = 0
     private var foundThisCast = false
     private var dumped = false
@@ -55,8 +56,8 @@ class FishingHookDisplayModule private constructor(settings: Settings) : Module(
         val level = client.level
         val hook = if (SkyblockItems.inSkyblock()) client.player?.fishing else null
         if (level == null || hook == null || hook.isRemoved) {
-            if (hookPos != null) diagnostics.event("HOOK_GONE found=$foundThisCast ticks=$hookTicks bites=$bites")
-            hookPos = null
+            if (hookActive) diagnostics.event("HOOK_GONE found=$foundThisCast ticks=$hookTicks bites=$bites")
+            hookActive = false
             text = null
             hookTicks = 0
             foundThisCast = false
@@ -64,7 +65,7 @@ class FishingHookDisplayModule private constructor(settings: Settings) : Module(
             return
         }
         hookTicks++
-        hookPos = hook.position()
+        hookActive = true
         val area = hook.boundingBox.inflate(FishingHookRules.MAX_DISTANCE)
         var best: String? = null
         var bestDistance = Double.MAX_VALUE
@@ -82,7 +83,7 @@ class FishingHookDisplayModule private constructor(settings: Settings) : Module(
         if (best != null && best != before) {
             seenTexts++
             foundThisCast = true
-            diagnostics.event("HOOK_TEXT text=$best distance=${"%.2f".format(bestDistance)} ticks=$hookTicks")
+            diagnostics.event("HOOK_TEXT text=$best distance=${"%.2f".format(Locale.ROOT, bestDistance)} ticks=$hookTicks")
             if (FishingHookRules.isBite(best) && !FishingHookRules.isBite(before)) {
                 bites++
                 diagnostics.event("BITE ticks=$hookTicks")
@@ -106,7 +107,7 @@ class FishingHookDisplayModule private constructor(settings: Settings) : Module(
         diagnostics.event("NO_TEXT_AFTER_TICKS ticks=$hookTicks nearby=${near.size}")
         for (entity in near.take(DUMP_MAX)) {
             diagnostics.event(
-                "NEARBY type=${entity.type} distance=${"%.2f".format(entity.position().distanceTo(hook.position()))} " +
+                "NEARBY type=${entity.type} distance=${"%.2f".format(Locale.ROOT, entity.position().distanceTo(hook.position()))} " +
                     "name=${entity.customName?.string?.take(40) ?: "none"}",
             )
         }
@@ -149,7 +150,7 @@ class FishingHookDisplayModule private constructor(settings: Settings) : Module(
 
     private fun reset() {
         text = null
-        hookPos = null
+        hookActive = false
         hookTicks = 0
         foundThisCast = false
         dumped = false

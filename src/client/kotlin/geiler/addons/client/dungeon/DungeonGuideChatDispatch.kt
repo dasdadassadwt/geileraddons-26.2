@@ -1,6 +1,6 @@
 package geiler.addons.client.dungeon
 
-import geiler.addons.client.chat.ChatStringSemantics
+import geiler.addons.client.utility.JavaStringSemantics
 import java.util.function.BiConsumer
 import java.util.function.Consumer
 import kotlin.jvm.JvmStatic
@@ -16,7 +16,7 @@ class DungeonGuideChatDispatch private constructor() {
             phaseOutput: BiConsumer<DungeonFloor, DungeonGuideSegments.Event>?,
             guide: Consumer<String>?,
         ) {
-            if (message == null || ChatStringSemantics.isBlank(message)) return
+            if (message == null || JavaStringSemantics.isBlank(message)) return
             if (phaseOutput != null) {
                 if (floor != null) {
                     val event = DungeonGuideSegments.fromChat(floor, message)

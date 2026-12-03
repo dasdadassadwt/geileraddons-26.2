@@ -1,7 +1,8 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.ChatNotice
 import geiler.addons.client.utility.DurationText
-import geiler.addons.client.dungeon.ClientJsonFile
+import geiler.addons.client.utility.ClientJsonFile
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.hud.HudElement
 import geiler.addons.client.module.BooleanSetting
@@ -20,7 +21,7 @@ import geiler.addons.client.spotify.SpotifyBlocklist
 import geiler.addons.client.spotify.SpotifyPlayback
 import geiler.addons.client.spotify.SpotifyWebApi
 import geiler.addons.client.spotify.WindowsMediaBridge
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ModPaths
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -31,7 +32,6 @@ import net.minecraft.util.Util
 import java.net.URI
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.util.Locale
 
 /**
  * Spotify now-playing HUD with controls. Two sources: the Spotify Web API (the user's own app Client ID, PKCE login;
@@ -49,6 +49,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
     enum class Action(val label: String, val short: String, val webOnly: Boolean) {
         NONE("None", "", false),
         LIKE("Like / Unlike", "Like", true),
+        FAVORITE("Add to Favorite Songs", "+Fav", true),
         SHUFFLE("Shuffle", "Shuf", true),
         REPEAT("Repeat", "Rep", true),
         VOLUME_DOWN("Volume -", "Vol-", true),
@@ -66,7 +67,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
 
     private class Button(val x: Int, val y: Int, val w: Int, val h: Int, val label: String, val run: () -> Unit, val enabled: Boolean)
 
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
     private val api = SpotifyWebApi { s.clientId.value().trim() }
     private val bridge = WindowsMediaBridge()
     private val blocklist = LinkedHashSet<String>()
@@ -75,13 +76,20 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
     private var lastKey: String? = null
     private var lastSkipped: String? = null
     private var buttons: List<Button> = emptyList()
+    /** The live progress bar in element coordinates (x, y, w, h), or null when it is not drawn. */
+    private var seekBar: IntArray? = null
+    private var seeks = 0
     private var clicks = 0
     private var autoSkips = 0
 
     override fun id(): String = "spotify_hud"
     override fun displayName(): String = "Spotify"
 
+    private var lastSourceChoice: String = ""
+
     override fun onEnable() {
+        bridge.resetBackoff()
+        lastSourceChoice = s.source.value()
         loadBlocklist()
         diagnostics.enable("source=${s.source.value()} style=${s.style.value()} loggedIn=${loggedIn()} windows=${WindowsMediaBridge.supported()}")
     }
@@ -109,7 +117,12 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
         if (!isEnabled()) return
         diagnostics.advance()
         val mc = Minecraft.getInstance()
-        val wantBridge = WindowsMediaBridge.supported() && (!useWeb() || (s.source.value() == "Auto" && api.premiumRequired))
+        val currentSource = s.source.value()
+        if (currentSource != lastSourceChoice) {
+            lastSourceChoice = currentSource
+            bridge.resetBackoff()
+        }
+        val wantBridge = WindowsMediaBridge.supported() && (!useWeb() || (currentSource == "Auto" && api.premiumRequired))
         if (wantBridge && !bridge.running) bridge.start() else if (!wantBridge && bridge.running) bridge.stop()
         if (useWeb() && loggedIn() && mc.isWindowActive) {
             val interval = if (api.playback?.playing == true) PLAYING_POLL_TICKS else IDLE_POLL_TICKS
@@ -133,7 +146,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
         diagnostics.statusOnChange(200L) {
             "source=${if (useWeb()) "web" else "windows"} loggedIn=${loggedIn()} auth=${SpotifyAuth.status} bridge=${bridge.status} " +
                 "playing=${current?.playing} premiumRequired=${api.premiumRequired} apiError=${api.lastError} " +
-                "blocklist=${blocklist.size} clicks=$clicks autoSkips=$autoSkips artBytes=${bridge.art?.size} artKeyMatch=${current != null && bridge.artKey == "${current.title}|${current.artistText}"} " +
+                "blocklist=${blocklist.size} clicks=$clicks seeks=$seeks autoSkips=$autoSkips artBytes=${bridge.art?.size} artKeyMatch=${current != null && bridge.artKey == "${current.title}|${current.artistText}"} " +
                 "artErrors=${bridge.artErrors} artProblem=${bridge.lastArtProblem} artTexture=${current?.let { art(it) != null }} artDecodeFailures=${SpotifyArt.failures} readErrors=${bridge.readErrors} lastCommand=${bridge.lastCommand} buttons=${buttons.size}"
         }
     }
@@ -143,6 +156,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
     private fun playPause() = if (controlsViaBridge()) bridge.send("toggle") else api.playPause()
     private fun next() = if (controlsViaBridge()) bridge.send("next") else api.next()
     private fun previous() = if (controlsViaBridge()) bridge.send("prev") else api.previous()
+    private fun seek(ms: Long) = if (controlsViaBridge()) bridge.send("seek $ms") else api.seek(ms)
 
     private fun run(action: Action) {
         val current = playback() ?: return
@@ -150,6 +164,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
         when (action) {
             Action.NONE -> {}
             Action.LIKE -> if (web) current.trackId?.let { api.setLiked(it, api.liked != true) }
+            Action.FAVORITE -> if (web && api.liked != true) current.trackId?.let { api.setLiked(it, true) }
             Action.SHUFFLE -> if (web) api.shuffle(current.shuffle != true)
             Action.REPEAT -> if (web) api.repeat(when (current.repeat) { "off" -> "context"; "context" -> "track"; else -> "off" })
             Action.VOLUME_DOWN -> if (web) current.volume?.let { api.volume(it - 10) }
@@ -165,8 +180,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
     private fun block(entry: String, what: String) {
         if (!blocklist.add(entry)) return
         saveBlocklist()
-        Minecraft.getInstance().gui.hud.chat.addClientSystemMessage(
-            Component.literal("[GeilerAddons] Spotify: blocked $what in this mod (Spotify itself is not changed). Skipping."))
+        ChatNotice.send("Spotify: blocked $what in this mod (Spotify itself is not changed). Skipping.")
         lastSkipped = playback()?.key
         next()
     }
@@ -199,11 +213,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
         blocklistPath()?.let { ClientJsonFile.writeAsync(it, ClientJsonFile.GSON.toJson(saved)) }
     }
 
-    private fun blocklistPath() = try {
-        FabricLoader.getInstance().configDir?.resolve("geileraddons")?.resolve("spotify-blocklist.json")
-    } catch (_: NullPointerException) {
-        null
-    }
+    private fun blocklistPath() = ModPaths.fileOrNull("spotify-blocklist.json")
 
     // ---- HUD ----
 
@@ -229,8 +239,21 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
         else draw(graphics, font, x, y, SAMPLE, SAMPLE.reportedAtMs, live = false)
     }
 
+    override fun drawsOverScreens(): Boolean = true
+
     override fun mouseClicked(localX: Double, localY: Double, button: Int): Boolean {
         if (button != 0) return false
+        val bar = seekBar
+        // The bar is 2-3 px tall, so the click area reaches 2 px past it on both sides.
+        if (bar != null && localX >= bar[0] && localX < bar[0] + bar[2] && localY >= bar[1] - 2 && localY < bar[1] + bar[3] + 2) {
+            val target = playback()?.let { seekTarget(localX, bar[0], bar[2], it.durationMs) } ?: -1L
+            if (target >= 0) {
+                seeks++
+                seek(target)
+            }
+            diagnostics.event("SEEK targetMs=$target viaBridge=${controlsViaBridge()} bridgeRunning=${bridge.running}")
+            return true
+        }
         val hit = buttons.firstOrNull { localX >= it.x && localX < it.x + it.w && localY >= it.y && localY < it.y + it.h } ?: return false
         if (!hit.enabled) diagnostics.event("CLICK_DISABLED button=${hit.label} source=${if (useWeb()) "web" else "windows"}")
         if (hit.enabled) {
@@ -250,9 +273,10 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
 
     private fun layoutHeight(font: Font): Int {
         val line = font.lineHeight + 1
+        val premiumNotice = if (showControls() && useWeb() && api.premiumRequired) line else 0
         if (style() == "Compact") {
             val text = line + (if (s.showProgress.value()) 4 else 0)
-            return maxOf(if (showArt()) artSize() else 0, text) + 8 + (if (showControls()) 14 else 0)
+            return maxOf(if (showArt()) artSize() else 0, text) + 8 + (if (showControls()) 14 else 0) + premiumNotice
         }
         var text = 0
         if (s.showTitle.value()) text += line
@@ -262,7 +286,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
         if (s.showProgress.value()) height += 6
         if (s.showTime.value()) height += line
         if (showControls()) height += 16
-        return height + 4
+        return height + 4 + premiumNotice
     }
 
     private fun draw(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, p: SpotifyPlayback, now: Long, live: Boolean) {
@@ -281,11 +305,15 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
         }
         val textW = maxOf(10, x + w - 4 - textX)
         val line = font.lineHeight + 1
+        var barRect: IntArray? = null
         if (style() == "Compact") {
             val text = listOfNotNull(p.title.takeIf { s.showTitle.value() }, p.artistText.takeIf { s.showArtist.value() && it.isNotBlank() })
                 .joinToString(" - ")
             graphics.text(font, GuiTheme.fit(font, text, textW), textX, top + 1, GuiTheme.TEXT_PRIMARY)
-            if (s.showProgress.value()) bar(graphics, textX, top + line + 1, textW, 2, p, now, accent)
+            if (s.showProgress.value()) {
+                bar(graphics, textX, top + line + 1, textW, 2, p, now, accent)
+                barRect = intArrayOf(textX - x, top + line + 1 - y, textW, 2)
+            }
             top += maxOf(if (showArt()) artSize() else 0, line + 4) + 2
         } else {
             var textY = top
@@ -294,6 +322,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
             top = maxOf(textY, top + if (showArt()) artSize() else 0) + 2
             if (s.showProgress.value()) {
                 bar(graphics, x + 4, top, w - 8, 3, p, now, accent)
+                barRect = intArrayOf(4, top - y, w - 8, 3)
                 top += 6
             }
             if (s.showTime.value()) {
@@ -327,6 +356,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
                     if (action == Action.NONE) continue
                     val label = when (action) {
                         Action.LIKE -> if (api.liked == true) "Liked" else "Like"
+                        Action.FAVORITE -> if (api.liked == true) "Fav*" else "+Fav"
                         Action.SHUFFLE -> if (p.shuffle == true) "Shuf*" else "Shuf"
                         Action.REPEAT -> "Rep:" + (p.repeat ?: "-")
                         else -> action.short
@@ -336,7 +366,10 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
             }
             if (web && api.premiumRequired && live) graphics.text(font, "Premium needed for controls", x + 4, by + 14, GuiTheme.TEXT_WARN)
         }
-        if (live) buttons = built
+        if (live) {
+            buttons = built
+            seekBar = barRect?.takeIf { p.durationMs > 0 }
+        }
     }
 
     private fun bar(graphics: GuiGraphicsExtractor, x: Int, y: Int, w: Int, h: Int, p: SpotifyPlayback, now: Long, accent: Int) {
@@ -360,7 +393,8 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
         setting === s.source -> "Auto: Web API when logged in, else the Windows media controls. Windows: no login or Premium, " +
             "but only play/pause and skip, and no Like/Shuffle/Repeat/Volume."
         s.buttons.contains(setting) -> "Custom buttons appear after the play controls, in slot order. Block buttons are mod-side: " +
-            "Spotify has no API for taste profile or 'don't play this'; the mod skips blocked songs itself."
+            "Spotify has no API for taste profile or 'don't play this'; the mod skips blocked songs itself. " +
+            "Add to Favorite Songs saves the song to Liked Songs and needs the Web API login (Windows source cannot do it)."
         else -> null
     }
 
@@ -404,7 +438,10 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
     }
 
     /** Game exit: stop the PowerShell child (it also exits by itself when its stdin closes). */
-    fun shutdown() = bridge.stop()
+    fun shutdown() {
+        bridge.stop()
+        api.shutdown()
+    }
 
     private fun clearBlocklist() {
         blocklist.clear()
@@ -428,5 +465,12 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
 
         @JvmStatic
         fun clock(ms: Long): String = DurationText.clock(ms / 1000)
+
+        /** The song position for a click at [localX] on a bar starting at [barX], [barW] wide; -1 when the length is unknown. */
+        @JvmStatic
+        fun seekTarget(localX: Double, barX: Int, barW: Int, durationMs: Long): Long {
+            if (durationMs <= 0 || barW <= 0) return -1L
+            return (((localX - barX) / barW).coerceIn(0.0, 1.0) * durationMs).toLong()
+        }
     }
 }

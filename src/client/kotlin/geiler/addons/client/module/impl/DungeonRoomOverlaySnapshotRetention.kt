@@ -55,7 +55,7 @@ object DungeonRoomOverlaySnapshotRetention {
         val cells = ArrayList(cellsByTile.values)
         cells.sortWith(Comparator.comparingInt<DungeonRoomOverlayGeometry.Cell> { it.z() }
             .thenComparingInt { it.x() })
-        return DungeonRoomOverlayGeometry.Snapshot(
+        return DungeonRoomOverlayGeometry.Snapshot.of(
             true, cells, java.util.List.copyOf(roomsById.values), current.playerCell(),
             current.players(), current.reason(), current.predictions(),
         )
@@ -73,7 +73,7 @@ object DungeonRoomOverlaySnapshotRetention {
         } else if (visibility == DungeonRoomOverlayGeometry.RoomVisibility.UNKNOWN) {
             visibility = previous.visibility()
         }
-        return DungeonRoomOverlayGeometry.Cell(
+        return DungeonRoomOverlayGeometry.Cell.of(
             current.x(), current.z(), current.type() ?: previous.type(),
             current.roomId() ?: previous.roomId(), visibility,
         )
@@ -101,7 +101,7 @@ object DungeonRoomOverlaySnapshotRetention {
         val maxSecrets = if (current.maxSecrets() > 0) current.maxSecrets()
         else if (compatible) previous.maxSecrets() else current.maxSecrets()
         val foundSecrets = maxOf(current.foundSecrets(), if (compatible) previous.foundSecrets() else 0)
-        return DungeonRoomOverlayGeometry.Room(
+        return DungeonRoomOverlayGeometry.Room.of(
             current.id(), name, type, footprint, java.util.List.copyOf(exits),
             current.exitsKnown() || previous.exitsKnown(),
             current.footprintKnown() || previous.footprintKnown(), visibility,
@@ -117,7 +117,7 @@ object DungeonRoomOverlaySnapshotRetention {
         exits.addAll(partial.exits())
         val visibility = if (partial.visibility() == DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED)
             DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED else current.visibility()
-        return DungeonRoomOverlayGeometry.Room(
+        return DungeonRoomOverlayGeometry.Room.of(
             current.id(), current.name(), current.type(), current.footprint(), java.util.List.copyOf(exits),
             current.exitsKnown() || partial.exitsKnown(), current.footprintKnown(), visibility,
             current.maxSecrets(), current.foundSecrets(), current.checkmark(),

@@ -15,7 +15,7 @@ public abstract class SodiumWorldRendererSpiritLeapMixin {
 	@Shadow(remap = false) public abstract int getVisibleChunkCount();
 
 	@Inject(method = "drawChunkLayer", at = @At("TAIL"), remap = false, require = 0)
-	private void geiler$recordLeapTerrainSubmission(CallbackInfo ci) {
+	private void geileraddons$recordLeapTerrainSubmission(CallbackInfo ci) {
 		SpiritLeapPovRenderer.INSTANCE.noteSodiumLayerCompleted(getVisibleChunkCount());
 	}
 }

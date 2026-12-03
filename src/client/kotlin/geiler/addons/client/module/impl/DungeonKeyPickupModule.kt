@@ -2,7 +2,6 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.render.TracerGeometry
 import com.mojang.blaze3d.vertex.PoseStack
-import geiler.addons.client.chat.ChatStringSemantics
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.DungeonDoorTracker
 import geiler.addons.client.dungeon.DungeonFloor
@@ -17,6 +16,8 @@ import geiler.addons.client.party.PartyListBackend
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.utility.ClientThread
+import geiler.addons.client.utility.JavaStringSemantics
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -68,8 +69,7 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
     private var contextInitialized = false
     private var wasActive = false
 
-    private val diagnostics = ModuleDiagnostics(
-        Category.F7, { name() }, MAX_DIAGNOSTIC_EVENTS_PER_TICK, DIAGNOSTIC_HEARTBEAT_TICKS, 1024,
+    private val diagnostics = moduleDiagnostics(Category.F7, MAX_DIAGNOSTIC_EVENTS_PER_TICK, DIAGNOSTIC_HEARTBEAT_TICKS, 1024,
     )
     private var trackedStandEvictions = 0
     private var metadataNonmatches = 0L
@@ -98,10 +98,7 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
         diagnostics.enable("range=${settings.range.intValue()}")
         wasActive = false
         val client = Minecraft.getInstance()
-        if (!client.isSameThread) {
-            client.execute { initializeActiveContext(client) }
-            return
-        }
+        if (!ClientThread.here { initializeActiveContext(client) }) return
         initializeActiveContext(client)
     }
 
@@ -182,10 +179,7 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
     /** Called after vanilla applies ClientboundSetEntityDataPacket metadata on the client thread. */
     fun onEntityMetadataUpdated(entityId: Int) {
         val client = Minecraft.getInstance()
-        if (!client.isSameThread) {
-            client.execute { onEntityMetadataUpdated(entityId) }
-            return
-        }
+        if (!ClientThread.here { onEntityMetadataUpdated(entityId) }) return
         val level = client.level ?: return
         if (!isActive() || !wasActive) return
         val stand = level.getEntity(entityId) as? ArmorStand
@@ -196,8 +190,7 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
         val type = keyStandType(stand)
         if (type == null) {
             metadataNonmatches++
-            trackedKeyStands.remove(stand.uuid)
-            publishRenderTargets()
+            if (trackedKeyStands.remove(stand.uuid) != null) publishRenderTargets()
             return
         }
         metadataMatches++
@@ -251,7 +244,7 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
     fun onItemPickupPacket(packet: ClientboundTakeItemEntityPacket?) {
         val client = Minecraft.getInstance()
         if (!client.isSameThread) return
-        if (refreshContext(client)) return
+        refreshContext(client)
         val level = client.level ?: return
         val player = client.player ?: return
         if (!isActive() || !settings.alertPickups.value() || !settings.alertLocalPickups.value() ||
@@ -467,7 +460,7 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
     }
 
     private fun playSound() {
-        ModuleSounds.play(ChatStringSemantics.trim(settings.sound.value()), settings.volume.value(), settings.pitch.value())
+        ModuleSounds.play(JavaStringSemantics.trim(settings.sound.value()), settings.volume.value(), settings.pitch.value())
     }
 
     private fun keyStandType(entity: Entity): DungeonDoorTracker.Type? {
@@ -496,7 +489,7 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
     }
 
     private fun keyLabel(type: DungeonDoorTracker.Type): String =
-        if (type == DungeonDoorTracker.Type.WITHER) "Wither Key" else "Blood Key"
+        keyLabel(keyKind(type) ?: DungeonKeyAlertRules.KeyKind.BLOOD)
 
     private fun keyLabel(type: DungeonKeyAlertRules.KeyKind): String =
         if (type == DungeonKeyAlertRules.KeyKind.WITHER) "Wither Key" else "Blood Key"

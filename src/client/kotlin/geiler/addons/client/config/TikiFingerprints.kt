@@ -6,7 +6,6 @@ import net.minecraft.resources.Identifier
 import net.minecraft.world.level.block.Block
 import java.util.Collections
 import java.util.HashMap
-import java.util.HashSet
 
 /**
  * The last confirmed ground block for each Tiki waypoint. Records remain readable for config
@@ -31,15 +30,6 @@ object TikiFingerprints {
     fun replaceAll(data: Map<BlockPos, Block>) {
         fingerprints.clear()
         fingerprints.putAll(data)
-    }
-
-    /** Drops fingerprints whose waypoint has been removed from the saved coordinate list. */
-    @JvmStatic
-    fun pruneTo(liveCoords: Iterable<BlockPos>) {
-        if (fingerprints.isEmpty()) return
-        val keep = HashSet<BlockPos>()
-        liveCoords.forEach { keep.add(it) }
-        fingerprints.keys.retainAll(keep)
     }
 
     @JvmStatic

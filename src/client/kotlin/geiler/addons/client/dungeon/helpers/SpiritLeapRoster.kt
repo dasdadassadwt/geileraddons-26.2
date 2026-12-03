@@ -146,17 +146,6 @@ class SpiritLeapRosterLogic {
             else -> 'f'
         }
 
-        /** Packed ARGB palette used by Odin's leap menu and shared party highlights. */
-        @JvmStatic
-        fun classColorArgb(dungeonClass: String?): Int = when (classColorCode(dungeonClass)) {
-            '6' -> 0xFFFFAA00.toInt()
-            '4' -> 0xFFAA0000.toInt()
-            'd' -> 0xFFFF55FF.toInt()
-            'b' -> 0xFF55FFFF.toInt()
-            '2' -> 0xFF00AA00.toInt()
-            else -> 0xFFFFFFFF.toInt()
-        }
-
         private fun normalize(text: String?): String = text?.trim()?.lowercase(Locale.ROOT).orEmpty()
     }
 }

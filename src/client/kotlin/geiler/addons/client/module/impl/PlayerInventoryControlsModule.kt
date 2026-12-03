@@ -7,11 +7,9 @@ import geiler.addons.client.module.Category
 import geiler.addons.client.module.KeyMappingMirror
 import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.Module
-import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
 import net.minecraft.client.Minecraft
 import org.lwjgl.glfw.GLFW
 
@@ -85,7 +83,7 @@ class PlayerInventoryControlsModule private constructor(settings: Settings) : Mo
     }
 
     /** Samples configuration and persisted counts on the client thread; no player or item text is read. */
-    private fun tickDiagnostics() {
+    fun tickDiagnostics() {
         gestureKey.sync()
         if (!isEnabled()) return
         if (diagnosticTick < Long.MAX_VALUE) diagnosticTick++
@@ -115,7 +113,7 @@ class PlayerInventoryControlsModule private constructor(settings: Settings) : Mo
             "runStarted=${geiler.addons.client.dungeon.DungeonContextTracker.isRunStarted()}"
     }
 
-    private fun recordDiagnostic(line: String) {
+    internal fun recordDiagnostic(line: String) {
         GeilerAddonsLog.write(
             Category.MISCELLANEOUS,
             name(),
@@ -162,9 +160,5 @@ class PlayerInventoryControlsModule private constructor(settings: Settings) : Mo
 
         @JvmField
         val INSTANCE = PlayerInventoryControlsModule(Settings())
-
-        init {
-            ClientTickEvents.END_CLIENT_TICK.register { _ -> INSTANCE.tickDiagnostics() }
-        }
     }
 }

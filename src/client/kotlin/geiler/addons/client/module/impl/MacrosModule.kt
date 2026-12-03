@@ -10,9 +10,7 @@ import geiler.addons.client.location.Island
 import geiler.addons.client.macro.MacroCondition
 import geiler.addons.client.macro.MacroDefinition
 import geiler.addons.client.macro.MacroFunction
-import geiler.addons.client.macro.MacroJavaStrings
 import geiler.addons.client.macro.MacroRunner
-import geiler.addons.client.macro.MacroScript
 import geiler.addons.client.macro.MacroStep
 import geiler.addons.client.macro.MacroTransfer
 import geiler.addons.client.macro.MacroTriggerContext
@@ -28,8 +26,8 @@ import geiler.addons.client.module.ModuleKeybindManager
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
+import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.Minecraft
-import net.minecraft.client.input.KeyEvent
 import net.minecraft.network.chat.Component
 import java.util.ArrayDeque
 import java.util.ArrayList
@@ -231,14 +229,19 @@ class MacrosModule private constructor(
         ModConfig.markDirty()
     }
 
-    fun restore(restored: List<MacroDefinition>?) {
+    fun restore(restored: List<MacroDefinition?>?) {
         macros.clear()
         controls.clear()
-        if (restored != null) macros.addAll(restored)
+        shareMarks.clear()
         nextId = 0
-        for (macro in macros) {
-            nextId = maxOf(nextId, macro.id() + 1)
-            controls[macro.id()] = Controls(macro)
+        if (restored != null) {
+            val seenIds = HashSet<Int>()
+            for (macro in restored) {
+                if (macro == null || !seenIds.add(macro.id())) continue
+                macros.add(macro)
+                nextId = maxOf(nextId, macro.id() + 1)
+                controls[macro.id()] = Controls(macro)
+            }
         }
     }
 
@@ -478,7 +481,7 @@ class MacrosModule private constructor(
                 is MacroStep.Command -> collectGlobalTemplateReferences(step.command(), globalVariableIds)
                 is MacroStep.Chat -> collectGlobalTemplateReferences(step.message(), globalVariableIds)
                 is MacroStep.FunctionCall -> {
-                    if (!MacroJavaStrings.isBlank(step.functionId())) functionQueue.add(step.functionId())
+                    if (!JavaStringSemantics.isBlank(step.functionId())) functionQueue.add(step.functionId())
                     for (argument in step.arguments()) collectValueReference(argument, globalVariableIds)
                 }
                 is MacroStep.MacroCall -> {
@@ -550,7 +553,7 @@ class MacrosModule private constructor(
             val end = text.indexOf('}', valueStart)
             if (end < 0) return
             val id = text.substring(valueStart, end)
-            if (!MacroJavaStrings.isBlank(id) && id.length <= 64) globalVariableIds.add(id)
+            if (!JavaStringSemantics.isBlank(id) && id.length <= 64) globalVariableIds.add(id)
             start = text.indexOf(templatePrefix, end + 1)
         }
     }
@@ -594,14 +597,22 @@ class MacrosModule private constructor(
     override fun inactiveReason(): String? =
         if (isEnabled() && !systemEnabled.value()) "Macro System is disabled." else null
 
+    private var lastDiagnosticsActive = false
+
     fun tick() {
-        syncSettings()
         if (!isActive()) {
             if (MacroRunner.isRunning()) MacroRunner.cancel("macro system disabled")
-            GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.MISCELLANEOUS, "Macros", false)
+            if (lastDiagnosticsActive) {
+                lastDiagnosticsActive = false
+                GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.MISCELLANEOUS, "Macros", false)
+            }
             return
         }
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.MISCELLANEOUS, "Macros", true)
+        syncSettings()
+        if (!lastDiagnosticsActive) {
+            lastDiagnosticsActive = true
+            GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.MISCELLANEOUS, "Macros", true)
+        }
         MacroRunner.tick()
     }
 

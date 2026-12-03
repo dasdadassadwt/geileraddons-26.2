@@ -50,6 +50,14 @@ public final class HideSpamChecks {
 			&& HideSpamModule.match("New buff: -10% Pickaxe Ability cooldowns.") == Line.SKY_MALL
 			&& HideSpamModule.match("You can disable this messaging by toggling Sky Mall in your /hotm!") == Line.SKY_MALL,
 			"sky mall lines match");
+		check(HideSpamModule.match("DUNGEON BUFF! Steve found a Blessing of Power V! (1m 23s)") == Line.BLESSING
+			&& HideSpamModule.match("DUNGEON BUFF! A Blessing of Wisdom II was found! (4m 2s)") == Line.BLESSING
+			&& HideSpamModule.match("Granted you +6 ❁ Strength & +4 ☠ Crit Damage.") == Line.BLESSING
+			&& HideSpamModule.match("Also granted you +120 ❤ Health and +12% Healing.") == Line.BLESSING
+			&& HideSpamModule.match("A Blessing of Life was picked up!") == Line.BLESSING
+			&& HideSpamModule.match("Party > Steve: Blessing of Power V") == null
+			&& HideSpamModule.match("[MVP+] Steve: Granted you +6 Strength & +4 Crit Damage.") == null,
+			"blessing announcement lines match, player chat passes");
 		check(HideSpamModule.match("[MVP+] Steve: This ability is on cooldown for 5s.") == null
 			&& HideSpamModule.match("This ability is on cooldown for soon.") == null
 			&& HideSpamModule.match("Your Implosion hit enemies for damage.") == null
@@ -59,8 +67,8 @@ public final class HideSpamChecks {
 			"player chat and near-miss lines pass");
 
 		HideSpamModule module = HideSpamModule.INSTANCE;
-		check(module.booleanSettings().size() == 10 && module.booleanSettings().stream().allMatch(s -> s.value()),
-			"all ten line toggles default on");
+		check(module.booleanSettings().size() == 11 && module.booleanSettings().stream().allMatch(s -> s.value()),
+			"all eleven line toggles default on");
 		check(!module.isEnabled() && !module.shouldHide("There are blocks in the way!"),
 			"Hide Spam is off by default and hides nothing while off");
 	}

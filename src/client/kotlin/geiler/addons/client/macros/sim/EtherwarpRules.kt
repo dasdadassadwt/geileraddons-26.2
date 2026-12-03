@@ -19,17 +19,14 @@ object EtherwarpRules {
     @JvmStatic
     fun isConduit(skyBlockId: String?): Boolean = skyBlockId == CONDUIT_ID
 
-    /** 57 blocks plus one for every Transmission Tuner the item carries. */
+    /** 57 blocks plus one for every Transmission Tuner the item carries (capped at [EtherwarpMath.MAX_TUNERS]). */
     @JvmStatic
-    fun distance(tunedTransmission: Int): Double = BASE_DISTANCE + maxOf(0, tunedTransmission)
+    fun distance(tunedTransmission: Int): Double = EtherwarpMath.range(tunedTransmission)
 
     /** Height of the eye above the feet for the ray's origin. */
     @JvmStatic
-    fun eyeHeight(swimming: Boolean, sneaking: Boolean): Double = when {
-        swimming -> 0.4
-        sneaking -> 1.27
-        else -> 1.62
-    }
+    fun eyeHeight(swimming: Boolean, sneaking: Boolean): Double =
+        geiler.addons.client.utility.ClientMath.eyeHeight(swimming, sneaking)
 
     @JvmStatic
     fun landY(blockY: Int): Double = blockY + LAND_ABOVE

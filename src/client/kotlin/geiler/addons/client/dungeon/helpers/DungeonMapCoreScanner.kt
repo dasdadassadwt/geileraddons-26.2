@@ -1,6 +1,7 @@
 package geiler.addons.client.dungeon.helpers
 
 import geiler.addons.client.dungeon.DungeonGridRules
+import geiler.addons.client.utility.ClientThread
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
@@ -90,10 +91,7 @@ class DungeonMapCoreScanner {
 
     private fun onChunkLoad(world: Level?, chunk: LevelChunk?) {
         val client = Minecraft.getInstance()
-        if (!client.isSameThread) {
-            client.execute { onChunkLoad(world, chunk) }
-            return
-        }
+        if (!ClientThread.here { onChunkLoad(world, chunk) }) return
         if (world == null || chunk == null) return
         ensureLoadedLevel(world)
         val pos = chunk.getPos()
@@ -112,10 +110,7 @@ class DungeonMapCoreScanner {
 
     private fun onChunkUnload(world: Level?, chunk: LevelChunk?) {
         val client = Minecraft.getInstance()
-        if (!client.isSameThread) {
-            client.execute { onChunkUnload(world, chunk) }
-            return
-        }
+        if (!ClientThread.here { onChunkUnload(world, chunk) }) return
         if (world == null || chunk == null || loadedLevel !== world) return
         val pos = chunk.getPos()
         val tile = tileForCenterChunk(pos.x, pos.z)
@@ -345,5 +340,9 @@ class DungeonMapCoreScanner {
             val hex = java.lang.Long.toHexString(mask)
             return "0".repeat((9 - hex.length).coerceAtLeast(0)) + hex
         }
+
+        /** Single shared scanner instance so all dungeon modules share one pair of chunk listeners and one cache. */
+        @JvmField
+        val SHARED = DungeonMapCoreScanner()
     }
 }

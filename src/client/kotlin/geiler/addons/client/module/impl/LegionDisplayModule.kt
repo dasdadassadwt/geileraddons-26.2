@@ -2,6 +2,7 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.combat.LegionRules
 import geiler.addons.client.hud.HudElement
+import geiler.addons.client.hud.HudFrameMemo
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.ColorSetting
@@ -16,7 +17,6 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.player.LocalPlayer
-import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.player.Player
@@ -30,7 +30,7 @@ class LegionDisplayModule private constructor(private val s: Settings) : Module(
     false,
     s.onlyWithEnchant, s.sphere, s.fill, s.sphereColor,
 ), HudElement {
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
     private var legionLevels = 0
     private var bobbinLevels = 0
     private var players = 0
@@ -76,7 +76,7 @@ class LegionDisplayModule private constructor(private val s: Settings) : Module(
             if (!LegionRules.inRange(player.distanceToSqr(entity))) continue
             if (entity is FishingHook) {
                 nearBobbers++
-            } else if (entity !== player && entity.uuid.version() == REAL_PLAYER_UUID) {
+            } else if (entity !== player && geiler.addons.client.utility.SkyblockEligibility.isRealPlayer(entity.uuid)) {
                 // Hypixel NPC player models do not use version 4 ids.
                 nearPlayers++
             }
@@ -92,7 +92,7 @@ class LegionDisplayModule private constructor(private val s: Settings) : Module(
         var legion = 0
         var bobbin = 0
         for (slot in ARMOR) {
-            val tag = player.getItemBySlot(slot).get(DataComponents.CUSTOM_DATA)?.copyTag() ?: continue
+            val tag = SkyblockItems.readTag(player.getItemBySlot(slot)) ?: continue
             val enchants = tag.getCompoundOrEmpty("enchantments")
             legion += enchants.getIntOr("ultimate_legion", 0)
             bobbin += enchants.getIntOr("ultimate_bobbin_time", 0)
@@ -104,7 +104,12 @@ class LegionDisplayModule private constructor(private val s: Settings) : Module(
         bobbinLevels = bobbin
     }
 
-    private fun rows(): List<String> = buildList {
+    /** `visible`, `width`, `height` and `render` each need the rows; build them once per draw pass (S27-24). */
+    private val frameRows = HudFrameMemo { buildRows() }
+
+    private fun rows(): List<String> = frameRows.get()
+
+    private fun buildRows(): List<String> = buildList {
         if (!active) return@buildList
         if (legionLevels > 0 || !s.onlyWithEnchant.value()) add(LegionRules.legionText(legionLevels, players))
         if (bobbinLevels > 0 || !s.onlyWithEnchant.value()) add(LegionRules.bobbinText(bobbinLevels, bobbers))

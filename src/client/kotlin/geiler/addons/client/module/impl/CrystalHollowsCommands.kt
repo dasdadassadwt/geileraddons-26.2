@@ -4,6 +4,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import geiler.addons.client.mining.CrystalHollowsRules
+import geiler.addons.client.utility.ChatNotice
 import geiler.addons.client.utility.PlayerAlerts
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
@@ -12,7 +13,6 @@ import net.minecraft.commands.SharedSuggestionProvider
 
 /** `/ga hollows ...`: add, remove, list, clear and share Crystal Hollows markers (local; no server involved). */
 object CrystalHollowsCommands {
-    private const val PREFIX = "§6[GeilerAddons] "
     private const val OTHER = "other"
 
     @JvmStatic
@@ -62,7 +62,7 @@ object CrystalHollowsCommands {
     }
 
     private fun say(message: String): Int {
-        PlayerAlerts.chat(PREFIX + message)
+        ChatNotice.sendGold(message)
         return 1
     }
 

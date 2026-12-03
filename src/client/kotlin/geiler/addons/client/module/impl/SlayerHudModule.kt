@@ -35,7 +35,7 @@ class SlayerHudModule private constructor(private val s: Settings) : Module(
     false,
     s.bar, s.lines, s.phaseList, s.killTime, s.phases,
 ), HudElement {
-    private val diagnostics = ModuleDiagnostics(Category.SLAYER, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.SLAYER, 8, 100L, 300)
     private val fight = SlayerFight()
     private val phases = SlayerPhaseTimes()
     private var phaseRows: List<SlayerPhaseTimes.Row> = emptyList()
@@ -100,6 +100,9 @@ class SlayerHudModule private constructor(private val s: Settings) : Module(
         diagnostics.advance()
         if (!isActive()) {
             fight.clear()
+            phases.clear()
+            lastPhase = null
+            phaseRows = emptyList()
             clearTier()
             hideBar()
             diagnostics.statusOnChange { "idle active=false eligible=${SlayerBossTracker.eligible()}" }

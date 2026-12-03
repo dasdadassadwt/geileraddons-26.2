@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl;
 
+import geiler.addons.client.tiki.TikiPlanTracker;
 import geiler.addons.client.tiki.TikiSolver;
 import geiler.addons.client.tiki.TikiStacks;
 import geiler.addons.client.config.TikiCoords;
@@ -48,7 +49,9 @@ public final class TikiHelperChecks {
 		checkFingerprintPersistence();
 		checkRuleSemantics();
 		checkEveryReadableState();
+		checkFewestSwitchPlans();
 		checkHiddenSlotPlans();
+		checkPlanTrackerKeepsFirstSolution();
 		checkSolverLabelOutput();
 		checkResearchTracePayloadBound();
 		System.out.println("Tiki Helper checks passed");
@@ -166,9 +169,9 @@ public final class TikiHelperChecks {
 		}
 		assertNames(module.booleanSettings().stream().map(BooleanSetting::name).toList(), List.of(
 			"Waypoints", "Tracer Line", "Solver", "Show Locked", "Show Unknown", "World Labels",
-			"Hypixel Rule", "Show Future Clicks", "Debug Logging", "Track Sounds", "Track Chat",
+			"Hypixel Rule", "Show Future Clicks", "Skull Outline", "Debug Logging", "Track Sounds", "Track Chat",
 			"Verify Solver", "Echo To Chat"), "boolean settings");
-		boolean[] booleanDefaults = {true, true, true, true, true, false, false, true, false, true, true, true, false};
+		boolean[] booleanDefaults = {true, true, true, true, true, false, false, true, true, false, true, true, true, false};
 		for (int i = 0; i < booleanDefaults.length; i++) {
 			if (module.booleanSettings().get(i).rawValue() != booleanDefaults[i]) {
 				throw new AssertionError("Boolean default changed: " + module.booleanSettings().get(i).name());
@@ -293,8 +296,6 @@ public final class TikiHelperChecks {
 			} catch (UnsupportedOperationException expected) {
 				// The config layer must use replaceAll() to mutate saved fingerprints.
 			}
-			TikiFingerprints.pruneTo(List.of());
-			if (!TikiFingerprints.all().isEmpty()) throw new AssertionError("Removed Tiki fingerprints were retained");
 		} finally {
 			TikiFingerprints.replaceAll(saved);
 		}
@@ -337,6 +338,164 @@ public final class TikiHelperChecks {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Among all shortest plans, the solver must pick the one with the fewest head switches (camera moves), then the
+	 * fewest runs, and re-solving mid-plan with the shown plan as the hint must keep the same plan.
+	 */
+	private static void checkFewestSwitchPlans() {
+		for (TikiSolver.Rule rule : TikiSolver.Rule.values()) {
+			for (int bottom = 0; bottom < TikiSolver.SLOTS; bottom += TikiSolver.STEP) {
+				for (int middle = 0; middle < TikiSolver.SLOTS; middle += TikiSolver.STEP) {
+					for (int top = 0; top < TikiSolver.SLOTS; top += TikiSolver.STEP) {
+						int[] state = {bottom, middle, top};
+						List<TikiSolver.Plan> sequence = TikiSolver.solveSequence(state, rule);
+						if (sequence.isEmpty()) continue;
+						int clicks = 0;
+						int heads = 0;
+						for (int i = 0; i < sequence.size(); i++) {
+							clicks += sequence.get(i).clicks();
+							if (i > 0 && sequence.get(i).index() != sequence.get(i - 1).index()) heads++;
+						}
+						if (clicks != sequence.get(0).remaining()) {
+							throw new AssertionError(rule + " plan is not shortest for " + Arrays.toString(state));
+						}
+						int[] best = bestSwitches(state, rule, -1, 0, sequence.get(0).remaining());
+						if (heads != best[0] || sequence.size() != best[1]) {
+							throw new AssertionError(rule + " plan " + sequence + " for " + Arrays.toString(state)
+								+ " has heads/runs " + heads + "/" + sequence.size() + ", best is " + Arrays.toString(best));
+						}
+
+						int[] current = state;
+						TikiSolver.Plan shown = null;
+						for (int run = 0; run < sequence.size(); run++) {
+							TikiSolver.Plan expected = sequence.get(run);
+							for (int click = 0; click < expected.clicks(); click++) {
+								List<TikiSolver.Plan> live = TikiSolver.solveSequence(current, rule, shown);
+								List<TikiSolver.Plan> rest = new ArrayList<>(sequence.subList(run + 1, sequence.size()));
+								if (live.isEmpty() || live.get(0).index() != expected.index()
+									|| live.get(0).direction() != expected.direction()
+									|| live.get(0).clicks() != expected.clicks() - click
+									|| live.size() != rest.size() + 1) {
+									throw new AssertionError(rule + " plan changed mid-run at " + Arrays.toString(current)
+										+ ": " + live + " vs " + sequence);
+								}
+								shown = live.get(0);
+								current = TikiSolver.applyMove(current, expected.index(), expected.direction(), rule);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		List<TikiSolver.Plan> oneHead = TikiSolver.solveSequence(new int[]{10, 2, 0}, TikiSolver.Rule.OBSERVED);
+		if (TikiHelperModule.skullOutlineFill(0xFF55FF55) != 0x6655FF55 || TikiHelperModule.skullOutlineFill(0x00FF3C3C) != 0x00FF3C3C) {
+			throw new AssertionError("Skull outline fill must keep the color at 40% alpha");
+		}
+		if (oneHead.size() != 1 || oneHead.get(0).clicks() != 4) {
+			throw new AssertionError("Expected one 4-click run on a single head for {10, 2, 0}: " + oneHead);
+		}
+	}
+
+	/**
+	 * Clicking through the first shown solution must never change it, even when every click is first read as a
+	 * half-applied state (one head moved, the other not yet) or an odd mid-animation rotation. A wrong click that
+	 * stays put must re-solve after the settle window.
+	 */
+	private static void checkPlanTrackerKeepsFirstSolution() {
+		for (TikiSolver.Rule rule : TikiSolver.Rule.values()) {
+			for (int bottom = 0; bottom < TikiSolver.SLOTS; bottom += TikiSolver.STEP) {
+				for (int middle = 0; middle < TikiSolver.SLOTS; middle += TikiSolver.STEP) {
+					for (int top = 0; top < TikiSolver.SLOTS; top += TikiSolver.STEP) {
+						int[] state = {bottom, middle, top};
+						TikiPlanTracker tracker = new TikiPlanTracker();
+						List<TikiSolver.Plan> first = tracker.update(state, rule);
+						if (!first.equals(TikiSolver.solveSequence(state, rule))) {
+							throw new AssertionError(rule + " tracker first plan differs for " + Arrays.toString(state));
+						}
+						int[] current = state;
+						int done = 0;
+						for (TikiSolver.Plan run : first) {
+							for (int click = 0; click < run.clicks(); click++) {
+								int[] next = TikiSolver.applyMove(current, run.index(), run.direction(), rule);
+								int[] half = current.clone();
+								half[run.index()] = next[run.index()];
+								int[] odd = current.clone();
+								odd[run.index()] = (current[run.index()] + 1) % TikiSolver.SLOTS;
+								for (int[] inFlight : new int[][]{half, odd, half}) {
+									if (Arrays.equals(inFlight, next)) continue;
+									tracker.update(inFlight, rule);
+								}
+								current = next;
+								done++;
+								List<TikiSolver.Plan> live = tracker.update(current, rule);
+								List<TikiSolver.Plan> expected = remainingAfter(first, done);
+								if (!live.equals(expected)) {
+									throw new AssertionError(rule + " plan for " + Arrays.toString(state) + " changed after "
+										+ done + " clicks: " + live + " vs " + expected);
+								}
+							}
+						}
+						if (tracker.getSolves() != (first.isEmpty() ? 0 : 1)) {
+							throw new AssertionError(rule + " tracker re-solved while following " + Arrays.toString(state));
+						}
+					}
+				}
+			}
+		}
+
+		TikiPlanTracker tracker = new TikiPlanTracker();
+		int[] start = {10, 2, 0};
+		TikiSolver.Plan right = tracker.update(start, TikiSolver.Rule.OBSERVED).get(0);
+		int[] wrong = TikiSolver.applyMove(start, right.index(), -right.direction(), TikiSolver.Rule.OBSERVED);
+		List<TikiSolver.Plan> held = null;
+		for (int read = 1; read < TikiPlanTracker.DEFAULT_SETTLE_READS; read++) held = tracker.update(wrong, TikiSolver.Rule.OBSERVED);
+		if (tracker.getSolves() != 1 || held == null || held.isEmpty()) {
+			throw new AssertionError("Tracker must hold the shown plan inside the settle window: " + held);
+		}
+		List<TikiSolver.Plan> resolved = tracker.update(wrong, TikiSolver.Rule.OBSERVED);
+		if (tracker.getSolves() != 2 || resolved.isEmpty() || resolved.get(0).remaining() != TikiSolver.solve(wrong, TikiSolver.Rule.OBSERVED).remaining()) {
+			throw new AssertionError("Tracker must re-solve a wrong click after the settle window: " + resolved);
+		}
+	}
+
+	private static List<TikiSolver.Plan> remainingAfter(List<TikiSolver.Plan> runs, int done) {
+		int total = 0;
+		for (TikiSolver.Plan run : runs) total += run.clicks();
+		List<TikiSolver.Plan> rest = new ArrayList<>();
+		int start = 0;
+		for (TikiSolver.Plan run : runs) {
+			int end = start + run.clicks();
+			if (end > done) {
+				int from = Math.max(start, done);
+				rest.add(new TikiSolver.Plan(run.index(), run.direction(), end - from, total - from));
+			}
+			start = end;
+		}
+		return rest;
+	}
+
+	/** Exhaustive {head switches, runs} minimum over every shortest plan; prev is the last move index or -1. */
+	private static int[] bestSwitches(int[] state, TikiSolver.Rule rule, int prevIndex, int prevDirection, int remaining) {
+		if (remaining == 0) return new int[]{0, 0};
+		int[] best = null;
+		for (int index = 0; index < 3; index++) {
+			for (int direction = 1; direction >= -1; direction -= 2) {
+				int[] next = TikiSolver.applyMove(state, index, direction, rule);
+				TikiSolver.Plan nextPlan = TikiSolver.solve(next, rule);
+				int nextRemaining = nextPlan == null ? 0 : nextPlan.remaining();
+				if (nextRemaining != remaining - 1 || (nextPlan == null && !TikiSolver.isSolved(next))) continue;
+				int[] tail = bestSwitches(next, rule, index, direction, remaining - 1);
+				boolean newRun = index != prevIndex || direction != prevDirection;
+				int heads = tail[0] + (prevIndex >= 0 && index != prevIndex ? 1 : 0);
+				int runs = tail[1] + (newRun ? 1 : 0);
+				if (best == null || heads < best[0] || (heads == best[0] && runs < best[1])) best = new int[]{heads, runs};
+			}
+		}
+		if (best == null) throw new AssertionError("No shortest move from " + Arrays.toString(state));
+		return best;
 	}
 
 	private static void checkHiddenSlotPlans() {
@@ -436,7 +595,8 @@ public final class TikiHelperChecks {
 				"solver advice label");
 
 			int[] multiRunState = readableStateWithFuturePlans();
-			List<TikiSolver.Plan> sequence = TikiSolver.solveSequence(multiRunState, TikiSolver.Rule.OBSERVED);
+			// The default rule solves every state in one run now, so the multi-run fixture uses the wiki rule.
+			List<TikiSolver.Plan> sequence = TikiSolver.solveSequence(multiRunState, TikiSolver.Rule.WIKI);
 			TikiSolver.Plan first = sequence.get(0);
 			List<TikiSolver.Plan> future = sequence.subList(1, sequence.size());
 			rotations.set(module, multiRunState);
@@ -484,7 +644,7 @@ public final class TikiHelperChecks {
 			for (int middle = 0; middle < TikiSolver.SLOTS; middle += TikiSolver.STEP) {
 				for (int top = 0; top < TikiSolver.SLOTS; top += TikiSolver.STEP) {
 					int[] state = {bottom, middle, top};
-					if (TikiSolver.solveSequence(state, TikiSolver.Rule.OBSERVED).size() > 1) return state;
+					if (TikiSolver.solveSequence(state, TikiSolver.Rule.WIKI).size() > 1) return state;
 				}
 			}
 		}

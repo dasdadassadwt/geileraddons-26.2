@@ -39,7 +39,7 @@ class HotfTreeHelperModule private constructor(settings: Settings) : Module(
     private val nextLevels = settings.nextLevels
     private val whispersHeld = settings.whispersHeld
 
-    private val diagnostics = ModuleDiagnostics(Category.FORAGING, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.FORAGING, 8, 100L, 400)
     private val readings = IdentityHashMap<ItemStack, HotmText.Reading?>()
     private var menuOpen = false
     private var held: Map<String, Long> = emptyMap()
@@ -81,10 +81,6 @@ class HotfTreeHelperModule private constructor(settings: Settings) : Module(
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         diagnostics.advance()
         readings.clear()
         val screen = mc.gui.screen() as? AbstractContainerScreen<*>
@@ -103,39 +99,33 @@ class HotfTreeHelperModule private constructor(settings: Settings) : Module(
         }
     }
 
-    private fun reading(stack: ItemStack): HotmText.Reading? =
-        readings.getOrPut(stack) { HotfPerks.read(stack.hoverName.string, SkyblockItems.loreLines(stack)) }
+    private fun reading(stack: ItemStack): HotmText.Reading? {
+        if (readings.containsKey(stack)) return readings[stack]
+        val parsed = HotfPerks.read(stack.hoverName.string, SkyblockItems.loreLines(stack))
+        readings[stack] = parsed
+        return parsed
+    }
 
     /** Colors every perk slot behind its item: green enabled, red disabled, gray locked. */
     fun drawSlotHighlights(graphics: GuiGraphicsExtractor, slots: List<Slot>) {
         if (!isEnabled() || !highlight.value() || !menuOpen) return
-        for (slot in slots) {
-            if (!slot.isActive || slot.item.isEmpty) continue
-            val color = HotmText.highlight(reading(slot.item) ?: continue)
-            if (color == 0) continue
-            graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, color)
-        }
+        geiler.addons.client.mining.TreeMenuHelper.drawSlotHighlights(graphics, slots, ::reading)
     }
 
     /** The level on a perk slot, gold once maxed, and the token count on the heart, after the item is drawn. */
     fun drawOnItem(graphics: GuiGraphicsExtractor, stack: ItemStack, x: Int, y: Int) {
         if (!isEnabled() || !menuOpen || stack.isEmpty) return
         val read = if (showLevel.value()) reading(stack) else null
-        val text = read?.let { HotmText.slotText(it) }.orEmpty().ifEmpty { heartTokens(stack) }
+        val text = read?.let { HotmText.slotText(it) }.orEmpty()
+            .ifEmpty { geiler.addons.client.mining.TreeMenuHelper.heartTokens(stack, MENU_TITLE, showTokens.value()) }
         if (text.isEmpty()) return
         slotsDrawn++
-        val font = Minecraft.getInstance().font
         val color = when {
             stack.hoverName.string.equals(MENU_TITLE, true) -> AQUA
             read?.maxed() == true -> GOLD
             else -> CREAM
         }
-        graphics.text(font, text, x + 17 - font.width(text), y + 9, color, true)
-    }
-
-    private fun heartTokens(stack: ItemStack): String {
-        if (!showTokens.value() || !stack.hoverName.string.equals(MENU_TITLE, ignoreCase = true)) return ""
-        return HotmText.tokens(SkyblockItems.loreLines(stack))?.takeIf { it > 0 }?.toString().orEmpty()
+        geiler.addons.client.mining.TreeMenuHelper.drawSlotText(graphics, text, x, y, color)
     }
 
     /** Adds the whisper lines under a perk's cost line, or at the end when the perk shows no cost. */
@@ -152,9 +142,7 @@ class HotfTreeHelperModule private constructor(settings: Settings) : Module(
         val currency = named ?: currencies[read.perk.name] ?: "Whispers"
         val extra = HotmText.tooltipLines(read, options, held[currency], currency)
         if (extra.isEmpty()) return
-        var at = if (costIndex >= 0) (costIndex + 2).coerceAtMost(lines.size) else lines.size
-        lines.add(at++, Component.literal(" "))
-        for (line in extra) lines.add(at++, Component.literal(line))
+        geiler.addons.client.mining.TreeMenuHelper.insertUnderCost(lines, extra)
         tooltipsExtended++
         diagnostics.event("TOOLTIP perk=${read.perk.name} level=${read.level} currency=$currency added=${extra.size}")
     }

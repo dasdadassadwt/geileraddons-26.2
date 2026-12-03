@@ -4,7 +4,6 @@ import geiler.addons.client.module.impl.PartyCommandsModule
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
 import geiler.addons.client.party.PartyListBackend
-import geiler.addons.client.party.PartyMember
 import geiler.addons.client.party.PartySnapshot
 import geiler.addons.client.tree.ChatText
 import net.minecraft.client.Minecraft
@@ -44,6 +43,9 @@ object ChatCommandReplyBackend {
         if (PartyDowntime.holdsRequeue() && rawMessage != null && ChatText.stripForMatch(rawMessage).trim() == RUN_END_LINE) {
             reminderTick = clientTick + REMINDER_DELAY_TICKS
         }
+        // Every chat line reaches here: a line without the command prefix cannot be a request, so skip the rule work (S02-11).
+        val commandPrefix = module.commandPrefix().value()
+        if (rawMessage == null || (commandPrefix.isNotBlank() && !rawMessage.contains(commandPrefix.trim(), ignoreCase = true))) return
         val client = Minecraft.getInstance()
         val player = client.player
         val connection = client.getConnection()
@@ -53,7 +55,6 @@ object ChatCommandReplyBackend {
             rawMessage,
             module.commandPrefix().value(),
             store.enabledChatReplies(),
-            store.rules(),
         ).orElse(null) ?: return
         if (!module.allowsIncomingReply(request.channel()!!)) return
         if (!module.presetEnabled(request.command())) {
@@ -61,28 +62,13 @@ object ChatCommandReplyBackend {
             return
         }
         // Your own messages are valid commands: no built-in reply starts with the prefix, so there is no echo loop.
-        if (!ChatReplyCommandRules.senderAllowed(
-                request.sender(),
-                false,
-                emptyList(),
-                store.replyBlocklistEnabled(),
-                store.replyBlocklist(),
-            )
-        ) {
+        if (!senderAllowed(request, store)) {
             module.recordRequestDropped("sender_blocked command=${request.command()!!.name}")
             return
         }
 
         val party = PartyListBackend.snapshot()
-        if (ChatReplyCommandRules.isRemotePartyAction(request.command()) &&
-            !ChatReplyCommandRules.remotePartyActionAllowed(
-                request,
-                false,
-                emptyList(),
-                store.replyBlocklistEnabled(),
-                store.replyBlocklist(),
-            )
-        ) {
+        if (remotePartyActionBlocked(request, store)) {
             module.recordPartyActionDiagnostic(
                 request.command()!!,
                 PartyCommandsModule.PartyActionDiagnosticOutcome.BLOCKED_ALLOWLIST,
@@ -123,9 +109,8 @@ object ChatCommandReplyBackend {
         rawMessage: String?,
         commandPrefix: String?,
         replies: List<ChatReplyEntry?>?,
-        channelRules: List<ChatChannelRule?>?,
     ): java.util.Optional<ChatReplyCommandRules.Request> =
-        ChatReplyCommandRules.parse(rawMessage, commandPrefix, replies, channelRules)
+        ChatReplyCommandRules.parse(rawMessage, commandPrefix, replies)
 
     /** Drains at most one chat command per configured delay interval on the Minecraft client thread. */
     @JvmStatic
@@ -154,23 +139,8 @@ object ChatCommandReplyBackend {
         if (!module.allowsIncomingReply(request.channel()!!) || !module.presetEnabled(request.command())) return
         val store = ChatChannelsLocalStore.instance()
         val localPlayerName = localName(client)
-        if (!ChatReplyCommandRules.senderAllowed(
-                request.sender(),
-                false,
-                emptyList(),
-                store.replyBlocklistEnabled(),
-                store.replyBlocklist(),
-            )
-        ) return
-        if (ChatReplyCommandRules.isRemotePartyAction(request.command()) &&
-            !ChatReplyCommandRules.remotePartyActionAllowed(
-                request,
-                false,
-                emptyList(),
-                store.replyBlocklistEnabled(),
-                store.replyBlocklist(),
-            )
-        ) {
+        if (!senderAllowed(request, store)) return
+        if (remotePartyActionBlocked(request, store)) {
             module.recordPartyActionDiagnostic(
                 request.command()!!,
                 PartyCommandsModule.PartyActionDiagnosticOutcome.BLOCKED_ALLOWLIST,
@@ -249,7 +219,10 @@ object ChatCommandReplyBackend {
             ChatReplyCommandRules.Command.PARTY_KICK_OFFLINE,
             ChatReplyCommandRules.Command.PARTY_QUEUE_INSTANCE,
             ChatReplyCommandRules.Command.PRIVATE_INVITE -> null
-            else -> throw NoWhenBranchMatchedException()
+            else -> {
+                module.recordRequestDropped("unhandled_command command=${request.command()}")
+                return
+            }
         }
         val command = if (ChatReplyCommandRules.isPartyAction(request.command())) {
             ChatReplyCommandRules.incomingPartyActionCommand(request, party, localPlayerName).orElse(null)
@@ -346,7 +319,7 @@ object ChatCommandReplyBackend {
         }
         val localName = localName(client)
         val party = PartyListBackend.snapshot()
-        val localRequest = ChatReplyCommandRules.Request(
+        val localRequest = ChatReplyCommandRules.Request.of(
             ChatChannel.PARTY,
             localName,
             ChatReplyCommandRules.Command.PARTY_TRANSFER,
@@ -405,6 +378,18 @@ object ChatCommandReplyBackend {
         val chat = client?.gui?.hud?.getChat() ?: return
         chat.addClientSystemMessage(Component.literal(text))
     }
+
+    /** The one sender rule for queueing and sending: the blocklist alone decides (the allowlist is retired). */
+    private fun senderAllowed(request: ChatReplyCommandRules.Request, store: ChatChannelsLocalStore): Boolean =
+        ChatReplyCommandRules.senderAllowed(
+            request.sender(), false, emptyList(), store.replyBlocklistEnabled(), store.replyBlocklist(),
+        )
+
+    private fun remotePartyActionBlocked(request: ChatReplyCommandRules.Request, store: ChatChannelsLocalStore): Boolean =
+        ChatReplyCommandRules.isRemotePartyAction(request.command()) &&
+            !ChatReplyCommandRules.remotePartyActionAllowed(
+                request, false, emptyList(), store.replyBlocklistEnabled(), store.replyBlocklist(),
+            )
 
     private fun localName(client: Minecraft): String? {
         val player = client.player ?: return null

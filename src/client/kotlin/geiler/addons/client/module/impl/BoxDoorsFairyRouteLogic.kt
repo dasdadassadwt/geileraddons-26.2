@@ -19,36 +19,36 @@ object BoxDoorsFairyRouteLogic {
         map: DungeonMapGrid.ScanResult?,
         marker: DungeonMapGeometry.MapPoint?,
     ): BoxDoorsFairyRouteRules.MapCellResolution {
-        if (map == null || !map.available()) return BoxDoorsFairyRouteRules.MapCellResolution(-1, "map-scan-unavailable")
+        if (map == null || !map.available()) return BoxDoorsFairyRouteRules.MapCellResolution.of(-1, "map-scan-unavailable")
         val layout = map.layout()
         if (layout == null || !layout.available || layout.roomSize <= 0 || layout.roomGap <= 0)
-            return BoxDoorsFairyRouteRules.MapCellResolution(-1, "map-layout-unavailable")
-        if (marker == null) return BoxDoorsFairyRouteRules.MapCellResolution(-1, "player-map-marker-unavailable")
+            return BoxDoorsFairyRouteRules.MapCellResolution.of(-1, "map-layout-unavailable")
+        if (marker == null) return BoxDoorsFairyRouteRules.MapCellResolution.of(-1, "player-map-marker-unavailable")
         if (marker.x < 0 || marker.z < 0 || marker.x >= 128 || marker.z >= 128)
-            return BoxDoorsFairyRouteRules.MapCellResolution(-1, "player-map-marker-out-of-bounds")
+            return BoxDoorsFairyRouteRules.MapCellResolution.of(-1, "player-map-marker-out-of-bounds")
 
         val relativeX = marker.x - layout.startX
         val relativeZ = marker.z - layout.startY
         if (relativeX < 0 || relativeZ < 0)
-            return BoxDoorsFairyRouteRules.MapCellResolution(-1, "player-map-marker-outside-grid")
+            return BoxDoorsFairyRouteRules.MapCellResolution.of(-1, "player-map-marker-outside-grid")
         val x = relativeX / layout.roomGap
         val z = relativeZ / layout.roomGap
-        if (!validCell(x, z)) return BoxDoorsFairyRouteRules.MapCellResolution(-1, "player-map-marker-outside-grid")
+        if (!validCell(x, z)) return BoxDoorsFairyRouteRules.MapCellResolution.of(-1, "player-map-marker-outside-grid")
         if (relativeX % layout.roomGap >= layout.roomSize || relativeZ % layout.roomGap >= layout.roomSize)
-            return BoxDoorsFairyRouteRules.MapCellResolution(-1, "player-map-marker-in-room-gap")
+            return BoxDoorsFairyRouteRules.MapCellResolution.of(-1, "player-map-marker-in-room-gap")
 
         val cell = z * GRID_SIZE + x
         val tiles = map.tiles()
         if (tiles == null || tiles.size <= cell)
-            return BoxDoorsFairyRouteRules.MapCellResolution(-1, "map-tile-unavailable")
+            return BoxDoorsFairyRouteRules.MapCellResolution.of(-1, "map-tile-unavailable")
         val tile = tiles[cell]
         if (tile == null || tile.index != cell)
-            return BoxDoorsFairyRouteRules.MapCellResolution(-1, "map-tile-index-mismatch")
+            return BoxDoorsFairyRouteRules.MapCellResolution.of(-1, "map-tile-index-mismatch")
         val type = tile.type
         if (type == null || type == DungeonMapGrid.MapRoomType.UNKNOWN ||
             type == DungeonMapGrid.MapRoomType.UNDISCOVERED
-        ) return BoxDoorsFairyRouteRules.MapCellResolution(-1, "player-map-marker-on-unknown-tile")
-        return BoxDoorsFairyRouteRules.MapCellResolution(cell, "inside-recognized-tile")
+        ) return BoxDoorsFairyRouteRules.MapCellResolution.of(-1, "player-map-marker-on-unknown-tile")
+        return BoxDoorsFairyRouteRules.MapCellResolution.of(cell, "inside-recognized-tile")
     }
 
     fun select(
@@ -181,7 +181,7 @@ object BoxDoorsFairyRouteLogic {
                 }
             }
         }
-        return BoxDoorsFairyRouteRules.Selection(
+        return BoxDoorsFairyRouteRules.Selection.of(
             status, transition, currentMapCell, edge.mapFrom, edge.mapTo, edge.worldFrom, edge.worldTo,
             edge.mapEdge.type, expectedType, if (matches == 1) match else null,
             offsetX, offsetZ, edge.targetRoomFootprint, currentRoomFootprint,
@@ -215,67 +215,6 @@ object BoxDoorsFairyRouteLogic {
         route, orderedWitherDoors, bloodDoor,
         Function { _: DungeonDoorTracker.Door -> BloodDoorTraceRules.DoorPresence.CLOSED },
     )
-
-    @Deprecated("Compatibility overload retained for callers of the former room-boundary selector")
-    fun chooseTracerTarget(
-        route: BoxDoorsFairyRouteRules.Selection?,
-        closedObservedDoors: List<DungeonDoorTracker.Door>?,
-        confirmedRoomFootprint: Set<Int>?,
-    ): BoxDoorsFairyRouteRules.TraceChoice {
-        if (route != null && isSelectedRouteStatus(route.status()) && route.target() != null)
-            return BoxDoorsFairyRouteRules.TraceChoice(route.target(), BoxDoorsFairyRouteRules.TargetSource.MAP_ROUTE,
-                0, "none")
-        if (route != null && shouldPromptScan(route.status()))
-            return BoxDoorsFairyRouteRules.TraceChoice(null,
-                BoxDoorsFairyRouteRules.TargetSource.WAITING_FOR_ROUTE_EDGE, 0, route.rejectionReason())
-        if (route != null && !allowsTrackerFallback(route.status()))
-            return BoxDoorsFairyRouteRules.TraceChoice(null,
-                BoxDoorsFairyRouteRules.TargetSource.ROUTE_HAS_NO_TARGET, 0, route.rejectionReason())
-        val local = selectLocal(closedObservedDoors, confirmedRoomFootprint)
-        return when (local.status()) {
-            BoxDoorsFairyRouteRules.LocalStatus.SELECTED -> BoxDoorsFairyRouteRules.TraceChoice(
-                local.target(), BoxDoorsFairyRouteRules.TargetSource.LOCAL_FALLBACK, local.candidateCount(), "none")
-            BoxDoorsFairyRouteRules.LocalStatus.NONE -> BoxDoorsFairyRouteRules.TraceChoice(
-                null, BoxDoorsFairyRouteRules.TargetSource.LOCAL_NONE, local.candidateCount(), local.rejectionReason())
-            BoxDoorsFairyRouteRules.LocalStatus.AMBIGUOUS -> BoxDoorsFairyRouteRules.TraceChoice(
-                null, BoxDoorsFairyRouteRules.TargetSource.LOCAL_AMBIGUOUS, local.candidateCount(), local.rejectionReason())
-            null -> throw NullPointerException("local selection status")
-        }
-    }
-
-    @Deprecated("Compatibility-only geometry helper")
-    fun selectLocal(
-        closedObservedDoors: List<DungeonDoorTracker.Door>?,
-        confirmedRoomFootprint: Set<Int>?,
-    ): BoxDoorsFairyRouteRules.LocalSelection {
-        if (confirmedRoomFootprint.isNullOrEmpty())
-            return BoxDoorsFairyRouteRules.LocalSelection(
-                BoxDoorsFairyRouteRules.LocalStatus.NONE, null, 0, "current-room-footprint-unconfirmed")
-        val candidates = ArrayList<DungeonDoorTracker.Door>()
-        if (closedObservedDoors != null) for (door in closedObservedDoors) {
-            if (door == null || (door.type() != DungeonDoorTracker.Type.WITHER &&
-                    door.type() != DungeonDoorTracker.Type.BLOOD)
-            ) continue
-            val first = door.firstCell()
-            val second = door.secondCell()
-            if (!validCell(first) || !validCell(second)) continue
-            val dx = kotlin.math.abs(first % GRID_SIZE - second % GRID_SIZE)
-            val dz = kotlin.math.abs(first / GRID_SIZE - second / GRID_SIZE)
-            if (dx + dz != 1) continue
-            if (confirmedRoomFootprint.contains(first) != confirmedRoomFootprint.contains(second))
-                candidates.add(door)
-        }
-        if (candidates.isEmpty())
-            return BoxDoorsFairyRouteRules.LocalSelection(
-                BoxDoorsFairyRouteRules.LocalStatus.NONE, null, 0,
-                "no-closed-key-door-on-current-room-boundary")
-        if (candidates.size != 1)
-            return BoxDoorsFairyRouteRules.LocalSelection(
-                BoxDoorsFairyRouteRules.LocalStatus.AMBIGUOUS, null, candidates.size,
-                "multiple-closed-key-doors-on-current-room-boundary")
-        return BoxDoorsFairyRouteRules.LocalSelection(
-            BoxDoorsFairyRouteRules.LocalStatus.SELECTED, candidates.first(), 1, "none")
-    }
 
     private fun chooseTrackerFallback(
         orderedWitherDoors: List<DungeonDoorTracker.Door>?,
@@ -569,7 +508,7 @@ object BoxDoorsFairyRouteLogic {
     private fun failure(
         status: BoxDoorsFairyRouteRules.Status, currentMapCell: Int, offsetX: Int, offsetZ: Int,
         routeState: String, rejection: String, roomCount: Int, edgeCount: Int,
-    ) = BoxDoorsFairyRouteRules.Selection(
+    ) = BoxDoorsFairyRouteRules.Selection.of(
         status, BoxDoorsFairyRouteRules.Transition.NONE, currentMapCell,
         -1, -1, -1, -1, null, null, null, offsetX, offsetZ,
         emptyList(), emptyList(), roomCount, edgeCount, routeState, rejection,

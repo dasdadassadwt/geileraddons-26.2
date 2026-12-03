@@ -1,6 +1,6 @@
 package geiler.addons.client.dungeon.helpers;
 
-import geiler.addons.client.dungeon.ClientJsonFile;
+import geiler.addons.client.utility.ClientJsonFile;
 import geiler.addons.client.dungeon.DungeonFloor;
 import geiler.addons.client.dungeon.DungeonSplitPersonalBestBook;
 import geiler.addons.client.dungeon.DungeonSplitPersonalBestStoreSession;
@@ -67,14 +67,14 @@ public final class DungeonSplitPersonalBestChecks {
 			"personal bests are keyed by both floor and split ID");
 
 		String encoded = second.book().encode();
-		require(encoded.contains("\"version\": 1") && !encoded.contains("serverTick")
+		require(encoded.contains("\"version\":1") && !encoded.contains("serverTick")
 			&& !encoded.contains("elapsedServerTicks"),
 			"server-tick HUD measurements do not change the legacy version-1 personal-best schema");
 		DungeonSplitPersonalBestBook.DecodeResult decoded = DungeonSplitPersonalBestBook.decode(encoded);
 		require(decoded.valid() && decoded.book().entries().size() == 1
 			&& decoded.book().find(DungeonFloor.F5, "ENTRY").attempts() == 2,
 			"versioned split data round-trips as an immutable per-split aggregate");
-		require(!DungeonSplitPersonalBestBook.decode(encoded.replace("\"version\": 1", "\"version\": 2")).valid(),
+		require(!DungeonSplitPersonalBestBook.decode(encoded.replace("\"version\":1", "\"version\":2")).valid(),
 			"unsupported local data versions are rejected");
 		require(!DungeonSplitPersonalBestBook.decode(" ".repeat(DungeonSplitPersonalBestBook.MAX_JSON_BYTES + 1)).valid(),
 			"oversized local data is rejected before parsing");

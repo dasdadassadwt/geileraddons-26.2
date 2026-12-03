@@ -23,22 +23,22 @@ class TickTimersLogic {
 
     fun onChat(message: String) {
         when {
-            GOLDOR.matches(message) -> goldorTick = 60
-            CORE_OPENING.matches(message) -> {
+            message == GOLDOR -> goldorTick = 60
+            message == CORE_OPENING -> {
                 goldorStart = -1
                 goldorTick = -1
             }
-            STORM_END.matches(message) -> {
+            message == STORM_END -> {
                 goldorStart = 64
                 pad = -1
                 stormTick = -1
             }
-            STORM_START.matches(message) -> {
+            message == STORM_START -> {
                 pad = 20
                 lightning = 520
                 stormTick = 0
             }
-            !pyTriggered && STORM_PY.matches(message) -> {
+            !pyTriggered && message in STORM_PY -> {
                 pyTriggered = true
                 py = 55
             }
@@ -68,15 +68,12 @@ class TickTimersLogic {
         stormTick = -1
     }
 
-    fun anyActive(): Boolean = goldorStart >= 0 || goldorTick >= 0 || pad >= 0 || lightning >= 0 || py >= 0 ||
-        stormTick >= 0
-
     companion object {
-        private val GOLDOR = Regex("^\\[BOSS] Goldor: Who dares trespass into my domain\\?$")
-        private val CORE_OPENING = Regex("^The Core entrance is opening!$")
-        private val STORM_END = Regex("^\\[BOSS] Storm: I should have known that I stood no chance\\.$")
-        private val STORM_START = Regex("^\\[BOSS] Storm: Pathetic Maxor, just like expected\\.$")
-        private val STORM_PY = Regex("^\\[BOSS] Storm: (ENERGY HEED MY CALL|THUNDER LET ME BE YOUR CATALYST)!$")
+        private val GOLDOR = "[BOSS] Goldor: Who dares trespass into my domain?"
+        private val CORE_OPENING = "The Core entrance is opening!"
+        private val STORM_END = "[BOSS] Storm: I should have known that I stood no chance."
+        private val STORM_START = "[BOSS] Storm: Pathetic Maxor, just like expected."
+        private val STORM_PY = setOf("[BOSS] Storm: ENERGY HEED MY CALL!", "[BOSS] Storm: THUNDER LET ME BE YOUR CATALYST!")
 
         /** Green at two thirds or more of [max], gold at one third or more, red below; [overrideColor] wins. */
         @JvmStatic
@@ -110,7 +107,7 @@ class FireFreezeTimerLogic {
         private set
 
     fun onChat(message: String) {
-        if (PROFESSOR.matches(message)) ticks = START_TICKS
+        if (message == PROFESSOR) ticks = START_TICKS
     }
 
     fun onServerTick(inBoss: Boolean) {
@@ -136,7 +133,7 @@ class FireFreezeTimerLogic {
     companion object {
         const val START_TICKS = 206
         const val USE_TICKS = 100
-        private val PROFESSOR = Regex("^\\[BOSS] The Professor: Oh\\? You found my Guardians' one weakness\\?$")
+        private val PROFESSOR = "[BOSS] The Professor: Oh? You found my Guardians' one weakness?"
     }
 }
 
@@ -154,7 +151,7 @@ class RelicTimerLogic {
     }
 
     fun onChat(message: String, nowTick: Long) {
-        if (!NECRON.matches(message)) return
+        if (message != NECRON) return
         startedAt = nowTick
         target = nowTick + spawnTicks
     }
@@ -178,6 +175,6 @@ class RelicTimerLogic {
 
     companion object {
         const val SPAWN_TICKS = 45
-        private val NECRON = Regex("^\\[BOSS] Necron: All this, for nothing\\.\\.\\.$")
+        private val NECRON = "[BOSS] Necron: All this, for nothing..."
     }
 }

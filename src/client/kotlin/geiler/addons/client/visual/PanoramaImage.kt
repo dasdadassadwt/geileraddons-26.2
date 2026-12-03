@@ -31,22 +31,8 @@ object PanoramaImage {
         try {
             if (!Files.isRegularFile(path)) return fail("missing")
             if (Files.size(path) > MAX_FILE_BYTES) return fail("file-too-large")
-            val image = ImageIO.createImageInputStream(path.toFile()).use { input ->
-                if (input == null) return fail("unreadable")
-                val readers = ImageIO.getImageReaders(input)
-                if (!readers.hasNext()) return fail("unreadable")
-                val reader = readers.next()
-                try {
-                    reader.input = input
-                    val w = reader.getWidth(0)
-                    val h = reader.getHeight(0)
-                    if (w < 1 || h < 1) return fail("unreadable")
-                    if (w > MAX_INPUT_SIDE || h > MAX_INPUT_SIDE) return fail("too-large-dimensions")
-                    reader.read(0)
-                } finally {
-                    reader.dispose()
-                }
-            }
+            val decoded = decodeBounded(path.toFile(), MAX_INPUT_SIDE, MAX_SIDE)
+            val image = decoded.image ?: return fail(decoded.reason)
             val scaled = scaleDown(image)
             val pixels = scaled.getRGB(0, 0, scaled.width, scaled.height, null, 0, scaled.width)
             return Result(pixels, scaled.width, scaled.height, "ok")
@@ -56,6 +42,36 @@ object PanoramaImage {
             return fail("unreadable")
         } catch (_: OutOfMemoryError) {
             return fail("out-of-memory")
+        }
+    }
+
+    class Decoded(val image: BufferedImage?, val reason: String)
+
+    /**
+     * Decodes an image (a File, stream or anything [ImageIO.createImageInputStream] takes) only after its header says it
+     * is at most [maxInputSide] on each side, and reads big ones with source subsampling so no more than about
+     * [targetSide] pixels per side (times two) are ever held: a 12000 px photo no longer needs 576 MB before scaling.
+     */
+    @JvmStatic
+    fun decodeBounded(source: Any, maxInputSide: Int, targetSide: Int): Decoded {
+        ImageIO.createImageInputStream(source).use { input ->
+            if (input == null) return Decoded(null, "unreadable")
+            val readers = ImageIO.getImageReaders(input)
+            if (!readers.hasNext()) return Decoded(null, "unreadable")
+            val reader = readers.next()
+            try {
+                reader.input = input
+                val w = reader.getWidth(0)
+                val h = reader.getHeight(0)
+                if (w < 1 || h < 1) return Decoded(null, "unreadable")
+                if (w > maxInputSide || h > maxInputSide) return Decoded(null, "too-large-dimensions")
+                val param = reader.defaultReadParam
+                val step = maxOf(1, maxOf(w, h) / maxOf(1, targetSide))
+                if (step > 1) param.setSourceSubsampling(step, step, 0, 0)
+                return Decoded(reader.read(0, param), "ok")
+            } finally {
+                reader.dispose()
+            }
         }
     }
 

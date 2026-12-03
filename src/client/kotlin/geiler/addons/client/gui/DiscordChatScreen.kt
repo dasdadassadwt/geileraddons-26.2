@@ -33,6 +33,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.max
 import kotlin.math.min
+import java.util.Locale
 
 /**
  * Discord Chat: channel list on the left, messages (or a forum's posts) in the middle, input with attachments at the
@@ -50,6 +51,12 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
         fun contains(px: Double, py: Double): Boolean = px >= x && px < x + w && py >= y && py < y + h
         val right get() = x + w
         val bottom get() = y + h
+
+        /** This rect cut to a scissored [view], so content scrolled out of sight takes no clicks. */
+        fun clippedTo(view: Rect): Rect {
+            val top = max(y, view.y)
+            return Rect(x, top, w, min(bottom, view.bottom) - top)
+        }
     }
 
     private val targets = ArrayList<Pair<Rect, () -> Unit>>()
@@ -185,7 +192,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
             fetching = false
             error = err
             if (list == null) return@messages
-            val merged = ((messages[key] ?: emptyList()) + list).distinctBy { it.id }.takeLast(MAX_MESSAGES)
+            val merged = DiscordCore.mergeNewer(messages[key] ?: emptyList(), list)
             if (known == null || list.isNotEmpty()) messages[key] = merged
         }
     }
@@ -204,15 +211,19 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
     }
 
     private fun loadOlder(key: String) {
-        val first = messages[key]?.firstOrNull() ?: return
-        if (loadingOlder || key in noOlder) return
+        val current = messages[key] ?: return
+        val first = current.firstOrNull() ?: return
+        if (loadingOlder || !DiscordCore.canLoadOlder(current.size, key !in noOlder)) return
         loadingOlder = true
         DiscordApi.messages(key, null, first.id) { list, err ->
             loadingOlder = false
             error = err
             if (list == null) return@messages
-            if (list.isEmpty()) noOlder.add(key)
-            messages[key] = (list + (messages[key] ?: emptyList())).distinctBy { it.id }.takeLast(MAX_MESSAGES * 2)
+            val merged = DiscordCore.mergeOlder(messages[key] ?: emptyList(), list)
+            messages[key] = merged
+            if (list.isEmpty() || merged.firstOrNull()?.id == first.id || merged.size >= DiscordCore.MAX_HISTORY) {
+                noOlder.add(key)
+            }
         }
     }
 
@@ -394,6 +405,15 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
         openThread = null
         composing = false
         composeTitle = null
+        noOlder.clear()
+        closeOverlays()
+    }
+
+    /** Overlays belong to the channel they were opened in; a channel or post switch closes them. */
+    private fun closeOverlays() {
+        if (emojiOpen) closeEmojiPicker()
+        pickerOpen = false
+        suggestions = emptyList()
     }
 
     private fun drawSidebar(graphics: GuiGraphicsExtractor, s: Rect, mouseX: Int, mouseY: Int) {
@@ -411,19 +431,19 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
                 lastCategory = c.category
                 if (c.category != null) {
                     y += 3
-                    drawPlaced(graphics, richLine(c.category.uppercase()), s.x + 3, y, GuiTheme.TEXT_MUTED, s.w - 6)
+                    drawPlaced(graphics, richLine(c.category.uppercase(Locale.ROOT)), s.x + 3, y, GuiTheme.TEXT_MUTED, s.w - 6)
                     y += 11
                 }
             }
             val r = Rect(s.x + 2, y, s.w - 4, 12)
-            val hover = r.contains(mouseX.toDouble(), mouseY.toDouble()) && mouseY < s.bottom
+            val hover = r.contains(mouseX.toDouble(), mouseY.toDouble()) && mouseY >= s.y && mouseY < s.bottom
             if (c.id == selected) GuiTheme.roundedRect(graphics, r.x, r.y, r.w, r.h, 2, GuiTheme.CATEGORY_SELECTED)
             else if (hover) GuiTheme.roundedRect(graphics, r.x, r.y, r.w, r.h, 2, GuiTheme.CARD_BG_HOVER)
             val color = if (c.id == selected) GuiTheme.TEXT_PRIMARY else if (c.writable || c.replyable) GuiTheme.TEXT_SECONDARY else GuiTheme.TEXT_MUTED
             val prefix = if (c.forum) "» " else "# "
             graphics.text(font, prefix, r.x + 3, r.y + 2, color, false)
             drawPlaced(graphics, richLine(c.name), r.x + 3 + font.width(prefix), r.y + 2, color, r.w - 6 - font.width(prefix))
-            if (r.y + r.h > s.y && r.y < s.bottom) targets.add(r to { selectChannel(c.id) })
+            if (r.y + r.h > s.y && r.y < s.bottom) targets.add(r.clippedTo(s) to { selectChannel(c.id) })
             y += 13
         }
         sideHeight = y + sideScroll - s.y
@@ -433,6 +453,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
     private fun selectChannel(id: String) {
         if (selected == id && openThread == null) return
         selected = id
+        closeOverlays()
         openThread = null
         composing = false
         composeTitle = null
@@ -444,6 +465,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
 
     private fun openPost(thread: DiscordThread) {
         openThread = thread
+        closeOverlays()
         composing = false
         scroll = 0
         lastPoll = 0L
@@ -456,6 +478,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
         val thread = openThread
         if (channel != null && channel.forum && (thread != null || composing)) {
             x = button(graphics, m.x, m.y - 1, "‹ Back", mouseX, mouseY) {
+                closeOverlays()
                 openThread = null
                 composing = false
                 composeTitle = null
@@ -587,6 +610,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
 
     private fun pickEmoji(name: String, custom: Boolean) {
         closeEmojiPicker()
+        if (!input.visible) return
         input.insertText(":$name: ")
         module.event("EMOJI_PICK custom=$custom")
     }
@@ -599,7 +623,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
         if (q.isNotEmpty()) return DiscordEmoji.search(q, DiscordEmoji.index, guildEmojis, 300)
         val tab = emojiTabs().getOrNull(emojiTab) ?: return emptyList()
         if (tab == "server") return guildEmojis.map { (name, token) ->
-            DiscordEmoji.Suggestion(name, token, "https://cdn.discordapp.com/emojis/${token.substringAfterLast(':').trimEnd('>')}.png?size=32", true)
+            DiscordEmoji.Suggestion(name, token, DiscordEmoji.customUrl(token), true)
         }
         return DiscordEmoji.index.entries.filter { it.category == tab && !it.tone }
             .map { DiscordEmoji.Suggestion(it.names.first(), it.emoji, DiscordCore.twemojiUrl(it.emoji), false) }
@@ -618,7 +642,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
         var tx = box.x + 6
         var ty = box.y + 23
         for ((i, tab) in emojiTabs().withIndex()) {
-            val label = tab.replaceFirstChar { it.uppercase() }
+            val label = tab.replaceFirstChar { it.uppercase(Locale.ROOT) }
             val tw = font.width(label) + 6
             if (tx + tw > box.right - 6) { tx = box.x + 6; ty += 12 }
             val r = Rect(tx, ty, tw, 11)
@@ -644,7 +668,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
                 emojiHover = ":${cell.name}:"
             }
             drawEmojiImage(graphics, cell.url, cell.emoji, r.x + 2, r.y + 2, EMOJI_CELL - 4)
-            if (r.bottom > grid.y && r.y < grid.bottom) targets.add(0, r to { pickEmoji(cell.name, cell.custom) })
+            if (r.bottom > grid.y && r.y < grid.bottom) targets.add(0, r.clippedTo(grid) to { pickEmoji(cell.name, cell.custom) })
         }
         graphics.disableScissor()
         if (cells.isEmpty()) graphics.text(font, "No emoji found.", grid.x + 2, grid.y + 4, GuiTheme.TEXT_MUTED, false)
@@ -667,12 +691,12 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
             drawPlaced(graphics, richLine(t.name), r.x + 6, r.y + 4, GuiTheme.TEXT_PRIMARY, r.w - 12)
             val info = "${t.messages} message${if (t.messages == 1) "" else "s"}" + (if (t.archived) " · archived" else "") + (if (t.locked) " · locked" else "")
             graphics.text(font, info, r.x + 6, r.y + 15, GuiTheme.TEXT_MUTED, false)
-            if (r.y >= area.y - r.h && r.y < area.bottom) targets.add(r to { openPost(t) })
+            if (r.y >= area.y - r.h && r.y < area.bottom) targets.add(r.clippedTo(area) to { openPost(t) })
         }
         graphics.disableScissor()
     }
 
-    private fun size(bytes: Int): String = if (bytes >= 1024 * 1024) "%.1f MB".format(bytes / 1048576.0) else "${max(1, bytes / 1024)} KB"
+    private fun size(bytes: Int): String = if (bytes >= 1024 * 1024) "%.1f MB".format(Locale.ROOT, bytes / 1048576.0) else "${max(1, bytes / 1024)} KB"
 
     private fun imageBox(img: DiscordImage, maxW: Int): Pair<Int, Int> {
         val w0 = if (img.width > 0) img.width else 160
@@ -697,7 +721,6 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
         if (scroll >= total - area.h - 20 && total > area.h) loadOlder(key)
         graphics.enableScissor(area.x, area.y, area.right, area.bottom)
         var bottom = area.bottom - 2 + scroll
-        val zone = ZoneId.systemDefault()
         for (msg in list.asReversed()) {
             val h = height(msg, textW)
             val top = bottom - h
@@ -717,7 +740,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
             val name = richLine(msg.author)
             drawPlaced(graphics, name, textX, y, nameColor, textW - 40)
             val nameW = min(name.lastOrNull()?.let { it.x + it.width } ?: 0, textW - 40)
-            graphics.text(font, TIME.format(Instant.ofEpochMilli(msg.timeMs).atZone(zone)), textX + nameW + 6, y, GuiTheme.TEXT_MUTED, false)
+            graphics.text(font, TIME.format(Instant.ofEpochMilli(msg.timeMs)), textX + nameW + 6, y, GuiTheme.TEXT_MUTED, false)
             y += 11
             for (line in richLines(msg, textW)) {
                 drawPlaced(graphics, line, textX, y, GuiTheme.TEXT_SECONDARY)
@@ -732,7 +755,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
                     if (images.failed(img.url)) graphics.text(font, "image (click to open)", textX + 4, y + 4, GuiTheme.TEXT_MUTED, false)
                 }
                 val r = Rect(textX, y, w, ih)
-                if (r.y < area.bottom && r.bottom > area.y) targets.add(r to { open(img.url) })
+                if (r.y < area.bottom && r.bottom > area.y) targets.add(r.clippedTo(area) to { open(img.url) })
                 y += ih + 3
             }
         }
@@ -876,7 +899,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
         private const val MINECRAFT_NAME = -11_141_291 // 0xFF55FF55
         private const val MENTION_BG = 0x405865F2
         private const val MENTION_FG = -3_552_773 // 0xFFC9C9FB
-        private val TIME = DateTimeFormatter.ofPattern("HH:mm")
+        private val TIME = DateTimeFormatter.ofPattern("HH:mm").withZone(ZoneId.systemDefault())
 
         @JvmField val images = RemoteImageCache("discord_image", IMAGE_MAX_W, 40, square = false, threads = 4)
         private val avatars = RemoteImageCache("discord_avatar", 32, 64, square = true, threads = 4)

@@ -13,13 +13,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class NvidiumWorldRendererSpiritLeapMixin {
 	@Inject(method = "renderFrame(Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/TerrainRenderPass;Lnet/caffeinemc/mods/sodium/client/render/viewport/Viewport;Lnet/caffeinemc/mods/sodium/client/util/FogParameters;Lnet/caffeinemc/mods/sodium/client/render/chunk/ChunkRenderMatrices;DDDLcom/mojang/blaze3d/textures/GpuSampler;)V",
 		at = @At("TAIL"), remap = false, require = 0)
-	private void geiler$recordLeapNvidiumWorldPass(CallbackInfo ci) {
+	private void geileraddons$recordLeapNvidiumWorldPass(CallbackInfo ci) {
 		SpiritLeapPovRenderer.INSTANCE.noteNvidiumTerrainPassCompleted(false);
 	}
 
 	@Inject(method = "renderTranslucent(Lnet/caffeinemc/mods/sodium/client/render/chunk/terrain/TerrainRenderPass;Lcom/mojang/blaze3d/textures/GpuSampler;)V",
 		at = @At("TAIL"), remap = false, require = 0)
-	private void geiler$recordLeapNvidiumTranslucentPass(CallbackInfo ci) {
+	private void geileraddons$recordLeapNvidiumTranslucentPass(CallbackInfo ci) {
 		SpiritLeapPovRenderer.INSTANCE.noteNvidiumTerrainPassCompleted(true);
 	}
 }

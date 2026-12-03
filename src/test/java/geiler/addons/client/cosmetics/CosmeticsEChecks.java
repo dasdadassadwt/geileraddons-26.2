@@ -22,7 +22,7 @@ public final class CosmeticsEChecks {
 		return CosmeticSlot.SKIRT.styles();
 	}
 
-	private static float[] copy(VoxelMesh mesh) {
+	private static float[] copy(TexturedMesh mesh) {
 		return mesh.positions.clone();
 	}
 
@@ -74,8 +74,8 @@ public final class CosmeticsEChecks {
 		int i = 0;
 		for (CosmeticStyle style : skirts()) {
 			SkirtModel model = SkirtGeometry.model(style);
-			VoxelMesh mesh = model.mesh;
-			check(mesh.faceCount() > 200 && mesh.faceCount() < 14000, style + " skirt is non-empty and cheap enough to move every frame");
+			TexturedMesh mesh = model.mesh;
+			check(mesh.quadCount() > 200 && mesh.quadCount() < 2000, style + " smooth skirt is detailed and cheap (" + mesh.quadCount() + " quads)");
 			float minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE, widthTop = 0, widthHem = 0;
 			for (int p = 0; p < mesh.positions.length; p += 3) {
 				minY = Math.min(minY, mesh.positions[p + 1]);
@@ -90,16 +90,16 @@ public final class CosmeticsEChecks {
 				style + " spans the waist to its hem (" + minY + ".." + maxY + ")");
 			check(widthTop >= 4.5f && widthTop < 5.6f && widthHem > 5.8f, style + " hugs the waist and flares to the hem ("
 				+ widthTop + " -> " + widthHem + ")");
-			float[] area = area(mesh);
-			check(area[0] > 0.8f * (area[0] + area[1]), style + " keeps most of its surface in the two player colors ("
-				+ area[1] / (area[0] + area[1]) + " fixed)");
-			boolean accent = style == CosmeticStyle.KILT || style == CosmeticStyle.MAID_SKIRT;
-			check(accent == (mesh.palette.length > 0), style + " has fixed-color accents only where the sheet has lace or metal");
+			CosmeticTextureCache.PixelSurface surface = CosmeticTextureCache.resolve(mesh, 0x2040C0, 0xFFFFFF);
+			check(surface != null && surface.width >= 128 && surface.height >= 64, style + " resolves its smooth cloth texture");
 			i++;
 		}
+		CosmeticTextureCache.PixelSurface pleated = CosmeticTextureCache.resolve(
+			SkirtGeometry.model(CosmeticStyle.PLEATED_SKIRT).mesh, 0x2040C0, 0xFFFFFF);
 		boolean blue = false;
-		VoxelMesh pleated = SkirtGeometry.model(CosmeticStyle.PLEATED_SKIRT).mesh;
-		for (int f = 0; f < pleated.faceCount(); f++) blue |= pleated.tint(f, 0x2040C0, 0xFFFFFF) == 0x2040C0;
+		for (int px : pleated.argb) {
+			if ((px >>> 24) > 200 && (px & 0xFF) > ((px >> 16) & 0xFF) + 60) { blue = true; break; }
+		}
 		check(blue, "the player's color reaches the plaid");
 	}
 
@@ -163,7 +163,7 @@ public final class CosmeticsEChecks {
 				float seconds = 400f + frame / 60f;
 				CosmeticRig.Motion motion = tracker.update(4, seconds, frame < 60 ? 0f : 1f, false);
 				List<CosmeticRig.Placement> placements = place(style, motion, null, 1f);
-				float[] now = copy(placements.get(0).mesh());
+				float[] now = copy(placements.get(0).textured());
 				if (previous != null) worst = Math.max(worst, maxMove(previous, now));
 				previous = now;
 			}
@@ -175,7 +175,7 @@ public final class CosmeticsEChecks {
 				float t = frame / 60f;
 				SkirtRig.setLegs((float) Math.sin(t * 9.4f) * 0.9f, -(float) Math.sin(t * 9.4f) * 0.9f);
 				try {
-					float[] now = copy(place(style, CosmeticRig.Motion.standing(t, 4), null, 1f).get(0).mesh());
+					float[] now = copy(place(style, CosmeticRig.Motion.standing(t, 4), null, 1f).get(0).textured());
 					if (previous != null) worst = Math.max(worst, maxMove(previous, now));
 					previous = now;
 				} finally {
@@ -184,13 +184,13 @@ public final class CosmeticsEChecks {
 			}
 			check(worst < 1.6f, style + " follows swinging legs without jumps (largest vertex step " + worst + " px)");
 			// Speed 0 freezes everything, even with a walking player.
-			float[] a = copy(place(style, new CosmeticRig.Motion(3f, 9, 1f, 0f, 1f, 2f), null, 0f).get(0).mesh());
+			float[] a = copy(place(style, new CosmeticRig.Motion(3f, 9, 1f, 0f, 1f, 2f), null, 0f).get(0).textured());
 			List<CosmeticRig.Placement> frozen = place(style, new CosmeticRig.Motion(9f, 9, 0f, 1f, 4f, 7f), null, 0f);
-			check(maxMove(a, frozen.get(0).mesh().positions) < 1e-4f, style + " stands still at speed 0");
+			check(maxMove(a, frozen.get(0).textured().positions) < 1e-4f, style + " stands still at speed 0");
 			// Two calls in a row must not share a buffer: the first is drawn later in the frame.
 			List<CosmeticRig.Placement> first = place(style, CosmeticRig.Motion.standing(1f, 11), null, 1f);
 			List<CosmeticRig.Placement> second = place(style, CosmeticRig.Motion.standing(2f, 11), null, 1f);
-			check(first.get(0).mesh() != second.get(0).mesh(), style + " keeps this frame's vertices apart from the next frame's");
+			check(first.get(0).textured() != second.get(0).textured(), style + " keeps this frame's vertices apart from the next frame's");
 		}
 		check(place(CosmeticStyle.KILT, CosmeticRig.Motion.standing(1f, 1), null, 1f).size() == 2, "the kilt hangs a pouch");
 		check(place(CosmeticStyle.MAID_SKIRT, CosmeticRig.Motion.standing(1f, 1), null, 1f).size() == 4, "the maid skirt has a bow and two tails");

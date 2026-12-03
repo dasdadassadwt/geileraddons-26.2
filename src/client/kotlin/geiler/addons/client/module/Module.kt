@@ -1,6 +1,7 @@
 package geiler.addons.client.module
 
 import geiler.addons.client.config.GeilerAddonsLog
+import geiler.addons.client.module.impl.ModuleDiagnostics
 import java.util.Collections
 
 abstract class Module {
@@ -18,6 +19,7 @@ abstract class Module {
     private var groups: List<SettingGroup>? = null
     private var enabled = false
     private var keybind: ModuleKeybind = ModuleKeybind.NONE
+    private val ownedDiagnostics = ArrayList<ModuleDiagnostics>(1)
 
     /** One flat list of settings in declaration order, sorted into typed lists here. */
     protected constructor(name: String, description: String, category: Category, vararg settings: Setting) :
@@ -133,7 +135,31 @@ abstract class Module {
         if (this.enabled == enabled) return
         this.enabled = enabled
         GeilerAddonsLog.write(moduleCategory, moduleName, 0, if (enabled) "MODULE ENABLED" else "MODULE DISABLED")
-        if (enabled) onEnable() else onDisable()
+        if (enabled) {
+            onEnable()
+        } else {
+            onDisable()
+            // A module that forgot its own disable() must not keep writing into a released log source.
+            for (diagnostics in ownedDiagnostics) diagnostics.disable()
+        }
+    }
+
+    /**
+     * This module's bounded diagnostics (the module keeps calling `enable(settings)` and `status`); registered so the
+     * client tick can advance its clock and write an idle heartbeat on ticks the module skips (see [endClientTick]).
+     */
+    protected fun moduleDiagnostics(
+        category: Category,
+        maxEventsPerTick: Int = 8,
+        statusIntervalTicks: Long = 100L,
+        maxLineChars: Int = 384,
+    ): ModuleDiagnostics =
+        ModuleDiagnostics(category, { name() }, maxEventsPerTick, statusIntervalTicks, maxLineChars)
+            .also { ownedDiagnostics.add(it) }
+
+    /** Called at the end of every client tick for each enabled module, after every module's own tick ran. */
+    fun endClientTick() {
+        for (diagnostics in ownedDiagnostics) diagnostics.endClientTick()
     }
 
     fun toggle() = setEnabled(!enabled)
@@ -143,4 +169,10 @@ abstract class Module {
 
     /** Called after isEnabled already reflects the new state. */
     protected open fun onDisable() = Unit
+
+    /** Called on the client thread when `Minecraft.getInstance().level` changes to a different level instance or null. */
+    open fun onWorldChanged() = Unit
+
+    /** Called on the client thread when disconnecting from a world/server. Defaults to [onWorldChanged]. */
+    open fun onDisconnect() = onWorldChanged()
 }

@@ -41,7 +41,7 @@ class CustomPartyFinderModule private constructor(private val memberStats: Boole
     false,
     memberStats,
 ), ContainerSkin {
-    private val diagnostics = ModuleDiagnostics(Category.F7, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
     private val search = TextFieldModel(32)
     private var searchFocused = false
     private var scroll = 0
@@ -73,7 +73,25 @@ class CustomPartyFinderModule private constructor(private val memberStats: Boole
 
     override fun onDisable() {
         diagnostics.event("COUNTS joins=$joins buttons=$buttons lookups=${requested.size}")
+        targets.clear()
+        page = null
+        hovered = null
+        searchFocused = false
+        bypassContainer = -1
+        lastContainer = -1
+        cacheKey = Long.MIN_VALUE
+        requested.clear()
+        stats.clear()
         diagnostics.disable()
+    }
+
+    override fun onClose(screen: AbstractContainerScreen<*>) {
+        if (screen.menu.containerId == bypassContainer) bypassContainer = -1
+        if (screen.menu.containerId == lastContainer) {
+            targets.clear()
+            hovered = null
+            searchFocused = false
+        }
     }
 
     // ---- ownership --------------------------------------------------------------------------------------------
@@ -209,7 +227,7 @@ class CustomPartyFinderModule private constructor(private val memberStats: Boole
             }
             GuiTheme.roundedRect(graphics, r.x, r.y, r.w, r.h, 4, bg)
             drawParty(graphics, party, r, own)
-            if (party.joinable && !own && r.y >= view.y && r.y + r.h <= view.y + view.h) targets.add(r to { press(screen, party.slot, "join"); joins++ })
+            if (party.joinable && !own && r.y >= view.y && r.y + r.h <= view.y + view.h) targets.add(r to { press(screen, party.slot, "join") })
         }
         graphics.disableScissor()
         // Scroll progress: where the visible rows sit in the page's list.
@@ -264,7 +282,12 @@ class CustomPartyFinderModule private constructor(private val memberStats: Boole
         if (!memberStats.value()) return
         for (member in party.members) {
             val key = member.name.lowercase(Locale.ROOT)
-            if (!requested.add(key) || requested.size > MAX_LOOKUPS) continue
+            if (key in requested) continue
+            if (requested.size >= MAX_LOOKUPS) {
+                requested.clear()
+                stats.clear()
+            }
+            if (!requested.add(key)) continue
             DungeonStatsService.fetch(member.name) { result ->
                 stats[key] = result.stats
                 diagnostics.event("STATS ok=${result.available()} cached=${stats.size}")
@@ -277,6 +300,7 @@ class CustomPartyFinderModule private constructor(private val memberStats: Boole
         if (slot < 0 || now - lastClickMs < CLICK_GUARD_MS) return
         lastClickMs = now
         buttons++
+        if (what == "join") joins++
         diagnostics.event("CLICK what=$what slot=$slot")
         Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f))
         ContainerSkins.clickSlot(screen, slot)
@@ -287,7 +311,8 @@ class CustomPartyFinderModule private constructor(private val memberStats: Boole
     override fun click(screen: AbstractContainerScreen<*>, event: MouseButtonEvent): Boolean {
         val p = panel(screen)
         val box = Rect(p.x + 8, p.y + 22, p.w - 16, 14)
-        searchFocused = box.contains(event.x(), event.y())
+        // Search Settings and pickers have no search box; its old rect must not take their clicks or keys.
+        searchFocused = !genericMenu(screen) && box.contains(event.x(), event.y())
         if (searchFocused) {
             TextFieldInput.mousePressed(search, Minecraft.getInstance().font, event.x(), event.y(), box.x + 4, box.w - 8, event.hasShiftDown())
             return true
@@ -327,7 +352,7 @@ class CustomPartyFinderModule private constructor(private val memberStats: Boole
     }
 
     override fun key(screen: AbstractContainerScreen<*>, event: KeyEvent): Boolean {
-        if (searchFocused) {
+        if (searchFocused && !genericMenu(screen)) {
             if (TextFieldInput.handleKey(search, event, "pf-search") == TextFieldInput.Outcome.CHANGED) scroll = 0
             return true
         }
@@ -336,7 +361,7 @@ class CustomPartyFinderModule private constructor(private val memberStats: Boole
     }
 
     override fun type(screen: AbstractContainerScreen<*>, event: CharacterEvent): Boolean {
-        if (!searchFocused) return false
+        if (!searchFocused || genericMenu(screen)) return false
         if (TextFieldInput.handleChar(search, event, "pf-search") == TextFieldInput.Outcome.CHANGED) scroll = 0
         return true
     }

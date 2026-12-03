@@ -93,7 +93,7 @@ class SpringBootsModule private constructor() : Module(
     private val state = SpringBootsRules.State()
     private var sounds = 0L
     private var drawnFrames = 0L
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
 
     override fun onEnable() {
         sounds = 0L
@@ -128,11 +128,11 @@ class SpringBootsModule private constructor() : Module(
         if (state.blocks != before) diagnostics.event("height=${state.blocks} low=${state.low} high=${state.high}")
     }
 
-    /** Client tick end: a sneak that has ended with the boots on clears the charge. */
+    /** Client tick end: leaving SkyBlock, unequipping boots, or ending sneak clears the charge. */
     fun tick() {
         if (!isEnabled()) return
         diagnostics.advance()
-        if (SkyblockItems.inSkyblock() && !sneaking() && wearingBoots()) state.reset()
+        if (!SkyblockItems.inSkyblock() || !wearingBoots() || !sneaking()) state.reset()
         diagnostics.status {
             "enabled=true height=${state.blocks} low=${state.low} high=${state.high} sounds=$sounds " +
                 "drawnFrames=$drawnFrames suppressedEvents=$it"

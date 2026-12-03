@@ -173,12 +173,6 @@ class ConfigResetScreen(private val parent: Screen?) : Screen(
                 return true
             }
         } else {
-            recoveryPath?.let { path ->
-                if (inside(x, y, layout.x + 12, layout.y + layout.h - 58, 138, 16)) {
-                    openFolder(path)
-                    return true
-                }
-            }
             val footer = ConfigScreenGeometry.resetFooter(rect(layout))
             if (inside(x, y, footer.back.x, footer.back.y, footer.back.width, footer.back.height)) {
                 if (finished) {
@@ -196,7 +190,7 @@ class ConfigResetScreen(private val parent: Screen?) : Screen(
                 }
                 running = true
                 status = "Saving recovery profile…"
-                ConfigTransferService.reset(ConfigTransferService.ResetSelection(selected)) { result ->
+                ConfigTransferService.reset(ConfigTransferService.ResetSelection.of(selected)) { result ->
                     running = false
                     status = result.message().orEmpty()
                     recoveryPath = result.recoveryPath()
@@ -223,7 +217,7 @@ class ConfigResetScreen(private val parent: Screen?) : Screen(
         if (mouseX < viewport.x || mouseX >= viewport.right() || mouseY < viewport.y || mouseY >= viewport.bottom()) {
             return true
         }
-        val rows = if (review) linesFor(layout).size else ConfigTransferService.ResetArea.values().size
+        val rows = if (review) reviewLines(layout).size else ConfigTransferService.ResetArea.values().size
         val visible = ConfigScreenGeometry.visibleRows(viewport, if (review) 10 else ROW)
         scroll = maxOf(
             0,
@@ -241,9 +235,6 @@ class ConfigResetScreen(private val parent: Screen?) : Screen(
         if (!running) minecraft.gui.setScreen(parent)
     }
 
-    private fun join(areas: Set<ConfigTransferService.ResetArea>): String =
-        areas.joinToString(" · ") { it.label() }.ifEmpty { "None" }
-
     private fun openFolder(path: Path) = ConfigTransferService.openFolder(path.toAbsolutePath().parent)
 
     private fun button(
@@ -256,27 +247,29 @@ class ConfigResetScreen(private val parent: Screen?) : Screen(
         mouseX: Int,
         mouseY: Int,
         disabled: Boolean,
-    ) {
-        val hover = !disabled && mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h
-        GuiTheme.roundedRect(
-            graphics, x, y, w, h, GuiTheme.RADIUS_SMALL,
-            if (disabled) GuiTheme.SLIDER_TRACK else if (hover) GuiTheme.BUTTON_HOVER else GuiTheme.BUTTON_BG,
-        )
-        graphics.centeredText(
-            font, fit(label, w - 8), x + w / 2, y + (h - font.lineHeight) / 2,
-            if (disabled) GuiTheme.TEXT_MUTED else if (hover) GuiTheme.TEXT_ON_ACCENT else GuiTheme.TEXT_PRIMARY,
-        )
-    }
+    ) = GuiTheme.button(graphics, font, label, x, y, w, h, mouseX, mouseY, disabled)
 
     private fun checklistViewport(layout: Layout): Rect = ConfigScreenGeometry.content(rect(layout), 41, 38)
 
     private fun reviewViewport(layout: Layout): Rect = ConfigScreenGeometry.content(rect(layout), 37, 63)
 
-    private fun linesFor(layout: Layout): List<ReviewLine> = reviewLines(layout)
+    private var reviewCache: List<ReviewLine>? = null
+    private var reviewCacheWidth = -1
+    private var reviewCacheSelected: Set<ConfigTransferService.ResetArea> = emptySet()
 
+    /** Wrapped once per (width, selection): it ran every frame while the review page was open (S13-12). */
     private fun reviewLines(layout: Layout): List<ReviewLine> {
-        val lines = ArrayList<ReviewLine>()
         val maxWidth = maxOf(1, layout.w - 39)
+        reviewCache?.let { if (reviewCacheWidth == maxWidth && reviewCacheSelected == selected) return it }
+        val built = buildReviewLines(maxWidth)
+        reviewCache = built
+        reviewCacheWidth = maxWidth
+        reviewCacheSelected = HashSet(selected)
+        return built
+    }
+
+    private fun buildReviewLines(maxWidth: Int): List<ReviewLine> {
+        val lines = ArrayList<ReviewLine>()
         lines.add(ReviewLine("Will reset:", GuiTheme.TEXT_PRIMARY))
         appendAreas(lines, selected, "• ", GuiTheme.TEXT_ON_ACCENT, maxWidth)
         val kept = EnumSet.allOf(ConfigTransferService.ResetArea::class.java)
@@ -302,11 +295,10 @@ class ConfigResetScreen(private val parent: Screen?) : Screen(
             var prefix = firstPrefix
             while (remainder.isNotBlank()) {
                 val line = StringBuilder(prefix)
-                val words = remainder.split(Regex("\\s+"))
+                val words = remainder.split(WHITESPACE_RUN)
                 var consumed = 0
                 for (word in words) {
                     val candidate = line.toString() + (if (line.length == prefix.length) "" else " ") + word
-                    if (font.width(candidate) > maxWidth && line.length > prefix.length) break
                     if (font.width(candidate) > maxWidth) break
                     if (line.length > prefix.length) line.append(' ')
                     line.append(word)
@@ -343,3 +335,5 @@ class ConfigResetScreen(private val parent: Screen?) : Screen(
         private const val ROW = 22
     }
 }
+
+private val WHITESPACE_RUN = Regex("\\s+")

@@ -32,6 +32,7 @@ class GuiColorPickerScreen(
     }
     private val onApply = onApply ?: IntConsumer { _ -> }
     private var hex: EditBox? = null
+    private var syncingHex = false
     private var dragging: PickerPart? = null
 
     override fun isPauseScreen(): Boolean = false
@@ -45,7 +46,8 @@ class GuiColorPickerScreen(
         hex!!.setTooltip(Tooltip.create(Component.literal(
             if (alphaEditable) "Hex color in RRGGBBAA order, including alpha." else "Hex color in RRGGBB order.",
         )))
-        hex!!.setResponder { value -> color.setHex(value); Unit }
+        // Programmatic echoes from the picker must not re-quantize HSV through the hex responder.
+        hex!!.setResponder { value -> if (!syncingHex) color.setHex(value); Unit }
     }
 
     override fun extractRenderState(
@@ -152,7 +154,8 @@ class GuiColorPickerScreen(
             PickerPart.HUE -> ColorPickerPalette.applyHue(color, mouseX, hue.x, hue.w)
             PickerPart.ALPHA -> ColorPickerPalette.applyAlpha(color, mouseX, alpha.x, alpha.w)
         }
-        hex?.setValue(color.hex())
+        syncingHex = true
+        try { hex?.setValue(color.hex()) } finally { syncingHex = false }
     }
 
     private fun renderSaturationSquare(graphics: GuiGraphicsExtractor, square: Rect) {

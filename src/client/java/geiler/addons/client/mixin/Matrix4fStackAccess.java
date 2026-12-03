@@ -8,8 +8,8 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 @Mixin(Matrix4fStack.class)
 public interface Matrix4fStackAccess {
 	@Accessor("curr")
-	int geiler$getStackDepth();
+	int geileraddons$getStackDepth();
 
 	@Accessor("curr")
-	void geiler$setStackDepth(int depth);
+	void geileraddons$setStackDepth(int depth);
 }

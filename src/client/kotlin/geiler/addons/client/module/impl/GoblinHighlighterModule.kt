@@ -1,7 +1,6 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.render.ProjectedLabelRenderer
-import net.minecraft.world.phys.Vec3
 import geiler.addons.client.render.WorldTracer
 import geiler.addons.client.entity.Nameplates
 import geiler.addons.client.mining.MiningConditions
@@ -17,6 +16,7 @@ import geiler.addons.client.render.WorldRenderBuffer
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.world.entity.decoration.ArmorStand
+import java.util.Locale
 
 /**
  * Highlights the rare goblins that spawn for you, after SkyHanni's Golden Goblin Highlight: a Golden or Diamond
@@ -38,8 +38,9 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
 
     private class Marked(val bodyId: Int, val raid: Boolean)
 
-    private val diagnostics = ModuleDiagnostics(Category.MINING, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.MINING, 8, 100L, 400)
     private var marked: List<Marked> = emptyList()
+    private var lastLevel: Any? = null
     private val ownLabelIds = HashSet<Int>()
     private val seenLabelIds = HashSet<Int>()
     private val unresolvedLogged = HashSet<Int>()
@@ -84,15 +85,15 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         diagnostics.advance()
         tick++
         val level = mc.level
+        if (level !== lastLevel) {
+            lastLevel = level
+            reset()
+        }
         if (level == null || mc.player == null || !MiningContext.inMiningIsland()) {
-            if (marked.isNotEmpty()) reset()
+            reset()
             return
         }
         if (tick % SCAN_TICKS != 0L) return
@@ -145,7 +146,7 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
             net.minecraft.world.level.entity.EntityTypeTest.forClass(net.minecraft.world.entity.Entity::class.java),
             label.boundingBox.inflate(BODY_SEARCH),
         ) { it !== label }.take(6).joinToString(",") {
-            "${it.type}@${"%.1f".format(it.position().distanceTo(label.position()))}"
+            "${it.type}@${"%.1f".format(Locale.ROOT, it.position().distanceTo(label.position()))}"
         }
 
     fun render(context: LevelRenderContext) {

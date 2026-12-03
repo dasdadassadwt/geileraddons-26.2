@@ -42,7 +42,7 @@ class GlaciteGuideModule private constructor(settings: Settings) : Module(
     private val colourByTarget = settings.colourByTarget
     private val pathWidth = settings.pathWidth
 
-    private val diagnostics = ModuleDiagnostics(Category.MINING, { name() }, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.MINING, 8, 100L, 400)
     private var graph: GlaciteGraph? = null
     private var route: GlaciteRoute? = null
     private var tick = 0L
@@ -71,6 +71,8 @@ class GlaciteGuideModule private constructor(settings: Settings) : Module(
 
     override fun onDisable() {
         route?.clear()
+        inArea = false
+        areaTick = Long.MIN_VALUE
         diagnostics.disable()
     }
 
@@ -89,10 +91,6 @@ class GlaciteGuideModule private constructor(settings: Settings) : Module(
     fun tick() {
         if (!isEnabled()) return
         val mc = Minecraft.getInstance()
-        if (!mc.isSameThread) {
-            mc.execute { tick() }
-            return
-        }
         diagnostics.advance()
         tick++
         val active = route ?: return
@@ -102,6 +100,8 @@ class GlaciteGuideModule private constructor(settings: Settings) : Module(
         val levelId = System.identityHashCode(level)
         if (levelId != lastLevelId) {
             lastLevelId = levelId
+            inArea = false
+            areaTick = Long.MIN_VALUE
             active.clear()
             active.clearCooldowns()
         }
@@ -127,10 +127,16 @@ class GlaciteGuideModule private constructor(settings: Settings) : Module(
     /** A left click with the Royal Pigeon jumps to the next spot of the target. */
     private fun handlePigeon(mc: Minecraft, active: GlaciteRoute, closest: GlaciteGraph.Node?, now: Long) {
         val attacking = mc.options.keyAttack.isDown() && mc.gui.screen() == null
-        val held = mc.player?.let { SkyblockItems.skyBlockId(it.mainHandItem) } == PIGEON_ID
-        if (attacking && !wasAttacking && held && pigeon.value()) {
-            if (active.target == null) refreshTarget(active, closest, now, graph!!)
-            val moved = active.next(closest, now)
+        // The held id is read only on the frame a click starts, and only with the pigeon option on (S26-12).
+        val clickStarted = attacking && !wasAttacking && pigeon.value()
+        val held = clickStarted && mc.player?.let { SkyblockItems.skyBlockId(it.mainHandItem) } == PIGEON_ID
+        if (clickStarted && held) {
+            val moved = if (active.target == null) {
+                refreshTarget(active, closest, now, graph!!)
+                active.goal != null
+            } else {
+                active.next(closest, now)
+            }
             diagnostics.event("PIGEON_CLICK target=${active.target} moved=$moved")
         }
         wasAttacking = attacking

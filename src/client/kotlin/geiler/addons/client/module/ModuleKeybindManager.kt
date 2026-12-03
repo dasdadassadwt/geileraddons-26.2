@@ -8,6 +8,7 @@ import geiler.addons.client.macro.MacroScript
 import geiler.addons.client.macro.MacroStep
 import geiler.addons.client.module.impl.DungeonHelperModule
 import geiler.addons.client.module.impl.MacrosModule
+import geiler.addons.client.utility.ChatNotice
 import net.minecraft.client.Minecraft
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonInfo
@@ -93,95 +94,61 @@ object ModuleKeybindManager {
     @JvmStatic
     fun handleKeyEvent(minecraft: Minecraft, action: Int, event: KeyEvent): Boolean {
         bindingKeyStep?.let { keyStep ->
-            if (action == InputConstants.PRESS && isEscape(event)) {
-                keyStep.setKey("")
-                ModConfig.markDirty()
-                cancelBinding()
-                return true
-            }
-            if (action == InputConstants.PRESS && isUsableMacroStepKey(event)) {
-                pendingBind = ModuleKeybind.from(event)
-                return true
-            }
-            val pending = pendingBind
-            if (action == InputConstants.RELEASE && pending != null && InputConstants.getKey(event) == pending.key()) {
-                keyStep.setKey(pending.key().getName())
-                ModConfig.markDirty()
-                cancelBinding()
-                return true
-            }
-            return true
+            return handleCaptureKey(action, event, isUsableMacroStepKey(event), checkConflicts = false,
+                onClear = { keyStep.setKey("") }, onBind = { keyStep.setKey(it.key().getName()) })
         }
         bindingScript?.let { script ->
-            if (action == InputConstants.PRESS && isEscape(event)) {
-                script.setKeybind(ModuleKeybind.NONE)
-                ModConfig.markDirty()
-                cancelBinding()
-                return true
-            }
-            if (action == InputConstants.PRESS && isUsable(event)) {
-                pendingBind = ModuleKeybind.from(event)
-                return true
-            }
-            val pending = pendingBind
-            if (action == InputConstants.RELEASE && pending != null && InputConstants.getKey(event) == pending.key()) {
-                script.setKeybind(pending)
-                reportConflicts(pending)
-                ModConfig.markDirty()
-                cancelBinding()
-                return true
-            }
-            return true
+            return handleCaptureKey(action, event, isUsable(event), checkConflicts = true,
+                onClear = { script.setKeybind(ModuleKeybind.NONE) }, onBind = { script.setKeybind(it) })
         }
         bindingMacro?.let { macro ->
-            if (action == InputConstants.PRESS && isEscape(event)) {
-                macro.setKeybind(ModuleKeybind.NONE)
-                ModConfig.markDirty()
-                cancelBinding()
-                return true
-            }
-            if (action == InputConstants.PRESS && isUsable(event)) {
-                pendingBind = ModuleKeybind.from(event)
-                return true
-            }
-            val pending = pendingBind
-            if (action == InputConstants.RELEASE && pending != null && InputConstants.getKey(event) == pending.key()) {
-                macro.setKeybind(pending)
-                reportConflicts(pending)
-                ModConfig.markDirty()
-                cancelBinding()
-                return true
-            }
-            return true
+            return handleCaptureKey(action, event, isUsable(event), checkConflicts = true,
+                onClear = { macro.setKeybind(ModuleKeybind.NONE) }, onBind = { macro.setKeybind(it) })
         }
         bindingModule?.let { module ->
-            if (action == InputConstants.PRESS && isEscape(event)) {
-                module.setKeybind(ModuleKeybind.NONE)
-                ModConfig.markDirty()
-                cancelBinding()
-                return true
-            }
-            if (action == InputConstants.PRESS && isUsable(event)) {
-                pendingBind = ModuleKeybind.from(event)
-                return true
-            }
-            val pending = pendingBind
-            if (action == InputConstants.RELEASE && pending != null && InputConstants.getKey(event) == pending.key()) {
-                module.setKeybind(pending)
-                reportConflicts(pending)
-                ModConfig.markDirty()
-                cancelBinding()
-                return true
-            }
-            return true
+            return handleCaptureKey(action, event, isUsable(event), checkConflicts = true,
+                onClear = { module.setKeybind(ModuleKeybind.NONE) }, onBind = { module.setKeybind(it) })
         }
 
         if (action == InputConstants.PRESS && MacroRunner.handleKeyEvent(minecraft, action, event)) return true
         if (action != InputConstants.PRESS || minecraft.gui.screen() != null) return false
+        return triggerModules { it.matches(event) }
+    }
+
+    private fun handleCaptureKey(
+        action: Int,
+        event: KeyEvent,
+        usable: Boolean,
+        checkConflicts: Boolean,
+        onClear: () -> Unit,
+        onBind: (ModuleKeybind) -> Unit,
+    ): Boolean {
+        if (action == InputConstants.PRESS && isEscape(event)) {
+            onClear()
+            ModConfig.markDirty()
+            cancelBinding()
+            return true
+        }
+        if (action == InputConstants.PRESS && usable) {
+            pendingBind = ModuleKeybind.from(event)
+            return true
+        }
+        val pending = pendingBind
+        if (action == InputConstants.RELEASE && pending != null && InputConstants.getKey(event) == pending.key()) {
+            onBind(pending)
+            if (checkConflicts) reportConflicts(pending)
+            ModConfig.markDirty()
+            cancelBinding()
+            return true
+        }
+        return true
+    }
+
+    private fun triggerModules(matches: (ModuleKeybind) -> Boolean): Boolean {
         var matched = false
         for (module in ModuleManager.modules()) {
             if (!module.showsKeybindControl()) continue
-            if (!module.keybind().matches(event)) continue
+            if (!matches(module.keybind())) continue
             if (module === DungeonHelperModule.INSTANCE) DungeonHelperModule.INSTANCE.openEditorFromKeybind()
             else if (module.togglesOnKeybind()) {
                 module.toggle()
@@ -224,19 +191,7 @@ object ModuleKeybindManager {
         }
         if (action != InputConstants.PRESS || minecraft == null || minecraft.gui.screen() != null) return false
         if (MacroRunner.handleMouseButtonEvent(minecraft, action, event)) return true
-        var matched = false
-        for (module in ModuleManager.modules()) {
-            if (!module.showsKeybindControl()) continue
-            if (!module.keybind().matchesMouse(event.button(), event.modifiers())) continue
-            if (module === DungeonHelperModule.INSTANCE) DungeonHelperModule.INSTANCE.openEditorFromKeybind()
-            else if (module.togglesOnKeybind()) {
-                module.toggle()
-                reportModuleToggle(module)
-            }
-            matched = true
-        }
-        if (matched) ModConfig.markDirty()
-        return matched
+        return triggerModules { it.matchesMouse(event.button(), event.modifiers()) }
     }
 
     private fun isCapturing(): Boolean =
@@ -246,9 +201,7 @@ object ModuleKeybindManager {
         val minecraft = Minecraft.getInstance()
         if (module == null || minecraft.gui == null) return
         val state = if (module.isEnabled()) "enabled" else "disabled"
-        minecraft.gui.hud.getChat().addClientSystemMessage(
-            Component.literal("[GeilerAddons] ${module.name()} is now $state."),
-        )
+        ChatNotice.send("${module.name()} is now $state.")
     }
 
     /**
@@ -267,9 +220,19 @@ object ModuleKeybindManager {
                 others.add(module.name())
             }
         }
+        // every script of every macro, skipping the one being bound (the macro's own primary script when bindingMacro)
+        val self = bindingScript ?: bindingMacro?.primaryKeyScript()
+        var scriptOwner: MacroDefinition? = null
         for (macro in MacrosModule.INSTANCE.macros()) {
-            if (macro !== bindingMacro && macro.keybind().conflictsWith(bound)) {
-                others.add("the macro \"${macro.name()}\"")
+            for (script in macro.scripts()) {
+                if (script === self) {
+                    scriptOwner = macro
+                    continue
+                }
+                if (script.keybind().conflictsWith(bound)) {
+                    others.add("the macro \"${macro.name()}\"")
+                    break
+                }
             }
         }
         if (others.isEmpty()) return
@@ -278,6 +241,7 @@ object ModuleKeybindManager {
         val owner = when {
             bindingModule != null -> bindingModule!!.name()
             bindingMacro != null -> "the macro \"${bindingMacro!!.name()}\""
+            scriptOwner != null -> "this script of \"${scriptOwner.name()}\""
             else -> "the new hotkey"
         }
         minecraft.gui.hud.getChat().addClientSystemMessage(

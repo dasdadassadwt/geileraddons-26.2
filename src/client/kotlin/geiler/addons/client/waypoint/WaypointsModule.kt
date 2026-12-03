@@ -7,7 +7,6 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
-import geiler.addons.client.module.impl.ModuleDiagnostics
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -36,7 +35,7 @@ class WaypointsModule private constructor() : Module(
     private var targets: List<WaypointRenderer.Target> = emptyList()
     private var island: Island = Island.NONE
     private var lastLevel: Any? = null
-    private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { name() }, 8, 100L, 360)
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 360)
 
     override fun groups(): List<SettingGroup> = listOf(WaypointLibrary.build()) + spec.groups
 
@@ -53,6 +52,7 @@ class WaypointsModule private constructor() : Module(
 
     override fun onDisable() {
         targets = emptyList()
+        lastLevel = null
         diagnostics.event("DISABLE")
         diagnostics.disable()
     }
@@ -66,6 +66,7 @@ class WaypointsModule private constructor() : Module(
         val level = client.level
         if (player == null || level == null) {
             targets = emptyList()
+            lastLevel = null // never keep the old level (chunks, entities) alive on the title screen
             return
         }
         diagnostics.advance()

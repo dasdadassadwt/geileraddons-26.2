@@ -19,11 +19,11 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
+import geiler.addons.client.utility.AtomicFiles
 
 /**
  * The world around the area as it was last seen, kept on disk from one session to the next.
@@ -271,9 +271,7 @@ object WorldStore {
     @JvmStatic
     fun write(target: java.nio.file.Path, data: Long2ObjectOpenHashMap<Section>) {
         try {
-            Files.createDirectories(target.parent)
-            val temporary = target.resolveSibling(target.fileName.toString() + ".tmp")
-            DataOutputStream(BufferedOutputStream(GZIPOutputStream(Files.newOutputStream(temporary)))).use { out ->
+            AtomicFiles.write(target) { raw -> DataOutputStream(BufferedOutputStream(GZIPOutputStream(raw))).use { out ->
                 out.writeInt(MAGIC)
                 out.writeInt(VERSION)
                 out.writeLong(fingerprint())
@@ -289,8 +287,7 @@ object WorldStore {
                         for (slot in section.wide) out.writeChar(slot.code)
                     }
                 }
-            }
-            Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } }
         } catch (exception: IOException) {
             GeilerAddons.LOGGER.error("Could not write {}", target, exception)
         }

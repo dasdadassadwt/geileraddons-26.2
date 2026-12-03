@@ -94,6 +94,8 @@ public final class DeviceSimChecks {
 		for (int cell = 0; cell < 16; cell++) check(!fail.buttonUp(cell), "buttons vanish after a fail");
 		ticks(fail, 70);
 		check(fail.getRound() == 2 && fail.getAccepting(), "a fail shows a new two lamp round, was " + fail.getRound());
+		check(fail.startPress(100_000) && fail.getRound() == 0 && !fail.getAccepting(),
+			"a start press during the restarted round resets it instead of overlapping a new sequence (M-58)");
 	}
 
 	private static void target() {

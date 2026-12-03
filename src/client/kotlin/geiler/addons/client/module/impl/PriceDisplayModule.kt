@@ -22,7 +22,6 @@ import geiler.addons.client.pricing.PriceSnapshot
 import geiler.addons.client.pricing.Recipe
 import geiler.addons.client.pricing.SkyblockItemIds
 import net.minecraft.client.Minecraft
-import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
 import net.minecraft.world.item.ItemStack
 import java.net.URI
@@ -71,9 +70,9 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     @Volatile
     private var recipes: Map<String, Recipe> = emptyMap()
 
-    /** Set by the Item List while it is enabled: it needs Bazaar, Lowest BIN and NPC prices even with this module off. */
+    /** The modules that currently need prices even with this module off (a copy-on-write set, so any thread reads it). */
     @Volatile
-    private var itemListDemand = false
+    private var demands: Set<Demand> = emptySet()
 
     private var calculator: NeuRecipes.Calculator? = null
     private var calculatorMode: String? = null
@@ -88,7 +87,7 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     }
     private var ticksSinceRefresh = REFRESH_TICKS
     private var linesAdded = 0L
-    private val diagnostics = ModuleDiagnostics(Category.VISUAL, { name() }, 8, 100L, 320)
+    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 320)
 
     override fun isSettingVisible(setting: Setting): Boolean = setting !== s.averageType || s.averageBin.value()
 
@@ -112,42 +111,23 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     /** The price data downloaded so far (empty maps until a data set arrives). */
     fun prices(): PriceSnapshot = data
 
-    fun setItemListDemand(on: Boolean) {
-        itemListDemand = on
+    /** The modules that can ask for prices. Item List needs Bazaar, Lowest BIN and NPC; Visitor Shopping List and Hunting Methods only the Bazaar; the others Bazaar and Lowest BIN. */
+    enum class Demand(val lowestBin: Boolean) {
+        ITEM_LIST(true),
+        VISITOR_SHOPPING(false),
+        COLLECTION(true),
+        SLAYER(true),
+        CROESUS(true),
+        HUNTING(false),
     }
 
-    /** Set by the Visitor Shopping List while it is enabled: it prices what is short from the Bazaar, even with this module off. */
-    @Volatile
-    private var bazaarDemand = false
-
-    fun setBazaarDemand(on: Boolean) {
-        bazaarDemand = on
-    }
-
-    /** Set by the Collection Tracker while a tracker shows profit: it values items from the Bazaar and lowest BIN. */
-    @Volatile
-    private var collectionDemand = false
-
-    fun setCollectionDemand(on: Boolean) {
-        collectionDemand = on
-    }
-
-    /** Set by Croesus while its price source is live: it values chest loot from the Bazaar and lowest BIN. */
-    @Volatile
-    private var croesusDemand = false
-
-    fun setCroesusDemand(on: Boolean) {
-        if (on && !croesusDemand) ticksSinceRefresh = REFRESH_TICKS
-        croesusDemand = on
-    }
-
-    /** Set by Hunting Methods while it is enabled: shard prices fall back to this Bazaar data. */
-    @Volatile
-    private var huntingDemand = false
-
-    fun setHuntingDemand(on: Boolean) {
-        if (on && !huntingDemand) ticksSinceRefresh = REFRESH_TICKS
-        huntingDemand = on
+    /** Turns [source]'s price demand on or off; switching it on asks for a refresh on the next tick. */
+    @Synchronized
+    fun setDemand(source: Demand, on: Boolean) {
+        val current = demands
+        if (on == (source in current)) return
+        demands = if (on) current + source else current - source
+        if (on) ticksSinceRefresh = REFRESH_TICKS
     }
 
     /** Milliseconds since the Bazaar data last arrived, or null before it has. */
@@ -159,9 +139,9 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     fun lowestBinAgeMillis(): Long? = loadedAt[Dataset.LOWEST_BIN]?.let { System.currentTimeMillis() - it }
 
     private fun wanted(dataset: Dataset): Boolean = when (dataset) {
-        Dataset.NPC -> s.npcPrice.value() || itemListDemand
-        Dataset.BAZAAR -> s.bazaarPrice.value() || itemListDemand || bazaarDemand || huntingDemand || collectionDemand || croesusDemand || craftingOn() || s.essenceCost.value() || s.estimatedValue.value()
-        Dataset.LOWEST_BIN -> s.lowestBin.value() || itemListDemand || collectionDemand || croesusDemand || craftingOn() || s.estimatedValue.value()
+        Dataset.NPC -> s.npcPrice.value() || Demand.ITEM_LIST in demands
+        Dataset.BAZAAR -> s.bazaarPrice.value() || demands.isNotEmpty() || craftingOn() || s.essenceCost.value() || s.estimatedValue.value()
+        Dataset.LOWEST_BIN -> s.lowestBin.value() || demands.any { it.lowestBin } || craftingOn() || s.estimatedValue.value()
         Dataset.ONE_DAY -> s.averageBin.value() && s.averageType.value() != "THREE_DAY"
         Dataset.THREE_DAY -> (s.averageBin.value() && s.averageType.value() != "ONE_DAY") || s.estimatedValue.value()
         Dataset.MOTES -> s.motesPrice.value() && HypixelModApi.currentIsland() == Island.THE_RIFT
@@ -174,7 +154,7 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
 
     fun tick() {
         val enabled = isEnabled()
-        if (!enabled && !itemListDemand && !bazaarDemand && !collectionDemand && !croesusDemand && !huntingDemand) return
+        if (!enabled && demands.isEmpty()) return
         if (enabled) diagnostics.advance()
         if (!onSkyblock()) return
         if (++ticksSinceRefresh >= REFRESH_TICKS) {
@@ -186,7 +166,7 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
             ItemListRepository.craftTable()?.let { recipes = it; recipeStatus = "ok shared ${it.size}" } ?: ItemListRepository.request()
         }
         diagnostics.status {
-            "island=${HypixelModApi.currentIsland()} loaded=${status.entries.joinToString(",") { "${it.key}:${it.value}" }} " +
+            "island=${HypixelModApi.currentIsland()} loaded=${statusText()} " +
                 "recipes=${recipes.size}($recipeStatus) shards=${shardNames.size} shardsResolved=$shardsResolved " +
                 "shardsUnresolved=$shardsUnresolved linesAdded=$linesAdded suppressedEvents=$it"
         }
@@ -228,6 +208,9 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     }
 
     @Synchronized
+    private fun statusText(): String = status.entries.joinToString(",") { "${it.key}:${it.value}" }
+
+    /** Runs only on the single price-display worker, the one writer of [data], so parsing needs no lock. */
     private fun apply(dataset: Dataset, body: String): String {
         val current = data
         fun doubles() = PriceParsing.doubleMap(body)
@@ -258,7 +241,7 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     /** Appends the price lines for [stack] to a tooltip being built. */
     fun addToTooltip(stack: ItemStack, lines: MutableList<Component>) {
         if (!isEnabled() || !onSkyblock() || lines.isEmpty()) return
-        val tag = stack.get(DataComponents.CUSTOM_DATA)?.copyTag() ?: return
+        val tag = SkyblockItems.readTag(stack) ?: return
         val id = SkyblockItemIds.id(tag)
         if (id.isEmpty()) return
         val lore = SkyblockItems.loreLines(stack)

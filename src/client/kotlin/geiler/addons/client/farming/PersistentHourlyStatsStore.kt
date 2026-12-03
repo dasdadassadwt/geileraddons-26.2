@@ -1,13 +1,15 @@
 package geiler.addons.client.farming
 
-import geiler.addons.client.dungeon.ClientJsonFile
-import net.fabricmc.loader.api.FabricLoader
+import geiler.addons.client.utility.ClientJsonFile
+import geiler.addons.client.utility.ModPaths
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 
 /** Durable lifetime totals for the independent pest and Slayer trackers. */
 object PersistentHourlyStatsStore {
     private const val PESTS_FILE = "pest-hourly-stats.json"
     private const val SLAYER_FILE = "slayer-hourly-stats.json"
+    private val failedFiles = ConcurrentHashMap.newKeySet<String>()
 
     @JvmStatic
     fun loadPests(): Snapshot = load(PESTS_FILE)
@@ -23,14 +25,20 @@ object PersistentHourlyStatsStore {
 
     private fun load(fileName: String): Snapshot {
         val root = root() ?: return Snapshot()
-        val loaded: Snapshot? = ClientJsonFile.read(root.resolve(fileName), Snapshot::class.java)
-        if (loaded == null) return Snapshot()
+        val result = ClientJsonFile.readResult(root.resolve(fileName), Snapshot::class.java)
+        if (result.exists && !result.valid()) {
+            failedFiles.add(fileName)
+            return Snapshot()
+        }
+        failedFiles.remove(fileName)
+        val loaded = result.value ?: return Snapshot()
         loaded.kills = maxOf(0, loaded.kills)
         loaded.activeNanos = maxOf(0L, loaded.activeNanos)
         return loaded
     }
 
     private fun save(fileName: String, kills: Int, activeNanos: Long) {
+        if (fileName in failedFiles) return
         val root = root() ?: return
         val snapshot = Snapshot()
         snapshot.kills = maxOf(0, kills)
@@ -38,13 +46,7 @@ object PersistentHourlyStatsStore {
         ClientJsonFile.writeAsync(root.resolve(fileName), ClientJsonFile.GSON.toJson(snapshot))
     }
 
-    private fun root(): Path? = try {
-        val configDir: Path? = FabricLoader.getInstance().configDir
-        configDir?.resolve("geileraddons")
-    } catch (_: NullPointerException) {
-        // A bare offline harness can touch module singletons before Fabric installs its config path.
-        null
-    }
+    private fun root(): Path? = ModPaths.dirOrNull()
 
     /** Public fields and a no-argument constructor keep the JSON schema simple and bounded. */
     class Snapshot {
