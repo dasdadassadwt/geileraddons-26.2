@@ -23,6 +23,7 @@ class WaypointsModule private constructor() : Module(
     *spec.settings.toTypedArray(),
 ) {
     private val showDistance = spec.toggle("showDistance")
+    private val beam = spec.toggle("beam")
     private val textScale = spec.slider("textScale")
     private val maxDistance = spec.slider("maxDistance")
     private val activationRadius = spec.slider("activationRadius")
@@ -41,6 +42,7 @@ class WaypointsModule private constructor() : Module(
 
     override fun settingTooltip(setting: Setting): String? = when (setting.displayName()) {
         "Show Text" -> "Show the name and distance label above this group's waypoints."
+        "Beacon Beams" -> "Draw the beam of waypoint types that have one. Off: only their box."
         "Ordered" -> "Show waypoints one after another. Reaching one reveals the next."
         "Position (x, y, z)" -> "Three whole numbers, for example 120, 64, -35."
         else -> null
@@ -86,10 +88,13 @@ class WaypointsModule private constructor() : Module(
                     val w = group.waypoints[i]
                     intArrayOf(w.x, w.y, w.z)
                 }
+                val radius = activationRadius.value().toDouble()
+                val held = positions.getOrNull(group.heldIndex)
+                if (held == null || !OrderedWaypointRules.within(player.x, player.y, player.z, held, radius)) group.heldIndex = -1
                 val before = group.currentIndex
                 group.currentIndex = OrderedWaypointRules.advance(
                     group.currentIndex, player.x, player.y, player.z, positions,
-                    activationRadius.value().toDouble(), allowBackwards.value(), allowSkipping.value(),
+                    radius, allowBackwards.value(), allowSkipping.value(), group.heldIndex,
                 )
                 if (before != group.currentIndex) {
                     diagnostics.event("ORDERED_ADVANCE group=${group.name.take(24)} from=$before to=${group.currentIndex} of=${positions.size}")
@@ -126,14 +131,22 @@ class WaypointsModule private constructor() : Module(
 
     /** Group progress of ordered routes restarts with each world. */
     fun resetRoutes() {
-        WaypointStore.all().forEach { it.currentIndex = 0 }
+        WaypointStore.all().forEach {
+            it.currentIndex = 0
+            it.heldIndex = -1
+        }
+    }
+
+    /** Records a command step; the module log is quiet while it is off. */
+    fun noteStep(group: String, from: Int, to: Int) {
+        if (isEnabled()) diagnostics.event("ORDERED_STEP group=${group.take(24)} from=$from to=$to")
     }
 
     fun render(context: LevelRenderContext) {
         if (!isEnabled()) return
         WaypointRenderer.draw(
             context, targets, maxDistance.value().toDouble(),
-            lineColor.argb(), if (renderLine.value()) lineWidth.value() else 0f,
+            lineColor.argb(), if (renderLine.value()) lineWidth.value() else 0f, beam.value(),
         )
     }
 

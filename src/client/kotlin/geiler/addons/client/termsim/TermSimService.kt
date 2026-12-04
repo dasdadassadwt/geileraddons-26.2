@@ -94,6 +94,9 @@ object TermSimService {
         showNow(sim, kind, ping)
     }
 
+    /** Opens a menu that is not a terminal (`/ga case`); same rules as [openFromCommand]. */
+    fun openMenu(menu: TermSim) = showNow(menu, null, 0L)
+
     private fun show(sim: TermSim, kind: SimKind?, ping: Long) {
         val mc = Minecraft.getInstance()
         mc.player ?: return

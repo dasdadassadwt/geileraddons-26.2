@@ -32,6 +32,11 @@ interface HudElement {
     /** Height of the editor sample; live elements can use their regular dimensions. */
     fun previewHeight(font: Font?): Int = height(font)
 
+    /** The size positions are measured against; a panel whose size changes in use returns 0 so it stays put (it is kept on screen). */
+    fun anchorWidth(font: Font?, preview: Boolean): Int = if (preview) previewWidth(font) else width(font)
+
+    fun anchorHeight(font: Font?, preview: Boolean): Int = if (preview) previewHeight(font) else height(font)
+
     /** Whether Move Elements lists this element at all; a module with many optional panels hides the unused ones. */
     fun editorListed(): Boolean = true
 
@@ -57,6 +62,9 @@ interface HudElement {
 
     /** A click on the live element while chat is open, in unscaled element coordinates; true consumes it. */
     fun mouseClicked(localX: Double, localY: Double, button: Int): Boolean = false
+
+    /** Mouse wheel over the live element while chat or an inventory is open ([amount] > 0: up); true consumes it. */
+    fun mouseScrolled(localX: Double, localY: Double, amount: Double): Boolean = false
 
     /**
      * Editor rendering, which may provide a sample when the live widget has no current data.

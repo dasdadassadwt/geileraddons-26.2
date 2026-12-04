@@ -4,6 +4,7 @@ import geiler.addons.GeilerAddons
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.gui.MoveUiScreen
 import geiler.addons.client.location.HypixelModApi
+import geiler.addons.client.location.Island
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.impl.VisualModule
@@ -11,6 +12,7 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents
 import net.fabricmc.fabric.api.event.Event
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -36,7 +38,7 @@ object HudManager {
 
     @JvmStatic
     fun register(element: HudElement, defaultX: Float, defaultY: Float) {
-        val category = (element as? Module)?.category() ?: Category.MISCELLANEOUS
+        val category = element.module()?.category() ?: Category.MISCELLANEOUS
         register(element, category, defaultX, defaultY)
     }
 
@@ -76,13 +78,17 @@ object HudManager {
     /** Top-left position; [preview] clamps with the editor preview's dimensions instead of the live ones. */
     @JvmStatic
     @JvmOverloads
-    fun x(element: HudElement, font: Font?, screenWidth: Int, preview: Boolean = false): Int =
-        Math.round(fraction(element)[0] * travel(screenWidth, scaledWidth(element, font, preview)))
+    fun x(element: HudElement, font: Font?, screenWidth: Int, preview: Boolean = false): Int = place(
+        Math.round(fraction(element)[0] * travel(screenWidth, scaled(element, element.anchorWidth(font, preview)))),
+        screenWidth, scaledWidth(element, font, preview),
+    )
 
     @JvmStatic
     @JvmOverloads
-    fun y(element: HudElement, font: Font?, screenHeight: Int, preview: Boolean = false): Int =
-        Math.round(fraction(element)[1] * travel(screenHeight, scaledHeight(element, font, preview)))
+    fun y(element: HudElement, font: Font?, screenHeight: Int, preview: Boolean = false): Int = place(
+        Math.round(fraction(element)[1] * travel(screenHeight, scaled(element, element.anchorHeight(font, preview)))),
+        screenHeight, scaledHeight(element, font, preview),
+    )
 
     /** Stores a pixel position as a fraction of the room left on screen (relative to the preview when [preview]). */
     @JvmStatic
@@ -97,8 +103,8 @@ object HudManager {
         preview: Boolean = false,
     ) {
         val position = fraction(element)
-        position[0] = clamp(x / travel(screenWidth, scaledWidth(element, font, preview)).toFloat())
-        position[1] = clamp(y / travel(screenHeight, scaledHeight(element, font, preview)).toFloat())
+        position[0] = clamp(x / travel(screenWidth, scaled(element, element.anchorWidth(font, preview))).toFloat())
+        position[1] = clamp(y / travel(screenHeight, scaled(element, element.anchorHeight(font, preview))).toFloat())
     }
 
     @JvmStatic
@@ -131,12 +137,17 @@ object HudManager {
     @JvmStatic
     @JvmOverloads
     fun scaledWidth(element: HudElement, font: Font?, preview: Boolean = false): Int =
-        maxOf(1, Math.round((if (preview) element.previewWidth(font) else element.width(font)) * scale(element)))
+        scaled(element, if (preview) element.previewWidth(font) else element.width(font))
 
     @JvmStatic
     @JvmOverloads
     fun scaledHeight(element: HudElement, font: Font?, preview: Boolean = false): Int =
-        maxOf(1, Math.round((if (preview) element.previewHeight(font) else element.height(font)) * scale(element)))
+        scaled(element, if (preview) element.previewHeight(font) else element.height(font))
+
+    private fun scaled(element: HudElement, size: Int): Int = maxOf(1, Math.round(size * scale(element)))
+
+    /** A panel larger than its anchor is still kept on screen. */
+    private fun place(position: Int, screenSize: Int, size: Int): Int = minOf(position, maxOf(0, screenSize - size))
 
     /** Draws one element with its per-id scale, shared by the live HUD and placement preview. */
     @JvmStatic
@@ -199,6 +210,9 @@ object HudManager {
     @JvmStatic
     fun registerScreenEvents() {
         ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
+            if (screen is AbstractContainerScreen<*> || screen is ChatScreen) {
+                ScreenMouseEvents.allowMouseScroll(screen).register { _, x, y, _, vertical -> !scroll(x, y, vertical) }
+            }
             if (screen !is AbstractContainerScreen<*>) return@register
             ScreenEvents.afterForeground(screen).apply {
                 addPhaseOrdering(Event.DEFAULT_PHASE, OVER_SCREEN_PHASE)
@@ -245,7 +259,10 @@ object HudManager {
     @JvmStatic
     fun click(mouseX: Double, mouseY: Double, button: Int): Boolean = click(mouseX, mouseY, button) { true }
 
-    private fun click(mouseX: Double, mouseY: Double, button: Int, include: (HudElement) -> Boolean): Boolean {
+    private fun click(mouseX: Double, mouseY: Double, button: Int, include: (HudElement) -> Boolean): Boolean =
+        offer(mouseX, mouseY, include) { element, x, y -> element.mouseClicked(x, y, button) }
+
+    private fun offer(mouseX: Double, mouseY: Double, include: (HudElement) -> Boolean, use: (HudElement, Double, Double) -> Boolean): Boolean {
         val mc = Minecraft.getInstance()
         if (mc.gui.hud.isHidden()) return false
         val font = mc.font
@@ -254,17 +271,31 @@ object HudManager {
         val island = HypixelModApi.currentIsland()
         val now = System.nanoTime()
         for (element in elements.asReversed()) {
-            if (!include(element) || !element.renderOnHud() || !element.visible() ||
-                !HudExpiry.onIsland(element.hudIslands(), island) || idleClock.isIdle(element.id(), now)
-            ) continue
+            if (!include(element) || !showing(element, island, now)) continue
             val x = x(element, font, width)
             val y = y(element, font, height)
             val scale = scale(element)
             if (mouseX < x || mouseY < y || mouseX >= x + scaledWidth(element, font) || mouseY >= y + scaledHeight(element, font)) continue
-            if (element.mouseClicked((mouseX - x) / scale, (mouseY - y) / scale, button)) return true
+            if (use(element, (mouseX - x) / scale, (mouseY - y) / scale)) return true
         }
         return false
     }
+
+    private fun showing(element: HudElement, island: Island?, now: Long): Boolean = element.renderOnHud() &&
+        element.visible() && HudExpiry.onIsland(element.hudIslands(), island) && !idleClock.isIdle(element.id(), now)
+
+    /** The panels on the live HUD right now, for the Current tab in Move Elements. */
+    @JvmStatic
+    fun showingIds(): Set<String> {
+        val island = HypixelModApi.currentIsland()
+        val now = System.nanoTime()
+        return elements.filter { showing(it, island, now) }.mapTo(HashSet()) { it.id() }
+    }
+
+    /** Offers a mouse wheel step (GUI coordinates) to the topmost live element under it; true when one consumed it. */
+    @JvmStatic
+    fun scroll(mouseX: Double, mouseY: Double, amount: Double): Boolean =
+        offer(mouseX, mouseY, { true }) { element, x, y -> element.mouseScrolled(x, y, amount) }
 
     /**
      * [click] from an inventory or container screen. Clicks on the menu panel stay with the menu, which is drawn over

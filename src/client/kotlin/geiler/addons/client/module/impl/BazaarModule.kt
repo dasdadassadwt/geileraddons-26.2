@@ -42,7 +42,7 @@ class BazaarModule private constructor() : Module(
     "Shows a small panel and a title when one of your bazaar buy orders or sell offers is outbid or matched.",
     Category.MISCELLANEOUS,
     false,
-    refreshSetting, gapSetting, allSetting, titleSetting, soundSetting, chatSetting, matchedSetting, menuHighlightSetting,
+    refreshSetting, gapSetting, allSetting, titleSetting, soundSetting, chatSetting, matchedSetting, menuHighlightSetting, backgroundSetting,
 ) {
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 200L, 300)
     private var orders: List<Order>? = null
@@ -67,13 +67,14 @@ class BazaarModule private constructor() : Module(
             HudLine("Outbid BUY Enchanted Diamond +0.3 coins, 640x in 3 orders", RED),
             HudLine("Matched SELL Hyperion", YELLOW),
         ),
+        background = { backgroundSetting.value() },
     )
 
     override fun onEnable() {
         states.clear()
         rows = emptyList()
         lastFetch = -1L
-        diagnostics.enable("orders=${orders().size} refreshS=${refreshSetting.intValue()} matched=${matchedSetting.value()}")
+        diagnostics.enable("orders=${orders().size} refreshS=${refreshSetting.intValue()} matched=${matchedSetting.value()} background=${backgroundSetting.value()}")
     }
 
     override fun onDisable() {
@@ -186,7 +187,19 @@ class BazaarModule private constructor() : Module(
         val prices = ShardPriceFeed.prices()
         val next = ArrayList<Row>()
         val seen = HashSet<String>()
-        for (order in list) {
+        val updated = list.map { order ->
+            val book = order.productId?.let { prices[it]?.book } ?: return@map order
+            val ownAtPrice = list.count { it.side == order.side && it.productId == order.productId && !it.full && Math.abs(it.unitPrice - order.unitPrice) < 0.05 }
+            val filled = BazaarOrderRules.filledFromBook(order, if (order.side == Side.BUY) book.buyOrders else book.sellOffers, ownAtPrice)
+            if (filled == order.filled) return@map order
+            diagnostics.event("BOOK_FILL side=${order.side} id=${order.productId} filled=${order.filled}->$filled of=${order.amount}")
+            order.copy(filled = filled)
+        }
+        if (updated != list) {
+            orders = updated
+            dirty = true
+        }
+        for (order in updated) {
             val price = order.productId?.let { prices[it] }
             val top = when {
                 price == null -> 0.0
@@ -198,7 +211,7 @@ class BazaarModule private constructor() : Module(
                 order.side == Side.BUY -> price.buyOrdersAtTop
                 else -> price.sellOffersAtTop
             }
-            val own = list.count { it.side == order.side && it.productId == order.productId && !it.full && Math.abs(it.unitPrice - top) < 0.05 }
+            val own = updated.count { it.side == order.side && it.productId == order.productId && !it.full && Math.abs(it.unitPrice - top) < 0.05 }
             val state = BazaarOrderRules.status(order, top, topOrders, own)
             val key = BazaarOrderRules.key(order)
             seen += key
@@ -258,6 +271,7 @@ class BazaarModule private constructor() : Module(
             val color = when (row.kind) {
                 BazaarOrderRules.Kind.OUTBID -> RED
                 BazaarOrderRules.Kind.FILLED -> GREEN
+                BazaarOrderRules.Kind.EXPIRED -> GREY
                 else -> YELLOW
             }
             val label = when (row.kind) {
@@ -265,6 +279,7 @@ class BazaarModule private constructor() : Module(
                 BazaarOrderRules.Kind.MATCHED -> "Matched"
                 BazaarOrderRules.Kind.FILLED -> "Filled"
                 BazaarOrderRules.Kind.OPEN -> "Open"
+                BazaarOrderRules.Kind.EXPIRED -> "Expired"
             }
             val sold = if (allSetting.value()) " ${count(row.order.filled)}/${count(row.order.amount)}" else ""
             val name = if (row.order.name.length > NAME_CHARS) row.order.name.take(NAME_CHARS - 1) + "…" else row.order.name
@@ -315,6 +330,7 @@ class BazaarModule private constructor() : Module(
         private val RED = 0xFFFF5555.toInt()
         private val YELLOW = 0xFFFFFF55.toInt()
         private val GREEN = 0xFF55FF55.toInt()
+        private val GREY = 0xFFAAAAAA.toInt()
         private val OUTBID_FILL = 0x80FF3030.toInt()
 
         private val refreshSetting = NumberSetting("Refresh (s)", 20f, 120f, 20f, true)
@@ -325,6 +341,7 @@ class BazaarModule private constructor() : Module(
         private val chatSetting = BooleanSetting("Chat Message", true)
         private val matchedSetting = BooleanSetting("Alert When Matched", true)
         private val menuHighlightSetting = BooleanSetting("Highlight Outbid In Orders Menu", true)
+        private val backgroundSetting = BooleanSetting("Background", true)
 
         @JvmField
         val INSTANCE = BazaarModule()

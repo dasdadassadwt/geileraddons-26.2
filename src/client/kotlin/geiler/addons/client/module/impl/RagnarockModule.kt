@@ -41,7 +41,7 @@ object RagnarockRules {
 class RagnarockModule private constructor() : Module(
     "Ragnarock",
     "Alerts when you cast the Ragnarock or it gets cancelled.",
-    Category.MISCELLANEOUS,
+    Category.COMBAT,
     false,
     *spec.settings.toTypedArray(),
 ) {
@@ -52,7 +52,7 @@ class RagnarockModule private constructor() : Module(
 
     private var casts = 0L
     private var cancels = 0L
-    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
 
     override fun onEnable() {
         casts = 0L

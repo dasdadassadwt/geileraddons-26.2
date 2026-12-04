@@ -38,6 +38,18 @@ object PestSprayText {
         return Optional.empty()
     }
 
+    @JvmStatic
+    fun bonusRow(orderedLines: List<String?>?): Optional<String> {
+        val rows = orderedLines.orEmpty().map { strip(it) }
+        val header = rows.indexOfFirst { it.lowercase(Locale.ROOT).startsWith("pests:") }
+        if (header < 0) return Optional.empty()
+        for (row in rows.drop(header + 1)) {
+            if (TabWidgetText.isOtherWidget(row.lowercase(Locale.ROOT))) break
+            if (row.contains("Bonus", ignoreCase = true)) return Optional.of(row.trim())
+        }
+        return Optional.empty()
+    }
+
     /** `Compost 12m`, `Compost 1m 03s`, `Honey Jar 53s`, or just the name when there is no time. */
     @JvmStatic
     fun text(observation: Observation?): String {

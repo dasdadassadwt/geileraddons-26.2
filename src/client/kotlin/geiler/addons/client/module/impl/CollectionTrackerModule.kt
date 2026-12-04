@@ -2,12 +2,9 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.utility.CoinFormat
 import geiler.addons.client.utility.DurationText
-import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.collection.CollectionPricing
 import geiler.addons.client.collection.CollectionTracker
 import geiler.addons.client.collection.CollectionTrackerStore
-import geiler.addons.client.collection.InventoryGains
-import geiler.addons.client.collection.SackChangeParser
 import geiler.addons.client.collections.FolderTree
 import geiler.addons.client.gui.FolderManagerScreen
 import geiler.addons.client.gui.GuiTheme
@@ -22,24 +19,18 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
-import geiler.addons.client.pricing.SkyblockItemIds
-import geiler.addons.client.tree.ChatText
+import geiler.addons.client.profit.ItemGainFeed
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.gui.screens.ChatScreen
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.network.chat.Component
-import net.minecraft.network.chat.HoverEvent
 import java.util.Collections
 import java.util.Locale
 import java.util.function.BiConsumer
 import java.util.function.Supplier
 
 /**
- * Multi-instance collection tracker. Each tracker counts its items from two sources, as SkyHanni's `ItemAddManager`
- * does: the per-item rows in the hover text of Hypixel's 30 s sack summary, and items appearing in the player's own
- * inventory while no container is open. Rates divide by active time; profit uses the downloaded Bazaar / lowest BIN
+ * Multi-instance collection tracker. Each tracker counts its items from the shared [ItemGainFeed]: the sack summary
+ * rows and items appearing in the player's own inventory. Rates divide by active time; profit uses the downloaded Bazaar / lowest BIN
  * data and is always an estimate.
  */
 class CollectionTrackerModule private constructor(private val s: Settings) : Module(
@@ -48,26 +39,18 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
     Category.MISCELLANEOUS,
     false,
     s.create, s.folders, s.resetSessions,
-) {
+), ItemGainFeed.Consumer {
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
     private val trackers = ArrayList<CollectionTracker>()
     private val folders = FolderTree()
     private val huds = HashMap<Int, TrackerHud>()
-    private val gains = InventoryGains()
     private var loaded = false
     private var nextId = 1
     private var lastSavedJson: String? = null
     private var tickCount = 0L
-    private var lastSackScreenMs = 0L
-    private var nameIndex: Map<String, String> = emptyMap()
-    private var nameIndexSource: Any? = null
 
-    // Diagnostics counters, reset per status line.
-    private var sackMessages = 0
-    private var sackIgnored = 0
-    private var sackUnresolved = 0
-    private var sackTruncated = 0
-    private var inventoryGains = 0
+    /** Gains counted since the module was enabled, for the status line. */
+    private var counted = 0
 
     private fun ensureLoaded() {
         if (loaded) return
@@ -144,7 +127,7 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
             "Bazaar, else BIN: instant sell, or lowest BIN for items not on the Bazaar. All values are estimates."
         "Show Totals" -> "Off shows this session (since the game started or the last reset); on shows all-time totals."
         "Island Filter" -> "Only count and show on the ticked islands. Off: every island."
-        "Idle Hide" -> "The HUD hides, and time stops counting, this long after the last tracked item arrived."
+        "Idle Hide" -> "Time and rates stop counting this long after the last tracked item arrived."
         else -> null
     }
 
@@ -174,25 +157,21 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
 
     override fun onEnable() {
         ensureLoaded()
-        gains.suppress(System.currentTimeMillis())
+        counted = 0
         diagnostics.enable("trackers=${trackers.size} enabled=${trackers.count { it.enabled.value() }}")
     }
 
-    private var lastLevel: Any? = null
     private var lastWanted = false
 
     override fun onDisable() {
         PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.COLLECTION, false)
         saveIfChanged()
-        lastLevel = null
         lastWanted = false
         diagnostics.disable()
     }
 
     override fun onWorldChanged() {
-        lastLevel = null
         lastWanted = false
-        gains.suppress(System.currentTimeMillis())
     }
 
     fun tick() {
@@ -200,110 +179,34 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
         ensureLoaded()
         diagnostics.advance()
         tickCount++
-        val mc = Minecraft.getInstance()
         val now = System.currentTimeMillis()
-        val level = mc.level
-        if (level !== lastLevel) {
-            lastLevel = level
-            gains.suppress(now)
-        }
         val island = HypixelModApi.currentIsland()
-        val wanted = trackers.any { it.enabled.value() && it.items.isNotEmpty() && it.allowedOn(island) }
-        if (wanted && !lastWanted) gains.suppress(now)
-        lastWanted = wanted
-        if (wanted && tickCount % INVENTORY_POLL_TICKS == 0L) scanInventory(mc, now)
+        lastWanted = trackers.any { it.enabled.value() && it.items.isNotEmpty() && it.allowedOn(island) }
         for (tracker in trackers) tracker.stats.tick(tracker.active(island, now), now)
         PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.COLLECTION, trackers.any { it.enabled.value() && it.showProfit.value() })
         if (tickCount % SAVE_CHECK_TICKS == 0L) saveIfChanged()
         diagnostics.statusOnChange(200L) {
             "island=$island trackers=${trackers.size} active=${trackers.count { it.active(island, now) }} " +
-                "sackMessages=$sackMessages sackIgnored=$sackIgnored sackUnresolved=$sackUnresolved sackTruncated=$sackTruncated " +
-                "inventoryGains=$inventoryGains itemList=${ItemListRepository.compiled != null}"
+                "wanted=$lastWanted counted=$counted sackUnresolved=${ItemGainFeed.unresolved} " +
+                "itemList=${ItemListRepository.compiled != null}"
         }
     }
 
-    private fun scanInventory(mc: Minecraft, now: Long) {
-        val player = mc.player ?: return
-        val screen = mc.gui.screen()
-        if (screen is AbstractContainerScreen<*>) {
-            if (ChatText.plain(screen.title.string).contains("Sack")) lastSackScreenMs = now
-            gains.suppress(now)
-            return
-        }
-        if (screen != null && screen !is ChatScreen) {
-            gains.suppress(now)
-            return
-        }
-        val tracked = HashSet<String>()
-        trackers.forEach { if (it.enabled.value()) tracked.addAll(it.items) }
-        val counts = HashMap<String, Long>()
-        val inventory = player.inventory
-        for (slot in 0 until PLAYER_SLOTS) {
-            val stack = inventory.getItem(slot)
-            if (stack.isEmpty) continue
-            val tag = SkyblockItems.readTag(stack) ?: continue
-            val id = SkyblockItemIds.neuName(tag)
-            if (id in tracked) counts.merge(id, stack.count.toLong(), Long::plus)
-        }
-        for ((id, amount) in gains.observe(counts, now)) {
-            inventoryGains++
-            dispatch(id, amount, now)
-        }
-    }
+    override fun wantsGains(): Boolean = isEnabled() && lastWanted
 
-    /** Raw inbound game chat; only the sack summary matters, and its rows live in the hover text. */
-    fun onChat(message: Component) {
-        if (!isEnabled()) return
-        val plain = ChatText.plain(message.string).trim()
-        if (!SackChangeParser.isSackMessage(plain)) return
-        ensureLoaded()
-        sackMessages++
-        val now = System.currentTimeMillis()
-        // Moving items into a sack by hand also reports "+N"; SkyHanni ignores sack changes in and 10 s after a sack menu.
-        if (now - lastSackScreenMs < SACK_MENU_GRACE_MS) {
-            sackIgnored++
-            return
-        }
-        val result = SackChangeParser.parseHover(hoverText(message))
-        if (result.truncated) sackTruncated++
-        for (change in result.changes) {
-            if (change.delta <= 0) continue
-            val id = itemId(change.itemName)
-            if (id == null) {
-                sackUnresolved++
-                continue
-            }
-            dispatch(id, change.delta.toLong(), now)
-        }
-    }
-
-    /** Plain hover text of a chat line (the sack summary keeps its rows there); shared with Slayer Profit Tracker. */
-    fun hoverText(message: Component): String = message.toFlatList().mapNotNull {
-        (it.style.hoverEvent as? HoverEvent.ShowText)?.value()?.string
-    }.joinToString("\n") { ChatText.plain(it) }
-
-    /** Item id for a display name, from the loaded item list (exact name, case-insensitive); shared with Slayer Profit Tracker. */
-    fun itemId(name: String): String? {
-        val compiled = ItemListRepository.compiled
-        if (compiled == null) {
-            ItemListRepository.request()
-            return null
-        }
-        if (compiled !== nameIndexSource) {
-            val index = HashMap<String, String>()
-            for (entry in compiled.entries) index.putIfAbsent(entry.plainName.lowercase(Locale.ROOT), entry.id)
-            nameIndex = index
-            nameIndexSource = compiled
-        }
-        return nameIndex[name.lowercase(Locale.ROOT)]
+    override fun onGain(gain: ItemGainFeed.Gain) {
+        if (gain.source != ItemGainFeed.Source.INVENTORY && gain.source != ItemGainFeed.Source.SACK) return
+        dispatch(gain.id, gain.amount, System.currentTimeMillis())
     }
 
     private fun dispatch(id: String, amount: Long, now: Long) {
         val island = HypixelModApi.currentIsland()
         for (tracker in trackers) {
             if (!tracker.enabled.value() || id !in tracker.items || !tracker.allowedOn(island)) continue
+            counted++
             tracker.stats.record(id, amount)
             tracker.lastGainMs = now
+            diagnostics.event("GAIN tracker=${tracker.id} item=$id amount=$amount island=$island")
         }
     }
 
@@ -333,7 +236,7 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
         override fun editorListed(): Boolean = tracker() != null
         override fun visible(): Boolean {
             val t = tracker() ?: return false
-            return isEnabled() && t.items.isNotEmpty() && t.active(HypixelModApi.currentIsland(), System.currentTimeMillis())
+            return isEnabled() && t.shown(HypixelModApi.currentIsland())
         }
 
         override fun previewMode(): String = if (visible()) "live" else "sample"
@@ -414,7 +317,8 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
             rows.add(Row(text.toString(), 0xFFFFFFFF.toInt(), id))
         }
         val activeMs = t.stats.activeMs(totals)
-        rows.add(Row("Time: ${DurationText.padded(activeMs)}", GuiTheme.TEXT_SECONDARY))
+        val paused = if (t.active(HypixelModApi.currentIsland(), System.currentTimeMillis())) "" else " (paused)"
+        rows.add(Row("Time: ${DurationText.padded(activeMs)}$paused", GuiTheme.TEXT_SECONDARY))
         if (t.showProfit.value()) {
             val age = when (mode) {
                 CollectionTracker.PriceMode.LOWEST_BIN -> PriceDisplayModule.INSTANCE.lowestBinAgeMillis()
@@ -446,10 +350,7 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
     }
 
     companion object {
-        private const val PLAYER_SLOTS = 36
-        private const val INVENTORY_POLL_TICKS = 5L
         private const val SAVE_CHECK_TICKS = 100L
-        private const val SACK_MENU_GRACE_MS = 10_000L
         private const val ICON = 10
         private const val ROW_H = 11
         private val SAMPLE = listOf(

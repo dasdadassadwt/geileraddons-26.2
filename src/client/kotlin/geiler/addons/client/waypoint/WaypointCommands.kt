@@ -106,7 +106,10 @@ object WaypointCommands {
         if (groups.isEmpty()) return say("§cNo ordered waypoint group on this island.")
         for (group in groups) {
             val count = group.waypoints.size
-            group.currentIndex = if (delta == 0) 0 else (group.currentIndex + delta + count) % count
+            val from = group.currentIndex
+            group.heldIndex = from
+            group.currentIndex = if (delta == 0) 0 else (from + delta + count) % count
+            WaypointsModule.INSTANCE.noteStep(group.name, from, group.currentIndex)
         }
         return say("§aOrdered route updated.")
     }

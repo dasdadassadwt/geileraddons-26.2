@@ -130,8 +130,8 @@ public final class MobHighlightChecks {
 		MobHighlightModule module = MobHighlightModule.INSTANCE;
 		check(module.name().equals("Mob Highlight")
 			&& module.description().equals("Boxes mobs whose name or type matches your text.")
-			&& module.category() == Category.VISUAL,
-			"the registered module keeps its visible identity, description, and visual category");
+			&& module.category() == Category.COMBAT,
+			"the registered module keeps its visible identity and description, in Combat");
 		check(!module.defaultEnabled() && !module.isEnabled(),
 			"Mob Highlight remains disabled on a fresh install and before user activation");
 

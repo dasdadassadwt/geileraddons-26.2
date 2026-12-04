@@ -22,7 +22,7 @@ class TextLinesPanel(
     private val content: () -> List<HudLine>,
     private val sample: List<HudLine>,
     private val islands: Set<Island> = emptySet(),
-    private val background: Boolean = true,
+    private val background: () -> Boolean = { true },
     /**
      * Offered a click on the panel (chat open) at panel point (localX, localY), in unscaled panel pixels; returns true
      * when the click was used. Null: the panel takes no clicks.
@@ -52,7 +52,7 @@ class TextLinesPanel(
     override fun renderPreview(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) =
         draw(graphics, font, x, y, if (visible()) rows.get() else sample)
 
-    private fun pad(): Int = if (background) 4 else 0
+    private fun pad(): Int = if (background()) 4 else 0
 
     private fun widthOf(font: Font, lines: List<HudLine>): Int = (lines.maxOfOrNull { font.width(it.text) } ?: 0) + pad() * 2
 
@@ -60,7 +60,7 @@ class TextLinesPanel(
 
     private fun draw(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, lines: List<HudLine>) {
         if (lines.isEmpty()) return
-        if (background) GuiTheme.roundedRect(graphics, x, y, widthOf(font, lines), heightOf(font, lines), 3, GuiTheme.PANEL_TOP)
+        if (background()) GuiTheme.roundedRect(graphics, x, y, widthOf(font, lines), heightOf(font, lines), 3, GuiTheme.PANEL_TOP)
         var row = y + pad()
         for (line in lines) {
             graphics.text(font, line.text, x + pad(), row, line.argb)

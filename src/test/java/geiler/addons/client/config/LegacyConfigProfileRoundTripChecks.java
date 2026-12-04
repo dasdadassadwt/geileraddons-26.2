@@ -454,21 +454,12 @@ public final class LegacyConfigProfileRoundTripChecks {
 			}
 			int expectedKills = Math.max(0, legacy.get("kills").getAsInt());
 			long expectedActiveNanos = Math.max(0L, legacy.get("activeNanos").getAsLong());
-			boolean pestStore = fileName.startsWith("pest-");
-			PersistentHourlyStatsStore.Snapshot loaded = pestStore
-				? PersistentHourlyStatsStore.loadPests() : PersistentHourlyStatsStore.loadSlayer();
-			if (loaded.kills != expectedKills || loaded.activeNanos != expectedActiveNanos) {
-				throw new AssertionError("A legacy hourly stats file changed while loading.");
-			}
-			if (pestStore) PersistentHourlyStatsStore.savePests(loaded.kills, loaded.activeNanos);
-			else PersistentHourlyStatsStore.saveSlayer(loaded.kills, loaded.activeNanos);
-			if (!geiler.addons.client.utility.ClientJsonFile.flushAndReport()) {
-				throw new AssertionError("A legacy hourly stats file did not save successfully.");
-			}
-			PersistentHourlyStatsStore.Snapshot reloaded = pestStore
-				? PersistentHourlyStatsStore.loadPests() : PersistentHourlyStatsStore.loadSlayer();
-			if (reloaded.kills != expectedKills || reloaded.activeNanos != expectedActiveNanos) {
-				throw new AssertionError("A legacy hourly stats file changed after saving and reloading.");
+			// Only the pest total is still read (imported into the profit tracker); the Slayer file is just carried along.
+			if (fileName.startsWith("pest-")) {
+				PersistentHourlyStatsStore.Snapshot loaded = PersistentHourlyStatsStore.loadPests();
+				if (loaded.kills != expectedKills || loaded.activeNanos != expectedActiveNanos) {
+					throw new AssertionError("A legacy hourly stats file changed while loading.");
+				}
 			}
 			checked++;
 		}

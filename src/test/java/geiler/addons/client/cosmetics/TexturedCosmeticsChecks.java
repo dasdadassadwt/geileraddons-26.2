@@ -70,7 +70,7 @@ public final class TexturedCosmeticsChecks {
 	}
 
 	private static void checkAllCapeAssets() {
-		List<CosmeticStyle> capes = CosmeticSlot.CAPE.styles();
+		List<CosmeticStyle> capes = CosmeticSlot.CAPE.styles().stream().filter(s -> s.getTextureHash() == null).toList();
 		check(capes.size() == 12, "twelve capes registered (3 classic + 8 cloaks + custom), got " + capes.size());
 		for (CosmeticStyle style : capes) {
 			CapeRig.CapeModel model = CapeRig.model(style);

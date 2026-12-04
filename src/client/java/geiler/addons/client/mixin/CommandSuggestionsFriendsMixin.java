@@ -1,6 +1,7 @@
 package geiler.addons.client.mixin;
 
 import com.mojang.brigadier.suggestion.Suggestions;
+import geiler.addons.client.friends.CallAutofill;
 import geiler.addons.client.friends.FriendsAutofill;
 import net.minecraft.client.gui.components.CommandSuggestions;
 import net.minecraft.client.gui.components.EditBox;
@@ -14,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.concurrent.CompletableFuture;
 
-/** Friends Autofill: merges remembered friend names into the chat box's command suggestions. */
+/** Friends and Call Autofill: merges remembered friend names and Abiphone contacts into the chat box's command suggestions. */
 @Mixin(CommandSuggestions.class)
 abstract class CommandSuggestionsFriendsMixin {
 	@Shadow @Final private EditBox input;
@@ -25,11 +26,11 @@ abstract class CommandSuggestionsFriendsMixin {
 	@Inject(method = "updateCommandInfo", at = @At("TAIL"))
 	private void geileraddons$mergeFriends(CallbackInfo ci) {
 		CompletableFuture<Suggestions> pending = pendingSuggestions;
-		if (pending == null || pending == geileraddons$merged || !FriendsAutofill.isEnabled()) return;
+		if (pending == null || pending == geileraddons$merged || !(FriendsAutofill.isEnabled() || CallAutofill.isEnabled())) return;
 		String text = input.getValue();
 		int cursor = Math.min(input.getCursorPosition(), text.length());
 		String beforeCursor = text.substring(0, cursor);
-		CompletableFuture<Suggestions> merged = pending.thenApply(server -> FriendsAutofill.merge(beforeCursor, server));
+		CompletableFuture<Suggestions> merged = pending.thenApply(server -> CallAutofill.merge(beforeCursor, FriendsAutofill.merge(beforeCursor, server)));
 		geileraddons$merged = merged;
 		pendingSuggestions = merged;
 	}

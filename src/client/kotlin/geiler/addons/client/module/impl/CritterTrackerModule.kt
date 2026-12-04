@@ -201,7 +201,7 @@ class CritterTrackerModule private constructor(private val settings: Settings) :
     private fun panel(id: String, title: String, wanted: () -> Boolean, content: () -> List<HudLine>, sample: List<HudLine>) =
         TextLinesPanel(
             id, title, this, { wanted() && showsHere() }, content, sample,
-            background = false, islandsProvider = ::islands,
+            background = { false }, islandsProvider = ::islands,
         )
 
     val progressHud = panel(

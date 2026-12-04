@@ -1,14 +1,15 @@
 package geiler.addons.client.macros.dojo
 
+import geiler.addons.client.macros.navigation.EdgeGuard
 import java.util.ArrayDeque
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.hypot
 
 /**
- * The Dojo's specialised pathfinding area: the arena floor as a set of standable columns (x, z), read once when a test starts
+ * The arena floor as a set of standable columns (x, z), read once when a test starts
  * and kept current from block changes. Everything that walks asks it whether a spot has ground the margin all round it
- * ([safe]) and routes over it ([route]); no world reads happen here, so the checks can run it.
+ * ([safe]); no world reads happen here, so the checks can run it.
  */
 class DojoGrid {
     private val cells = HashSet<Long>()
@@ -68,20 +69,47 @@ class DojoGrid {
     }
 
     /** Whether a player at x, z stands on a cell with ground at least [margin] blocks every way round. */
-    fun safe(x: Double, z: Double, margin: Double): Boolean {
+    fun safe(x: Double, z: Double, margin: Double): Boolean =
+        has(floor(x).toInt(), floor(z).toInt()) && clearance(x, z, margin) >= margin
+
+    /** How far the ground goes on every way round x, z, at most [limit]; 0 off the floor. */
+    fun clearance(x: Double, z: Double, limit: Double): Double {
         val cx = floor(x).toInt()
         val cz = floor(z).toInt()
-        if (!has(cx, cz)) return false
-        val r = ceil(margin).toInt() + 1
+        if (!has(cx, cz)) return 0.0
+        val r = ceil(limit).toInt() // a cell further off than this is at least limit away
+        var nearest = limit
         for (dx in -r..r) for (dz in -r..r) {
             val mx = cx + dx
             val mz = cz + dz
             if (has(mx, mz)) continue
             val nx = x.coerceIn(mx.toDouble(), mx + 1.0)
             val nz = z.coerceIn(mz.toDouble(), mz + 1.0)
-            if (hypot(x - nx, z - nz) < margin) return false
+            nearest = minOf(nearest, hypot(x - nx, z - nz))
         }
-        return true
+        return nearest
+    }
+
+    /** Whether any cell is under the body of a player at x, z: the feet's middle may hang over an edge by almost half a body. */
+    fun holdsBody(x: Double, z: Double): Boolean =
+        has(floor(x - BODY).toInt(), floor(z - BODY).toInt()) || has(floor(x - BODY).toInt(), floor(z + BODY).toInt()) ||
+            has(floor(x + BODY).toInt(), floor(z - BODY).toInt()) || has(floor(x + BODY).toInt(), floor(z + BODY).toInt())
+
+    /** Whether a player at x, z moving (mx, mz) this tick and then sliding ends with the body on the floor, or further on than now. */
+    fun slideStays(x: Double, z: Double, mx: Double, mz: Double): Boolean {
+        val here = clearance(x, z, BODY)
+        return doubleArrayOf(0.5, 1.0).all { share ->
+            val reach = (1.0 + EdgeGuard.SLIDE_TICKS) * share
+            val there = clearance(x + mx * reach, z + mz * reach, BODY)
+            there >= BODY || there > here
+        }
+    }
+
+    /** How far the floor goes on from x, z along the unit direction (ux, uz), up to [limit] blocks; 0 off the floor. */
+    fun floorAlong(x: Double, z: Double, ux: Double, uz: Double, limit: Double): Double {
+        var d = 0.0
+        while (d < limit && has(floor(x + ux * d).toInt(), floor(z + uz * d).toInt())) d += 0.25
+        return d
     }
 
     /** The farthest point on the walk from a to b that is still [safe] with [margin] all the way there; null when a is not. */
@@ -101,82 +129,23 @@ class DojoGrid {
         return doubleArrayOf(lastX, lastZ)
     }
 
-    /** The middle of the nearest missing cell to x, z and its distance, searched up to [limit] blocks; null when none. */
-    fun nearestEdge(x: Double, z: Double, limit: Int): DoubleArray? {
-        val cx = floor(x).toInt()
-        val cz = floor(z).toInt()
-        var best: DoubleArray? = null
-        for (dx in -limit..limit) for (dz in -limit..limit) {
-            if (has(cx + dx, cz + dz)) continue
-            val mx = cx + dx + 0.5
-            val mz = cz + dz + 0.5
-            val d = hypot(mx - x, mz - z)
-            if (best == null || d < best[2]) best = doubleArrayOf(mx, mz, d)
-        }
-        return best
-    }
-
     /**
-     * A shortest 8-neighbour route of cells from one cell to another over cells at least [minEdge] from the rim (the start and
-     * the goal are exempt), never cutting a corner past a missing cell; null when there is none. Excludes the start.
+     * Drops every cell not joined (4-neighbour) to the piece of floor at x, z or beside it: the scan also reads whatever else stands
+     * at the floor's height round the arena, which would move the [center] and the Tenacity ring. Without a piece there it keeps all.
      */
-    fun route(fromX: Int, fromZ: Int, toX: Int, toZ: Int, minEdge: Int): List<IntArray>? {
-        val start = key(fromX, fromZ)
-        val goal = key(toX, toZ)
-        if (!has(toX, toZ)) return null
-        if (start == goal) return emptyList()
-        val parent = HashMap<Long, Long>()
-        parent[start] = start
+    fun keepPieceAt(x: Int, z: Int) {
+        val start = (listOf(0 to 0) + NEIGHBOURS4).map { (dx, dz) -> key(x + dx, z + dz) }.firstOrNull { it in cells } ?: return
+        val seen = hashSetOf(start)
         val queue = ArrayDeque<Long>()
         queue.add(start)
         while (queue.isNotEmpty()) {
             val k = queue.poll()
-            if (k == goal) break
-            val x = xOf(k)
-            val z = zOf(k)
-            for ((dx, dz) in NEIGHBOURS8) {
-                val nx = x + dx
-                val nz = z + dz
-                val n = key(nx, nz)
-                if (n in parent || !has(nx, nz)) continue
-                if (dx != 0 && dz != 0 && (!has(x + dx, z) || !has(x, z + dz))) continue
-                if (n != goal && edgeDistance(nx, nz) < minEdge) continue
-                parent[n] = k
-                queue.add(n)
+            for ((dx, dz) in NEIGHBOURS4) {
+                val n = key(xOf(k) + dx, zOf(k) + dz)
+                if (n in cells && seen.add(n)) queue.add(n)
             }
         }
-        if (goal !in parent) return null
-        val out = ArrayList<IntArray>()
-        var k = goal
-        while (k != start) {
-            out.add(intArrayOf(xOf(k), zOf(k)))
-            k = parent[k]!!
-        }
-        out.reverse()
-        return out
-    }
-
-    /** Cell count of the biggest 4-connected piece of floor. */
-    fun largestComponentSize(): Int {
-        val seen = HashSet<Long>()
-        var best = 0
-        for (k in cells) {
-            if (k in seen) continue
-            var size = 0
-            val queue = ArrayDeque<Long>()
-            queue.add(k)
-            seen.add(k)
-            while (queue.isNotEmpty()) {
-                val c = queue.poll()
-                size++
-                for ((dx, dz) in NEIGHBOURS4) {
-                    val n = key(xOf(c) + dx, zOf(c) + dz)
-                    if (n in cells && seen.add(n)) queue.add(n)
-                }
-            }
-            best = maxOf(best, size)
-        }
-        return best
+        if (cells.retainAll(seen)) invalidate()
     }
 
     private fun invalidate() {
@@ -195,8 +164,10 @@ class DojoGrid {
     }
 
     companion object {
+        /** Half the player's width. */
+        const val BODY = 0.3
+
         private val NEIGHBOURS4 = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
-        private val NEIGHBOURS8 = NEIGHBOURS4 + listOf(1 to 1, 1 to -1, -1 to 1, -1 to -1)
 
         private fun key(x: Int, z: Int): Long = (x.toLong() shl 32) or (z.toLong() and 0xFFFFFFFFL)
         private fun xOf(k: Long): Int = (k shr 32).toInt()

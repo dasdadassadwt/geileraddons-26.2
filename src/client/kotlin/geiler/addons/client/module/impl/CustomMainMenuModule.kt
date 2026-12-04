@@ -26,6 +26,7 @@ import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.FriendsButton
 import net.minecraft.client.gui.components.PlainTextButton
 import net.minecraft.client.gui.components.Tooltip
+import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.client.gui.screens.options.OptionsScreen
@@ -148,7 +149,7 @@ class CustomMainMenuModule private constructor() : Module(
         LOGO -> "The Minecraft logo, the Java Edition banner and the yellow splash text on the title screen."
         VERSION -> "The version line in the title screen's bottom-left corner, including mod counts other mods add."
         COPYRIGHT -> "The Mojang copyright line in the title screen's bottom-right corner."
-        EXTRA_BUTTONS -> "Minecraft Realms (and its notification icons), friends, language and accessibility buttons on the title screen. Off removes them and closes the gaps."
+        EXTRA_BUTTONS -> "Minecraft Realms (and its notification icons), friends, language and accessibility buttons on the title screen; in the pause menu the advancements, statistics, feedback, bug report, friends, player reporting, Mods and server links buttons. Off removes them and closes the gaps."
         else -> null
     }
 
@@ -323,26 +324,28 @@ class CustomMainMenuModule private constructor() : Module(
     fun register() {
         ScreenEvents.AFTER_INIT.addPhaseOrdering(Event.DEFAULT_PHASE, LAYOUT_PHASE)
         ScreenEvents.AFTER_INIT.register(LAYOUT_PHASE) { _, screen, width, height ->
-            if (screen !is TitleScreen || !isEnabled()) return@register
+            if (!isEnabled()) return@register
             val widgets = Screens.getWidgets(screen)
-            if (!showExtraButtons()) removeExtraButtons(widgets)
+            if (screen is PauseScreen && screen.showsPauseMenu() && !showExtraButtons()) removeExtraButtons(widgets, "PAUSE", PAUSE_KEYS)
+            if (screen !is TitleScreen) return@register
+            if (!showExtraButtons()) removeExtraButtons(widgets, "TITLE", EXTRA_KEYS)
             settingsButton(width, height)?.let { widgets.add(it) }
         }
     }
 
-    private fun removeExtraButtons(widgets: MutableList<AbstractWidget>) {
+    private fun removeExtraButtons(widgets: MutableList<AbstractWidget>, menu: String, keys: Set<String>) {
         // The copyright line stays at the bottom of the window.
         val shown = widgets.filter { it.visible && it !is PlainTextButton }
-        val hidden = BooleanArray(shown.size) { isExtraButton(shown[it]) }
+        val hidden = BooleanArray(shown.size) { isExtraButton(shown[it], keys) }
         val moved = closeGaps(IntArray(shown.size) { shown[it].y }, IntArray(shown.size) { shown[it].height }, hidden)
         shown.forEachIndexed { index, widget -> if (!hidden[index]) widget.y = moved[index] }
         widgets.removeAll(shown.filterIndexed { index, _ -> hidden[index] }.toSet())
         hiddenButtons = hidden.count { it }
-        diagnostics.event("TITLE BUTTONS removed=$hiddenButtons of=${shown.size}")
+        diagnostics.event("$menu BUTTONS removed=$hiddenButtons of=${shown.size}")
     }
 
-    private fun isExtraButton(widget: AbstractWidget): Boolean =
-        widget is FriendsButton || (widget.message.contents as? TranslatableContents)?.key in EXTRA_KEYS
+    private fun isExtraButton(widget: AbstractWidget, keys: Set<String>): Boolean =
+        widget is FriendsButton || (widget.message.contents as? TranslatableContents)?.key in keys
 
     /** The bottom-right settings button for a freshly laid-out title screen, or null when the module is off. */
     fun settingsButton(screenWidth: Int, screenHeight: Int): AbstractButton? {
@@ -462,6 +465,9 @@ class CustomMainMenuModule private constructor() : Module(
     companion object {
         private val LAYOUT_PHASE: Identifier = Identifier.fromNamespaceAndPath("geileraddons", "main_menu_layout")
         private val EXTRA_KEYS = setOf("menu.online", "options.language", "options.accessibility", "accessibility.onboarding.accessibility.button")
+        private val PAUSE_KEYS = setOf(
+            "gui.advancements", "gui.stats", "menu.sendFeedback", "menu.reportBugs", "menu.playerReporting", "menu.server_links", "modmenu.title",
+        )
         private val PHOTO_FILES = listOf("panorama.png", "panorama.jpg", "panorama.jpeg")
         /** A still view with the sun low over a long ridge field. */
         private const val STILL_TIME = 40f

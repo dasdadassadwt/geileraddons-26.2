@@ -39,11 +39,11 @@ private class MobSettings(val mob: RareMob) {
 class RareMobHighlighterModule private constructor(private val s: Settings) : Module(
     "Rare Mob Highlighter",
     "Boxes rare mobs and tells you when one appears.",
-    Category.MISCELLANEOUS,
+    Category.COMBAT,
     false,
     *s.all().toTypedArray<Setting>(),
 ) {
-    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
     private val tracker = LabeledMobTracker(npcBodies = true) { name ->
         RareMob.fromNameTag(ChatText.plain(name.string), HypixelModApi.currentIsland())
     }

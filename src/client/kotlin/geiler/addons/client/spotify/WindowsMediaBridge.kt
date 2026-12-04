@@ -37,6 +37,8 @@ class WindowsMediaBridge {
     /** The last state line without title, artist and album (raw position, report age, thumbnail present); for diagnostics. */
     @Volatile var lastState: String? = null
         private set
+    /** Whether browser sessions may count; read when the child starts. */
+    var browserPlayback = false
     private var process: Process? = null
     private var input: Writer? = null
     @Volatile private var lastStartAttemptNanos: Long = 0L
@@ -51,8 +53,10 @@ class WindowsMediaBridge {
         lastStartAttemptNanos = if (now == 0L) 1L else now
         try {
             val encoded = Base64.getEncoder().encodeToString(SCRIPT.toByteArray(StandardCharsets.UTF_16LE))
-            val started = ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-                "-EncodedCommand", encoded).redirectErrorStream(true).start()
+            val builder = ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-EncodedCommand", encoded).redirectErrorStream(true)
+            builder.environment()["GEILERADDONS_BROWSER"] = if (browserPlayback) "1" else "0"
+            val started = builder.start()
             process = started
             input = started.outputStream.writer(StandardCharsets.UTF_8)
             status = "starting"
@@ -190,8 +194,8 @@ while (${'$'}true) {
   ${'$'}tick++
   ${'$'}session = ${'$'}null
   foreach (${'$'}s in ${'$'}mgr.GetSessions()) { if (${'$'}s.SourceAppUserModelId -like '*Spotify*') { ${'$'}session = ${'$'}s; break } }
-  # Web player: with no Spotify app session, a browser session counts (Firefox registers as 308046B0AF4A39CB).
-  if (${'$'}session -eq ${'$'}null) { foreach (${'$'}s in ${'$'}mgr.GetSessions()) { if (${'$'}s.SourceAppUserModelId -match '$BROWSER_SESSION_PATTERN') { ${'$'}session = ${'$'}s; break } } }
+  # Web player, only when asked for: with no Spotify app session a browser session counts (Firefox is 308046B0AF4A39CB).
+  if (${'$'}session -eq ${'$'}null -and ${'$'}env:GEILERADDONS_BROWSER -eq '1') { foreach (${'$'}s in ${'$'}mgr.GetSessions()) { if (${'$'}s.SourceAppUserModelId -match '$BROWSER_SESSION_PATTERN') { ${'$'}session = ${'$'}s; break } } }
   if (${'$'}pending.IsCompleted) {
     ${'$'}cmd = ${'$'}pending.Result
     if (${'$'}cmd -eq ${'$'}null) { exit 0 }
@@ -216,6 +220,9 @@ while (${'$'}true) {
     if (${'$'}session -eq ${'$'}null) { ${'$'}line = '{"type":"none"}' }
     else {
       ${'$'}p = Await (${'$'}session.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+      # Windows names no site: the Spotify web player sets an album, an ordinary video does not.
+      if (${'$'}session.SourceAppUserModelId -notlike '*Spotify*' -and [string]::IsNullOrWhiteSpace(${'$'}p.AlbumTitle)) { ${'$'}line = '{"type":"none"}' }
+      else {
       ${'$'}tl = ${'$'}session.GetTimelineProperties()
       ${'$'}pb = ${'$'}session.GetPlaybackInfo()
       ${'$'}playing = ${'$'}pb.PlaybackStatus -eq [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus]::Playing
@@ -247,6 +254,7 @@ while (${'$'}true) {
           ${'$'}lastArt = ${'$'}key
         } else { [Console]::Out.WriteLine('{"type":"artskip","bytes":' + ${'$'}ms.Length + '}'); [Console]::Out.Flush() }
       } catch { [Console]::Out.WriteLine('{"type":"arterror","error":"' + ${'$'}_.Exception.GetType().Name + '"}'); [Console]::Out.Flush() } }
+      }
     }
     if (${'$'}line -ne ${'$'}last) { [Console]::Out.WriteLine(${'$'}line); [Console]::Out.Flush(); ${'$'}last = ${'$'}line }
   } catch { [Console]::Out.WriteLine('{"type":"readerror"}'); [Console]::Out.Flush() }

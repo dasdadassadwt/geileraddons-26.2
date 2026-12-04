@@ -73,6 +73,10 @@ object CosmeticTextureCache {
     @Volatile
     var customCapeProvider: ((String) -> PixelSurface?)? = null
 
+    /** Hook supplied by [MinecraftCapes] for `"mojang_cape:..."` keys. */
+    @Volatile
+    var minecraftCapeProvider: ((String) -> PixelSurface?)? = null
+
     @JvmStatic
     fun loadRaw(textureKey: String): PixelSurface? = synchronized(rawCache) {
         if (rawCache.containsKey(textureKey)) return rawCache[textureKey]
@@ -101,7 +105,8 @@ object CosmeticTextureCache {
     fun resolve(mesh: TexturedMesh, color: Int, color2: Int): PixelSurface? = when (mesh.tintMode) {
         TexturedMesh.TintMode.COMPOSITE_DUAL -> compositeDual(mesh.textureKey, color and 0xFFFFFF, color2 and 0xFFFFFF)
         TexturedMesh.TintMode.CUSTOM_CAPE ->
-            customCapeProvider?.invoke(mesh.textureKey) ?: stackedPlaceholder()
+            (if (mesh.textureKey.startsWith(MinecraftCapeRules.KEY_PREFIX)) minecraftCapeProvider else customCapeProvider)
+                ?.invoke(mesh.textureKey) ?: stackedPlaceholder()
         else -> loadRaw(mesh.textureKey)
     }
 

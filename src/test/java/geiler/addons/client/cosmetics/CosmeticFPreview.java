@@ -90,7 +90,7 @@ public final class CosmeticFPreview {
 	}
 
 	private static void capePoses(File file) throws IOException {
-		List<CosmeticStyle> styles = CosmeticSlot.CAPE.styles();
+		List<CosmeticStyle> styles = CosmeticSlot.CAPE.styles().stream().filter(s -> s.getTextureHash() == null).toList();
 		BufferedImage image = sheet(4, styles.size());
 		Graphics2D g = image.createGraphics();
 		// {lean, flap, lean2}, yaw, pitch
@@ -142,7 +142,7 @@ public final class CosmeticFPreview {
 
 	/** Each cape's two faces as flat textures in the style's colors (outside left, inside right). */
 	private static void capeTextures(File file) throws IOException {
-		List<CosmeticStyle> styles = CosmeticSlot.CAPE.styles();
+		List<CosmeticStyle> styles = CosmeticSlot.CAPE.styles().stream().filter(s -> s.getTextureHash() == null).toList();
 		int zoom = 8;
 		int w = CapeRig.WIDTH * zoom;
 		int h = CapeRig.HEIGHT * zoom;

@@ -18,6 +18,7 @@ public final class BazaarOrderChecks {
 		alerts();
 		feed();
 		volume();
+		fills();
 	}
 
 	private static void chat() {
@@ -164,6 +165,24 @@ public final class BazaarOrderChecks {
 		check(BazaarMenus.isProductPage("Oddities ➜ Booster Cookie", page), "a product page");
 		check(!BazaarMenus.isProductPage("Bazaar ➜ Oddities", page), "a category page is not a product page");
 		check(!BazaarMenus.isProductPage("Oddities ➜ Booster Cookie", List.of("Buy Instantly")), "too few slots");
+	}
+
+	private static void fills() {
+		var order = new BazaarOrderRules.Order(BazaarOrderRules.Side.BUY, "Enchanted Diamond", "ENCHANTED_DIAMOND", 160.0, 640, 0, false);
+		var partial = BazaarOrderRules.apply(List.of(order),
+			BazaarOrderRules.parseChat("[Bazaar] Claimed 100x Enchanted Diamond worth 16,000 coins bought for 160 each!"), null, null);
+		check(partial.size() == 1 && partial.get(0).getFilled() == 100, "a partial claim raises the fill count");
+		var level = List.of(new geiler.addons.client.hunting.BookLevel(240, 160.0, 1));
+		check(BazaarOrderRules.filledFromBook(order, level, 1) == 400, "alone at its price, the level's amount is what is left");
+		check(BazaarOrderRules.filledFromBook(order, List.of(new geiler.addons.client.hunting.BookLevel(240, 160.0, 2)), 1) == 0, "a shared level says nothing");
+		check(BazaarOrderRules.filledFromBook(order, level, 2) == 0, "two own orders at one price say nothing");
+		check(BazaarOrderRules.filledFromBook(new BazaarOrderRules.Order(BazaarOrderRules.Side.BUY, "Enchanted Diamond", "ENCHANTED_DIAMOND", 160.0, 640, 500, false), level, 1) == 500,
+			"the count never goes down");
+		check(BazaarOrderRules.filledFromBook(new BazaarOrderRules.Order(BazaarOrderRules.Side.BUY, "Enchanted Diamond", "ENCHANTED_DIAMOND", 160.0, 640, 0, true), level, 1) == 0,
+			"a rounded chat price is not trusted for the book");
+		var expired = BazaarOrderRules.parseMenuItem("BUY Coal", List.of("Order amount: 71,000x", "Filled: 1.2k/71k 1.7%", "Expired!", "Price per unit: 8.3 coins"), "COAL");
+		check(expired.getFilled() == 1_200 && expired.getExpired() && BazaarOrderRules.kind(expired, BazaarOrderRules.State.UNKNOWN) == BazaarOrderRules.Kind.EXPIRED,
+			"an expired order keeps its real fill count and reads expired");
 	}
 
 	private static void check(boolean condition, String message) {

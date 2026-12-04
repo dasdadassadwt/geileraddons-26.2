@@ -203,6 +203,7 @@ public final class OfflineChecks {
 		step("SlayerRulesChecks.run", () -> geiler.addons.client.slayer.SlayerRulesChecks.run());
 		step("SlayerHudChecks.run", () -> geiler.addons.client.slayer.SlayerHudChecks.run());
 		step("SlayerProfitChecks.run", () -> geiler.addons.client.slayer.SlayerProfitChecks.run());
+		step("ProfitChecks.run", () -> geiler.addons.client.profit.ProfitChecks.run());
 		step("LavaReplacementChecks.run", () -> geiler.addons.client.fishing.LavaReplacementChecks.run());
 		step("HudFeatureChecks.run", () -> HudFeatureChecks.run());
 		step("CarnivalChecks.run", () -> geiler.addons.client.carnival.CarnivalChecks.run());
@@ -223,6 +224,20 @@ public final class OfflineChecks {
 		step("ModuleLifecycleCleanupChecks.run", () -> geiler.addons.client.module.ModuleLifecycleCleanupChecks.run());
 		step("ConfigSyncChecks.run", () -> geiler.addons.client.config.ConfigSyncChecks.run());
 		step("FriendListChecks.run", () -> geiler.addons.client.friends.FriendListChecks.run());
+		step("CallNameChecks.run", () -> geiler.addons.client.friends.CallNameChecks.run());
+		step("ScreenShortcutChecks.run", () -> geiler.addons.client.gui.ScreenShortcutChecks.run());
+		step("MobHealthChecks.run", () -> geiler.addons.client.slayer.MobHealthChecks.run());
+		step("MinecraftCapeChecks.run", () -> geiler.addons.client.cosmetics.MinecraftCapeChecks.run());
+		step("SkillLevelChecks.run", () -> geiler.addons.client.gui.SkillLevelChecks.run());
+		step("PestFortuneTimerChecks.run", () -> geiler.addons.client.farming.PestFortuneTimerChecks.run());
+		step("MinecraftSkinChecks.run", () -> geiler.addons.client.cosmetics.MinecraftSkinChecks.run());
+		step("DungeonRunDraftChecks.run", () -> geiler.addons.client.dungeon.record.DungeonRunDraftChecks.run());
+		step("ItemArmAnchorChecks.run", () -> geiler.addons.client.presentation.ItemArmAnchorChecks.run());
+		step("ItemAnimationArm", () -> {
+			var arm = geiler.addons.client.module.impl.ItemAnimationsModule.INSTANCE;
+			if (arm.showsArm(false, false) || arm.booleanSettings().stream().noneMatch(s -> s.name().equals("showArm") && !s.value()))
+				throw new AssertionError("Show Arm With Item exists, is off by default and inert while Animations is off");
+		});
 		step("DiscordEmojiChecks.run", () -> geiler.addons.client.discord.DiscordEmojiChecks.run());
 		step("DojoChecks.run", () -> geiler.addons.client.dojo.DojoChecks.run());
 		step("DojoMacroChecks.run", () -> geiler.addons.client.macros.dojo.DojoMacroChecks.run());
@@ -255,6 +270,8 @@ public final class OfflineChecks {
 		step("ItemListChecks.run", () -> geiler.addons.client.itemlist.ItemListChecks.run());
 		step("RenameChecks.run", () -> geiler.addons.client.rename.RenameChecks.run());
 		step("TermSimChecks.run", () -> geiler.addons.client.termsim.TermSimChecks.run());
+		step("CocoonChecks.run", () -> geiler.addons.client.entity.CocoonChecks.run());
+		step("CaseSimChecks.run", () -> geiler.addons.client.termsim.CaseSimChecks.run());
 		step("CroesusChecks.run", () -> CroesusChecks.run());
 		step("ChestRollChecks.run", () -> geiler.addons.client.dungeon.f7.ChestRollChecks.run());
 		step("SpeedGhostChecks.run", () -> SpeedGhostChecks.run());
@@ -400,6 +417,12 @@ public final class OfflineChecks {
 		step("ZoomRulesChecks.run", () -> geiler.addons.client.visual.ZoomRulesChecks.run());
 		step("PanoramaChecks.run", () -> geiler.addons.client.visual.PanoramaChecks.run());
 		step("CustomMainMenuChecks.run", CustomMainMenuChecks::run);
+		step("AshfangRulesChecks.run", () -> geiler.addons.client.crimson.AshfangRulesChecks.run());
+		step("MatriarchRulesChecks.run", () -> geiler.addons.client.crimson.MatriarchRulesChecks.run());
+		step("ReputationRulesChecks.run", () -> geiler.addons.client.crimson.ReputationRulesChecks.run());
+		step("VideoPanelRulesChecks.run", () -> geiler.addons.client.video.VideoPanelRulesChecks.run());
+		step("VoiceRulesChecks.run", () -> geiler.addons.client.voice.VoiceRulesChecks.run());
+		step("LauncherAccountsChecks.run", () -> geiler.addons.client.account.LauncherAccountsChecks.run());
 		step("ForagingWhispersChecks.run", () -> geiler.addons.client.foraging.ForagingWhispersChecks.run());
 		step("AutoUpdateRulesChecks.run", () -> geiler.addons.client.update.AutoUpdateRulesChecks.run());
 		step("MacroWorkspaceConfigChecks.run", () -> geiler.addons.client.macros.config.MacroWorkspaceConfigChecks.run());

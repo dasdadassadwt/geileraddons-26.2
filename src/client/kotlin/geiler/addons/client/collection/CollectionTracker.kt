@@ -28,7 +28,7 @@ class CollectionTracker(val id: Int, name: String) {
     val showProfit = BooleanSetting("Show Profit", true)
     val showItemValues = BooleanSetting("Show Item Values", false)
     val priceMode = ChoiceSetting("Price Mode", PriceMode.INSTANT_SELL.label, *PriceMode.entries.map { it.label }.toTypedArray())
-    val idleSeconds = NumberSetting("Idle Hide", "Hide After Idle (s)", 10f, 1800f, 120f, true)
+    val idleSeconds = NumberSetting("Idle Hide", "Pause After Idle (s)", 10f, 1800f, 120f, true)
     val background = BooleanSetting("Background", true)
     val islandFilter = BooleanSetting("Island Filter", false)
     val islands = EnumMap<Island, BooleanSetting>(Island::class.java).apply {
@@ -48,6 +48,9 @@ class CollectionTracker(val id: Int, name: String) {
         !islandFilter.value() || (island != Island.NONE && islands[island]?.value() == true)
 
     fun selectedIslands(): List<Island> = islands.filterValues { it.value() }.keys.toList()
+
+    /** The panel: an enabled tracker with items, on a known SkyBlock island it is allowed on. Idle ones show too. */
+    fun shown(island: Island): Boolean = enabled.value() && items.isNotEmpty() && island != Island.NONE && allowedOn(island)
 
     /** Active: enabled, allowed on this island, and a tracked item arrived within the idle window. */
     fun active(island: Island, nowMs: Long): Boolean =

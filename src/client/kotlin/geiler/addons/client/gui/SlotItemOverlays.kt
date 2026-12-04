@@ -25,6 +25,7 @@ object SlotItemOverlays {
         geiler.addons.client.module.impl.MiningCommissionsModule.INSTANCE.drawSlotHighlights(graphics, slots)
         geiler.addons.client.module.impl.VisitorShoppingListModule.INSTANCE.drawSlotHighlights(graphics, slots)
         geiler.addons.client.module.impl.BazaarModule.INSTANCE.drawSlotHighlights(graphics, slots)
+        geiler.addons.client.module.impl.ReputationHelperModule.INSTANCE.drawSlotHighlights(graphics, slots)
         val module = ItemRarityBackgroundsModule.INSTANCE
         if (!module.isEnabled()) return
         for (slot in slots) if (slot.isActive) module.drawSlotBackground(graphics, slot, slot.x, slot.y)
@@ -51,5 +52,7 @@ object SlotItemOverlays {
         geiler.addons.client.module.impl.HotfTreeHelperModule.INSTANCE.drawOnItem(graphics, stack, x, y)
         geiler.addons.client.module.impl.TunerSolverModule.INSTANCE.drawOnItem(graphics, stack, x, y)
         geiler.addons.client.module.impl.PartyFinderListingsModule.INSTANCE.drawOnItem(graphics, stack, x, y)
+        PetCandyOverlay.draw(graphics, stack, x, y)
+        SkillLevelOverlay.draw(graphics, stack, x, y)
     }
 }

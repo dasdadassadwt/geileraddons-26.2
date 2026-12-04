@@ -1,5 +1,41 @@
 {
   "modules": {
+    "Reputation Helper": {"settings": [{"id": "hideCompleted", "type": "toggle", "name": "Hide Completed", "default": true}, {"id": "useHotkey", "type": "toggle", "name": "Use Hotkey", "default": false, "label": "Show List Only While Hotkey Is Held"}, {"id": "hotkey", "type": "text", "name": "Hotkey", "default": "", "maxLength": 64, "keybind": true}, {"id": "showLocations", "type": "dropdown", "name": "Show Locations", "default": "Only With Hotkey", "choices": ["Always", "Only With Hotkey", "Never"]}, {"id": "agentPath", "type": "toggle", "name": "Agent Path", "default": true, "label": "Path To The Rescue Agent"}, {"id": "hostagePath", "type": "toggle", "name": "Hostage Path", "default": true, "label": "Show The Hostage Course"}, {"id": "variant", "type": "dropdown", "name": "Path Variant", "label": "Path Variant (Barbarian S Tier)", "default": "1", "choices": ["1", "2"]}, {"id": "lookAhead", "type": "slider", "name": "Look Ahead", "min": 1, "max": 10, "default": 2, "integer": true}, {"id": "rainbow", "type": "toggle", "name": "Rainbow Color", "default": true}, {"id": "solidColor", "type": "color", "name": "Single Color", "default": [0, 0, 255, 60]}, {"id": "background", "type": "toggle", "name": "Background", "default": true}], "groups": [{"name": "List", "settings": ["hideCompleted", "useHotkey", "hotkey", "showLocations", "background"]}, {"name": "Rescue Mission", "settings": ["agentPath", "hostagePath", "variant", "lookAhead", "rainbow", "solidColor"]}]},
+    "Video Panel": {"settings": [{"id": "panelWidth", "type": "slider", "name": "Panel Width", "min": 80, "max": 640, "default": 200, "integer": true}, {"id": "quality", "type": "dropdown", "name": "Quality", "default": "Medium", "choices": ["Low", "Medium", "High"]}, {"id": "background", "type": "toggle", "name": "Background", "default": true}], "groups": [{"name": "Panel", "settings": ["panelWidth", "quality", "background"]}]},
+    "Matriarch Helper": {
+      "settings": [
+        { "id": "highlight", "type": "toggle", "name": "Highlight", "label": "Highlight Pearls", "default": true },
+        { "id": "highlightColor", "type": "color", "name": "Highlight Color", "default": [126, 255, 41, 114] },
+        { "id": "line", "type": "toggle", "name": "Draw Line", "default": true },
+        { "id": "simpleLine", "type": "toggle", "name": "Simple Line", "label": "Simple Line (Pearls Only, No Exit)", "default": false },
+        { "id": "shortestDistance", "type": "toggle", "name": "Shortest Distance", "label": "Order By Shortest Distance", "default": false },
+        { "id": "lineColor", "type": "color", "name": "Line Color", "default": [163, 38, 255, 230] }
+      ],
+      "groups": [
+        { "name": "Pearls", "settings": ["highlight", "highlightColor"] },
+        { "name": "Line", "settings": ["line", "simpleLine", "shortestDistance", "lineColor"] }
+      ]
+    },
+    "Ashfang Helper": {
+      "settings": [
+        { "id": "highlightBlazes", "type": "toggle", "name": "Highlight Blazes", "default": false },
+        { "id": "freezeCooldown", "type": "toggle", "name": "Freeze Cooldown", "default": false },
+        { "id": "resetTime", "type": "toggle", "name": "Reset Time", "default": false },
+        { "id": "gravityOrbs", "type": "toggle", "name": "Gravity Orbs", "default": false },
+        { "id": "gravityColor", "type": "color", "name": "Gravity Orb Color", "default": [255, 85, 85, 120] },
+        { "id": "blazingSouls", "type": "toggle", "name": "Blazing Souls", "default": false },
+        { "id": "soulColor", "type": "color", "name": "Blazing Soul Color", "default": [85, 255, 85, 245] },
+        { "id": "hideParticles", "type": "toggle", "name": "Hide Particles", "default": false },
+        { "id": "hideFullNames", "type": "toggle", "name": "Hide Full Names", "label": "Hide Names Of Full Health Blazes", "default": false },
+        { "id": "hideDamageSplash", "type": "toggle", "name": "Hide Damage Splash", "default": false }
+      ],
+      "groups": [
+        { "name": "Fight", "settings": ["highlightBlazes", "freezeCooldown", "resetTime"] },
+        { "name": "Gravity Orbs", "settings": ["gravityOrbs", "gravityColor"] },
+        { "name": "Blazing Souls", "settings": ["blazingSouls", "soulColor"] },
+        { "name": "Hide Stuff", "settings": ["hideParticles", "hideFullNames", "hideDamageSplash"] }
+      ]
+    },
     "Bazaar Buy Presets": {
       "settings": [
         { "id": "presets", "type": "text", "name": "Presets", "label": "Amounts, Comma Separated (Max = Order Limit)", "default": "64, 160, Max", "maxLength": 64 }
@@ -43,6 +79,7 @@
         { "id": "showFps", "type": "toggle", "name": "Show FPS", "default": true },
         { "id": "showMemory", "type": "toggle", "name": "Show Memory", "default": true },
         { "id": "style", "type": "dropdown", "name": "Style", "default": "Click GUI", "choices": ["Click GUI", "Text"] },
+        { "id": "background", "type": "toggle", "name": "Background", "default": true },
         { "id": "textColor", "type": "color", "name": "Text Color", "default": [255, 255, 255, 255] }
       ]
     },
@@ -69,6 +106,13 @@
       "settings": [
         { "id": "cap", "type": "slider", "name": "Cap", "label": "Creatures Allowed At Once (0 = No Cap)", "min": 0, "max": 20, "default": 5, "integer": true },
         { "id": "hideWhenNone", "type": "toggle", "name": "Hide When None", "label": "Only Show While Fishing Or Creatures Are Alive", "default": true }
+      ]
+    },
+    "Cocoon Alert": {
+      "settings": [
+        { "id": "slayerWarning", "type": "toggle", "name": "Slayer Boss Warning", "default": true },
+        { "id": "seaCreatureWarning", "type": "toggle", "name": "Sea Creature Warning", "default": true },
+        { "id": "overlay", "type": "toggle", "name": "Cocoon Overlay", "default": true }
       ]
     },
     "Sea Creature Alerts": {
@@ -548,13 +592,14 @@
         {"id": "airFog", "type": "toggle", "name": "Air Fog", "label": "Remove Nether, World And Effect Fog", "default": false},
         {"id": "distanceFog", "type": "toggle", "name": "Distance Fog", "label": "Remove Render Distance Fog", "default": false},
         {"id": "clouds", "type": "toggle", "name": "Clouds", "label": "Remove The Sky Clouds", "default": false},
+        {"id": "rain", "type": "toggle", "name": "Rain", "label": "Hide Rain And Snow (drawing, splashes and sound)", "default": false},
         {"id": "soulweaverSkulls", "type": "toggle", "name": "Soul Weaver Skulls", "label": "Hide The Skulls From Soul Weaver's Gloves", "default": false}
       ],
       "groups": [
         {"name": "Overlays & HUD", "settings": ["fireOverlay", "foodBar", "armorBar", "bossBar", "effectDisplay", "recipeBook", "nausea", "blindness", "darkness", "nightVision"]},
         {"name": "Entities", "settings": ["deadEntities", "lightning", "fallingBlocks", "entityFire", "guidedSheep", "bonePlating", "treeBits", "expOrbs", "stuckArrows", "soulweaverSkulls"]},
         {"name": "Particles", "settings": ["deadPoof", "mageBeam", "powderCoating"]},
-        {"name": "Fog", "settings": ["underwaterFog", "lavaFog", "airFog", "distanceFog", "clouds"]}
+        {"name": "Fog", "settings": ["underwaterFog", "lavaFog", "airFog", "distanceFog", "clouds", "rain"]}
       ]
     },
     "Animation Fix": {
@@ -787,6 +832,7 @@
         {"id": "showDistance", "type": "toggle", "name": "Show Distance", "default": true},
         {"id": "textScale", "type": "slider", "name": "Text Scale", "min": 0.5, "max": 3.0, "default": 1.0},
         {"id": "maxDistance", "type": "slider", "name": "Max Distance", "min": 20, "max": 1000, "default": 500, "integer": true},
+        {"id": "beam", "type": "toggle", "name": "Beacon Beams", "default": true},
         {"id": "activationRadius", "type": "slider", "name": "Activation Radius", "min": 1, "max": 10, "default": 2, "integer": true},
         {"id": "allowSkipping", "type": "toggle", "name": "Allow Skipping Waypoints", "default": true},
         {"id": "allowBackwards", "type": "toggle", "name": "Allow Going Backwards", "default": true},
@@ -795,7 +841,7 @@
         {"id": "lineWidth", "type": "slider", "name": "Line Width", "min": 1, "max": 10, "default": 5, "integer": true}
       ],
       "groups": [
-        {"name": "Display", "settings": ["showDistance", "textScale", "maxDistance"]},
+        {"name": "Display", "settings": ["showDistance", "textScale", "maxDistance", "beam"]},
         {"name": "Ordered Routes", "settings": ["activationRadius", "allowSkipping", "allowBackwards", "renderLine", "lineColor", "lineWidth"]}
       ]
     },
@@ -837,12 +883,16 @@
         {"id": "flashColor", "type": "color", "name": "Flash Color", "default": [255, 0, 0, 255]},
         {"id": "showAll", "type": "toggle", "name": "Show All Terminals", "default": true},
         {"id": "farFillColor", "type": "color", "name": "Unloaded Fill Color", "default": [255, 200, 0, 60]},
-        {"id": "farOutlineColor", "type": "color", "name": "Unloaded Outline Color", "default": [255, 200, 0, 255]}
+        {"id": "farOutlineColor", "type": "color", "name": "Unloaded Outline Color", "default": [255, 200, 0, 255]},
+        {"id": "showText", "type": "toggle", "name": "Show Text", "default": true},
+        {"id": "textColor", "type": "color", "name": "Text Color", "default": [255, 200, 0, 255]},
+        {"id": "textScale", "type": "slider", "name": "Text Scale", "min": 0.5, "max": 3.0, "default": 1.0}
       ],
       "groups": [
         {"name": "Appearance", "settings": ["style", "phase", "fillColor", "outlineColor", "lineWidth"]},
         {"name": "Flash", "toggle": "flashOnHit", "settings": ["flashColor"]},
-        {"name": "All Terminals", "toggle": "showAll", "settings": ["farFillColor", "farOutlineColor"]}
+        {"name": "All Terminals", "toggle": "showAll", "settings": ["farFillColor", "farOutlineColor"]},
+        {"name": "Text", "toggle": "showText", "settings": ["textColor", "textScale"]}
       ]
     },
     "Lever Aim Assist": {
@@ -1075,9 +1125,10 @@
         {"id": "ticketReminder", "type": "toggle", "name": "Reminder Daily Tickets", "default": true},
         {"id": "showGoals", "type": "toggle", "name": "Show Goals", "default": true},
         {"id": "doubleClickStart", "type": "toggle", "name": "Double Click to Start", "default": true},
-        {"id": "tokenShopHelper", "type": "toggle", "name": "Token Shop Helper", "default": true}
+        {"id": "tokenShopHelper", "type": "toggle", "name": "Token Shop Helper", "default": true},
+        {"id": "background", "type": "toggle", "name": "Background", "default": true}
       ],
-      "groups": [{"name": "Fruit Digging", "toggle": "fruitDigging", "settings": ["showFound", "foundColor", "showTreasure", "adjacentColor", "showMines", "minesColor", "showGuesses", "guessColor", "showBestDig", "bestDigColor", "remainingFruit"]}, {"name": "Zombie Shootout", "toggle": "zombieShootout", "settings": ["coloredHitboxes", "zombieTimer", "highestOnly", "coloredLine", "lampTimer"]}, {"name": "General", "settings": ["ticketReminder", "showGoals", "doubleClickStart", "tokenShopHelper"]}]
+      "groups": [{"name": "Fruit Digging", "toggle": "fruitDigging", "settings": ["showFound", "foundColor", "showTreasure", "adjacentColor", "showMines", "minesColor", "showGuesses", "guessColor", "showBestDig", "bestDigColor", "remainingFruit"]}, {"name": "Zombie Shootout", "toggle": "zombieShootout", "settings": ["coloredHitboxes", "zombieTimer", "highestOnly", "coloredLine", "lampTimer"]}, {"name": "General", "settings": ["ticketReminder", "showGoals", "doubleClickStart", "tokenShopHelper", "background"]}]
     },
     "Dojo Helper": {
       "settings": [
@@ -1103,6 +1154,7 @@
         {"id": "showSecretSplits", "type": "toggle", "name": "Show Secret Splits", "default": false},
         {"id": "sendChatMessages", "type": "toggle", "name": "Send Chat Messages", "default": true},
         {"id": "showHud", "type": "toggle", "name": "Show HUD", "default": true},
+        {"id": "background", "type": "toggle", "name": "Background", "default": true},
         {"id": "hudOnlyWhenRecording", "type": "toggle", "name": "HUD Only When Recording", "default": false},
 
         {"id": "pdRoutesEnabled", "type": "toggle", "name": "Predev Routes", "default": false},
@@ -1240,7 +1292,7 @@
         {"id": "recordingExportFile", "type": "text", "name": "Export Route File", "default": "routes.json", "maxLength": 96}
       ],
       "groups": [
-        {"name": "General", "settings": ["routePack", "customRouteFile", "wholeRoute", "visibleRouteSteps", "allSteps", "allSecrets", "renderComplete", "trackPersonalBests", "showSecretSplits", "sendChatMessages", "showHud", "hudOnlyWhenRecording"]},
+        {"name": "General", "settings": ["routePack", "customRouteFile", "wholeRoute", "visibleRouteSteps", "allSteps", "allSecrets", "renderComplete", "trackPersonalBests", "showSecretSplits", "sendChatMessages", "showHud", "background", "hudOnlyWhenRecording"]},
         {"name": "F7 / M7 Boss Predev", "toggle": "pdRoutesEnabled", "folded": true, "settings": ["pdRouteMode", "pdHideAfterPhase2"]},
         {"name": "Path & Tracers", "folded": true, "settings": ["lineType", "lineColor", "lineWidth", "renderThroughWalls", "particleType", "particleDensity", "particleTickInterval", "filledBoxAlpha", "playerWaypointLine", "playerToSecretLineWidth", "playerToSecretLineColor", "playerToEtherwarp", "playerToEtherwarpLineWidth", "useEtherwarpColorForLine", "playerToEtherwarpLineColor"]},
         {"name": "Etherwarp Assist", "folded": true, "settings": ["autoSkipEtherwarps", "etherwarpDetectionDistance", "etherwarpAimSound", "etherwarpAimSoundType", "etherwarpAimSoundVolume", "etherwarpAimSoundPitch", "etherwarpAimSoundRearmDelay"]},

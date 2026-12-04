@@ -101,19 +101,18 @@ public final class PestTrackerModuleChecks {
 
 	private static void checkIdentityAndInterop() {
 		PestTrackerModule module = PestTrackerModule.INSTANCE;
-		check(module instanceof Module && module instanceof HudElement,
-			"module retains its Java-visible Module and HUD interfaces");
-		check("Pest Tracker".equals(module.name())
+		check(module instanceof Module && module.hud instanceof HudElement,
+			"module stays a Java-visible Module and owns its HUD panel");
+		check("Farming Profit Tracker".equals(module.name())
 				&& "Pest Tracker".equals(module.configName())
-				&& "Pest Tracker".equals(module.displayName())
-				&& "Shows pest cooldowns, spawn timing, kill rates, and recent infested plots.".equals(module.description())
-				&& "pest_tracker".equals(module.id())
+				&& "Farming Profit Tracker".equals(module.hud.displayName())
+				&& "pest_tracker".equals(module.hud.id())
 				&& module.category() == Category.FARMING
 				&& !module.defaultEnabled()
 				&& !module.isEnabled(),
 			"module identity, default state, category, and work-in-progress status remain stable");
 
-		check(PestTrackerModule.INSTANCE == module && module.stats() != null
+		check(PestTrackerModule.INSTANCE == module
 				&& module.spawnAverage() != null && module.infestedPlots() != null,
 			"singleton and state accessors remain available to Java callers");
 		module.onChatMessage(null); // A null callback remains an ignored message and needs no game state.
@@ -122,7 +121,6 @@ public final class PestTrackerModuleChecks {
 		checkPublicMethod("onCropAction");
 		checkPublicMethod("onDisconnect");
 		checkPublicMethod("warpToLatestInfestedPlot");
-		checkPublicMethod("persistFinalTotalsSnapshot");
 		try {
 			Method keybind = PestTrackerModule.class.getMethod("warpToInfestedPlotKeybind");
 			check(keybind.getReturnType() == net.minecraft.client.KeyMapping.class
@@ -171,9 +169,6 @@ public final class PestTrackerModuleChecks {
 			"the reader's injectable ordered rows still feed the cooldown parser");
 
 		checkPublicStaticMethod("loadPests", PersistentHourlyStatsStore.Snapshot.class);
-		checkPublicStaticMethod("loadSlayer", PersistentHourlyStatsStore.Snapshot.class);
-		checkPublicStaticMethod("savePests", void.class, int.class, long.class);
-		checkPublicStaticMethod("saveSlayer", void.class, int.class, long.class);
 		try {
 			Constructor<PersistentHourlyStatsStore.Snapshot> constructor =
 				PersistentHourlyStatsStore.Snapshot.class.getConstructor();
@@ -281,38 +276,43 @@ public final class PestTrackerModuleChecks {
 	private static void checkSettingsAndGroups() {
 		PestTrackerModule module = PestTrackerModule.INSTANCE;
 		check(names(module.booleanSettings()).equals(List.of(
-				"Show Totals", "Background", "Show Spray Timer", "Filter HUD by Held Tool", "Farming Tools", "Pest Vacuum",
+				"Separate Pests", "Show Spray Timer", "Show Pest Fortune Timer", "Pest Fortune End Alert", "Filter HUD by Held Tool", "Farming Tools", "Pest Vacuum",
 				"Pest Lasso", "Exclude AFK Gaps", "Use Custom Cooldown", "Finnegan Perk", "Pest Spawn Alert",
 				"Cooldown Warning Alert", "Cooldown Ready Alert", "Chat Alert", "Title Alert", "Sound Alert"))
 				&& module.booleanSettings().stream().map(BooleanSetting::rawValue).toList().equals(List.of(
-					false, true, true, true, true, true, false, true, false, false, false, false, false, true, false, false)),
+					false, true, true, true, true, true, true, false, true, false, false, false, false, false, true, false, false)),
 			"boolean setting IDs, order, and fresh-install defaults remain stable");
 
 		List<NumberSetting> numbers = module.numberSettings();
 		check(names(numbers).equals(List.of(
+					"Item Rows", "Pause After (s)", "Hide After Idle (s)",
 					"AFK Gap Limit (s)", "Custom Cooldown (s)", "Cooldown Warning Lead (s)"))
-				&& numbers.stream().map(NumberSetting::value).toList().equals(List.of(30.0f, 135.0f, 5.0f))
-				&& numbers.get(0).min() == 5.0f && numbers.get(0).max() == 3600.0f
-				&& numbers.get(1).min() == 30.0f && numbers.get(1).max() == 600.0f
-				&& numbers.get(2).min() == 1.0f && numbers.get(2).max() == 30.0f
+				&& numbers.stream().map(NumberSetting::value).toList().equals(List.of(8.0f, 60.0f, 120.0f, 30.0f, 135.0f, 5.0f))
+				&& numbers.get(3).min() == 5.0f && numbers.get(3).max() == 3600.0f
+				&& numbers.get(4).min() == 30.0f && numbers.get(4).max() == 600.0f
+				&& numbers.get(5).min() == 1.0f && numbers.get(5).max() == 30.0f
 				&& numbers.stream().allMatch(NumberSetting::isInteger),
 			"number setting IDs, ranges, integer behavior, and defaults remain stable");
-		check(module.colorSettings().isEmpty() && module.choiceSettings().isEmpty() && module.textSettings().isEmpty(),
-			"module keeps its original setting types");
+		check(module.colorSettings().isEmpty() && names(module.choiceSettings()).equals(List.of("Price", "View"))
+				&& module.textSettings().isEmpty(),
+			"only the shared price and view choices were added");
 
 		List<SettingGroup> groups = module.groups();
 		check(groups.stream().map(SettingGroup::name).toList().equals(List.of(
-					"Rates", "Pest Timer", "HUD Filter", "Alerts", "Infested Plots"))
-				&& names(groups.get(0).settings()).equals(List.of("Show Totals", "Reset Session Stats"))
-				&& names(groups.get(1).settings()).equals(List.of(
+					"Tracker", "Rates", "Pest Timer", "HUD Filter", "Pest Fortune", "Alerts", "Infested Plots"))
+				&& names(groups.get(0).settings()).equals(List.of(
+					"Price", "View", "Item Rows", "Pause After (s)", "Hide After Idle (s)", "Separate Pests"))
+				&& names(groups.get(1).settings()).equals(List.of("Reset Session Stats"))
+				&& names(groups.get(2).settings()).equals(List.of(
 					"Use Custom Cooldown", "Custom Cooldown (s)", "Cooldown Warning Lead (s)",
 					"Finnegan Perk", "Exclude AFK Gaps", "AFK Gap Limit (s)"))
-				&& names(groups.get(2).settings()).equals(List.of(
-					"Filter HUD by Held Tool", "Farming Tools", "Pest Vacuum", "Pest Lasso", "Background", "Show Spray Timer"))
 				&& names(groups.get(3).settings()).equals(List.of(
+					"Filter HUD by Held Tool", "Farming Tools", "Pest Vacuum", "Pest Lasso", "Show Spray Timer"))
+				&& names(groups.get(4).settings()).equals(List.of("Show Pest Fortune Timer", "Pest Fortune End Alert"))
+				&& names(groups.get(5).settings()).equals(List.of(
 					"Pest Spawn Alert", "Cooldown Warning Alert", "Cooldown Ready Alert",
 					"Chat Alert", "Title Alert", "Sound Alert"))
-				&& names(groups.get(4).settings()).equals(List.of(
+				&& names(groups.get(6).settings()).equals(List.of(
 					"Warp to Latest Infested Plot", "Warp Key")),
 			"setting group labels and row order remain stable");
 	}

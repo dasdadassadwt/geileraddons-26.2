@@ -9,7 +9,7 @@ import java.util.List;
 /** Trail and cape cosmetics: world history, world-to-model placement, sprites, ribbon, cape geometry, physics and settings. */
 public final class CosmeticsFChecks {
 	private static final List<CosmeticStyle> TRAILS = CosmeticSlot.TRAIL.styles();
-	private static final List<CosmeticStyle> CAPES = CosmeticSlot.CAPE.styles();
+	private static final List<CosmeticStyle> CAPES = CosmeticSlot.CAPE.styles().stream().filter(s -> s.getTextureHash() == null).toList();
 
 	private CosmeticsFChecks() { }
 
@@ -51,7 +51,7 @@ public final class CosmeticsFChecks {
 			CosmeticPiece worn = parsed.loadout().piece(style.getSlot());
 			check(parsed.problems().isEmpty() && worn != null && worn.style() == style && worn.color() == 0x102030
 				&& worn.color2() == style.getColor2() && worn.speed() == 2f, style.getId() + " parses from the hosted JSON");
-			check(style.getId().matches("[a-z_]+"), style.getId() + " is a stable snake_case id");
+			check(style.getId().matches("[a-z0-9_]+"), style.getId() + " is a stable snake_case id");
 		}
 		CosmeticProfileCodec.Result both = CosmeticProfileCodec.parse(
 			"{\"cosmetics\":{\"trail\":{\"style\":\"rainbow_ribbon\"},\"cape\":{\"style\":\"royal\",\"size\":1.2}}}");

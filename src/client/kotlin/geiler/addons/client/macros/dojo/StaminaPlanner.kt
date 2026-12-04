@@ -7,7 +7,7 @@ import kotlin.math.abs
  * direction their wall moves (one block per step, `DojoRules.direction`). Of the holes coming at the player, the wall that
  * arrives first decides; among its holes the one reachable sideways in time with the most ticks to spare wins, and a raised hole
  * (bottom above the feet) is jumped through as it reaches the player. With none reachable the player backs away along the wall's
- * motion to buy time.
+ * motion to buy time, and sideways toward the best hole at once.
  */
 object StaminaPlanner {
     /** A hole's box and the unit direction (dirX, dirZ) its wall moves in. */
@@ -24,6 +24,9 @@ object StaminaPlanner {
 
     /** Half the player's width plus a little: the body has to fit inside the hole by this much each side. */
     const val HALF_BODY = 0.35
+
+    /** How far inside the hole's sides the player lines up: a walk may stop 0.15 short and still has to fit. */
+    const val LINE_UP = 0.5
 
     /** Ticks kept spare after lining up, before the wall arrives. */
     const val SPARE_TICKS = 2.0
@@ -84,10 +87,13 @@ object StaminaPlanner {
             val tooHigh = h.minY - feetY > maxJump - 0.05 // its wall still comes, but this hole is no way through
             val arrival = maxOf(0.0, gap) / maxOf(wallPerTick, 1e-3)
             val lateral = if (h.dirX != 0) pz else px
-            val lo = (if (h.dirX != 0) h.minZ else h.minX) + HALF_BODY
-            val hi = (if (h.dirX != 0) h.maxZ else h.maxX) - HALF_BODY
+            val from = if (h.dirX != 0) h.minZ else h.minX
+            val to = if (h.dirX != 0) h.maxZ else h.maxX
+            val lo = from + LINE_UP
+            val hi = to - LINE_UP
             val target = if (lo > hi) (lo + hi) / 2 else lateral.coerceIn(lo, hi)
-            val needed = abs(target - lateral) / maxOf(strafePerTick, 1e-3)
+            val fits = lateral >= from + HALF_BODY && lateral <= to - HALF_BODY
+            val needed = if (fits) 0.0 else abs(target - lateral) / maxOf(strafePerTick, 1e-3)
             // Already lined up needs no spare ticks; a move sideways does.
             val spare = if (tooHigh) Double.NEGATIVE_INFINITY else arrival - needed - if (needed > 0.0) SPARE_TICKS else 0.0
             options.add(Option(h, arrival, target, spare))
@@ -97,8 +103,11 @@ object StaminaPlanner {
         val wave = options.filter { it.arrival <= first + 1.0 }
         val pick = wave.filter { it.spare >= 0.0 }.maxByOrNull { it.spare }
         if (pick == null) {
-            val h = wave.first().hole
-            return Plan(px + h.dirX, pz + h.dirZ, false, true)
+            val way = wave.filter { it.spare > Double.NEGATIVE_INFINITY }.maxByOrNull { it.spare }
+            val h = (way ?: wave.first()).hole
+            val lateral = if (h.dirX != 0) pz else px
+            val aside = if (way == null) lateral else lateral + (way.target - lateral).coerceIn(-1.0, 1.0)
+            return if (h.dirX != 0) Plan(px + h.dirX, aside, false, true) else Plan(aside, pz + h.dirZ, false, true)
         }
         val h = pick.hole
         val raised = h.minY > feetY + 0.5

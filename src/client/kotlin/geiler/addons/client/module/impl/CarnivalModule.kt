@@ -106,12 +106,15 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
     private var reveals = 0
     private var anchors = 0
 
+    private val panelBackground: () -> Boolean = { s.background.value() }
+
     val remainingFruitHud = TextLinesPanel(
         "carnival_remaining_fruit", "Remaining Fruit", this,
         { fruitActive() && s.remainingFruit.value() }, ::remainingLines,
         listOf(HudLine("Fruit Digging", GuiTheme.TEXT_WARN), HudLine("Dragonfruit (1200): 1", 0xFFFFFFFF.toInt()),
             HudLine("Mango (300): 10", 0xFFFFFFFF.toInt())),
         setOf(Island.HUB),
+        background = panelBackground,
     )
     val solverHud = TextLinesPanel(
         "carnival_fruit_solver", "Fruit Digging Solver", this,
@@ -120,6 +123,7 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
             HudLine("Dig: C4", 0xFF55FF55.toInt()), HudLine("Use: Carnival Shovel (Anchor)", 0xFFAAAAAA.toInt()),
             HudLine("Bomb: 12.0%  Samples: 500", 0xFFFF5555.toInt())),
         setOf(Island.HUB),
+        background = panelBackground,
     )
     val goalsHud = TextLinesPanel(
         "carnival_goals", "Carnival Goals", this,
@@ -127,25 +131,28 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
         listOf(HudLine("Fruit Digging", 0xFFFFAA00.toInt()), HudLine(" Play 3 games", 0xFFFFFFFF.toInt()),
             HudLine("Zombie Shootout", 0xFFFF5555.toInt()), HudLine(" Shoot 60 Zombies", 0xFFFFFFFF.toInt())),
         setOf(Island.HUB),
+        background = panelBackground,
     )
     val lampHud = TextLinesPanel(
         "carnival_lamp_timer", "Lantern Timer", this,
         { shootoutActive() && s.lampTimer.value() && lampPos != null }, ::lampLines,
         listOf(HudLine("Lamp disappears in 4.2s", 0xFF55FF55.toInt())),
         setOf(Island.HUB),
+        background = panelBackground,
     )
     val tokenShopHud = TextLinesPanel(
         "carnival_token_shop", "Token Shop Upgrades", this,
         { s.tokenShopHelper.value() && openShop != null }, ::tokenShopLines,
         listOf(HudLine("Remaining Fishing Festival Upgrades", 0xFF55FFFF.toInt()),
             HudLine("  Fishing Prodigy 2 -> 5: 600", 0xFF55FF55.toInt()), HudLine("Tokens Owned: 120", 0xFFAAAAAA.toInt())),
+        background = panelBackground,
     )
 
     override fun onEnable() {
         store.load()
         diagnostics.enable(
             "fruitDigging=${s.fruitDigging.value()} zombieShootout=${s.zombieShootout.value()} goals=${s.showGoals.value()} " +
-                "reminder=${s.ticketReminder.value()} quickStart=${s.doubleClickStart.value()} tokenShop=${s.tokenShopHelper.value()}",
+                "reminder=${s.ticketReminder.value()} quickStart=${s.doubleClickStart.value()} tokenShop=${s.tokenShopHelper.value()} background=${s.background.value()}",
         )
     }
 
@@ -649,6 +656,7 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
         val showGoals = spec.toggle("showGoals")
         val doubleClickStart = spec.toggle("doubleClickStart")
         val tokenShopHelper = spec.toggle("tokenShopHelper")
+        val background = spec.toggle("background")
     }
 
     companion object {

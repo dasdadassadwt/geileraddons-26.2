@@ -256,9 +256,9 @@ public final class ModuleLifecycleCleanupChecks {
 
 	private static void checkMiningAndGarden() throws IOException {
 		// S22-03
-		String coll = read(KT + "module/impl/CollectionTrackerModule.kt");
-		require(coll.contains("lastLevel") && coll.contains("lastWanted"),
-			"CollectionTrackerModule suppresses gains on level change or wanted reactivation (S22-03)");
+		String feed = read(KT + "profit/ItemGainFeed.kt");
+		require(feed.contains("mc.level !== level") && feed.contains("wanted && !wasWanted"),
+			"ItemGainFeed suppresses gains on level change or wanted reactivation (S22-03)");
 
 		// S26-05
 		String plots = read(KT + "module/impl/GardenPlotsOverlayModule.kt");
@@ -354,12 +354,6 @@ public final class ModuleLifecycleCleanupChecks {
 			"RareDropEffectModule clears iconCache on disable (S29-15)");
 		require(!rareDrop.contains("?: FALLBACK\n        iconCache[item] = found"),
 			"RareDropEffectModule does not cache FALLBACK permanently (S29-15)");
-
-		// S30-04
-		String slayerTracker = read(KT + "module/impl/SlayerTrackerModule.kt");
-		require(slayerTracker.contains("private fun resetTrackingState(")
-			&& between(slayerTracker, "private fun resetSessionStats()", "\n    }").contains("cachedLines = null"),
-			"SlayerTrackerModule shares resetTrackingState() and invalidates cachedLines on session reset (S30-04)");
 	}
 
 	private static void checkUiAndMisc() throws IOException {

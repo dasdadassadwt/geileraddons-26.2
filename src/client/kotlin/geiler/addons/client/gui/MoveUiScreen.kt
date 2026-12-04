@@ -17,7 +17,10 @@ import java.util.LinkedHashMap
 /** Drag-to-place editor for the mod's HUD panels. */
 open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal("Move Elements")) {
     private var dragging: HudElement? = null
-    private var selectedCategory: Category? = null
+    /** The selector row: [ALL], [CURRENT], then the categories. */
+    private var selected = ALL
+    /** What was on the HUD when the editor opened, so the Current tab does not change while you drag. */
+    private val currentIds: Set<String> by lazy { HudManager.showingIds() }
     private var categoryPopupOpen = false
     private var categoryScrollOffset = 0
     private var diagnosticEventTick = Long.MIN_VALUE
@@ -32,13 +35,14 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
 
     protected override fun init() {
         super.init()
+        currentIds.size // read the HUD before the editor has been open long enough to age panels out
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.MISCELLANEOUS, "Move Elements", true)
         GeilerAddonsLog.write(
             Category.MISCELLANEOUS, "Move Elements", 0,
             "STATUS action=open,elements=${HudManager.elements().size}," +
                 "categories=${HudManager.categories().size}," +
                 "selector=${if (categoryPopupOpen) "open" else "closed"},selected=${selectedCategoryName()}," +
-                "viewport=${width}x$height,previewModes=${previewModesSummary()}",
+                "viewport=${width}x$height,current=${currentIds.size},previewModes=${previewModesSummary()}",
         )
     }
 
@@ -116,7 +120,7 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
             if (row >= 0) {
                 val option = selector.firstVisibleRow + row
                 if (option < selector.totalRows) {
-                    selectedCategory = if (option == 0) null else HudManager.categories()[option - 1]
+                    selected = option
                     categoryPopupOpen = false
                     logInteraction("CATEGORY selected=${selectedCategoryName()},selector=closed")
                     return true
@@ -204,15 +208,21 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
     }
 
     private fun visibleElements(): List<HudElement> = HudManager.elements().filter { element ->
-        HudManager.editorVisible(element) && (selectedCategory == null || HudManager.category(element) == selectedCategory)
+        HudManager.editorVisible(element) && when (selected) {
+            ALL -> true
+            CURRENT -> element.id() in currentIds
+            else -> HudManager.category(element) == selectedCategory()
+        }
     }
+
+    private fun selectedCategory(): Category? = HudManager.categories().getOrNull(selected - FIXED_ROWS)
 
     private fun setCategoryPopupOpen(open: Boolean, reason: String) {
         if (categoryPopupOpen == open) return
         categoryPopupOpen = open
         if (open) {
             var selector = categorySelectorLayout()
-            val selectedRow = if (selectedCategory == null) 0 else HudManager.categories().indexOf(selectedCategory) + 1
+            val selectedRow = selected
             if (selectedRow < categoryScrollOffset) {
                 categoryScrollOffset = selectedRow
             } else if (selectedRow >= categoryScrollOffset + selector.visibleRows) {
@@ -230,7 +240,6 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
 
     private fun renderCategorySelector(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         val selector = categorySelectorLayout()
-        val categories = HudManager.categories()
         val buttonLabel = selectedCategoryName()
         val buttonHovered = selector.containsButton(mouseX, mouseY)
         val buttonBackground = if (categoryPopupOpen || buttonHovered) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG
@@ -257,18 +266,17 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
             val optionIndex = selector.firstVisibleRow + visibleRow
             if (optionIndex >= selector.totalRows) break
             val top = selector.popupY + visibleRow * POPUP_ROW_PITCH
-            val selected = if (optionIndex == 0) selectedCategory == null
-            else selectedCategory === categories[optionIndex - 1]
+            val chosen = optionIndex == selected
             val hovered = selector.rowAt(mouseX, mouseY) == visibleRow
-            val rowBackground = if (selected || hovered) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG
+            val rowBackground = if (chosen || hovered) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG
             GuiTheme.roundedRectBordered(
                 graphics, selector.popupX, top, selector.popupWidth, POPUP_ROW_HEIGHT,
                 GuiTheme.RADIUS_SMALL, rowBackground, rowBackground,
-                if (selected || hovered) GuiTheme.CARD_BORDER_ENABLED else GuiTheme.CARD_BORDER,
+                if (chosen || hovered) GuiTheme.CARD_BORDER_ENABLED else GuiTheme.CARD_BORDER,
             )
             graphics.text(
                 font, fit(optionLabel(optionIndex), selector.popupWidth - 16), selector.popupX + 8, top + 5,
-                if (selected) GuiTheme.TEXT_PRIMARY else GuiTheme.TEXT_SECONDARY,
+                if (chosen) GuiTheme.TEXT_PRIMARY else GuiTheme.TEXT_SECONDARY,
             )
         }
         graphics.disableScissor()
@@ -276,9 +284,9 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
 
     private fun categorySelectorLayout(): CategorySelectorLayout {
         val categories = HudManager.categories()
-        val totalRows = categories.size + 1
+        val totalRows = categories.size + FIXED_ROWS
         val maxWidth = maxOf(1, width - SELECTOR_SIDE_MARGIN * 2)
-        var widestLabel = font.width(selectedCategoryName())
+        var widestLabel = maxOf(font.width(selectedCategoryName()), font.width(optionLabel(CURRENT)))
         for (category in categories) widestLabel = maxOf(widestLabel, font.width(category.displayName()))
         val buttonWidth = minOf(maxWidth, maxOf(88, font.width(selectedCategoryName()) + 33))
         val popupWidth = minOf(maxWidth, maxOf(buttonWidth, widestLabel + 20))
@@ -298,10 +306,13 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
         )
     }
 
-    private fun selectedCategoryName(): String = selectedCategory?.displayName() ?: "All"
+    private fun selectedCategoryName(): String = optionLabel(selected)
 
-    private fun optionLabel(optionIndex: Int): String =
-        if (optionIndex == 0) "All" else HudManager.categories()[optionIndex - 1].displayName()
+    private fun optionLabel(optionIndex: Int): String = when (optionIndex) {
+        ALL -> "All"
+        CURRENT -> "Current"
+        else -> HudManager.categories()[optionIndex - FIXED_ROWS].displayName()
+    }
 
     private fun fit(text: String, maxWidth: Int): String = GuiTheme.fit(font, text, maxWidth)
 
@@ -380,6 +391,9 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
     }
 
     companion object {
+        private const val ALL = 0
+        private const val CURRENT = 1
+        private const val FIXED_ROWS = 2
         private const val OUTLINE_PADDING = 2
         private const val SELECTOR_HEIGHT = 22
         private const val SELECTOR_BOTTOM_MARGIN = 8

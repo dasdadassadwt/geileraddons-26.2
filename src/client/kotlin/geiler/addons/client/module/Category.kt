@@ -22,6 +22,7 @@ enum class Workspace(private val switchLabel: String) {
 
 enum class Category(private val label: String, val workspace: Workspace = Workspace.NORMAL) {
     F7("Dungeons"),
+    COMBAT("Combat"),
     ENCHANTING("Enchanting"),
     SLAYER("Slayer"),
     HUNTING("Hunting"),

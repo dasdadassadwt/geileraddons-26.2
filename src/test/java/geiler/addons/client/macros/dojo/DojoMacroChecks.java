@@ -26,6 +26,10 @@ public final class DojoMacroChecks {
 		view();
 		input();
 		roundTwo();
+		keys();
+		platformArms();
+		staminaRim();
+		dodging();
 	}
 
 	private static void input() {
@@ -57,10 +61,11 @@ public final class DojoMacroChecks {
 		List<ForcePlanner.Zombie> pair = new ArrayList<>();
 		pair.add(new ForcePlanner.Zombie(1, -4.5, 0.5, 10));
 		pair.add(new ForcePlanner.Zombie(2, 4.5, 0.5, 11));
-		require(ForcePlanner.choose(g, 0.5, 0.5, pair, 1.0).getId() == 2, "without a current target the better one wins");
-		require(ForcePlanner.choose(g, 0.5, 0.5, pair, 1.0, 1).getId() == 1, "a slightly better one does not steal the current target");
+		require(ForcePlanner.choose(g, 0.5, 0.5, pair).getId() == 2, "without a current target the better one wins");
+		ForcePlanner.Target first = ForcePlanner.choose(g, 0.5, 0.5, pair.subList(0, 1));
+		require(ForcePlanner.choose(g, 0.5, 0.5, pair, first).getId() == 1, "a slightly better one does not steal the current target");
 		pair.add(new ForcePlanner.Zombie(3, 4.5, 2.5, 40));
-		require(ForcePlanner.choose(g, 0.5, 0.5, pair, 1.0, 1).getId() == 3, "a much better one does");
+		require(ForcePlanner.choose(g, 0.5, 0.5, pair, first).getId() == 3, "a much better one does");
 
 		// Stamina: a raised hole (65..67) 3 blocks off in x, wall moving +x at 0.25 a tick: no jump yet far off, a jump as it nears.
 		List<StaminaPlanner.Hole> raised = new ArrayList<>();
@@ -91,14 +96,6 @@ public final class DojoMacroChecks {
 		// Tenacity: the ring point lies on the ring, ahead in the walking direction.
 		double[] p = TenacityPlanner.ringPoint(0.0, 0.0, 5.0, 5.0, 0.0, 1, 0.6);
 		require(Math.abs(Math.hypot(p[0], p[1]) - 5.0) < 1e-9 && p[1] > 0.0, "the ring point is on the ring, ahead counter-clockwise");
-		List<double[]> line = new ArrayList<>();
-		line.add(new double[] { -10.0, 0.5, 8.0, 0.5 });
-		require(!TenacityPlanner.pathClear(0.5, 4.0, 0.5, -4.0, line), "a walk across a flight line is not clear");
-		require(TenacityPlanner.pathClear(0.5, 4.0, 3.5, 5.0, line), "a walk beside it is");
-		require(TenacityPlanner.pathClear(0.5, 1.0, 0.5, 5.0, line), "walking off a line is clear");
-		require(!TenacityPlanner.pathClear(0.5, 2.0, 0.5, 0.0, line), "walking further onto it is not");
-		require(!TenacityPlanner.clear(0.5, 2.6, line), "the flight line keeps a wide berth");
-
 		// Discipline: the approach stops at the floor's edge on the way to a zombie past it.
 		double[] spot = g.safeAlong(0.5, 0.5, 9.5, 0.5, 0.3);
 		require(spot != null && spot[0] > 5.0 && g.safe(spot[0], spot[1], 0.3), "the approach walks as far as the floor allows");
@@ -131,11 +128,14 @@ public final class DojoMacroChecks {
 			"edge distance grows inward, the rim is 1, outside is 0");
 		require(g.safe(0.5, 0.5, 1.0) && !g.safe(6.9, 0.5, 0.5) && !g.safe(20.5, 0.5, 0.0),
 			"a point is safe only with ground for the margin all round it");
-		List<int[]> route = g.route(-3, 0, 3, 0, 1);
-		require(route != null && route.get(route.size() - 1)[0] == 3, "a route crosses the disc");
-		for (int x = -6; x <= 6; x++) g.remove(x, 0);
-		require(g.route(0, -3, 0, 3, 1) == null, "a cut across the disc leaves no route");
-		require(g.largestComponentSize() < disc(6).size(), "the cut splits the disc");
+		// Something else at the floor's height beside the arena is not part of it.
+		double[] middle = g.center().clone();
+		int size = g.size();
+		for (int x = 15; x < 25; x++) g.add(x, 3);
+		g.keepPieceAt(0, 0);
+		require(g.size() == size && g.center()[0] == middle[0], "only the piece of floor the player stands on is kept");
+		g.keepPieceAt(40, 40);
+		require(g.size() == size, "with no floor under the player nothing is dropped");
 	}
 
 	private static void parkour() {
@@ -157,31 +157,166 @@ public final class DojoMacroChecks {
 		ParkourPlanner.Move up = ParkourPlanner.plan(0.7, 0.5, 64.0, true, 1, 64, 0);
 		require(up.getJump(), "a block one higher is jumped onto");
 		require(ParkourPlanner.plan(1.5, 0.5, 64.0, true, 1, 63, 0).getStand(), "on the target's middle it stands");
+		// Feet over the far edge of block 0: still a two-block gap to block 3, and the jump is due now.
+		ParkourPlanner.Move over = ParkourPlanner.plan(1.1, 0.5, 64.0, true, 3, 63, 0, 0, 0);
+		require(over.getJump() && over.getSprint(), "with the feet over the edge it jumps instead of walking off");
 	}
 
 	private static void tenacity() {
 		DojoGrid g = disc(8);
-		double ring = TenacityPlanner.ringRadius(g, 0.0, 0.0, 1.0);
+		double ring = TenacityPlanner.ringRadius(g, 0.5, 0.5, 1.0);
 		require(ring >= 5.0 && ring <= 7.0, "the ring sits inside the rim by the margin");
-		List<double[]> impacts = new ArrayList<>();
-		impacts.add(new double[] { 6.5, 1.5 });
-		int[] cell = TenacityPlanner.choose(g, 6.5, 0.5, impacts, ring, 1.0, 1);
-		require(cell != null, "a cell is chosen");
-		require(Math.hypot(cell[0] + 0.5 - 6.5, cell[1] + 0.5 - 1.5) >= 1.5, "never a cell within 1.5 blocks of an impact");
-		require(g.edgeDistance(cell[0], cell[1]) >= 2 && g.safe(cell[0] + 0.5, cell[1] + 0.5, 1.0), "never an edge cell");
-		// Ring gone: only a small middle is left; the fallback picks it.
-		DojoGrid small = disc(2);
-		int[] fallback = TenacityPlanner.choose(small, 0.5, 0.5, new ArrayList<>(), 6.0, 1.0, 1);
-		require(fallback != null && Math.abs(fallback[0]) <= 1 && Math.abs(fallback[1]) <= 1, "with no ring left it holds the middle");
-		require(TenacityPlanner.ringAlive(small, 0.0, 0.0, 6.0) < 0.5, "a missing ring reads as dead");
-		// A fireball flying from x=-10 to an impact at x=8 along z=0.5 crosses the whole disc: no cell near that line, only its end.
-		List<double[]> line = new ArrayList<>();
-		line.add(new double[] { -10.0, 0.5, 8.0, 0.5 });
-		for (int i = 0; i < 20; i++) {
-			int[] c = TenacityPlanner.choose(g, 0.5 + (i % 5), 3.5, line, ring, 1.0, i % 2 == 0 ? 1 : -1);
-			require(c != null && Math.abs(c[1] + 0.5 - 0.5) >= TenacityPlanner.PATH_CLEARANCE, "never a cell on a fireball's path");
+		require(TenacityPlanner.ringAlive(g, 0.5, 0.5, ring) > 0.5, "a whole ring is alive");
+		require(TenacityPlanner.ringAlive(disc(2), 0.0, 0.0, 6.0) < 0.5, "a missing ring reads as dead");
+		require(TenacityPlanner.shrink(disc(5), 0.5, 0.5, 8.0) == 7.0 && TenacityPlanner.shrink(disc(2), 0.5, 0.5, 4.0) == 4.0,
+			"a dead ring shrinks, but never to standing in the middle");
+		// Nothing in the air: round the ring in the same direction.
+		TenacityPlanner.Steer calm = steer(g, ring, ring, 0.5, new ArrayList<>(), Float.NaN, 1);
+		require(!Float.isNaN(calm.getYaw()) && calm.getDirection() == 1 && Math.abs(calm.getYaw()) < 60f, "it runs on round the ring (+z first)");
+		// A fireball landing on the way in half a second: it does not run into it.
+		List<TenacityPlanner.Fireball> ahead = new ArrayList<>();
+		ahead.add(new TenacityPlanner.Fireball(ring, 69.0, 3.0, 0.0, -0.5, 0.0, 10.0));
+		TenacityPlanner.Steer away = steer(g, ring, ring, 0.5, ahead, Float.NaN, 1);
+		require(away.getNearest() > 1.9, "it keeps off the landing spot (nearest " + away.getNearest() + ")");
+	}
+
+	private static TenacityPlanner.Steer steer(DojoGrid g, double ring, double x, double z, List<TenacityPlanner.Fireball> fireballs, float yaw, int way) {
+		return TenacityPlanner.steer(g, 0.5, 0.5, ring, 1.0, x, 64.0, z, 0.0, 0.0, 0.13, fireballs, 3.0, yaw, way);
+	}
+
+	/** Keys stay pressed for a heading between two key directions, and give way only at the floor's edge. */
+	private static void keys() {
+		int held = DojoKeys.NONE;
+		int changes = 0;
+		Random random = new Random(11);
+		for (int i = 0; i < 100; i++) {
+			int next = DojoKeys.pick(67.0 + random.nextDouble() * 10.0 - 5.0, held, 90.0, s -> true);
+			if (held != DojoKeys.NONE && next != held) changes++;
+			held = next;
 		}
-		require(!TenacityPlanner.clear(0.5, 0.5, line) && TenacityPlanner.clear(0.5, 4.0, line), "on the path is not clear, off it is");
+		require(changes == 0, "a heading between D and W+D keeps one of them, not both in turns (changed " + changes + " times)");
+		require(DojoKeys.pick(10.0, 2, 90.0, s -> true) == 0, "a held direction that is clearly wrong is let go");
+		require(DojoKeys.pick(-170.0, 4, 90.0, s -> true) == 4, "S is kept across the wrap");
+		require(DojoKeys.pick(5.0, 0, 90.0, s -> s != 0) == 1, "at an edge ahead it goes along it");
+		require(DojoKeys.pick(0.0, 0, 90.0, s -> s == 4) == DojoKeys.NONE, "never the other way to keep moving");
+		require(DojoKeys.forward(7) && !DojoKeys.forward(2), "sprint goes with W");
+	}
+
+	/** Force on a round platform with an arm each way: zombies on the arms and in the middle are targets too. */
+	private static void platformArms() {
+		for (int half = 0; half <= 1; half++) {
+			DojoGrid g = disc(11);
+			for (int d = 11; d <= 16; d++) for (int w = -half; w <= half; w++) {
+				g.add(d, w);
+				g.add(-d, w);
+				g.add(w, d);
+				g.add(w, -d);
+			}
+			double[][] out = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+			for (double[] o : out) {
+				List<ForcePlanner.Zombie> one = new ArrayList<>();
+				one.add(new ForcePlanner.Zombie(1, 0.5 + o[0] * 15.0, 0.5 + o[1] * 15.0, 10));
+				ForcePlanner.Target t = ForcePlanner.choose(g, 0.5, 0.5, one);
+				require(t != null, "a zombie out on an arm is a target (half width " + half + ")");
+				require(t.getPushX() * o[0] + t.getPushZ() * o[1] > 0.9, "and is pushed out along the arm");
+				require(g.safe(t.getStandX(), t.getStandZ(), 0.3) && t.getStandX() * o[0] + t.getStandZ() * o[1] > 12.0, "from a spot on the arm itself");
+			}
+			List<ForcePlanner.Zombie> middle = new ArrayList<>();
+			middle.add(new ForcePlanner.Zombie(2, 0.5, 0.5, 10));
+			require(ForcePlanner.choose(g, 5.5, 0.5, middle) != null, "a zombie in the middle, far from every edge, is a target");
+		}
+	}
+
+	private static void staminaRim() {
+		// The spot it lines up at fits the body even when the walk stops 0.15 short.
+		List<StaminaPlanner.Hole> holes = new ArrayList<>();
+		holes.add(new StaminaPlanner.Hole(0, 64, 2, 1, 66, 4, 1, 0));
+		StaminaPlanner.Plan low = StaminaPlanner.plan(10.0, 0.5, 64.0, holes, 0.12, 0.2);
+		require(!low.getRetreat() && low.getTargetZ() - 0.15 - 0.3 >= 2.0, "the body clears the hole's near side");
+		// Wall too near to reach the hole: away from it and toward the hole at once.
+		List<StaminaPlanner.Hole> near = new ArrayList<>();
+		near.add(new StaminaPlanner.Hole(8, 64, 6, 9, 66, 8, 1, 0));
+		StaminaPlanner.Plan back = StaminaPlanner.plan(10.0, 1.0, 64.0, near, 0.2, 0.2);
+		require(back.getRetreat() && back.getTargetX() > 10.0 && back.getTargetZ() > 1.5, "a retreat also closes in on the hole");
+	}
+
+	/**
+	 * A minute of Tenacity: ghasts round the arena shoot at where the player is, each fireball breaks the floor it lands on, the keys
+	 * and the turning view move the player as in the game. It is hardly ever hit, stays on and does not jerk about.
+	 */
+	private static void dodging() {
+		int hits = 0;
+		int runs = 0;
+		double turned = 0.0;
+		int ticks = 0;
+		for (int seed = 1; seed <= 6; seed++) for (double speed : new double[] { 0.5, 0.9 }) {
+			runs++;
+			Random random = new Random(seed);
+			DojoGrid g = disc(11);
+			double ring = TenacityPlanner.ringRadius(g, 0.5, 0.5, 1.0);
+			double x = 0.5, z = 0.5, vx = 0.0, vz = 0.0;
+			float view = 0f;
+			float yaw = Float.NaN;
+			int way = 1;
+			int held = DojoKeys.NONE;
+			List<double[]> balls = new ArrayList<>();
+			for (int t = 0; t < 1200; t++) {
+				if (t % 40 == 0) for (int n = 0; n <= t / 400; n++) {
+					double a = random.nextDouble() * Math.PI * 2;
+					double bx = 0.5 + Math.cos(a) * 22.0, by = 70.0, bz = 0.5 + Math.sin(a) * 22.0;
+					double dx = x - bx, dy = 64.0 - by, dz = z - bz, len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+					balls.add(new double[] { bx, by, bz, dx / len * speed, dy / len * speed, dz / len * speed });
+				}
+				List<TenacityPlanner.Fireball> seen = new ArrayList<>();
+				for (double[] b : balls) seen.add(new TenacityPlanner.Fireball(b[0], b[1], b[2], b[3], b[4], b[5], (b[1] - 64.0) / -b[4]));
+				ring = TenacityPlanner.shrink(g, 0.5, 0.5, ring);
+				TenacityPlanner.Steer s = TenacityPlanner.steer(g, 0.5, 0.5, ring, 1.0, x, 64.0, z, vx, vz, 0.13, seen, 3.0, yaw, way);
+				way = s.getDirection();
+				yaw = s.getYaw();
+				if (!Float.isNaN(yaw)) {
+					float off = net.minecraft.util.Mth.wrapDegrees(yaw - view);
+					double fx = x, fz = z, mx = vx, mz = vz;
+					float from = view;
+					java.util.function.IntPredicate stays = k -> {
+						double a = Math.toRadians(from + k * 45f);
+						return g.slideStays(fx, fz, mx - Math.sin(a) * 0.13, mz + Math.cos(a) * 0.13);
+					};
+					held = DojoKeys.pick(off, held, 90.0, stays);
+					if (held == DojoKeys.NONE && !g.slideStays(x, z, vx, vz)) held = DojoKeys.pick(off, DojoKeys.NONE, 180.0, stays);
+					if (held != DojoKeys.NONE) {
+						double r = Math.toRadians(view + held * 45f);
+						double push = DojoKeys.forward(held) ? 0.13 : 0.1;
+						vx -= Math.sin(r) * push;
+						vz += Math.cos(r) * push;
+					}
+					float turn = Math.max(-18f, Math.min(18f, off));
+					view += turn;
+					turned += Math.abs(turn);
+				} else held = DojoKeys.NONE;
+				x += vx;
+				z += vz;
+				vx *= 0.546;
+				vz *= 0.546;
+				ticks++;
+				require(g.holdsBody(x, z), "it stays on the floor (seed " + seed + " tick " + t + " speed " + speed + ")");
+				for (java.util.Iterator<double[]> it = balls.iterator(); it.hasNext(); ) {
+					double[] b = it.next();
+					for (int i = 0; i < 3; i++) b[i] += b[i + 3];
+					if (Math.sqrt((b[0] - x) * (b[0] - x) + (b[1] - 64.9) * (b[1] - 64.9) + (b[2] - z) * (b[2] - z)) < 1.3) {
+						hits++;
+						System.out.println("dojo dodging: hit seed=" + seed + " speed=" + speed + " tick=" + t + " cells=" + g.size() + " ring=" + ring + " nearest=" + s.getNearest() + " cost=" + s.getCost() + " yaw=" + yaw + " view=" + view + " keys=" + held + " at=" + x + "," + z);
+						it.remove();
+					} else if (b[1] <= 64.0) {
+						g.remove((int) Math.floor(b[0]), (int) Math.floor(b[2]));
+						it.remove();
+					}
+				}
+			}
+		}
+		System.out.println("dojo dodging: runs=" + runs + " hits=" + hits + " turnPerTick=" + turned / ticks);
+		// Three ghasts at once late in a run can leave no way out, so one hit in all the runs is let through.
+		require(hits <= 1, "it is hardly ever hit in " + runs + " simulated minutes (hits " + hits + ")");
+		require(turned / ticks < 6.0, "the view bends, it does not jerk (" + turned / ticks + " degrees a tick)");
 	}
 
 	private static void force() {
@@ -190,19 +325,19 @@ public final class DojoMacroChecks {
 		zombies.add(new ForcePlanner.Zombie(1, 4.5, 0.5, -20));
 		zombies.add(new ForcePlanner.Zombie(2, 0.5, 4.5, 10));
 		zombies.add(new ForcePlanner.Zombie(3, -4.5, 0.5, 30));
-		ForcePlanner.Target t = ForcePlanner.choose(g, 0.5, 0.5, zombies, 1.0);
+		ForcePlanner.Target t = ForcePlanner.choose(g, 0.5, 0.5, zombies);
 		require(t != null && t.getId() != 1, "a negative zombie is never a target");
 		require(t.getId() == 3, "more points for the same work wins");
 		// The stand point is on the far side of the zombie from the lava edge.
 		require(t.getStandX() > -4.5, "the stand pushes the zombie toward the edge");
 		List<ForcePlanner.Zombie> onlyNegative = new ArrayList<>();
 		onlyNegative.add(new ForcePlanner.Zombie(4, 3.5, 0.5, -10));
-		require(ForcePlanner.choose(g, 0.5, 0.5, onlyNegative, 1.0) == null, "only negatives: nothing to hit");
+		require(ForcePlanner.choose(g, 0.5, 0.5, onlyNegative) == null, "only negatives: nothing to hit");
 		// A negative standing on the hit line blocks that target.
 		List<ForcePlanner.Zombie> blocked = new ArrayList<>();
 		blocked.add(new ForcePlanner.Zombie(5, -4.5, 0.5, 30));
 		blocked.add(new ForcePlanner.Zombie(6, -3.6, 0.5, -30));
-		require(ForcePlanner.choose(g, 0.5, 0.5, blocked, 1.0) == null, "a negative in front of the target blocks it");
+		require(ForcePlanner.choose(g, 0.5, 0.5, blocked) == null, "a negative in front of the target blocks it");
 	}
 
 	private static void mastery() {
@@ -279,6 +414,12 @@ public final class DojoMacroChecks {
 		require("teleport".equals(DojoFailsafe.trip(a, new Vec3(3, 64, 0), 10f, 10f, 5f, 5f, false)), "a server move trips");
 		require("rotation".equals(DojoFailsafe.trip(a, a, 10f, 50f, 5f, 5f, false)), "a server turn trips");
 		require(DojoFailsafe.trip(a, new Vec3(3, 64, 0), 10f, 50f, 5f, 5f, true) == null, "the test start grace ignores it");
+		// CHALLENGE FAILED, then the teleport out: the test is over, the module must stay on for the next one.
+		require(DojoFailsafe.applies(DojoRules.Test.FORCE, DojoRules.Test.FORCE, true), "a server move during the test counts");
+		require(!DojoFailsafe.applies(DojoRules.Test.FORCE, DojoRules.Test.NONE, false), "the teleport after the test ended does not");
+		require(DojoFailsafe.switchesOff("player input key=key.forward") && DojoFailsafe.switchesOff("player input: screen InventoryScreen")
+			&& DojoFailsafe.switchesOff("failsafe: server teleport"), "the player taking over or a failsafe switches the module off");
+		require(!DojoFailsafe.switchesOff("test over") && !DojoFailsafe.switchesOff("test changed"), "the end of a test does not");
 	}
 
 	private static void rules() {

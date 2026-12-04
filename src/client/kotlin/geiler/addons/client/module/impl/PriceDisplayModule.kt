@@ -116,7 +116,7 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
         ITEM_LIST(true),
         VISITOR_SHOPPING(false),
         COLLECTION(true),
-        SLAYER(true),
+        PROFIT(true),
         CROESUS(true),
         HUNTING(false),
     }
@@ -139,7 +139,7 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     fun lowestBinAgeMillis(): Long? = loadedAt[Dataset.LOWEST_BIN]?.let { System.currentTimeMillis() - it }
 
     private fun wanted(dataset: Dataset): Boolean = when (dataset) {
-        Dataset.NPC -> s.npcPrice.value() || Demand.ITEM_LIST in demands
+        Dataset.NPC -> s.npcPrice.value() || Demand.ITEM_LIST in demands || Demand.PROFIT in demands
         Dataset.BAZAAR -> s.bazaarPrice.value() || demands.isNotEmpty() || craftingOn() || s.essenceCost.value() || s.estimatedValue.value()
         Dataset.LOWEST_BIN -> s.lowestBin.value() || demands.any { it.lowestBin } || craftingOn() || s.estimatedValue.value()
         Dataset.ONE_DAY -> s.averageBin.value() && s.averageType.value() != "THREE_DAY"

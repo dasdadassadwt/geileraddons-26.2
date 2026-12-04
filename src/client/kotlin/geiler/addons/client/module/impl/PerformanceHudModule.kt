@@ -27,6 +27,7 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
     settings.showFps,
     settings.showMemory,
     settings.style,
+    settings.background,
     settings.textColor,
 ), HudElement {
     private val showPing = settings.showPing
@@ -34,6 +35,7 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
     private val showFps = settings.showFps
     private val showMemory = settings.showMemory
     private val style = settings.style
+    private val background = settings.background
     private val textColor = settings.textColor
 
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, MAX_DIAGNOSTIC_EVENTS_PER_TICK, STATUS_INTERVAL_TICKS, MAX_DIAGNOSTIC_LINE_CHARS,
@@ -53,14 +55,14 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
     override fun width(font: Font?): Int {
         val lines = lines()
         val textWidth = lines.maxOfOrNull { font!!.width(it) } ?: 1
-        return if (panelStyle()) textWidth + PADDING * 2 else textWidth
+        return textWidth + padding() * 2
     }
 
     override fun height(font: Font?): Int {
         val count = lines().size
         if (count == 0) return 1
         val text = count * font!!.lineHeight + (count - 1) * LINE_GAP
-        return if (panelStyle()) text + PADDING * 2 else text
+        return text + padding() * 2
     }
 
     override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
@@ -108,6 +110,8 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
 
     private fun panelStyle(): Boolean = style.value() == STYLE_PANEL
 
+    private fun padding(): Int = if (panelStyle() && background.value()) PADDING else 0
+
     /** `width`, `height`, `render` and the panel draw all need the rows; build them once per draw pass (S28-13). */
     private val frameLines = HudFrameMemo { buildLines() }
 
@@ -128,15 +132,13 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
     private fun draw(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, lines: List<String>) {
         if (lines.isEmpty()) return
         val panel = panelStyle()
-        var textX = x
-        var textY = y
-        if (panel) {
+        val textX = x + padding()
+        val textY = y + padding()
+        if (panel && background.value()) {
             GuiTheme.roundedRectBordered(
                 graphics, x, y, width(font), height(font), GuiTheme.RADIUS_SMALL,
                 GuiTheme.PANEL_TOP, GuiTheme.PANEL_BOTTOM, GuiTheme.BORDER,
             )
-            textX += PADDING
-            textY += PADDING
         }
         for ((index, line) in lines.withIndex()) {
             val lineY = textY + index * (font.lineHeight + LINE_GAP)
@@ -151,7 +153,7 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
     }
 
     private fun diagnosticState(liveRenderCalls: Int = renderedCallsSinceStatus): String =
-        "enabled=${isEnabled()} style=${style.value()} ping=${showPing.value()} tps=${showTps.value()} " +
+        "enabled=${isEnabled()} style=${style.value()} background=${background.value()} ping=${showPing.value()} tps=${showTps.value()} " +
             "fps=${showFps.value()} memory=${showMemory.value()} liveRenderCalls=$liveRenderCalls lastLines=$lastLinesText previewCalls=excluded"
 
     /** Formatted only when a status line is written, not on every rendered frame. */
@@ -166,6 +168,7 @@ class PerformanceHudModule private constructor(settings: Settings) : Module(
         val showFps: BooleanSetting = spec.toggle("showFps")
         val showMemory: BooleanSetting = spec.toggle("showMemory")
         val style: ChoiceSetting = spec.choice("style")
+        val background: BooleanSetting = spec.toggle("background")
         val textColor: ColorSetting = spec.color("textColor")
     }
 

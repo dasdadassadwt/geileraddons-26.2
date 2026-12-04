@@ -571,6 +571,7 @@ object ConfigTransferService {
             for (type in geiler.addons.client.tree.TreeType.values()) {
                 geiler.addons.client.module.impl.TreeTrackerModule.INSTANCE.tracker().stats(type).restore(0, 0, 0, 0)
             }
+            geiler.addons.client.module.impl.TreeTrackerModule.INSTANCE.resetTotal()
         }
         if (resetPlan.resetScoreboard() && !ScoreboardBackend.resetToDefaults()) {
             throw IOException("Scoreboard layout defaults could not be applied on the client thread.")

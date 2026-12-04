@@ -15,6 +15,8 @@ object AttributeShards {
         val bazaarName: String,
         val displayName: String,
         val rarity: String,
+        /** The NEU item id (`ATTRIBUTE_SHARD_X;1`), or the Bazaar name when the data has none. */
+        val itemId: String = bazaarName,
     )
 
     class Catalog(
@@ -54,7 +56,7 @@ object AttributeShards {
             val display = obj.str("displayName") ?: ""
             val rarity = obj.str("rarity") ?: "COMMON"
             if (shardId != null) {
-                byShardId[shardId] = Entry(shardId, bazaar, display, rarity)
+                byShardId[shardId] = Entry(shardId, bazaar, display, rarity, obj.str("internalName") ?: bazaar)
                 bazaarByShardId[shardId] = bazaar
             }
             if (display.isNotEmpty()) {

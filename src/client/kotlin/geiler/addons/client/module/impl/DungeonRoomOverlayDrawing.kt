@@ -46,7 +46,7 @@ internal fun DungeonRoomOverlayModule.drawMapContents(
     allowRotation: Boolean = true,
 ) {
     val pose = graphics.pose()
-    graphics.fill(0, 0, layout.width, layout.height, settings.background.argb())
+    if (settings.showBackground.value()) graphics.fill(0, 0, layout.width, layout.height, settings.background.argb())
     graphics.enableScissor(0, 0, layout.width, layout.height)
     val gridX = layout.contentInset
     val gridY = layout.gridTop

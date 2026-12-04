@@ -245,6 +245,8 @@ public abstract class AbstractContainerScreenMixin {
 			return;
 		}
 		PartyFinderStatsModule.INSTANCE.onContainerSlotClick(screen, slot, button, input);
+		geiler.addons.client.module.impl.ExperimentProfitModule.INSTANCE.onSlotClick(screen, slot, slotId);
+		geiler.addons.client.module.impl.PestTrackerModule.INSTANCE.onSlotClick(screen, slot);
 		if (slotId < 0) return;
 		if (ExperimentSolverModule.INSTANCE.ownsScreen(screen)) {
 			if (!ExperimentSolverModule.INSTANCE.isDispatchingCustomClick()) ci.cancel();

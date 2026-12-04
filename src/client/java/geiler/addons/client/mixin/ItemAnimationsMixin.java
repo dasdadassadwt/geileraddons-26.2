@@ -2,14 +2,22 @@ package geiler.addons.client.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import geiler.addons.client.module.impl.ItemAnimationsModule;
+import geiler.addons.client.presentation.ItemArmAnchor;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import org.joml.Matrix4f;
 import org.joml.Quaternionfc;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -29,18 +37,60 @@ public abstract class ItemAnimationsMixin {
 		SubmitNodeCollector collector, int packedLight, CallbackInfo ci) {
 		ItemAnimationsModule.INSTANCE.applyTransform(pose, stack);
 		ItemAnimationsModule.INSTANCE.applyPullOut(pose, hand == InteractionHand.MAIN_HAND);
+		boolean heldItem = !stack.isEmpty() && !stack.has(DataComponents.MAP_ID) && !player.isScoping() && !player.isInvisible();
+		geileraddons$armWanted = ItemAnimationsModule.INSTANCE.showsArm(hand == InteractionHand.MAIN_HAND, heldItem);
+	}
+
+	/** The pose both hands start from, before sway: Show Arm With Item measures the item inside it. */
+	@Unique
+	private final Matrix4f geileraddons$handRoot = new Matrix4f();
+
+	@Inject(method = "submitHandsWithItems", at = @At("HEAD"))
+	private void geileraddons$rememberHandRoot(float partialTick, PoseStack pose, SubmitNodeCollector collector,
+		LocalPlayer player, int packedLight, CallbackInfo ci) {
+		geileraddons$handRoot.set(pose.last().pose());
+	}
+
+	/** Set for the main hand by the hook above, taken by the item submission that follows it. */
+	@Unique
+	private boolean geileraddons$armWanted;
+
+	@Shadow
+	private void renderPlayerArm(PoseStack pose, SubmitNodeCollector collector, int packedLight, float equipProgress,
+		float swingProgress, HumanoidArm arm) {
+		throw new AssertionError();
 	}
 
 	@WrapMethod(method = "renderItem")
 	private void geileraddons$withItemScaleScope(net.minecraft.world.entity.LivingEntity entity, ItemStack stack,
 		net.minecraft.world.item.ItemDisplayContext displayContext, PoseStack pose,
 		SubmitNodeCollector collector, int packedLight, Operation<Void> original) {
+		boolean right = displayContext == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND;
+		boolean arm = geileraddons$armWanted && (right || displayContext == ItemDisplayContext.FIRST_PERSON_LEFT_HAND);
+		geileraddons$armWanted = false;
+		// The hand pose before the item model: it already holds every swing, use and pull-out motion.
+		Matrix4f handPose = arm ? new Matrix4f(pose.last().pose()) : null;
+		if (arm) ItemAnimationsModule.INSTANCE.beginArmCapture();
+		Matrix4f itemPose = null;
 		ItemAnimationsModule.INSTANCE.beginItemScale(stack, displayContext);
 		try {
 			original.call(entity, stack, displayContext, pose, collector, packedLight);
 		} finally {
 			ItemAnimationsModule.INSTANCE.endItemScale();
+			if (arm) itemPose = ItemAnimationsModule.INSTANCE.endArmCapture();
 		}
+		if (!arm) return;
+		float scale = ItemAnimationsModule.INSTANCE.armScale(stack);
+		boolean block = stack.getItem() instanceof BlockItem;
+		ItemArmAnchor.Placement placement = itemPose == null ? null : ItemArmAnchor.place(geileraddons$handRoot, handPose, itemPose, right ? 1.0F : -1.0F, scale, block);
+		ItemAnimationsModule.INSTANCE.countArm(placement != null, stack,
+			itemPose == null ? null : ItemArmAnchor.grip(new Matrix4f(geileraddons$handRoot).invert().mul(itemPose), block, right ? 1.0F : -1.0F));
+		if (placement == null) return;
+		pose.pushPose();
+		pose.translate(placement.offset.x(), placement.offset.y(), placement.offset.z());
+		pose.scale(placement.scale, placement.scale, placement.scale);
+		renderPlayerArm(pose, collector, packedLight, 0.0F, 0.0F, right ? HumanoidArm.RIGHT : HumanoidArm.LEFT);
+		pose.popPose();
 	}
 
 	@Inject(method = "renderMap", at = @At(value = "INVOKE",

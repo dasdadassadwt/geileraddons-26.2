@@ -50,6 +50,22 @@ object PestSpawnChatParser {
     @JvmStatic
     fun isPestKill(rawMessage: String): Boolean = pestKill.matcher(ChatText.stripForMatch(rawMessage)).matches()
 
+    /** One pest death line with loot: `You received 7x Enchanted Potato for killing a Locust!`. */
+    class Kill(val pest: PestKind, val item: String, val amount: Long)
+
+    private val loot = Regex("^(\\d+)x (.+)$")
+
+    @JvmStatic
+    fun parseKill(rawMessage: String): Optional<Kill> {
+        val matcher = pestKill.matcher(ChatText.stripForMatch(rawMessage))
+        if (!matcher.matches()) return Optional.empty()
+        val found = loot.matchEntire(matcher.group("loot")) ?: return Optional.empty()
+        val amount = found.groupValues[1].toLongOrNull() ?: return Optional.empty()
+        val pest = PestKind.values().firstOrNull { it.displayName().equals(matcher.group("pest"), ignoreCase = true) }
+            ?: return Optional.empty()
+        return Optional.of(Kill(pest, found.groupValues[2], amount))
+    }
+
     private fun spawn(
         amount: Int,
         plotNames: List<String>,
@@ -74,7 +90,7 @@ object PestSpawnChatParser {
             if (names.isNotEmpty()) names.append('|')
             names.append(Pattern.quote(kind.displayName()))
         }
-        return "^You received .+ for killing an? (?:$names)!$"
+        return "^You received (?<loot>.+) for killing an? (?<pest>$names)!$"
     }
 
     @ConsistentCopyVisibility

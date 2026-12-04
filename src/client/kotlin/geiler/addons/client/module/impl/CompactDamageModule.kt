@@ -17,14 +17,14 @@ import java.util.WeakHashMap
 class CompactDamageModule private constructor(private val s: Settings) : Module(
     "Compact Damage",
     "Shortens damage numbers and colors critical hits with a gradient.",
-    Category.VISUAL,
+    Category.COMBAT,
     false,
     s.precision, s.normalColor, s.critStart, s.critEnd,
 ) {
     private val names = WeakHashMap<Entity, Component>()
     private var rewritten = 0L
     private var failures = 0L
-    private val diagnostics = moduleDiagnostics(Category.VISUAL, 6, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 6, 100L, 300)
 
     override fun settingTooltip(setting: Setting): String? =
         if (setting === s.precision) "The number of significant digits." else null

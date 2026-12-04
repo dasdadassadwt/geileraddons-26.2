@@ -18,7 +18,7 @@ class InventoryHudModule private constructor() : Module(
     "Shows the contents of your inventory on the HUD.",
     Category.VISUAL,
     false,
-    style, opacity, showHotbar, behindVanilla, disableHotbar,
+    style, background, opacity, showHotbar, behindVanilla, disableHotbar,
 ), HudElement {
     private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 240)
     private var drawn = 0L
@@ -61,7 +61,7 @@ class InventoryHudModule private constructor() : Module(
     override fun onEnable() {
         drawn = 0
         behindDraws = 0
-        diagnostics.enable("style=${style.value()};opacity=${opacity.intValue()};hotbar=${showHotbar.value()};" +
+        diagnostics.enable("style=${style.value()};background=${background.value()};opacity=${opacity.intValue()};hotbar=${showHotbar.value()};" +
             "behindVanilla=${behindVanilla.value()};disableHotbar=${disableHotbar.value()}")
     }
 
@@ -87,7 +87,7 @@ class InventoryHudModule private constructor() : Module(
     private fun draw(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
         val player = Minecraft.getInstance().player
         val mc = InventorySurfaces.isMinecraft(style.value())
-        val fade = InventoryHudRules.opacity(opacity.value())
+        val fade = if (background.value()) InventoryHudRules.opacity(opacity.value()) else 0f
         val hotbar = hotbarShown()
         // The Click GUI panel's blue top line looks wrong over the world, so the HUD leaves it out.
         InventorySurfaces.panel(graphics, x, y, InventoryHudRules.width(), InventoryHudRules.height(hotbar), mc, fade, false)
@@ -123,6 +123,7 @@ class InventoryHudModule private constructor() : Module(
 
     companion object {
         private val style = InventorySurfaces.styleSetting()
+        private val background = BooleanSetting("Background", true)
         private val opacity = NumberSetting("Background Opacity", 0f, 100f, 70f, true)
         private val showHotbar = BooleanSetting("Show Hotbar", false)
         private val behindVanilla = BooleanSetting("Behind Vanilla HUD", false)

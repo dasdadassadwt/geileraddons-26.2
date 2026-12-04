@@ -35,7 +35,7 @@ class LassoModule private constructor(private val s: Settings) : Module(
     "Lasso",
     "Lasso stamina HUD with a reel alert and optional Auto Reel.",
     Category.HUNTING,
-    s.alertTitle, s.alertSound, s.autoReel, s.reactMin, s.reactMax, s.holdMin, s.holdMax,
+    s.alertTitle, s.alertSound, s.autoReel, s.reactMin, s.reactMax, s.holdMin, s.holdMax, s.background,
 ), HudElement {
     class Settings {
         val alertTitle = BooleanSetting("Reel Title", false)
@@ -45,6 +45,7 @@ class LassoModule private constructor(private val s: Settings) : Module(
         val reactMax = NumberSetting("Reaction Max (ms)", 0f, 1000f, 320f, true)
         val holdMin = NumberSetting("Click Hold Min (ms)", 10f, 500f, 60f, true)
         val holdMax = NumberSetting("Click Hold Max (ms)", 10f, 500f, 110f, true)
+        val background = BooleanSetting("Background", true)
     }
 
     private val scheduler = ReelScheduler()
@@ -172,7 +173,7 @@ class LassoModule private constructor(private val s: Settings) : Module(
 
     private fun settingsLine(): String =
         "auto=${s.autoReel.value()} react=${s.reactMin.intValue()}-${s.reactMax.intValue()} hold=${s.holdMin.intValue()}-${s.holdMax.intValue()} " +
-            "title=${s.alertTitle.value()} sound=${s.alertSound.value()}"
+            "title=${s.alertTitle.value()} sound=${s.alertSound.value()} background=${s.background.value()}"
 
     // ---- HUD ----------------------------------------------------------------------------
 
@@ -193,7 +194,7 @@ class LassoModule private constructor(private val s: Settings) : Module(
         val label = if (ready || value == 0) "§a§lREEL NOW" else "§3§lLasso §7$value%"
         graphics.text(font, label, x, y, 0xFFFFFFFF.toInt())
         val top = y + font.lineHeight + 2
-        graphics.fill(x, top, x + WIDTH, top + BAR_HEIGHT, 0x90000000.toInt())
+        if (s.background.value()) graphics.fill(x, top, x + WIDTH, top + BAR_HEIGHT, 0x90000000.toInt())
         val filled = (WIDTH - 2) * value.coerceIn(0, 100) / 100
         val color = if (ready || value == 0) 0xFF55FF55.toInt() else 0xFF55FFFF.toInt()
         if (ready || value == 0) graphics.fill(x + 1, top + 1, x + WIDTH - 1, top + BAR_HEIGHT - 1, color)

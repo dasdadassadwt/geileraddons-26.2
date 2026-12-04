@@ -33,6 +33,11 @@ class GeneralModule private constructor(private val settings: Settings) : Module
     settings.customWindowIcon,
     settings.friendsAutofill,
     settings.clearFriends,
+    settings.enterConfirmsSigns,
+    settings.quitToDesktopButton,
+    settings.petCandyNumber,
+    settings.skillLevelNumber,
+    settings.callAutofill,
     settings.openDiscord,
 ) {
     /** Chat feedback for /ga ep and /ga sb; the withdrawal itself is unaffected. */
@@ -60,7 +65,8 @@ class GeneralModule private constructor(private val settings: Settings) : Module
                 settings.timerTitleDurationTicks,
             ),
             SettingGroup("Window", settings.customWindowIcon),
-            SettingGroup("Friends", settings.friendsAutofill, settings.clearFriends),
+            SettingGroup("Autofill", settings.friendsAutofill, settings.clearFriends, settings.callAutofill),
+            SettingGroup("Menus", settings.enterConfirmsSigns, settings.quitToDesktopButton, settings.petCandyNumber, settings.skillLevelNumber),
             SettingGroup("Community", settings.openDiscord),
         )
     }
@@ -104,6 +110,11 @@ class GeneralModule private constructor(private val settings: Settings) : Module
             "Forget every remembered friend name.",
             Runnable { geiler.addons.client.friends.FriendsAutofill.clear() },
         )
+        val enterConfirmsSigns = BooleanSetting("Enter Confirms Signs", true)
+        val quitToDesktopButton = BooleanSetting("Quit To Desktop Button", true)
+        val petCandyNumber = BooleanSetting("Pet Candy Number", true)
+        val skillLevelNumber = BooleanSetting("Skill Level Number", true)
+        val callAutofill = BooleanSetting("Call Autofill", true)
         val openDiscord = ModuleAction(
             "Open Discord",
             "Open the official GeilerAddons Discord server.",
@@ -147,6 +158,16 @@ class GeneralModule private constructor(private val settings: Settings) : Module
 
     /** Tab-completes remembered friend names in player commands; see `friends/FriendsAutofill`. */
     fun friendsAutofill(): BooleanSetting = settings.friendsAutofill
+
+    fun enterConfirmsSigns(): BooleanSetting = settings.enterConfirmsSigns
+
+    fun quitToDesktopButton(): BooleanSetting = settings.quitToDesktopButton
+
+    fun petCandyNumber(): BooleanSetting = settings.petCandyNumber
+
+    fun skillLevelNumber(): BooleanSetting = settings.skillLevelNumber
+
+    fun callAutofill(): BooleanSetting = settings.callAutofill
 
     override fun showsToggleControl(): Boolean = false
 

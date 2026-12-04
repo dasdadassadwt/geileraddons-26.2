@@ -374,6 +374,8 @@ public abstract class ClientPacketListenerMixin {
 		String soundId = packet.getSound().unwrapKey().map(key -> key.identifier().toString())
 			.orElseGet(() -> packet.getSound().value().location().toString());
 		SecretRoutesModule.INSTANCE.onSoundPacket(soundId, packet.getX(), packet.getY(), packet.getZ());
+		geiler.addons.client.module.impl.FishingProfitModule.INSTANCE.onSound(soundId, packet.getVolume(), packet.getPitch(),
+			packet.getX(), packet.getY(), packet.getZ());
 		geiler.addons.client.dungeon.SecretClickedFeedback.INSTANCE.onSound(soundId, packet.getVolume(), packet.getX(), packet.getY(), packet.getZ());
 		geiler.addons.client.module.impl.PowderChestModule.INSTANCE.onSound(soundId, packet.getVolume(), packet.getPitch());
 		SpringBootsModule.INSTANCE.onSound("minecraft:block.note_block.pling".equals(soundId),

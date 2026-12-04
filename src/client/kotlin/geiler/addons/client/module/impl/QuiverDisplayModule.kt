@@ -15,12 +15,12 @@ import net.minecraft.network.chat.Component
 class QuiverDisplayModule private constructor() : Module(
     "Quiver Display",
     "Shows how many arrows are left in your quiver.",
-    Category.MISCELLANEOUS,
+    Category.COMBAT,
     false,
 ), HudElement {
     private var line: String? = null
     private var ticks = 0
-    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 240)
 
     override fun id(): String = "quiver_display"
 

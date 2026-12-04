@@ -113,7 +113,7 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
         )
         group(
             SettingGroup.switched("Overlay", settings.showMap, settings.showExits,
-                settings.revealUnopened, settings.showInBoss, settings.rotateMap),
+                settings.revealUnopened, settings.showInBoss, settings.rotateMap, settings.showBackground),
             SettingGroup.switched("Map Info", settings.mapInfo, settings.mapInfoIncludeRemaining,
                 settings.mapInfoRemaining, settings.mapInfoDeaths, settings.mapInfoHideInBoss,
                 settings.mapInfoBackground),
@@ -802,6 +802,7 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
             val showSelfMarker = BooleanSetting("Use Marker For Self", true)
             val playerNamesOnlyWhileLeap = BooleanSetting("Player Names Only While Holding Leap", true)
             val showOutline = BooleanSetting("Show Outline", true)
+            val showBackground = BooleanSetting("Background", true)
             val rotateMap = BooleanSetting("Rotate Map Around Player", false)
             val normalDoorDynamicColor = BooleanSetting("Normal Door Dynamic Color", true)
             val roomText = ChoiceSetting("Room Text", "Both", "Both", "Room Name", "Room Secrets", "Off")
@@ -880,7 +881,7 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
                 showMap, showPreview, showExits, revealUnopened, showInBoss,
                 showPlayers, showPlayerNames, showPlayerClasses, playerNamesUseClassColors, playerMarkersUseClassColors,
                 playerClassNameOnly, showPlayerHeads, showOwnPlayerHead, showSelfMarker, playerNamesOnlyWhileLeap,
-                showOutline, rotateMap, normalDoorDynamicColor,
+                showOutline, showBackground, rotateMap, normalDoorDynamicColor,
                 roomText, roomTextAlignment, roomIconAlignment, textShadowMode, useMcFontRenderer, iconStyle,
                 legacyTextShadow, showCheckmarks, hideCheckmarkWithName,
                 showPuzzleName, showRoomSecrets, skipOneSecretRoom, skipCommonRoomNames,

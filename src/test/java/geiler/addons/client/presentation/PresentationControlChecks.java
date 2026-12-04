@@ -49,7 +49,8 @@ public final class PresentationControlChecks {
 			&& Boolean.TRUE.equals(booleans.get("inplaceSwing"))
 			&& Boolean.TRUE.equals(booleans.get("noHandSway"))
 			&& Boolean.FALSE.equals(booleans.get("noSwing"))
-			&& Boolean.FALSE.equals(booleans.get("noSwingTerm")),
+			&& Boolean.FALSE.equals(booleans.get("noSwingTerm"))
+			&& Boolean.FALSE.equals(booleans.get("showArm")),
 			"Item Animations toggle defaults match the approved values");
 
 		check(!PlayerNamesModule.INSTANCE.defaultEnabled() && !PlayerSizeModule.INSTANCE.defaultEnabled(),

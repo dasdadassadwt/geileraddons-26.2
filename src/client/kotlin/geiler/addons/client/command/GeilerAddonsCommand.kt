@@ -122,10 +122,14 @@ object GeilerAddonsCommand {
             WaypointCommands.appendTo(root)
             geiler.addons.client.module.impl.CrystalHollowsCommands.appendTo(root)
             geiler.addons.client.termsim.TermSimCommand.appendTo(root)
+            root.then(ClientCommands.literal("case").executes {
+                Minecraft.getInstance().execute { geiler.addons.client.termsim.CaseSim.open() }
+                1
+            })
             geiler.addons.client.dungeon.CataCommand.appendTo(root)
             geiler.addons.client.dungeon.secretroutes.SecretRouteCommands.appendTo(root)
-            geiler.addons.client.module.impl.HuntingProfitTrackerModule.appendTo(root)
-            geiler.addons.client.module.impl.SlayerProfitTrackerModule.appendTo(root)
+            geiler.addons.client.module.impl.DungeonAutoRecordModule.INSTANCE.appendCommand(root)
+            geiler.addons.client.profit.ProfitTrackers.appendTo(root)
             for (name in listOf("hunt", "hunting")) root.then(
                 ClientCommands.literal(name)
                     .executes { geiler.addons.client.module.impl.HuntingMethodsModule.INSTANCE.openScreen(null); 1 }

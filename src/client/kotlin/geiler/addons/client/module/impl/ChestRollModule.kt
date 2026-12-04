@@ -36,6 +36,7 @@ import kotlin.math.cos
  * the chest's main item; the item then grows, spins and shows its name, rarity and description, and the normal chest screen is
  * shown. The chest contents come from the open chest screen itself; the filler cards are real items of the floor's loot pool
  * (floor from the dungeon, else the last Croesus preview). The Test Roll button plays a roll over the game view without any chest.
+ * `/ga case` plays a roll with a simulated drop over its own menu, also while the module is off.
  */
 class ChestRollModule private constructor(private val s: Settings) : Module(
     "Chest Roll",
@@ -61,11 +62,14 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         val test = ModuleAction("Test Roll", "Plays a Bedrock roll with a random rare item from the M7 loot pool. The module must be enabled.") { INSTANCE.startTest() }
     }
 
-    private class Face(val stack: ItemStack, val rarity: Int)
+    private class Face(val stack: ItemStack, val rarity: Int, val name: String)
 
     private class Item(val stack: ItemStack, val name: String, val price: Double, val rarity: Int = -1)
 
-    /** [screen] is null for a test roll, which is drawn over the game view instead of a chest screen. */
+    /**
+     * [screen] is null for a test roll, which is drawn over the game view instead of a chest screen. [onEnd] marks a simulated
+     * roll (`/ga case`); it gets the milliseconds the animation really ran, however it ended.
+     */
     private class Roll(
         val screen: AbstractContainerScreen<*>?,
         val tier: ChestRollRules.Tier,
@@ -75,6 +79,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         val timeline: ChestRollRules.Timeline,
         val main: Item,
         val others: List<Item>,
+        val onEnd: ((Long) -> Unit)? = null,
     ) {
         val startNanos = System.nanoTime()
         var offsetMs = 0L
@@ -83,7 +88,8 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         var skipped = false
         var revealSounded = false
         var blurLogged = false
-        fun elapsed(): Long = (System.nanoTime() - startNanos) / 1_000_000L + offsetMs
+        fun shownMs(): Long = (System.nanoTime() - startNanos) / 1_000_000L
+        fun elapsed(): Long = shownMs() + offsetMs
     }
 
     private var roll: Roll? = null
@@ -121,8 +127,10 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
     }
 
     override fun onDisable() {
-        roll?.let { diagnostics.event("ABORT disabled tier=${it.tier.label}") }
-        roll = null
+        roll?.takeIf { it.onEnd == null }?.let {
+            diagnostics.event("ABORT disabled tier=${it.tier.label}")
+            roll = null
+        }
         watch.reset()
         watchedScreen = null
         pendingScreen = null
@@ -148,8 +156,16 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
 
     // ---- client tick: floor memory, timing, releasing the held click ----
 
+    /** A simulated roll runs whether or not the module is on. */
+    private fun runs(r: Roll) = r.onEnd != null || isEnabled()
+
+    private fun end(r: Roll) {
+        roll = null
+        r.onEnd?.invoke(r.shownMs())
+    }
+
     fun tick() {
-        if (!isEnabled()) return
+        if (!isEnabled() && roll?.onEnd == null) return
         diagnostics.advance()
         val client = Minecraft.getInstance()
         val screen = client.gui.screen() as? AbstractContainerScreen<*>
@@ -158,7 +174,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         if (r != null) {
             if (r.screen != null && screen !== r.screen) {
                 diagnostics.event("ABORT screen changed tier=${r.tier.label}")
-                roll = null
+                end(r)
             } else {
                 update(r)
                 if (r.timeline.phase(r.elapsed()) == ChestRollRules.Phase.DONE) finish(r)
@@ -236,7 +252,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
     }
 
     private fun finish(r: Roll) {
-        roll = null
+        end(r)
         r.screen?.let {
             knownScreen = it
             knownStateId = it.menu.stateId
@@ -337,7 +353,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         if (scrambledLines > 0) diagnostics.event("TOOLTIP_SCRAMBLED lines=$scrambledLines")
     }
 
-    private fun startRoll(screen: AbstractContainerScreen<*>?, tier: ChestRollRules.Tier, items: List<Item>, floorKey: String?) {
+    private fun startRoll(screen: AbstractContainerScreen<*>?, tier: ChestRollRules.Tier, items: List<Item>, floorKey: String?, onEnd: ((Long) -> Unit)? = null) {
         val mainIndex = ChestRollRules.mainIndex(items.map { it.name }, items.map { it.price })
         if (mainIndex < 0) {
             diagnostics.event("SKIP no items tier=${tier.label}")
@@ -351,10 +367,10 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         val revealMs = ChestRollRules.revealMs(s.revealSeconds.value())
         roll = Roll(
             screen, tier, strip, winnerIndex, (rng.nextDouble() * 1.4 - 0.7), ChestRollRules.Timeline(spinMs, ChestRollRules.SETTLE_MS, revealMs), main,
-            items.filterIndexed { i, _ -> i != mainIndex },
+            items.filterIndexed { i, _ -> i != mainIndex }, onEnd,
         )
         diagnostics.event(
-            "START ${if (screen == null) "test " else ""}tier=${tier.label} floor=$floorKey main=${main.name} price=${CroesusRules.money(main.price)} " +
+            "START ${if (screen == null) "test " else if (onEnd != null) "simulated " else ""}tier=${tier.label} floor=$floorKey main=${main.name} price=${CroesusRules.money(main.price)} " +
                 "items=${items.size} strip=${strip.size} spin=${spinMs}ms reveal=${revealMs}ms blur=${s.blur.value()} " +
                 "faces real=$realFaces icon=$iconFaces itemList=${ItemListRepository.compiled?.stacks?.size ?: "not loaded"} unresolved=${unresolved.take(6)}",
         )
@@ -370,32 +386,40 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         val card = pool.filter { it.rarity >= 4 }.randomOrNull() ?: pool.randomOrNull()
         val main = if (card != null) {
             ItemListRepository.request()
-            val real = realStack(card.id)
-            val stack = real ?: iconStack(card.icon).also { it.set(DataComponents.CUSTOM_NAME, Component.literal(card.name)) }
-            Item(stack, card.name, TEST_PRICE, card.rarity)
+            cardItem(card, TEST_PRICE)
         } else {
-            Item(ItemStack(Items.NETHER_STAR), "Test Reward", TEST_PRICE, MAX_RARITY)
+            Item(ItemStack(Items.NETHER_STAR), "Test Reward", TEST_PRICE, MYTHIC)
         }
         startRoll(null, ChestRollRules.Tier.BEDROCK, listOf(main), "M7")
+    }
+
+    private fun cardItem(card: ChestRollRules.Card, price: Double): Item {
+        val stack = realStack(card.id) ?: iconStack(card.icon).also { it.set(DataComponents.CUSTOM_NAME, Component.literal(card.name)) }
+        return Item(stack, card.name, price, card.rarity)
+    }
+
+    /** `/ga case`: plays a roll that lands on [card] over the simulator's own [screen]; see [Roll.onEnd]. */
+    fun startSimulated(screen: AbstractContainerScreen<*>, tier: ChestRollRules.Tier, floorKey: String, card: ChestRollRules.Card, onEnd: (Long) -> Unit) {
+        if (roll == null) startRoll(screen, tier, listOf(cardItem(card, 0.0)), floorKey, onEnd)
     }
 
     // ---- hooks called by the container-screen mixin ----
 
     /** True while a roll runs on this screen, so the chest cannot be clicked underneath it. */
     fun swallowsClick(screen: AbstractContainerScreen<*>): Boolean =
-        isEnabled() && (roll?.screen === screen || roll == null && coverScreen === screen && coverDrawn)
+        roll?.let { runs(it) && it.screen === screen } ?: (isEnabled() && coverScreen === screen && coverDrawn)
 
     /** Any key skips; Esc and inventory keys do not close the chest while a roll runs. */
     fun handleKey(screen: AbstractContainerScreen<*>, event: KeyEvent): Boolean {
         val r = roll ?: return false
-        if (!isEnabled() || r.screen !== screen) return false
+        if (!runs(r) || r.screen !== screen) return false
         skip(r, "KEY ${event.key()}")
         return true
     }
 
     fun handleMouseClick(screen: AbstractContainerScreen<*>): Boolean {
         val r = roll ?: return false
-        if (!isEnabled() || r.screen !== screen) return false
+        if (!runs(r) || r.screen !== screen) return false
         skip(r, "CLICK")
         return true
     }
@@ -418,7 +442,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         val r = roll ?: return
         if (r.screen !== screen) return
         diagnostics.event("ABORT screen closed tier=${r.tier.label}")
-        roll = null
+        end(r)
     }
 
     // ---- reading the chest and building the strip ----
@@ -459,13 +483,13 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
     private fun buildFaces(main: Item, items: List<Item>, tier: ChestRollRules.Tier, floorKey: String?, winnerIndex: Int, rng: Random): List<Face> {
         val faces = IdentityHashMap<ChestRollRules.Card, Face>()
         val winner = ChestRollRules.Card(main.name, rarityOf(main), 1.0, "")
-        faces[winner] = Face(main.stack, winner.rarity)
+        faces[winner] = Face(main.stack, winner.rarity, main.name)
         val pool = ArrayList<ChestRollRules.Card>()
         LOOT[floorKey]?.get(tier.label)?.let { pool.addAll(it) }
         if (pool.isEmpty()) {
             for (item in items) {
                 val card = ChestRollRules.Card(item.name, rarityOf(item), 1.0, "")
-                faces[card] = Face(item.stack, card.rarity)
+                faces[card] = Face(item.stack, card.rarity, item.name)
                 pool.add(card)
             }
         }
@@ -473,7 +497,6 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         realFaces = 0
         iconFaces = 0
         unresolved.clear()
-        ItemListRepository.compiled?.stacks?.beginFrame()
         return ChestRollRules.buildStrip(winner, pool, winnerIndex + TAIL_CARDS, winnerIndex, rng).map { card ->
             faces.getOrPut(card) {
                 val real = realStack(card.id)
@@ -483,7 +506,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
                     iconFaces++
                     if (card.id.isNotEmpty()) unresolved.add(card.id)
                 }
-                Face(real ?: icons.getOrPut(card.icon) { iconStack(card.icon) }, card.rarity)
+                Face(real ?: icons.getOrPut(card.icon) { iconStack(card.icon) }, card.rarity, card.name)
             }
         }
     }
@@ -492,6 +515,8 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
     private fun realStack(id: String): ItemStack? {
         if (id.isEmpty()) return null
         val compiled = ItemListRepository.compiled ?: return null
+        // A strip needs every item at once; without this, items past the per-frame build limit would show as plain icons.
+        compiled.stacks.beginFrame()
         val stack = compiled.stacks.peek(id) ?: compiled.byId[id]?.let { compiled.stacks.get(it) } ?: return null
         return stack.takeUnless { it.isEmpty || it.item == Items.BARRIER }
     }
@@ -517,9 +542,8 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
 
     /** Draws the roll over the whole screen. True means the vanilla screen is not drawn, so the loot stays hidden. */
     fun renderRoll(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int): Boolean {
-        if (!isEnabled()) return false
-        val r = roll ?: return renderCover(screen, graphics)
-        if (r.screen !== screen) return false
+        val r = roll ?: return isEnabled() && renderCover(screen, graphics)
+        if (!runs(r) || r.screen !== screen) return false
         if (coverScreen === screen) endCover("roll")
         draw(r, graphics)
         return true
@@ -629,7 +653,9 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
 
     private fun drawBand(graphics: GuiGraphicsExtractor, r: Roll, t: Long, w: Int, h: Int, shutter: Double, phase: ChestRollRules.Phase) {
         val mid = h / 2
-        val half = (BAND_HEIGHT / 2 * shutter).toInt()
+        val simulated = r.onEnd != null
+        val font = Minecraft.getInstance().font
+        val half = ((if (simulated) NAMED_BAND_HEIGHT else BAND_HEIGHT) / 2 * shutter).toInt()
         if (half <= 0) return
         val top = mid - half
         val bottom = mid + half
@@ -648,7 +674,20 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
             graphics.pose().scale(2f, 2f)
             graphics.rarityItem(face.stack, 0, 0)
             graphics.pose().popMatrix()
-            if (i == r.winnerIndex && phase != ChestRollRules.Phase.SPIN) outline(graphics, x, cardTop, CARD, CARD, 0xFFFFD24A.toInt())
+            if (simulated) {
+                outline(graphics, x, cardTop, CARD, CARD, color)
+                graphics.pose().pushMatrix()
+                graphics.pose().translate(x + CARD / 2f, cardTop + CARD + 3f)
+                graphics.pose().scale(0.5f, 0.5f)
+                for ((row, line) in font.split(Component.literal(face.name), CARD * 2).take(2).withIndex()) {
+                    graphics.text(font, line, -font.width(line) / 2, row * font.lineHeight, color)
+                }
+                graphics.pose().popMatrix()
+            }
+            if (i == r.winnerIndex && phase != ChestRollRules.Phase.SPIN) {
+                val out = if (simulated) 1 else 0
+                outline(graphics, x - out, cardTop - out, CARD + out * 2, CARD + out * 2, 0xFFFFD24A.toInt())
+            }
         }
         graphics.disableScissor()
         val cx = w / 2
@@ -677,6 +716,11 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
             val alpha = ((0x38 - layer * 0x0E) * spin).toInt()
             graphics.fill(cx - half, cy - half, cx + half, cy + half, (alpha shl 24) or rgb)
         }
+        val simulated = r.onEnd != null
+        if (simulated) {
+            val half = box / 2 + 6
+            outline(graphics, cx - half, cy - half, half * 2, half * 2, ((spin * 255).toInt() shl 24) or rgb)
+        }
         val burst = ((fraction - ChestRollRules.SPIN_END) / BURST_FRACTION).coerceIn(0.0, 1.0)
         if (burst > 0.0 && burst < 1.0) {
             val half = (box / 2 + 8 + 34 * ChestRollRules.easeOut(burst)).toInt()
@@ -701,7 +745,8 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         graphics.pose().pushMatrix()
         graphics.pose().translate(cx.toFloat(), y.toFloat())
         graphics.pose().scale(NAME_SCALE, NAME_SCALE)
-        graphics.centeredText(font, stack.hoverName, 0, 0, white)
+        if (simulated) graphics.centeredText(font, Component.literal(r.main.name), 0, 0, (alpha shl 24) or rgb)
+        else graphics.centeredText(font, stack.hoverName, 0, 0, white)
         graphics.pose().popMatrix()
         y += (font.lineHeight * NAME_SCALE).toInt() + 3
         val rarityInfo = SkyblockRarity.entries[rarity.coerceIn(0, MAX_RARITY)]
@@ -719,6 +764,10 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
             }
         }
         y += 4
+        if (simulated) {
+            if (text >= 1.0) graphics.centeredText(font, Component.literal("§8Click to continue"), cx, y, white)
+            return
+        }
         val value = if (r.main.price > 0) "§6Value: §e${CroesusRules.money(r.main.price)} coins" else "§7No price data"
         graphics.centeredText(font, Component.literal(value), cx, y, white)
         for (other in r.others.take(MAX_OTHER_LINES)) {
@@ -761,12 +810,14 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         private const val ROLLED_TTL_MS = 3L * 60L * 60L * 1000L
         private const val PITCH = 48.0
         private const val BAND_HEIGHT = 64
+        private const val NAMED_BAND_HEIGHT = 80
         private const val WINNER_BASE = 38
         private const val WINNER_SPREAD = 8
         private const val TAIL_CARDS = 8
         private const val PLAYER_SLOTS = 36
         private const val MAX_OPENED_SLOT = 40
-        private const val MAX_RARITY = 5
+        private const val MYTHIC = 5
+        private const val MAX_RARITY = 7
         private const val MAX_OTHER_LINES = 6
         private const val LAST_CARDS = 3
         private const val SHUTTER_FRACTION = 0.3
@@ -780,7 +831,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         private const val TEST_PRICE = 25_000_000.0
 
         /** Loot pools from `data/chest-roll-loot.json`; an unreadable file only costs the filler cards. */
-        private val LOOT: Map<String, Map<String, List<ChestRollRules.Card>>> by lazy {
+        val LOOT: Map<String, Map<String, List<ChestRollRules.Card>>> by lazy {
             try {
                 val json = ChestRollModule::class.java.getResourceAsStream("/data/chest-roll-loot.json")?.use { String(it.readAllBytes(), Charsets.UTF_8) }
                 if (json == null) emptyMap() else ChestRollRules.parseLoot(json)

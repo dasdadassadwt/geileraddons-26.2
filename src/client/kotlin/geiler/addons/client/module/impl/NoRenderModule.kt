@@ -46,7 +46,7 @@ class NoRenderModule private constructor(private val settings: Settings) : Modul
         BONE_PLATING("bonePlating"), TREE_BITS("treeBits"), NAUSEA("nausea"), EXP_ORBS("expOrbs"),
         STUCK_ARROWS("stuckArrows"), BLINDNESS("blindness"), DARKNESS("darkness"),
         UNDERWATER_FOG("underwaterFog"), LAVA_FOG("lavaFog"), AIR_FOG("airFog"), DISTANCE_FOG("distanceFog"),
-        CLOUDS("clouds"), SOULWEAVER_SKULLS("soulweaverSkulls"), NIGHT_VISION("nightVision"),
+        CLOUDS("clouds"), RAIN("rain"), SOULWEAVER_SKULLS("soulweaverSkulls"), NIGHT_VISION("nightVision"),
     }
 
     private val hits = LongArray(Flag.values().size)

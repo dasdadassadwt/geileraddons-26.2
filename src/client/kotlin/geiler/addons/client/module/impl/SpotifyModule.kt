@@ -91,7 +91,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
         bridge.resetBackoff()
         lastSourceChoice = s.source.value()
         loadBlocklist()
-        diagnostics.enable("source=${s.source.value()} style=${s.style.value()} loggedIn=${loggedIn()} windows=${WindowsMediaBridge.supported()}")
+        diagnostics.enable("source=${s.source.value()} browser=${s.browser.value()} style=${s.style.value()} loggedIn=${loggedIn()} windows=${WindowsMediaBridge.supported()}")
     }
 
     override fun onDisable() {
@@ -122,6 +122,10 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
             lastSourceChoice = currentSource
             bridge.resetBackoff()
         }
+        if (bridge.browserPlayback != s.browser.value()) {
+            bridge.browserPlayback = s.browser.value()
+            bridge.stop() // the child reads the switch only at start
+        }
         val wantBridge = WindowsMediaBridge.supported() && (!useWeb() || (currentSource == "Auto" && api.premiumRequired))
         if (wantBridge && !bridge.running) bridge.start() else if (!wantBridge && bridge.running) bridge.stop()
         if (useWeb() && loggedIn() && mc.isWindowActive) {
@@ -144,7 +148,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
             }
         }
         diagnostics.statusOnChange(200L) {
-            "source=${if (useWeb()) "web" else "windows"} loggedIn=${loggedIn()} auth=${SpotifyAuth.status} bridge=${bridge.status} " +
+            "source=${if (useWeb()) "web" else "windows"} browser=${bridge.browserPlayback} loggedIn=${loggedIn()} auth=${SpotifyAuth.status} bridge=${bridge.status} " +
                 "playing=${current?.playing} premiumRequired=${api.premiumRequired} apiError=${api.lastError} " +
                 "blocklist=${blocklist.size} clicks=$clicks seeks=$seeks autoSkips=$autoSkips artBytes=${bridge.art?.size} artKeyMatch=${current != null && bridge.artKey == "${current.title}|${current.artistText}"} " +
                 "artErrors=${bridge.artErrors} artProblem=${bridge.lastArtProblem} artTexture=${current?.let { art(it) != null }} artDecodeFailures=${SpotifyArt.failures} readErrors=${bridge.readErrors} lastCommand=${bridge.lastCommand} buttons=${buttons.size}"
@@ -392,6 +396,8 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
             "and paste its Client ID here. Development Mode apps need the owner to have Premium and allow 5 users."
         setting === s.source -> "Auto: Web API when logged in, else the Windows media controls. Windows: no login or Premium, " +
             "but only play/pause and skip, and no Like/Shuffle/Repeat/Volume."
+        setting === s.browser -> "Windows source only: also show a browser's media when no Spotify app is playing, for the " +
+            "web player. Only media with an album name counts; Windows does not say which site it is."
         s.buttons.contains(setting) -> "Custom buttons appear after the play controls, in slot order. Block buttons are mod-side: " +
             "Spotify has no API for taste profile or 'don't play this'; the mod skips blocked songs itself. " +
             "Add to Favorite Songs saves the song to Liked Songs and needs the Web API login (Windows source cannot do it)."
@@ -399,7 +405,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
     }
 
     override fun groups(): List<SettingGroup> = listOf(
-        SettingGroup("Account", s.source, s.clientId, s.port, s.login, s.logout),
+        SettingGroup("Account", s.source, s.browser, s.clientId, s.port, s.login, s.logout),
         SettingGroup("Layout", s.style, s.width, s.accent, s.background, s.hideWhenPaused),
         SettingGroup("Elements", s.showArt, s.showTitle, s.showArtist, s.showProgress, s.showTime, s.showControls),
         SettingGroup("Custom Buttons", s.showCustom, true, s.buttons.toList<Setting>() + s.clearBlocklist, emptyList()),
@@ -407,6 +413,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
 
     private class Settings {
         val source = ChoiceSetting("Source", "Auto", "Auto", "Web API", "Windows")
+        val browser = BooleanSetting("Browser Playback", false)
         val clientId = TextSetting("Client ID", "Spotify Client ID", "", 64)
         val port = NumberSetting("Redirect Port", 1025f, 65535f, 8888f, true)
         val login = ModuleAction("Log In", "Open the Spotify login in your browser.", Runnable { INSTANCE.login() })
@@ -433,7 +440,7 @@ class SpotifyModule private constructor(private val s: Settings) : Module(
         val clearBlocklist = ModuleAction("Clear Blocklist", "Unblock every song and artist the block buttons added.",
             Runnable { INSTANCE.clearBlocklist() })
 
-        fun all(): Array<Setting> = (listOf(source, clientId, port, login, logout, style, width, accent, background, hideWhenPaused,
+        fun all(): Array<Setting> = (listOf(source, browser, clientId, port, login, logout, style, width, accent, background, hideWhenPaused,
             showArt, showTitle, showArtist, showProgress, showTime, showControls, showCustom) + buttons + clearBlocklist).toTypedArray()
     }
 

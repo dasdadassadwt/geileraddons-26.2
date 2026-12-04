@@ -24,7 +24,10 @@ object WaypointRenderer {
     private fun argb(alpha: Int, rgb: Int): Int = (alpha shl 24) or (rgb and 0xFFFFFF)
 
     /** Boxes and beams, plus a line to the next route waypoint when [lineWidth] is above zero. */
-    fun draw(context: LevelRenderContext, targets: List<Target>, maxDistance: Double, lineArgb: Int, lineWidth: Float) {
+    fun draw(
+        context: LevelRenderContext, targets: List<Target>, maxDistance: Double, lineArgb: Int, lineWidth: Float,
+        beams: Boolean = true,
+    ) {
         if (targets.isEmpty()) return
         val client = Minecraft.getInstance()
         val player = client.player ?: return
@@ -44,7 +47,7 @@ object WaypointRenderer {
                 pose, buffers, t.bx - camera.x, t.by - camera.y, t.bz - camera.z, 1.0, 1.0, 1.0,
                 fill, outline, 2.5f, depth,
             )
-            if (t.type.beam) {
+            if (beams && t.type.beam) {
                 val height = (320.0 - t.by - 1.0).coerceAtLeast(1.0)
                 EspRenderer.renderBox(
                     pose, buffers, t.bx + 0.375 - camera.x, t.by + 1.0 - camera.y, t.bz + 0.375 - camera.z, 0.25, height, 0.25,

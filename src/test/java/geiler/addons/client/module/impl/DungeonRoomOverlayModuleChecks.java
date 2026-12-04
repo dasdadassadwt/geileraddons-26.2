@@ -79,11 +79,11 @@ public final class DungeonRoomOverlayModuleChecks {
 			"the legacy shadow toggle remains persisted but hidden from the settings panel");
 		check(module.isSettingVisible(textShadowMode), "the replacement text shadow mode remains visible");
 
-		equals(35, booleans.size(), "registered boolean setting count");
+		equals(36, booleans.size(), "registered boolean setting count");
 		equals(13, numbers.size(), "registered number setting count");
 		equals(7, choices.size(), "registered choice setting count");
 		equals(28, colors.size(), "registered color setting count");
-		equals(83, booleans.size() + numbers.size() + choices.size() + colors.size(),
+		equals(84, booleans.size() + numbers.size() + choices.size() + colors.size(),
 			"all persisted setting IDs remain registered");
 
 		List<Boolean> oldBooleanValues = booleans.stream().map(BooleanSetting::rawValue).toList();
@@ -100,7 +100,7 @@ public final class DungeonRoomOverlayModuleChecks {
 				"Show Players", "Show Player Names", "Show Player Class", "Color Players By Class",
 				"Color Player Markers By Class", "Replace Player Name With Class", "Show Player Heads",
 				"Show Own Player Head", "Use Marker For Self", "Player Names Only While Holding Leap", "Show Outline",
-				"Rotate Map Around Player", "Normal Door Dynamic Color", "Use MC Font Renderer", "Text Shadow",
+				"Background", "Rotate Map Around Player", "Normal Door Dynamic Color", "Use MC Font Renderer", "Text Shadow",
 				"Show Checkmarks", "Hide Checkmark With Name", "Show Puzzle Name", "Show Room Secrets",
 				"Skip Secret Count When Exactly One", "Skip Common Room Names", "Skip Yellow Room Name",
 				"Show Fairy Checkmark", "Checkmark Only When Green", "Checkmark If Secret Count Is Zero",
@@ -108,7 +108,7 @@ public final class DungeonRoomOverlayModuleChecks {
 				"Hide Map Info In Boss"),
 				booleans.stream().map(Setting::name).toList(), "boolean setting IDs and order");
 		boolean[] booleanDefaults = {
-			true, true, true, true, false, true, true, false, false, true, false, true, false, true, true, true,
+			true, true, true, true, false, true, true, false, false, true, false, true, false, true, true, true, true,
 			false, true, true, false, false, false, true, true, false, false, false, false, false, false, true, false,
 			true, false, true,
 		};
@@ -185,7 +185,8 @@ public final class DungeonRoomOverlayModuleChecks {
 			module.groups().stream().map(SettingGroup::name).toList(), "top-level settings groups");
 		SettingGroup overlay = module.groups().get(0);
 		equals("Show Map", overlay.toggle().name(), "overlay section toggle");
-		equals(List.of("Show Room Exits", "Reveal Unopened Rooms", "Show In Boss", "Rotate Map Around Player"),
+		equals(List.of("Show Room Exits", "Reveal Unopened Rooms", "Show In Boss", "Rotate Map Around Player",
+			"Background"),
 			overlay.settings().stream().map(Setting::name).toList(), "overlay section settings");
 		SettingGroup mapInfoGroup = module.groups().get(1);
 		equals("Show Map Info", mapInfoGroup.toggle().name(), "map info section toggle");

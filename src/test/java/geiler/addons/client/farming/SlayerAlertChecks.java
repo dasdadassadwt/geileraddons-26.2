@@ -24,13 +24,11 @@ public final class SlayerAlertChecks {
 		checkTypeObservationAndFilters();
 		checkPresentation();
 		checkRecordFormattingAndNullableComponents();
-		checkQuestSidebarLifecycle();
 		checkMinibossMemory();
 	}
 
 	private static void checkFacadeAbi() {
 		checkConstructor(SlayerAlertRules.class, false);
-		checkConstructor(SlayerQuestSidebarLifecycle.class, true);
 		checkMethod(SlayerAlertRules.BossType.class, "displayName", String.class, false);
 		checkMethod(SlayerAlertRules.BossType.class, "settingName", String.class, false);
 		checkMethod(SlayerAlertRules.BossObservation.class, "recognized", boolean.class, false);
@@ -43,17 +41,6 @@ public final class SlayerAlertChecks {
 			boolean.class, boolean.class, boolean.class, int.class, String.class, BossType.class,
 			String.class, String.class);
 		checkMethod(SlayerAlertRules.class, "allEnabledFilters", EnumMap.class, true);
-		checkMethod(SlayerQuestSidebarLifecycle.class, "observe", SlayerQuestSidebarLifecycle.Update.class,
-			false, SlayerScoreboardParser.State.class);
-		checkMethod(SlayerQuestSidebarLifecycle.class, "onQuestStarted", SlayerQuestSidebarLifecycle.Update.class,
-			false);
-		checkMethod(SlayerQuestSidebarLifecycle.class, "onQuestCompleted", SlayerQuestSidebarLifecycle.Update.class,
-			false);
-		checkMethod(SlayerQuestSidebarLifecycle.class, "onQuestFailed", SlayerQuestSidebarLifecycle.Update.class,
-			false);
-		checkMethod(SlayerQuestSidebarLifecycle.class, "reset", void.class, false);
-		checkMethod(SlayerQuestSidebarLifecycle.class, "consecutiveIdleSnapshots", int.class, false);
-		checkMethod(SlayerQuestSidebarLifecycle.class, "questActive", boolean.class, false);
 		checkMethod(SlayerAlertRules.BossObservation.class, "type", BossType.class, false);
 		checkMethod(SlayerAlertRules.BossObservation.class, "ambiguous", boolean.class, false);
 		checkMethod(SlayerAlertRules.Presentation.class, "showChat", boolean.class, false);
@@ -61,9 +48,6 @@ public final class SlayerAlertChecks {
 		checkMethod(SlayerAlertRules.Presentation.class, "playSound", boolean.class, false);
 		checkMethod(SlayerAlertRules.Presentation.class, "durationTicks", int.class, false);
 		checkMethod(SlayerAlertRules.Presentation.class, "message", String.class, false);
-		checkMethod(SlayerQuestSidebarLifecycle.Update.class, "questActive", boolean.class, false);
-		checkMethod(SlayerQuestSidebarLifecycle.Update.class, "bossSlain", boolean.class, false);
-		checkMethod(SlayerQuestSidebarLifecycle.Update.class, "questFailed", boolean.class, false);
 
 		for (String name : List.of("DEFAULT_BOSS_ALERT", "DEFAULT_MINIBOSS_ALERT", "DEFAULT_BOSS_TYPE_FILTER",
 			"DEFAULT_UNCLASSIFIED_BOSS_ALERT", "DEFAULT_CHAT_ALERT", "DEFAULT_TITLE_ALERT", "DEFAULT_SOUND_ALERT")) {
@@ -75,12 +59,9 @@ public final class SlayerAlertChecks {
 		}
 		checkField(SlayerAlertRules.class, "DEFAULT_BOSS_TEXT", String.class);
 		checkField(SlayerAlertRules.class, "DEFAULT_MINIBOSS_TEXT", String.class);
-		checkField(SlayerQuestSidebarLifecycle.class, "STABLE_IDLE_SNAPSHOTS", int.class);
 		checkConstructor(SlayerAlertRules.BossObservation.class, true, BossType.class, boolean.class);
 		checkConstructor(SlayerAlertRules.Presentation.class, true,
 			boolean.class, boolean.class, boolean.class, int.class, String.class);
-		checkConstructor(SlayerQuestSidebarLifecycle.Update.class, true,
-			boolean.class, boolean.class, boolean.class);
 		equals(List.of("REVENANT_HORROR", "ATONED_HORROR", "TARANTULA_BROODFATHER", "SVEN_PACKMASTER",
 			"VOIDGLOOM_SERAPH", "INFERNO_DEMONLORD", "RIFTSTALKER_BLOODFIEND"),
 			Arrays.stream(BossType.values()).map(BossType::name).toList(),
@@ -122,8 +103,6 @@ public final class SlayerAlertChecks {
 	}
 
 	private static void checkPublicRecordMetadata() {
-		checkRecordComponents(SlayerQuestSidebarLifecycle.Update.class,
-			List.of("questActive", "bossSlain", "questFailed"));
 		checkRecordComponents(SlayerAlertRules.BossObservation.class,
 			List.of("type", "ambiguous"));
 		checkRecordComponents(SlayerAlertRules.Presentation.class,
@@ -153,8 +132,6 @@ public final class SlayerAlertChecks {
 			"default miniboss alert text remains unchanged");
 		equals(1, SlayerAlertRules.MIN_TITLE_DURATION_TICKS, "minimum title duration remains one tick");
 		equals(600, SlayerAlertRules.MAX_TITLE_DURATION_TICKS, "maximum title duration remains 600 ticks");
-		equals(2, SlayerQuestSidebarLifecycle.STABLE_IDLE_SNAPSHOTS,
-			"sidebar lifecycle still requires two stable idle snapshots");
 	}
 
 	private static void checkTypeObservationAndFilters() {
@@ -221,57 +198,8 @@ public final class SlayerAlertChecks {
 		check(presentation.message() == null, "the public record constructor continues to accept a null message");
 		equals("Presentation[showChat=false, showTitle=false, playSound=false, durationTicks=0, message=null]",
 			presentation.toString(), "Presentation keeps Java record formatting");
-		equals("Update[questActive=true, bossSlain=false, questFailed=false]",
-			new SlayerQuestSidebarLifecycle.Update(true, false, false).toString(),
-			"Update keeps Java record formatting");
 	}
 
-	private static void checkQuestSidebarLifecycle() {
-		check(SlayerScoreboardParser.parse("Slayer Quest\nRevenant Horror\nCombat XP: 1,200/2,000")
-			== SlayerScoreboardParser.State.QUEST_ACTIVE,
-			"Slayer quest XP in the sidebar activates tracking before a boss spawns");
-		check(SlayerScoreboardParser.parse("11/23/26 m12AB\nSlayer Quest\nCleanup\nPurse: 5") == SlayerScoreboardParser.State.INCOMPLETE,
-			"the sidebar date row is not Slayer quest progress");
-		check("1,200/2,000".equals(SlayerScoreboardParser.progress("11/23/26 m12AB\nSlayer Quest\nRevenant Horror IV\n(1,200/2,000) Combat XP")),
-			"quest progress is read from the rows under the quest header, not the date row");
-		check(SlayerScoreboardParser.progress("11/23/26 m12AB\nVillage\nPurse: 1,234") == null,
-			"no quest header means no quest progress");
-		check(SlayerScoreboardParser.parse("Slayer Quest\nRiftstalker Bloodfiend III\nNothing") == SlayerScoreboardParser.State.QUEST_ACTIVE,
-			"the Rift vampire quest counts as an active quest");
-		check(SlayerScoreboardParser.parse("Slayer Quest\n") == SlayerScoreboardParser.State.INCOMPLETE,
-			"a partial sidebar snapshot does not look like an idle quest");
-		check(SlayerScoreboardParser.parse("Village\nPurse: 1,234\nBits: 50")
-			== SlayerScoreboardParser.State.NO_QUEST,
-			"a usable sidebar without a Slayer header is classified as idle");
-
-		SlayerQuestSidebarLifecycle lifecycle = new SlayerQuestSidebarLifecycle();
-		check(lifecycle.observe(SlayerScoreboardParser.State.QUEST_ACTIVE).questActive(),
-			"progress snapshot activates the lifecycle");
-		check(lifecycle.observe(SlayerScoreboardParser.State.INCOMPLETE).questActive(),
-			"transient empty or incomplete snapshots preserve the active quest");
-		check(lifecycle.observe(SlayerScoreboardParser.State.NO_QUEST).questActive(),
-			"one usable sidebar without the quest header is not enough to clear state");
-		check(lifecycle.observe(SlayerScoreboardParser.State.INCOMPLETE).questActive(),
-			"an incomplete poll resets the consecutive-idle count without clearing the quest");
-		check(lifecycle.observe(SlayerScoreboardParser.State.NO_QUEST).questActive(),
-			"idle snapshots must be consecutive");
-		var idle = lifecycle.observe(SlayerScoreboardParser.State.NO_QUEST);
-		check(!idle.questActive() && idle.questFailed(),
-			"a repeated stable idle sidebar deactivates the tracker and ends the quest timer");
-
-		lifecycle.onQuestStarted();
-		var slain = lifecycle.observe(SlayerScoreboardParser.State.BOSS_SLAIN);
-		check(slain.bossSlain() && !slain.questActive(),
-			"the slain sidebar state records completion and immediately deactivates the HUD");
-		check(!lifecycle.observe(SlayerScoreboardParser.State.BOSS_SLAIN).bossSlain()
-			&& !lifecycle.onQuestCompleted().bossSlain(),
-			"repeated sidebar and chat completion events are emitted only once");
-		check(!lifecycle.observe(SlayerScoreboardParser.State.NO_QUEST).questFailed()
-			&& !lifecycle.observe(SlayerScoreboardParser.State.QUEST_ACTIVE).questActive(),
-			"idle snapshots after a slain boss do not create a second failure transition");
-	}
-
-	/** Discord mod-issues 2026-11-29: one miniboss alerted several times. */
 	private static void checkMinibossMemory() {
 		var memory = new geiler.addons.client.slayer.SlayerMinibossMemory(200L);
 		check(memory.isNew(10, 20, 0L), "a fresh miniboss alerts");

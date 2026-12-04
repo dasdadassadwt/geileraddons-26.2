@@ -76,12 +76,19 @@ object FriendsAutofill {
         if (!isEnabled()) return server
         val partial = FriendListRules.partial(beforeCursor) ?: return server
         load()
-        val found = FriendListRules.matches(names, partial, MAX_SUGGESTIONS)
+        val merged = withNames(beforeCursor, partial, names, server)
+        if (merged === server) return server
+        merges++
+        diagnostics.statusOnChange { "friends=${names.size} parsedMessages=$parsed merges=$merges" }
+        return merged
+    }
+
+    /** [server] plus the [candidates] that start with [partial], the word ending at the cursor; shared with /call. */
+    fun withNames(beforeCursor: String, partial: String, candidates: Collection<String>, server: Suggestions): Suggestions {
+        val found = FriendListRules.matches(candidates, partial, MAX_SUGGESTIONS)
         if (found.isEmpty()) return server
         val range = StringRange.between(beforeCursor.length - partial.length, beforeCursor.length)
         val own = Suggestions(range, found.map { Suggestion(range, it) })
-        merges++
-        diagnostics.statusOnChange { "friends=${names.size} parsedMessages=$parsed merges=$merges" }
         return if (server.isEmpty) own else Suggestions.merge(beforeCursor, listOf(server, own))
     }
 

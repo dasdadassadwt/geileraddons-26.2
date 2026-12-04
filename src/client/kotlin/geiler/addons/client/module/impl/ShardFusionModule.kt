@@ -38,13 +38,14 @@ class ShardFusionModule private constructor(
     private val crocodile: BooleanSetting,
     private val tax: NumberSetting,
     private val seconds: NumberSetting,
+    private val background: BooleanSetting,
     show: ModuleAction,
 ) : Module(
     "Shard Fusion",
     "Ranks shard fusion routes by profit from live bazaar prices, with a shopping list for any amount. Open it with /ga fusion.",
     Category.HUNTING,
     false,
-    mode, sort, steps, crocodile, tax, seconds, show,
+    mode, sort, steps, crocodile, tax, seconds, show, background,
 ) {
     private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 200L, 400)
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "geileraddons-shard-fusion").also { t -> t.isDaemon = true } }
@@ -88,14 +89,15 @@ class ShardFusionModule private constructor(
             HudLine("Fusion order", GuiTheme.TEXT_PRIMARY),
             HudLine("1. 32× (5 Lapis Zombie + 5 Pest → 2 Grove)", 0xFFAAAAAA.toInt()),
         ),
+        background = { background.value() },
     )
 
     init {
-        group(SettingGroup("Ranking", mode, sort, steps, crocodile, tax, seconds, show))
+        group(SettingGroup("Ranking", mode, sort, steps, crocodile, tax, seconds, show), SettingGroup("HUD", background))
     }
 
     override fun onEnable() {
-        diagnostics.enable("mode=${mode.value()} sort=${sort.value()} steps=${stepsFilter()} croc=${crocodile.value()} tax=${taxPercent()} pace=${pace()}")
+        diagnostics.enable("mode=${mode.value()} sort=${sort.value()} steps=${stepsFilter()} croc=${crocodile.value()} tax=${taxPercent()} pace=${pace()} background=${background.value()}")
     }
 
     override fun onDisable() = diagnostics.disable()
@@ -267,6 +269,7 @@ class ShardFusionModule private constructor(
             BooleanSetting("Crocodile X", "Crocodile X (20% Double Reptile Yield)", false),
             NumberSetting("Bazaar Tax", "Bazaar Tax %", 0f, 10f, 1.25f, false, true),
             NumberSetting("Seconds Per Fusion", 1f, 120f, 10f, true),
+            BooleanSetting("Background", true),
             ModuleAction("Open Shard Fusion", "Open the route ranking (same as /ga fusion).", Runnable { INSTANCE.openScreen("action") }),
         )
     }

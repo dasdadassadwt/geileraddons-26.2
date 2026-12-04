@@ -1,5 +1,6 @@
 package geiler.addons.client.macros.dojo
 
+import geiler.addons.client.dojo.DojoRules
 import net.minecraft.util.Mth
 import net.minecraft.world.phys.Vec3
 import kotlin.math.abs
@@ -13,6 +14,18 @@ object DojoFailsafe {
     const val MOVE_BLOCKS = 1.0
     const val TURN_DEGREES = 1.0
     const val GRACE_MS = 3_000L
+
+    /**
+     * Whether a server move counts for the failsafe: only while the [running] test is still the [current] one in a [live] arena.
+     * After CHALLENGE FAILED the server teleports the player out before the macro's next tick; that is the end of the test.
+     */
+    @JvmStatic
+    fun applies(running: DojoRules.Test, current: DojoRules.Test, live: Boolean): Boolean = live && running == current
+
+    /** Whether a stop for [reason] also switches the module off; otherwise the same test would begin again on the next tick. */
+    @JvmStatic
+    fun switchesOff(reason: String): Boolean =
+        reason.startsWith("failsafe") || reason.startsWith("player input") || reason == "world change" || reason == "left the Crimson Isle"
 
     /** "teleport", "rotation" or null. */
     @JvmStatic

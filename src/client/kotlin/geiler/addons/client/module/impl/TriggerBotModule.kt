@@ -25,11 +25,11 @@ import java.util.Random
 class TriggerBotModule private constructor() : Module(
     "Trigger Bot",
     "Clicks while your crosshair is on a mob, after a short reaction delay, at a human-like rate. Never targets players.",
-    Category.MISCELLANEOUS,
+    Category.COMBAT,
     false,
     holdKey, minCps, maxCps, reactionMin, reactionMax, waitCooldown,
 ) {
-    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 4, 200L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 4, 200L, 300)
     private val schedule = ClickTimingRules.Schedule()
     private val rnd = Random()
     private var targetId = -1

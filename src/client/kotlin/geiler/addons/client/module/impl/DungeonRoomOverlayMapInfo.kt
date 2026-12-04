@@ -246,7 +246,7 @@ internal fun DungeonRoomOverlayModule.drawMapInfo(
     val pose = graphics.pose()
     pose.pushMatrix()
     pose.translate(0f, layout.height.toFloat())
-    graphics.fill(0, 0, layout.width, DungeonMapInfoLogic.PANEL_HEIGHT, settings.mapInfoBackground.argb())
+    if (settings.showBackground.value()) graphics.fill(0, 0, layout.width, DungeonMapInfoLogic.PANEL_HEIGHT, settings.mapInfoBackground.argb())
     val options = mapInfoOptions()
     // The strings and their layout only change with the info, the options or the map width (L-99).
     val cached = mapInfoDraw

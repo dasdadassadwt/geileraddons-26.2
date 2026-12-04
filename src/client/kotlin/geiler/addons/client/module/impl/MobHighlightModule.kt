@@ -50,7 +50,7 @@ class MobHighlightModule private constructor(
 ) : Module(
     "Mob Highlight",
     "Boxes mobs whose name or type matches your text.",
-    Category.VISUAL,
+    Category.COMBAT,
     createAction,
     foldersAction,
     labelSize,
@@ -168,9 +168,9 @@ class MobHighlightModule private constructor(
         lastScan = "not-scanned"
         lastWorldRender = "not-rendered"
         lastHudRender = "not-rendered"
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.VISUAL, name(), true)
+        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.COMBAT, name(), true)
         GeilerAddonsLog.write(
-            Category.VISUAL,
+            Category.COMBAT,
             name(),
             diagnosticTick,
             "STATUS enabled=true,lifecycle=enabled,highlights=${highlights.size},listLimit=$MAX_HIGHLIGHTS,lineLimit=$MAX_DIAGNOSTIC_LINE_LENGTH",
@@ -182,13 +182,13 @@ class MobHighlightModule private constructor(
         lastWorldRender = "skipped-disabled"
         lastHudRender = "skipped-disabled"
         GeilerAddonsLog.write(
-            Category.VISUAL,
+            Category.COMBAT,
             name(),
             diagnosticTick,
             "STATUS enabled=false,matchesCleared=true,scan={$lastScan},world={$lastWorldRender},hud={$lastHudRender}," +
                 "suppressedChanges=$suppressedDiagnosticChanges,lineLimit=$MAX_DIAGNOSTIC_LINE_LENGTH",
         )
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.VISUAL, name(), false)
+        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.COMBAT, name(), false)
     }
 
     fun tick() {
@@ -416,7 +416,7 @@ class MobHighlightModule private constructor(
 
         val line = "STATUS $state,suppressedChanges=$suppressedDiagnosticChanges,lineLimit=$MAX_DIAGNOSTIC_LINE_LENGTH"
             .take(MAX_DIAGNOSTIC_LINE_LENGTH)
-        GeilerAddonsLog.write(Category.VISUAL, name(), diagnosticTick, line)
+        GeilerAddonsLog.write(Category.COMBAT, name(), diagnosticTick, line)
         lastDiagnosticState = state
         lastDiagnosticTick = diagnosticTick
         suppressedDiagnosticChanges = 0

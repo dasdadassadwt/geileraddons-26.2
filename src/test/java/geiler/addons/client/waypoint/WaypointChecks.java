@@ -166,6 +166,14 @@ public final class WaypointChecks {
 			"the next waypoint is always accepted");
 		require(OrderedWaypointRules.advance(3, 0.5, 64, 0.5, route, 2.0, false, false) == 0,
 			"the route wraps from the last waypoint to the first");
+		require(OrderedWaypointRules.advance(0, 20.5, 64, 0.5, route, 2.0, false, true) == 2,
+			"skipping ahead works with going back off");
+		require(OrderedWaypointRules.advance(2, 0.5, 64, 0.5, route, 2.0, false, true) == 2,
+			"going back off: an earlier waypoint is not accepted");
+		require(OrderedWaypointRules.advance(1, 0.5, 64, 0.5, route, 2.0, true, true, 0) == 1,
+			"a waypoint skipped by command is ignored while the player still stands on it");
+		require(OrderedWaypointRules.within(0.5, 64, 0.5, route[0], 2.0) && !OrderedWaypointRules.within(5, 64, 0.5, route[0], 2.0),
+			"the ignore ends once the player leaves the radius");
 		require(OrderedWaypointRules.relative(1, 2, 4) == OrderedWaypointRules.PREVIOUS
 			&& OrderedWaypointRules.relative(2, 2, 4) == OrderedWaypointRules.CURRENT
 			&& OrderedWaypointRules.relative(3, 2, 4) == OrderedWaypointRules.NEXT

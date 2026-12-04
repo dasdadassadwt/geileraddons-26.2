@@ -2,6 +2,7 @@ package geiler.addons.client.macros.module
 
 import geiler.addons.client.dojo.DojoRules.Test
 import geiler.addons.client.dojo.DojoSession
+import geiler.addons.client.macros.dojo.DojoFailsafe
 import geiler.addons.client.macros.dojo.DojoMacro
 import geiler.addons.client.macros.rotation.RotationConfig
 import geiler.addons.client.module.BooleanSetting
@@ -17,13 +18,13 @@ import net.minecraft.network.chat.Component
 
 /**
  * Dojo Macro (Macros, Crimson Isles): while on, it plays every Dojo test you start whose toggle is on, from the
- * "Test of ... OBJECTIVES" line to CHALLENGE COMPLETED/FAILED. It does not start tests. A server teleport or turn, a world
+ * "Test of ... OBJECTIVES" line to CHALLENGE COMPLETED/FAILED. It does not start tests. The player's own input, a server teleport or turn, a world
  * change or leaving the Crimson Isle stops it and switches it off.
  */
 class DojoMacroModule private constructor(private val c: Carrier) : Module(
     "Dojo Macro",
     "Plays the Crimson Isle Dojo tests you start: Swiftness parkour, Tenacity, Force, Mastery, Discipline, Control and Stamina. " +
-        "Stops on a server teleport or turn.",
+        "Stops and switches off when you press a key, click or open a screen, or on a server teleport or turn.",
     Category.CRIMSON_ISLE,
     false,
     *c.all(),
@@ -42,7 +43,7 @@ class DojoMacroModule private constructor(private val c: Carrier) : Module(
         DojoSession.logs.add { if (isEnabled()) diagnostics.event("session $it") }
         DojoMacro.diagnostics = { diagnostics.event(it) }
         DojoMacro.onStopped = { reason ->
-            if (reason.startsWith("failsafe") || reason == "world change" || reason == "left the Crimson Isle") {
+            if (DojoFailsafe.switchesOff(reason)) {
                 Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(Component.literal("§6[Dojo Macro] §cstopped: $reason"))
                 setEnabled(false)
             }

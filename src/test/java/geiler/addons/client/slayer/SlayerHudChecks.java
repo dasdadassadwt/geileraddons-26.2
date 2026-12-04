@@ -117,8 +117,6 @@ public final class SlayerHudChecks {
 		require("999".equals(SlayerHudText.formatHealth(999L)), "small numbers print plain");
 		require("1.2B".equals(SlayerHudText.formatHealth(1_200_000_000L)), "billions");
 
-		require("Voidgloom Seraph".equals(SlayerHudText.bossName("☠ Voidgloom Seraph 12M❤")), "name drops the skull and health");
-		require("Revenant Horror".equals(SlayerHudText.bossName("Revenant Horror 3.5M❤")), "name without a skull");
 		require("12.3s".equals(SlayerHudText.duration(12.34f)), "under a minute prints seconds");
 		require("1m 05s".equals(SlayerHudText.duration(65.4f)), "a minute or more prints m ss");
 	}

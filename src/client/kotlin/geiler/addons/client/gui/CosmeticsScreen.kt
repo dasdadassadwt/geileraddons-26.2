@@ -7,6 +7,7 @@ import geiler.addons.client.cosmetics.CosmeticPiece
 import geiler.addons.client.cosmetics.CosmeticSlot
 import geiler.addons.client.cosmetics.CosmeticStyle
 import geiler.addons.client.cosmetics.CustomCapeStore
+import geiler.addons.client.cosmetics.MinecraftCapes
 import java.nio.file.Path
 import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.NumberSetting
@@ -17,6 +18,7 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.inventory.InventoryScreen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
+import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState
 import net.minecraft.util.Mth
@@ -43,13 +45,27 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
 
     /** The card list keeps its scroll across a slot's settings and across reopening the menu. */
     private var scroll: Int
-        get() = if (editing == null) cardScroll else settingsScroll
+        get() = if (skinView) skinScroll else if (editing == null) cardScroll else settingsScroll
         set(value) {
-            if (editing == null) cardScroll = value else settingsScroll = value
+            if (skinView) skinScroll = value else if (editing == null) cardScroll = value else settingsScroll = value
         }
+    /** The account skin view in place of the cards. */
+    private var skinView = false
+    private var skinScroll = 0
+    private var skinNameBox: EditBox? = null
+    private val skinPanel by lazy { SkinPanel(font) }
     private var contentHeight = 0
     private var editing: CosmeticSlot? = null
     private var dragging: NumberSetting? = null
+
+    /** The color whose picker is dropped down under its row, its hit boxes as drawn last frame, and the held part. */
+    private var openColor: ColorSetting? = null
+    private var pickerSquare: Rect? = null
+    private var pickerHue: Rect? = null
+    /** While a picker part is held: true the saturation square, false the hue bar. */
+    private var heldSquare: Boolean? = null
+    private var hexBox: EditBox? = null
+    private var syncingHex = false
     private var dragTrack: Rect? = null
 
     /** The scrollbar track and thumb as drawn last frame (null when everything fits); [barGrab] is where the thumb was taken. */
@@ -93,12 +109,37 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         return Rect(preview.right + 10, panel.y + 30, panel.right - preview.right - 20, panel.h - 40)
     }
 
+    override fun init() {
+        MinecraftCapes.install()
+        MinecraftCapes.refresh()
+        val box = addRenderableWidget(EditBox(font, 0, 0, 60, 14, Component.literal("Hex color")))
+        box.setMaxLength(6)
+        box.visible = false
+        box.setResponder { value ->
+            val rgb = if (value.length == 6) value.toIntOrNull(16) else null
+            if (!syncingHex && rgb != null) openColor?.set((rgb shr 16) and 0xFF, (rgb shr 8) and 0xFF, rgb and 0xFF, 255)
+        }
+        hexBox = box
+        val name = addRenderableWidget(EditBox(font, 0, 0, 60, 16, Component.literal("Player name")))
+        name.setMaxLength(16)
+        name.value = skinPanel.name
+        name.setHint(Component.literal("Player name"))
+        name.setResponder { skinPanel.name = it }
+        name.visible = false
+        skinNameBox = name
+    }
+
     // ---- drawing --------------------------------------------------------------------------------
 
     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
         VisualModule.INSTANCE.refreshTheme()
         targets.clear()
         sliders.clear()
+        pickerSquare = null
+        pickerHue = null
+        hexBox?.visible = false
+        skinNameBox?.visible = false
+        if (editing == null) closePicker()
         graphics.fill(0, 0, width, height, GuiTheme.DIALOG_SHADE)
         val panel = panel()
         GuiTheme.roundedRectBordered(graphics, panel.x, panel.y, panel.w, panel.h, GuiTheme.RADIUS,
@@ -106,9 +147,17 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         val back = Rect(panel.x + 10, panel.y + 8, 14 + font.width("Cosmetics"), 14)
         graphics.text(font, "‹  Cosmetics", back.x, back.y + 3,
             if (back.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.TEXT_PRIMARY else GuiTheme.TEXT_SECONDARY, false)
-        targets.add(back to { if (editing != null) editing = null else onClose() })
-        val note = "Only you see what you pick here"
+        targets.add(back to { if (skinView) skinView = false else if (editing != null) editing = null else onClose() })
+        val note = if (skinView) "Changes your real skin; everyone sees it" else "Only you see what you pick here"
         graphics.text(font, note, panel.right - 10 - font.width(note), back.y + 3, GuiTheme.TEXT_MUTED, false)
+        val skin = Rect(back.right + 14, back.y, font.width("Skin  ›") + 10, 14)
+        GuiTheme.roundedRect(graphics, skin.x, skin.y, skin.w, skin.h, 4,
+            if (skin.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.BUTTON_HOVER else GuiTheme.CARD_BG)
+        graphics.text(font, "Skin  ›", skin.x + 5, skin.y + 3, GuiTheme.TEXT_PRIMARY, false)
+        targets.add(skin to {
+            editing = null
+            skinView = !skinView
+        })
 
         drawPreview(graphics, previewBox(panel), mouseX, mouseY)
         val content = contentBox(panel)
@@ -117,7 +166,8 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         contentTargetsFrom = targets.size
         graphics.enableScissor(content.x, content.y, content.right, content.bottom)
         val editingSlot = editing
-        contentHeight = if (editingSlot == null) drawCards(graphics, content, mouseX, mouseY)
+        contentHeight = if (skinView) drawSkins(graphics, content, mouseX, mouseY)
+        else if (editingSlot == null) drawCards(graphics, content, mouseX, mouseY)
         else drawSettings(graphics, content, editingSlot, mouseX, mouseY)
         graphics.disableScissor()
         scroll = scroll.coerceIn(0, max(0, contentHeight - content.h))
@@ -135,6 +185,13 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
             barThumb = thumb
         }
         super.extractRenderState(graphics, mouseX, mouseY, partialTick)
+    }
+
+    private fun drawSkins(graphics: GuiGraphicsExtractor, box: Rect, mouseX: Int, mouseY: Int): Int {
+        val nameBox = skinNameBox ?: return 0
+        // The name box is a real widget drawn outside the scissor, so it only shows while its whole row is inside.
+        return skinPanel.draw(graphics, box.x, box.y - scroll, box.w, mouseX, mouseY, nameBox,
+            { row -> row >= box.y && row + 16 <= box.bottom }) { x, y, w, h, action -> targets.add(Rect(x, y, w, h) to action) }
     }
 
     private fun drawPreview(graphics: GuiGraphicsExtractor, box: Rect, mouseX: Int, mouseY: Int) {
@@ -218,7 +275,8 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         graphics.centeredText(font, GuiTheme.fit(font, style.label, card.w - 6), card.x + card.w / 2, card.y + ICON_SHOWN + 7,
             GuiTheme.TEXT_PRIMARY)
         // The tick below the name marks what you wear.
-        val tick = if (worn) "✔ Worn" else "Wear"
+        val owned = MinecraftCapes.owns(style)
+        val tick = if (worn) if (owned) "✔ Worn · Owned" else "✔ Worn" else if (owned) "Owned · Wear" else "Wear"
         graphics.centeredText(font, tick, card.x + card.w / 2, card.y + ICON_SHOWN + 19,
             if (worn) GuiTheme.SLIDER_FILL else GuiTheme.TEXT_MUTED)
         val gear = Rect(card.right - 15, card.y + 3, 12, 12)
@@ -233,9 +291,16 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
             module.note("UI SETTINGS ${style.slot.id}")
         })
         targets.add(Rect(card.x, max(card.y, clip.y), card.w, min(card.bottom, clip.bottom) - max(card.y, clip.y)) to {
-            module.toggle(style)
+            changeWorn(style.slot) { module.toggle(style) }
             click()
         })
+    }
+
+    /** Runs a menu click; wearing or taking off an owned Minecraft cape also changes the account's active cape. */
+    private fun changeWorn(slot: CosmeticSlot, click: () -> Unit) {
+        val before = module.worn(slot)
+        click()
+        if (slot == CosmeticSlot.CAPE) MinecraftCapes.onClicked(before, module.worn(slot))
     }
 
     /** One slot's settings: style chips, colors, size, offsets and speed. */
@@ -266,10 +331,12 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
                 if (selected) GuiTheme.SLIDER_FILL else if (placed.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG)
             graphics.text(font, label, placed.x + 6, placed.y + 3, if (selected) GuiTheme.TEXT_ON_ACCENT else GuiTheme.TEXT_PRIMARY, false)
             targets.add(placed to {
-                when {
-                    hostedChip -> settings.style.setValue(CosmeticsModule.NONE)
-                    style == null -> module.takeOff(slot)
-                    else -> settings.style.setValue(style.id)
+                changeWorn(slot) {
+                    when {
+                        hostedChip -> settings.style.setValue(CosmeticsModule.NONE)
+                        style == null -> module.takeOff(slot)
+                        else -> settings.style.setValue(style.id)
+                    }
                 }
                 module.note("UI STYLE ${slot.id}=${settings.style.value()}")
                 click()
@@ -292,6 +359,8 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
                 minecraft.gui.setScreen(CustomCapeEditorScreen(this))
             })
             y += 24
+            graphics.text(font, GuiTheme.fit(font, MinecraftCapes.status, box.w), box.x, y, GuiTheme.TEXT_MUTED, false)
+            y += 14
         }
         // Quick 1-click color presets (Dragon Cloak Obsidian/Ice/Fire, Kitsune Neon/Blossom, Neon Dragon Wings)
         val presets = worn?.presets().orEmpty()
@@ -338,19 +407,73 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         return y + scroll - box.y + 4
     }
 
+    private fun togglePicker(color: ColorSetting) {
+        val opening = openColor !== color
+        closePicker()
+        if (opening) {
+            openColor = color
+            syncHex(color)
+        }
+        click()
+    }
+
+    private fun closePicker() {
+        val color = openColor ?: return
+        module.note("UI COLOR ${color.name()}=${hex(color)}")
+        openColor = null
+        heldSquare = null
+        hexBox?.visible = false
+        setFocused(null)
+    }
+
+    private fun hex(color: ColorSetting): String = "%06X".format(java.util.Locale.ROOT, color.opaqueArgb() and 0xFFFFFF)
+
+    private fun syncHex(color: ColorSetting) {
+        syncingHex = true
+        try { hexBox?.setValue(hex(color)) } finally { syncingHex = false }
+    }
+
+    /** The dropped-down picker under a color row; returns the y below it. */
+    private fun picker(graphics: GuiGraphicsExtractor, box: Rect, y: Int, color: ColorSetting): Int {
+        val square = Rect(box.x, y, min(box.w, PICKER_W), 64)
+        val hue = Rect(box.x, square.bottom + 5, square.w, 8)
+        ColorPickerPalette.saturationSquare(graphics, square.x, square.y, square.w, square.h, color)
+        ColorPickerPalette.hueBar(graphics, hue.x, hue.y, hue.w, hue.h, color)
+        pickerSquare = square
+        pickerHue = hue
+        val hexY = hue.bottom + 6
+        graphics.text(font, "Hex", box.x, hexY + 3, GuiTheme.TEXT_MUTED, false)
+        val field = hexBox
+        if (field != null) {
+            field.setPosition(box.x + 24, hexY)
+            val content = contentBox(panel())
+            // Widgets draw outside the scissor, so the field only shows while it is fully inside the list.
+            field.visible = hexY >= content.y && hexY + 14 <= content.bottom
+            if (!field.isFocused && !field.value.equals(hex(color), ignoreCase = true)) syncHex(color)
+        }
+        return hexY + 20
+    }
+
+    private fun applyPicker(mouseX: Double, mouseY: Double) {
+        val color = openColor ?: return
+        val square = pickerSquare
+        val hue = pickerHue
+        if (heldSquare == true && square != null) {
+            ColorPickerPalette.applySquare(color, mouseX, mouseY, square.x, square.y, square.w, square.h)
+        } else if (heldSquare == false && hue != null) {
+            ColorPickerPalette.applyHue(color, mouseX, hue.x, hue.w)
+        }
+        syncHex(color)
+    }
+
     private fun swatch(graphics: GuiGraphicsExtractor, box: Rect, y: Int, color: ColorSetting, label: String, mouseX: Int, mouseY: Int): Int {
         val row = Rect(box.x, y, box.w, 16)
         graphics.text(font, label, row.x, row.y + 4, GuiTheme.TEXT_SECONDARY, false)
         val chip = Rect(row.right - 40, row.y + 1, 38, 14)
         GuiTheme.roundedRectBordered(graphics, chip.x, chip.y, chip.w, chip.h, 3, color.opaqueArgb(), color.opaqueArgb(),
             if (chip.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.TEXT_PRIMARY else GuiTheme.BORDER)
-        targets.add(row to {
-            minecraft.gui.setScreen(GuiColorPickerScreen(this, label, color.opaqueArgb(), false) { argb ->
-                color.set((argb ushr 16) and 0xFF, (argb ushr 8) and 0xFF, argb and 0xFF, 255)
-                module.note("UI COLOR ${color.name()}")
-            })
-        })
-        return y + 20
+        targets.add(row to { togglePicker(color) })
+        return if (openColor === color) picker(graphics, box, y + 20, color) else y + 20
     }
 
     private fun slider(graphics: GuiGraphicsExtractor, box: Rect, y: Int, setting: NumberSetting, label: String, mouseX: Int, mouseY: Int): Int {
@@ -373,7 +496,11 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
     private fun icon(style: CosmeticStyle): Icon {
         val piece = module.slot(style.slot).piece(style)
         val existing = icons[style]
-        val gen = if (style == CosmeticStyle.CUSTOM_CAPE) CustomCapeStore.generation else -1L
+        val gen = when {
+            style == CosmeticStyle.CUSTOM_CAPE -> CustomCapeStore.generation
+            style.textureHash != null -> MinecraftCapes.generation
+            else -> -1L
+        }
         if (existing != null && existing.piece == piece && existing.customGen == gen) return existing
         val icon = existing ?: run {
             val id = Identifier.fromNamespaceAndPath("geileraddons", "cosmetics/card_${style.id}")
@@ -434,6 +561,12 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
                 }
             }
             val inContent = contentBox(panel()).contains(event.x(), event.y())
+            val onSquare = pickerSquare?.contains(event.x(), event.y()) == true
+            if (inContent && (onSquare || pickerHue?.contains(event.x(), event.y()) == true)) {
+                heldSquare = onSquare
+                applyPicker(event.x(), event.y())
+                return true
+            }
             for ((index, target) in targets.withIndex()) {
                 val (rect, action) = target
                 if (index >= contentTargetsFrom && !inContent) continue
@@ -447,6 +580,10 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
     }
 
     override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean {
+        if (heldSquare != null) {
+            applyPicker(event.x(), event.y())
+            return true
+        }
         if (dragging != null) {
             drag(event.x())
             return true
@@ -475,6 +612,10 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
     }
 
     override fun mouseReleased(event: MouseButtonEvent): Boolean {
+        if (heldSquare != null) {
+            heldSquare = null
+            return true
+        }
         if (barGrab != null || turning) {
             barGrab = null
             turning = false
@@ -505,11 +646,19 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
 
     override fun keyPressed(event: KeyEvent): Boolean {
         if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
-            if (editing != null) {
+            if (openColor != null) {
+                closePicker()
+            } else if (skinView) {
+                skinView = false
+            } else if (editing != null) {
                 editing = null
             } else {
                 onClose()
             }
+            return true
+        }
+        if (skinNameBox?.isFocused == true && (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER)) {
+            geiler.addons.client.cosmetics.MinecraftSkins.copyPlayer(skinPanel.name.trim())
             return true
         }
         return super.keyPressed(event)
@@ -517,6 +666,7 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
 
     override fun onFilesDrop(paths: List<Path>) {
         val file = paths.firstOrNull() ?: return
+        if (skinView) return geiler.addons.client.cosmetics.MinecraftSkins.importFile(file)
         CustomCapeStore.importFileAsync(file) { entry, _ ->
             if (entry != null) {
                 module.slot(CosmeticSlot.CAPE).style.setValue(CosmeticStyle.CUSTOM_CAPE.id)
@@ -548,6 +698,7 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         var previewPitch = 0f
 
         const val CARD_W = 78
+        const val PICKER_W = 160
         const val CARD_H = 94
         const val CARD_GAP = 8
         const val ICON_SIZE = 96

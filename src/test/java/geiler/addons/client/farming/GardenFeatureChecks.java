@@ -19,8 +19,7 @@ public final class GardenFeatureChecks {
 		cooldownReadyIsOnceAndWaitsForBothSources();
 		spawnAverageAndToolFilter();
 		infestedPlotWarpSelection();
-		pestSessionResetPreservesLifetime();
-		slayerTransitionsAndRates();
+		slayerTransitions();
 		SlayerAlertChecks.run();
 		macroGardenEventsRoundTrip();
 	}
@@ -232,29 +231,10 @@ public final class GardenFeatureChecks {
 		equals("South Plot", GardenCurrentPlotParser.parse("Area: Garden\nPlot - South Plot\nGuests: 2").orElseThrow(), "current plot scoreboard parse");
 	}
 
-	private static void pestSessionResetPreservesLifetime() {
-		PestHourlyStats stats = new PestHourlyStats();
-		stats.restoreTotal(7, 70_000_000_000L);
-		stats.tick(true, 1_000_000_000L);
-		stats.tick(true, 3_000_000_000L);
-		stats.recordKill(3_000_000_000L);
-		stats.resetSession(3_000_000_000L);
-		equals(0, stats.sessionKills(), "session reset clears session count");
-		equals(8, stats.totalKills(), "session reset preserves total count");
-		equals(72_000_000_000L, stats.totalGardenNanos(), "restored total elapsed time survives session reset");
-	}
-
-	private static void slayerTransitionsAndRates() {
+	private static void slayerTransitions() {
 		equals(SlayerScoreboardParser.State.BOSS_ACTIVE, SlayerScoreboardParser.parse("Slay the boss!"), "Slayer active objective");
 		equals(SlayerScoreboardParser.State.BOSS_SLAIN, SlayerScoreboardParser.parse("Boss slain!"), "Slayer slain objective");
 		equals(SlayerChatParser.Event.QUEST_STARTED, SlayerChatParser.parse("SLAYER QUEST STARTED!"), "Slayer quest start");
-		SlayerHourlyStats stats = new SlayerHourlyStats();
-		stats.tick(true, 1_000_000_000L);
-		stats.tick(true, 3_601_000_000_000L);
-		stats.recordKill(3_601_000_000_000L);
-		near(1.0, stats.sessionPerHour(), "Slayer session bosses/hour");
-		stats.resetSession(3_601_000_000_000L);
-		equals(1, stats.totalKills(), "Slayer session reset preserves total");
 	}
 
 	private static void macroGardenEventsRoundTrip() {

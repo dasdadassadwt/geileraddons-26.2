@@ -74,6 +74,7 @@ class CosmeticsModule private constructor(private val settings: Settings) :
         if (!diagnostics.active) {
             diagnostics.enable("hosted=${settings.showHosted.value()}")
             geiler.addons.client.cosmetics.CustomCapeStore.ensureLoaded()
+            geiler.addons.client.cosmetics.MinecraftCapes.install()
         }
         diagnostics.advance()
         val off = settings.slots.filter { it.isOff() }.joinToString(",") { it.slot.id }

@@ -52,7 +52,8 @@ public final class GeneralUtilityTimerChecks {
 		assertNames(module.booleanSettings(), List.of(
 			"Chat Triggers In Text Screens", "Check for Updates", "Auto Update", "Island Detection API",
 			"Show Availability Notices", "Supply Command Messages", "Show Timer HUD", "Completion Alert", "Chat Alert",
-			"Title Alert", "Sound Alert", "Custom Window Icon", "Friends Autofill"), "boolean setting IDs");
+			"Title Alert", "Sound Alert", "Custom Window Icon", "Friends Autofill", "Enter Confirms Signs", "Quit To Desktop Button",
+			"Pet Candy Number", "Skill Level Number", "Call Autofill"), "boolean setting IDs");
 		check(module.friendsAutofill().value(), "Friends Autofill is on by default in General settings");
 		check(module.actions().stream().anyMatch(action -> action.label().equals("Clear Friends")),
 			"General settings has a Clear Friends button");
@@ -75,7 +76,7 @@ public final class GeneralUtilityTimerChecks {
 
 		List<String> groupNames = new ArrayList<>();
 		for (SettingGroup group : module.groups()) groupNames.add(group.name());
-		check(groupNames.equals(List.of("Macros", "Island Detection", "Updates", "Click GUI", "Timer Settings", "Window", "Friends", "Community")),
+		check(groupNames.equals(List.of("Macros", "Island Detection", "Updates", "Click GUI", "Timer Settings", "Window", "Autofill", "Menus", "Community")),
 			"General keeps its ordered setting groups: " + groupNames);
 		SettingGroup timerSettings = module.groups().get(4);
 		assertNames(timerSettings.settings(), List.of("Show Timer HUD", "Completion Alert", "Chat Alert",

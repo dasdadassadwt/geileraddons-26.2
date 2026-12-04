@@ -26,11 +26,11 @@ import net.minecraft.world.entity.projectile.FishingHook
 class LegionDisplayModule private constructor(private val s: Settings) : Module(
     "Legion Display",
     "Shows how many players and bobbers count for your Legion and Bobbin' Time armor.",
-    Category.MISCELLANEOUS,
+    Category.COMBAT,
     false,
     s.onlyWithEnchant, s.sphere, s.fill, s.sphereColor,
 ), HudElement {
-    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
     private var legionLevels = 0
     private var bobbinLevels = 0
     private var players = 0

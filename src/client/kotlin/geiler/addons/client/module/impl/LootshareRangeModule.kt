@@ -29,13 +29,13 @@ import net.minecraft.world.phys.Vec3
 class LootshareRangeModule private constructor(private val s: Settings) : Module(
     "Lootshare Range",
     "Shows the lootshare range of rare mobs as a sphere and whether you hit them.",
-    Category.MISCELLANEOUS,
+    Category.COMBAT,
     false,
     s.rareMobs, s.seaCreatures, s.hitMark, s.fill, s.outsideColor, s.insideColor,
 ) {
     private class Target(val name: String, val label: Entity, val body: Entity)
 
-    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
     private val rareTracker = LabeledMobTracker(npcBodies = true) { name ->
         RareMob.fromNameTag(ChatText.plain(name.string), HypixelModApi.currentIsland())
     }

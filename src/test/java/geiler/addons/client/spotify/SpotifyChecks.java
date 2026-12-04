@@ -99,6 +99,10 @@ public final class SpotifyChecks {
 		require(WindowsMediaBridge.isBrowserSession("308046B0AF4A39CB") && WindowsMediaBridge.isBrowserSession("Chrome")
 			&& WindowsMediaBridge.isBrowserSession("MSEdge") && !WindowsMediaBridge.isBrowserSession("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic")
 			&& !WindowsMediaBridge.isBrowserSession(null), "browser session ids are recognised, music apps are not");
+		require(script.contains("GEILERADDONS_BROWSER -eq '1'") && script.contains("IsNullOrWhiteSpace($p.AlbumTitle)"),
+			"browser sessions need the setting and an album name");
+		require(SpotifyModule.INSTANCE.booleanSettings().stream().anyMatch(s -> s.name().equals("Browser Playback") && !s.rawValue()),
+			"Browser Playback exists and is off by default");
 		require(script.contains("GetMethod('AsStreamForRead'") && script.contains("\"artskip\""),
 			"bridge copies the cover through a .NET stream and reports empty reads");
 		require(geiler.addons.client.hud.HudManager.insidePanel(100, 50, 176, 166, 100.0, 50.0)

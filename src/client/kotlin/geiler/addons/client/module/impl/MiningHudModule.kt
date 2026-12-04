@@ -15,8 +15,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
 
 /** Appearance settings shared by every Mining panel. */
-class MiningHudAppearance {
-    val background = BooleanSetting("Background", true)
+class MiningHudAppearance(backgroundDefault: Boolean = true) {
+    val background = BooleanSetting("Background", backgroundDefault)
     val textColor = ColorSetting("Text Color", 229, 231, 235, 255)
     val backgroundColor = ColorSetting("Background Color", 20, 16, 28, 190)
     val textScale = NumberSetting("Text Scale", 0.75f, 2.0f, 1.0f)

@@ -14,6 +14,7 @@ public final class F7FeatureChecks {
 	public static void run() {
 		checkBlessings();
 		checkTerminalSections();
+		checkTerminalRetirement();
 		checkMelody();
 		checkArrowAlign();
 		checkSimonSays();
@@ -45,6 +46,29 @@ public final class F7FeatureChecks {
 		require(TerminalEspRules.playerSection(105, 115, 80) == 0 && TerminalEspRules.playerSection(60, 110, 125) == 1
 			&& TerminalEspRules.playerSection(0, 110, 100) == 2 && TerminalEspRules.playerSection(60, 110, 35) == 3,
 			"the player's section is the one with the closest terminal");
+	}
+
+	private static void checkTerminalRetirement() {
+		TerminalMarkerBoard board = new TerminalMarkerBoard();
+		int first = board.anchorAt(110.0, 113.0, 73.0);
+		require(board.standRetired(first, 10_000L) && !board.standRetired(first, 10_001L), "a renamed stand retires its terminal once");
+		require(board.markDoneNear(110.5, 113.0, 74.0, 12_000L) == first
+			&& board.getMarkers().stream().filter(m -> m.getDone()).count() == 1,
+			"the chat line that follows a stand retirement does not retire a second terminal");
+		int next = board.markDoneNear(110.5, 113.0, 74.0, 12_100L);
+		require(next >= 0 && next != first, "a later chat line retires the next terminal");
+		board.standInactive(next, 13_000L);
+		require(board.getMarkers().get(next).getDone(), "a fresh chat retirement is not undone while the stand still renames");
+		board.standInactive(next, 15_000L);
+		require(!board.getMarkers().get(next).getDone(), "a stand still reading Inactive Terminal brings a wrongly retired terminal back");
+		board.reset();
+		board.standRetired(first, 10_000L);
+		require(board.markDoneNear(110.5, 113.0, 74.0, 20_000L) != first, "an old stand retirement does not swallow a chat line");
+		board.reset();
+		require(board.retireSection(0) == 4 && board.getMarkers().stream().allMatch(m -> m.getDone() == (m.getSection() == 0)),
+			"a finished section retires its leftover terminals only");
+		require(TerminalEspRules.showLabel(false, 4.0) && TerminalEspRules.showLabel(true, 400.0) && !TerminalEspRules.showLabel(true, 100.0),
+			"the label shows for unloaded or far terminals and leaves near ones to Hypixel's tag");
 	}
 
 	private static void checkMelody() {

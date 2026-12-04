@@ -54,6 +54,7 @@ object ConfigProfileCodec {
     private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
     private val localOnlyFiles: Set<String> = setOf(
         "chat-channels-local.json",
+        "local-paths.json",
         "pest-hourly-stats.json",
         "slayer-hourly-stats.json",
         "player-presentations-cache.json",
@@ -79,7 +80,8 @@ object ConfigProfileCodec {
     /** Client-local credentials, counters, caches, and user fonts stay outside portable profiles. */
     @JvmStatic
     fun isLocalOnlyPath(path: String?): Boolean =
-        path != null && (localOnlyFiles.contains(path) || path.startsWith("scoreboard/fonts/"))
+        path != null && (localOnlyFiles.contains(path) || path.startsWith("scoreboard/fonts/") ||
+            path.startsWith("cosmetics/mojang-capes/") || path.startsWith("cosmetics/skins/") || path.startsWith("dungeon-recordings/"))
 
     /** True only for a validated archive path that is allowed to move between client profiles. */
     @JvmStatic

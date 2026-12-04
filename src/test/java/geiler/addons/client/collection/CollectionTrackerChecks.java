@@ -38,6 +38,11 @@ public final class CollectionTrackerChecks {
 			"thousands separators and the sack names are handled");
 		require(result.getChanges().get(2).getDelta() == -12, "removals stay negative");
 		require(result.getTruncated(), "the 'other items' tail is reported as truncated");
+		SackChangeParser.Result raw = SackChangeParser.parseHover(SackChangeParser.plainLines("\u00a77Added items:\n\u00a7a  +4,852\u00a0\u00a7rFig Log \u00a78(Foraging Sack)"));
+		require(raw.getChanges().size() == 1 && "Fig Log".equals(raw.getChanges().get(0).getItemName()), "colour codes and odd spaces go, line breaks stay");
+		String hover = "Added items:\n  +3 Wheat (Farming Sack)";
+		require(SackChangeParser.parseHover(SackChangeParser.joinHover(List.of(hover, hover))).getChanges().size() == 1,
+			"the same hover on two parts of the line counts once");
 	}
 
 	private static void checkInventoryGains() {
@@ -97,6 +102,9 @@ public final class CollectionTrackerChecks {
 		require(tracker.allowedOn(Island.CRIMSON_ISLE) && !tracker.allowedOn(Island.HUB) && !tracker.allowedOn(Island.NONE),
 			"the filter allows only ticked islands and never an unknown one");
 		require(!tracker.active(Island.CRIMSON_ISLE, 10_000L), "a tracker with no gain yet is not active");
+		require(tracker.shown(Island.CRIMSON_ISLE) && !tracker.shown(Island.HUB) && !tracker.shown(Island.NONE),
+			"the panel shows on allowed SkyBlock islands before the first gain");
+		require(!new CollectionTracker(4, "Empty").shown(Island.HUB), "a tracker without items has no panel");
 		tracker.setLastGainMs(10_000L);
 		require(tracker.active(Island.CRIMSON_ISLE, 129_999L) && !tracker.active(Island.CRIMSON_ISLE, 130_000L),
 			"a tracker stays active for its idle window after the last gain");

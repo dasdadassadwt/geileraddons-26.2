@@ -27,6 +27,7 @@ import net.minecraft.util.FormattedCharSequence
 import net.minecraft.util.Util
 import org.lwjgl.glfw.GLFW
 import java.net.URI
+import geiler.addons.client.voice.VoiceInput
 import java.nio.file.Path
 import java.time.Instant
 import java.time.ZoneId
@@ -268,6 +269,16 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
             error = err
             if (minecraft.gui.screen() === this) updateWidgets()
         }
+    }
+
+    /** Spoken text goes into the message box for the player to check; it is never sent by itself. */
+    private fun heard(result: VoiceInput.Result) {
+        if (result.error != null) error = result.error
+        val text = result.text ?: return
+        val joined = if (draft.isBlank()) text else draft.trimEnd() + " " + text
+        draft = joined.take(DiscordCore.MAX_CONTENT)
+        val open = minecraft.gui.screen() as? DiscordChatScreen ?: return
+        open.input.setValue(draft)
     }
 
     private fun attach(upload: DiscordUpload?, err: String?) {
@@ -546,7 +557,17 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
         }
         input.setX(m.x)
         input.setY(m.bottom - INPUT_H)
-        input.setWidth(m.w - 146)
+        input.setWidth(m.w - 180)
+        val voice = VoiceInput.state
+        val voiceLabel = when (voice) {
+            VoiceInput.State.IDLE -> "Mic"
+            VoiceInput.State.RECORDING -> "Stop"
+            VoiceInput.State.TRANSCRIBING -> "..."
+        }
+        button(
+            graphics, m.right - 176, m.bottom - INPUT_H + 2, voiceLabel, mouseX, mouseY,
+            voice == VoiceInput.State.RECORDING || (voice == VoiceInput.State.IDLE && canSend()),
+        ) { module.toggleVoice(::heard) }
         val writable = canSend() && !(composing && composeTitle == null)
         button(graphics, m.right - 142, m.bottom - INPUT_H + 2, "Emoji", mouseX, mouseY, canSend()) { openEmojiPicker() }
         button(graphics, m.right - 104, m.bottom - INPUT_H + 2, "File", mouseX, mouseY, writable) { DiscordAttachments.pickFile(::attach) }
@@ -881,6 +902,8 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
 
     override fun removed() {
         module.screenState = "closed"
+        // Closing the screen stops listening; nothing keeps recording unseen.
+        if (VoiceInput.state == VoiceInput.State.RECORDING) VoiceInput.cancel()
         super.removed()
     }
 

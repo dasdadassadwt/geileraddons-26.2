@@ -18,11 +18,11 @@ import java.util.Random
 class AutoClickerModule private constructor() : Module(
     "Auto Clicker",
     "While the hold key is down, clicks left, right or a custom key at a human-like rate in your CPS range.",
-    Category.MISCELLANEOUS,
+    Category.COMBAT,
     false,
     holdKey, action, customKey, minCps, maxCps,
 ) {
-    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 4, 200L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 4, 200L, 300)
     private val schedule = ClickTimingRules.Schedule()
     private val rnd = Random()
     private var clicks = 0L

@@ -1,8 +1,9 @@
 package geiler.addons.client.slayer;
 
-import java.util.Map;
+import geiler.addons.client.location.Island;
+import geiler.addons.client.profit.ProfitText;
 
-/** Offline checks for the Slayer Profit Tracker rules: quest type, purse, quest cost, gain window and profit. */
+/** Offline checks for the Slayer Profit Tracker rules: quest type, purse, bank cost, slayer area and the saved total. */
 public final class SlayerProfitChecks {
 	private SlayerProfitChecks() { }
 
@@ -27,10 +28,6 @@ public final class SlayerProfitChecks {
 	}
 
 	private static void checkCosts() {
-		require(SlayerProfitRules.questCost(100_000L, 50_000L) == 50_000L, "purse drop is the cost");
-		require(SlayerProfitRules.questCost(100_000L, 100_000L) == null, "no drop, no cost");
-		require(SlayerProfitRules.questCost(1_000_000L, 500_000L) == null, "a drop above 350k is not a quest");
-		require(SlayerProfitRules.questCost(null, 5L) == null, "unknown purse");
 		require(SlayerProfitRules.autoSlayerBankCost("Took 1.9k coins from your bank for auto-slayer...") == 1_900L, "auto-slayer bank");
 		require(SlayerProfitRules.autoSlayerBankCost("Took 50,000 coins from your bank for auto-slayer...") == 50_000L, "plain number");
 		require(SlayerProfitRules.autoSlayerBankCost("You took 5 coins") == null, "other lines");
@@ -38,26 +35,29 @@ public final class SlayerProfitChecks {
 	}
 
 	private static void checkGainsAndProfit() {
-		require(SlayerProfitRules.countsGain(true, 0L, 1_000L), "gains during the quest count");
-		require(SlayerProfitRules.countsGain(false, 10_000L, 20_000L), "gains 10 s after the kill count");
-		require(!SlayerProfitRules.countsGain(false, 10_000L, 30_000L), "gains 20 s after the kill do not");
-		require(!SlayerProfitRules.countsGain(false, 0L, 30_000L), "no quest and no kill");
+		require(SlayerProfitRules.areaType(" Early Winter 1st\n \u23e3 Graveyard\n Purse: 5") == SlayerProfitRules.Type.REVENANT, "graveyard");
+		require(SlayerProfitRules.areaType(" \u23e3 Arachne's \ud83c\udf83Burrow") == SlayerProfitRules.Type.TARANTULA, "junk inside the row");
+		require(SlayerProfitRules.areaType(" \u23e3 The End") == SlayerProfitRules.Type.VOIDGLOOM, "no named area in The End");
+		require(SlayerProfitRules.areaType(" \u0444 Stillgore Ch\u00e2teau") == SlayerProfitRules.Type.VAMPIRE, "rift marker");
+		require(SlayerProfitRules.areaType(" \u23e3 Dragon's Nest") == null, "the nest is not Voidgloom");
+		require(SlayerProfitRules.areaType(" \u23e3 Ruins of Ashfang") == null, "only the whole area name");
+		require(SlayerProfitRules.areaType("Revenant Cave quest") == null, "no location row");
+		require(SlayerProfitRules.inPlace(SlayerProfitRules.Type.REVENANT, null, Island.HUB), "unread area falls back to the island");
+		require("Revenant Horror".equals(SlayerProfitRules.Type.REVENANT.getListName()) && "Inferno Demonlord".equals(SlayerProfitRules.Type.BLAZE.getListName()),
+			"drop list keys have spaces");
+		ProfitText.Reward rare = SlayerProfitRules.rareDrop("RARE DROP! Enchanted Gold Ingot (+121 Magic Find)");
+		require(rare != null && "Enchanted Gold Ingot".equals(rare.getName()) && rare.getAmount() == 1L, "rare drop line");
+		rare = SlayerProfitRules.rareDrop("VERY RARE DROP! (2x Foul Flesh) (+91% \u272f Magic Find)");
+		require(rare != null && "Foul Flesh".equals(rare.getName()) && rare.getAmount() == 2L, "bracketed rare drop with a count");
+		require(SlayerProfitRules.rareDrop("Someone: RARE DROP! Dirt (+1 Magic Find)") == null, "chat quoting a drop");
+		require(!SlayerProfitRules.inPlace(SlayerProfitRules.Type.TARANTULA, null, Island.DWARVEN_MINES), "a quest line alone is not enough");
+		require(!SlayerProfitRules.inPlace(SlayerProfitRules.Type.REVENANT, SlayerProfitRules.Type.SVEN, Island.HUB), "another slayer's area");
+		require(SlayerProfitRules.panelShown(1_000L, 30_999L) && !SlayerProfitRules.panelShown(1_000L, 31_000L)
+			&& !SlayerProfitRules.panelShown(0L, 5L), "panel only for 30 s after a gain");
 
 		SlayerProfitRules.Stats stats = new SlayerProfitRules.Stats();
-		stats.addItem("REVENANT_FLESH", 10);
-		stats.addItem("REVENANT_FLESH", 5);
-		stats.addItem("UNKNOWN_THING", 1);
-		stats.setQuestCost(50_000L);
-		stats.addTime(1_000L);
-		stats.addTime(10_000L);
-		require(stats.getActiveMs() == 1_000L, "a step over 5 s adds no time");
-		Map<String, Double> prices = Map.of("REVENANT_FLESH", 4_000.0);
-		SlayerProfitRules.Profit profit = SlayerProfitRules.profit(stats, prices::get);
-		require(profit.getDropValue() == 60_000.0 && profit.getProfit() == 10_000.0, "profit is drops minus quest cost");
-		require(profit.getMissingPrices() == 1, "unpriced items are reported");
-		require(SlayerProfitRules.perHour(10_000.0, 1_800_000L) == 20_000.0 && SlayerProfitRules.perHour(5.0, 1_000L) == 0.0,
-			"rate needs a minute of time");
-
+		stats.getItems().put("REVENANT_FLESH", 15L);
+		require(stats.getItems().get("REVENANT_FLESH") == 15L, "the old item totals are readable");
 		SlayerProfitRules.Data data = new SlayerProfitRules.Data();
 		data.of(SlayerProfitRules.Type.SVEN).setBosses(3);
 		require(data.get(SlayerProfitRules.Type.SVEN).getBosses() == 3 && data.get(SlayerProfitRules.Type.VOIDGLOOM) == null,

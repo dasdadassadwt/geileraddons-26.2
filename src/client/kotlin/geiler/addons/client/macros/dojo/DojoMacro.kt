@@ -85,8 +85,8 @@ object DojoMacro {
     private var yawWanderUntil = 0L
     private var restYaw = Float.NaN
 
-    // tenacity: the yaw the view sweeps round the arena when no fireball is in the air
-    private var sweepYaw = 0f
+    // the key direction held on the last walk step (DojoKeys)
+    private var heldSector = DojoKeys.NONE
 
     // stamina: holding W toward the hole until landing after a jump
     private var staminaAirYaw = Float.NaN
@@ -98,12 +98,15 @@ object DojoMacro {
     // swiftness: backing up for a run-up before a two-block jump
     private var runningUp = false
 
-    // force: stand/walk hysteresis so it does not flip every tick
+    // force: stand/walk and look-at-the-zombie hysteresis so they do not flip every tick, and the push being worked on
     private var forceAtStand = false
+    private var forceFacing = false
+    private var forceTarget: ForcePlanner.Target? = null
 
     // tenacity
     private var ring = 0.0
     private var ringDirection = 1
+    private var tenacityYaw = Float.NaN
 
     // force / discipline
     private var targetId = -1
@@ -188,16 +191,19 @@ object DojoMacro {
         center = grid!!.center()
         viewShare = random.nextFloat()
         DojoInputWatch.begin(Minecraft.getInstance())
-        sweepYaw = player.yRot
+        heldSector = DojoKeys.NONE
+        tenacityYaw = Float.NaN
         restYaw = Float.NaN
         staminaAirYaw = Float.NaN
         controlHome = player.position()
         controlAimPoint = null
         runningUp = false
         forceAtStand = false
+        forceFacing = false
+        forceTarget = null
         staminaDir = null
         masteryReleased.clear()
-        ring =TenacityPlanner.ringRadius(grid!!, center[0], center[1], settings.edgeMargin())
+        ring = TenacityPlanner.ringRadius(grid!!, center[0], center[1], settings.edgeMargin())
         ringDirection = if (random.nextBoolean()) 1 else -1
         targetId = -1
         chargeStartMs = -1L
@@ -222,7 +228,7 @@ object DojoMacro {
 
     // ---- arena ----
 
-    /** The floor once: every column within [SCAN_RADIUS] whose block at the floor level is solid and not lava. */
+    /** The floor once: every column within [SCAN_RADIUS] whose block at the floor level is solid and not lava, joined to the one the player stands on. */
     private fun scan(player: LocalPlayer): DojoGrid {
         val level = player.level()
         val g = DojoGrid()
@@ -230,6 +236,7 @@ object DojoMacro {
         for (x in p.x - SCAN_RADIUS..p.x + SCAN_RADIUS) for (z in p.z - SCAN_RADIUS..p.z + SCAN_RADIUS) {
             if (floorAt(level.getBlockState(BlockPos(x, floorY, z)), level, BlockPos(x, floorY, z))) g.add(x, z)
         }
+        g.keepPieceAt(p.x, p.z)
         return g
     }
 
@@ -253,7 +260,7 @@ object DojoMacro {
      * The resting view: along [yaw] (the current yaw when NaN), a little below the horizon like a player looking where they go;
      * further down in Swiftness to see the next block. The pitch drifts a little every few seconds.
      */
-    private fun lookForward(player: LocalPlayer, yaw: Float = Float.NaN, swiftness: Boolean = false) {
+    private fun lookForward(player: LocalPlayer, yaw: Float = Float.NaN, swiftness: Boolean = false, wander: Boolean = !swiftness) {
         val now = System.currentTimeMillis()
         if (now > viewDriftUntil) {
             viewShare = (viewShare + (random.nextFloat() - 0.5f) * 0.4f).coerceIn(0f, 1f)
@@ -267,14 +274,12 @@ object DojoMacro {
         // Standing: wander round the yaw it stopped at, not round the current one (that would spin).
         if (!yaw.isNaN()) restYaw = Float.NaN else if (restYaw.isNaN()) restYaw = player.yRot
         val base = if (yaw.isNaN()) restYaw else yaw
-        // Swiftness lines up jumps along the view, so its view does not wander.
-        look.lookAlong(if (swiftness) base else base + yawWander, DojoView.pitch(viewShare, swiftness), false)
+        // Swiftness lines up jumps along the view and a Tenacity run goes where the view points: those do not wander.
+        look.lookAlong(if (wander) base + yawWander else base, DojoView.pitch(viewShare, swiftness), false)
     }
 
     /**
-     * Keys toward x, z. With the view near the heading only W is held (the view leads, as a player runs); with it far off (aiming at
-     * a mob while walking elsewhere) the keys mix to the heading. The body never slides off the floor: the keys let go when the slide
-     * after this tick would leave it. [final] is the walk's end: only there does it stop early to let the slide carry it in.
+     * Keys toward x, z, by [run]. [final] is the walk's end: only there does it stop early to let the slide carry it in.
      * Returns whether keys were pressed.
      */
     private fun stepToward(
@@ -284,34 +289,50 @@ object DojoMacro {
         val dz = z - player.z
         val dist = hypot(dx, dz)
         val speed = hypot(player.deltaMovement.x, player.deltaMovement.z)
-        val g = grid
-        if (dist < 0.15 || (final && g != null && dist < speed * (1.0 + EdgeGuard.SLIDE_TICKS))) {
+        if (dist < 0.15 || (final && grid != null && dist < speed * (1.0 + EdgeGuard.SLIDE_TICKS))) {
+            heldSector = DojoKeys.NONE
             walk.stand(jump)
             return false
         }
-        if (g != null) {
-            val reach = EdgeGuard.travel(speed, if (sprint) 0.13 else 0.1)
-            val nx = player.x + dx / dist * reach
-            val nz = player.z + dz / dist * reach
-            if (!g.safe(nx, nz, BODY)) {
-                walk.stand(false)
-                logEvery("edge brake at=${"%.2f,%.2f".format(Locale.ROOT, nx, nz)}")
-                return false
-            }
+        return run(player, walk, ParkourPlanner.yawTo(dx, dz), sprint, jump)
+    }
+
+    /**
+     * Keys toward a heading: W with the view near it (the view leads, as a player runs), else the key direction nearest to it, held
+     * until it is clearly wrong ([DojoKeys]). Only a direction whose slide stays on the floor is pressed, so at the rim the walk goes
+     * along it instead of stopping and starting; with no such direction near the heading the keys let go, or push back onto the
+     * floor when the slide alone would leave it. Returns whether keys were pressed.
+     */
+    private fun run(player: LocalPlayer, walk: WalkInput, yaw: Float, sprint: Boolean, jump: Boolean): Boolean {
+        val g = grid
+        val push = pushPerTick(player, sprint)
+        fun holds(sector: Int): Boolean {
+            if (g == null) return true
+            val radians = Math.toRadians((player.yRot + sector * 45f).toDouble())
+            return staysOn(g, player, -Math.sin(radians) * push, Math.cos(radians) * push)
         }
-        val yaw = ParkourPlanner.yawTo(dx, dz)
-        val mixed = abs(Mth.wrapDegrees(yaw - player.yRot)) > STRAFE_FROM_DEGREES
-        walk.walk(yaw, sprint && !mixed, jump, strafe = mixed, precise = mixed)
+        val off = Mth.wrapDegrees(yaw - player.yRot).toDouble()
+        var sector = DojoKeys.pick(off, heldSector, 90.0) { holds(it) }
+        if (sector == DojoKeys.NONE && g != null && !staysOn(g, player, 0.0, 0.0)) {
+            sector = DojoKeys.pick(off, DojoKeys.NONE, 180.0) { holds(it) }
+        }
+        heldSector = sector
+        if (sector == DojoKeys.NONE) {
+            walk.stand(false)
+            logEvery("edge brake at=${"%.2f,%.2f".format(Locale.ROOT, player.x, player.z)} heading=${"%.0f".format(Locale.ROOT, yaw)}")
+            return false
+        }
+        walk.hold(sector, sprint && DojoKeys.forward(sector), jump)
         return true
     }
 
-    /** Next waypoint on a grid route to cell tx, tz (its middle), or the cell itself when adjacent. */
-    private fun waypoint(player: LocalPlayer, tx: Int, tz: Int): Vec3? {
-        val g = grid ?: return null
-        val route = g.route(floor(player.x).toInt(), floor(player.z).toInt(), tx, tz, 1) ?: return null
-        val cell = route.firstOrNull() ?: intArrayOf(tx, tz)
-        return Vec3(cell[0] + 0.5, 0.0, cell[1] + 0.5)
-    }
+    /** What one tick of the keys adds to the speed, with the player's own speed attribute (0.1 plain, 0.13 sprinting). */
+    private fun pushPerTick(player: LocalPlayer, sprint: Boolean): Double =
+        player.speed.toDouble() * if (sprint && !player.isSprinting) 1.3 else 1.0
+
+    /** Whether the slide after a push of (ax, az) this tick stays on the floor. */
+    private fun staysOn(g: DojoGrid, player: LocalPlayer, ax: Double, az: Double): Boolean =
+        g.slideStays(player.x, player.z, player.deltaMovement.x + ax, player.deltaMovement.z + az)
 
     private fun logEvery(line: String) {
         val now = System.currentTimeMillis()
@@ -323,13 +344,18 @@ object DojoMacro {
     // ---- Swiftness ----
 
     private fun swiftness(player: LocalPlayer, walk: WalkInput) {
-        val target = DojoSession.swiftnessBlock
+        val tracked = DojoSession.swiftnessBlock
+        val target = tracked ?: woolNearby(player)
         if (target == null) {
             lookForward(player, swiftness = true)
             walk.stand(false)
+            logEvery("swift no target")
             return
         }
-        val move = ParkourPlanner.plan(player.x, player.z, player.y, player.onGround(), target.x, target.y, target.z)
+        if (tracked == null) logEvery("swift target source=scan ${target.x},${target.y},${target.z}")
+        // With the feet over the edge of a block the one under them is air: gaps and edges count from the block that holds the body.
+        val support = player.mainSupportingBlockPos.orElse(player.blockPosition())
+        val move = ParkourPlanner.plan(player.x, player.z, player.y, player.onGround(), target.x, target.y, target.z, support.x, support.z)
         if (move.stand) {
             runningUp = false
             lookForward(player, swiftness = true)
@@ -377,7 +403,7 @@ object DojoMacro {
             // A two-block gap wants a run-up: from near the front edge at a standstill, back to the rear of the block first.
             val ux = (cx - player.x) / dist
             val uz = (cz - player.z) / dist
-            val edge = ParkourPlanner.edgeAhead(player.x, player.z, ux, uz)
+            val edge = ParkourPlanner.edgeAlong(player.x, player.z, support.x, support.z, ux, uz)
             if (!runningUp && speed < 0.08 && edge < RUN_UP_START && !move.jump) runningUp = true
             if (runningUp && edge >= RUN_UP_END) runningUp = false
             if (runningUp) {
@@ -392,80 +418,64 @@ object DojoMacro {
             "dist=${"%.2f".format(Locale.ROOT, dist)} pitch=${"%.0f".format(Locale.ROOT, player.xRot)}")
     }
 
+    /** The nearest lime wool block round the feet that the player does not stand on: one placed before the test was tracked. */
+    private fun woolNearby(player: LocalPlayer): BlockPos? {
+        val level = player.level()
+        val feet = player.blockPosition()
+        return BlockPos.betweenClosedStream(feet.offset(-WOOL_REACH, -2, -WOOL_REACH), feet.offset(WOOL_REACH, 1, WOOL_REACH))
+            .filter { (it.x != feet.x || it.z != feet.z) && level.getBlockState(it).`is`(Blocks.WOOL.lime()) }
+            .map { it.immutable() }
+            .min(Comparator.comparingDouble { it.distToCenterSqr(player.position()) })
+            .orElse(null)
+    }
+
     // ---- Tenacity ----
 
-    private fun impacts(): List<DoubleArray> {
+    /** The fireballs in the air as the planner wants them: their own average speed since they appeared, and when they land. */
+    private fun fireballs(): List<TenacityPlanner.Fireball> {
         val level = Minecraft.getInstance().level ?: return emptyList()
-        val out = ArrayList<DoubleArray>()
+        val out = ArrayList<TenacityPlanner.Fireball>()
         for ((fireball, start) in DojoSession.fireballs) {
-            val offset = DojoSession.fireballOffsets[fireball] ?: Vec3.ZERO
-            val from = start.add(offset)
-            val delta = fireball.position().add(offset).subtract(from)
-            if (delta.length() <= 0.02) continue
-            val hit = level.clip(ClipContext(from, from.add(delta.scale(100.0)), ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, fireball))
-            if (hit.type != HitResult.Type.BLOCK) continue
-            // The whole flight line from where the fireball is now to where it lands: it hits whatever stands on the way.
-            val now = fireball.position().add(offset)
-            out.add(doubleArrayOf(now.x, now.z, hit.blockPos.x + 0.5, hit.blockPos.z + 0.5))
+            if (!fireball.isAlive || fireball.tickCount <= 0) continue
+            val v = fireball.position().subtract(start).scale(1.0 / fireball.tickCount)
+            if (v.length() < 0.02) continue
+            val now = fireball.position().add(DojoSession.fireballOffsets[fireball] ?: Vec3.ZERO)
+            val hit = level.clip(ClipContext(now, now.add(v.normalize().scale(100.0)), ClipContext.Block.OUTLINE, ClipContext.Fluid.ANY, fireball))
+            val land = if (hit.type == HitResult.Type.BLOCK) hit.location.distanceTo(now) / v.length() else TenacityPlanner.NEVER
+            out.add(TenacityPlanner.Fireball(now.x, now.y, now.z, v.x, v.y, v.z, land))
         }
         return out
     }
 
     private fun tenacity(player: LocalPlayer, walk: WalkInput) {
         val g = grid ?: return
-        if (ring > 0 && TenacityPlanner.ringAlive(g, center[0], center[1], ring) < 0.5) {
-            ring = maxOf(0.0, ring - 1.0)
+        val shrunk = TenacityPlanner.shrink(g, center[0], center[1], ring)
+        if (shrunk != ring) {
+            ring = shrunk
             log("tenacity ring shrinks to ${"%.1f".format(Locale.ROOT, ring)}")
         }
-        val hits = impacts()
-        tenacityView(player)
-        val danger = !TenacityPlanner.clear(player.x, player.z, hits)
-        val margin = settings.edgeMargin()
-        // A smooth circle: a point a little ahead on the ring, walked straight while the floor and every flight line allow it.
-        if (!danger && ring > 0.0) {
-            val p = TenacityPlanner.ringPoint(center[0], center[1], ring, player.x, player.z, ringDirection, RING_LEAD)
-            val reach = g.safeAlong(player.x, player.z, p[0], p[1], margin)
-            if (reach != null && hypot(reach[0] - p[0], reach[1] - p[1]) < 0.1 && TenacityPlanner.clear(p[0], p[1], hits) &&
-                TenacityPlanner.pathClear(player.x, player.z, p[0], p[1], hits)) {
-                stepToward(player, walk, p[0], p[1], false, false, final = false)
-                logEvery("tenacity ring to=${"%.1f,%.1f".format(Locale.ROOT, p[0], p[1])} impacts=${hits.size} ring=${"%.1f".format(Locale.ROOT, ring)} " +
-                    "yaw=${"%.0f".format(Locale.ROOT, player.yRot)} pitch=${"%.0f".format(Locale.ROOT, player.xRot)}")
-                return
-            }
-        }
-        val cell = TenacityPlanner.choose(g, player.x, player.z, hits, ring, margin, ringDirection)
-        if (cell == null) {
+        val threats = fireballs()
+        // What the client shows is behind the server by the ping and the few ticks an entity is drawn late.
+        val lead = (DojoSession.pingMs().coerceAtLeast(0L) / 50.0).coerceAtMost(MAX_LEAD_TICKS) + INTERPOLATION_TICKS
+        val steer = TenacityPlanner.steer(
+            g, center[0], center[1], ring, settings.edgeMargin(), player.x, player.y, player.z, player.deltaMovement.x, player.deltaMovement.z,
+            pushPerTick(player, true), threats, lead, tenacityYaw, ringDirection,
+        )
+        if (steer.direction != ringDirection) log("tenacity turns round direction=${steer.direction} threats=${threats.size}")
+        ringDirection = steer.direction
+        tenacityYaw = steer.yaw
+        // The view leads the run, as a player's does: W and sprint, the mouse bending the way.
+        if (steer.yaw.isNaN()) {
+            lookForward(player)
+            heldSector = DojoKeys.NONE
             walk.stand(false)
-            logEvery("tenacity no safe cell")
-            return
+        } else {
+            lookForward(player, steer.yaw, wander = false)
+            run(player, walk, steer.yaw, true, false)
         }
-        val next = waypoint(player, cell[0], cell[1]) ?: Vec3(cell[0] + 0.5, 0.0, cell[1] + 0.5)
-        val final = floor(next.x).toInt() == cell[0] && floor(next.z).toInt() == cell[1]
-        // Standing on a flight line: get off it at a run. Otherwise a calm walk to the cell.
-        stepToward(player, walk, next.x, next.z, danger, false, final)
-        if (danger) logEvery("tenacity escape line cell=${cell[0]},${cell[1]} impacts=${hits.size}")
-        else logEvery("tenacity cell=${cell[0]},${cell[1]} impacts=${hits.size} ring=${"%.1f".format(Locale.ROOT, ring)}")
-    }
-
-    /**
-     * Tenacity's view: at the nearest fireball in the air, the way a player watches what comes at them; with none, a slow sweep
-     * round the arena to see the next one leave. The keys mix to the walk heading, so the view never has to lead the walk.
-     */
-    private fun tenacityView(player: LocalPlayer) {
-        val eye = player.eyePosition
-        val fireball = DojoSession.fireballs.keys.filter { it.isAlive }.minByOrNull { it.distanceToSqr(player) }
-        if (fireball != null) {
-            restYaw = Float.NaN
-            val at = fireball.position().add(DojoSession.fireballOffsets[fireball] ?: Vec3.ZERO)
-            val yaw = ParkourPlanner.yawTo(at.x - eye.x, at.z - eye.z)
-            // Level-ish even when it is high up: watching it, not craning at the sky.
-            val pitch = Math.toDegrees(-Math.atan2(at.y - eye.y, hypot(at.x - eye.x, at.z - eye.z))).toFloat().coerceIn(-25f, 20f)
-            look.lookAlong(yaw, pitch, false)
-            sweepYaw = yaw
-            return
-        }
-        sweepYaw += ringDirection * SWEEP_DEGREES_PER_TICK
-        lookForward(player, Mth.wrapDegrees(sweepYaw))
+        logEvery("tenacity heading=${"%.0f".format(Locale.ROOT, steer.yaw)} view=${"%.0f".format(Locale.ROOT, player.yRot)} keys=$heldSector threats=${threats.size} " +
+            "nearest=${if (threats.isEmpty()) "-" else "%.1f".format(Locale.ROOT, steer.nearest)} cost=${"%.0f".format(Locale.ROOT, steer.cost)} " +
+            "ring=${"%.1f".format(Locale.ROOT, ring)} lead=${"%.1f".format(Locale.ROOT, lead)} at=${"%.1f,%.1f".format(Locale.ROOT, player.x, player.z)} hurt=${player.hurtTime}")
     }
 
     // ---- Force ----
@@ -480,27 +490,34 @@ object DojoMacro {
             byId[z.id] = z
         }
         // The current target is kept unless another is clearly better: switching back and forth was the stutter.
-        val pick = ForcePlanner.choose(g, player.x, player.z, zombies, settings.edgeMargin(), targetId)
+        val pick = ForcePlanner.choose(g, player.x, player.z, zombies, forceTarget)
+        forceTarget = pick
         val zombie = pick?.let { byId[it.id] }
         if (pick == null || zombie == null) {
             attack.tick(mc, false)
             lookForward(player)
             walk.stand(false)
             forceAtStand = false
+            forceFacing = false
             logEvery("force idle zombies=${zombies.size} negatives=${zombies.count { it.points < 0 }}")
             return
         }
-        aimAt(zombie)
+        val dist = player.distanceTo(zombie)
         val toStand = hypot(pick.standX - player.x, pick.standZ - player.z)
+        // Far off it looks where it runs (W and sprint); near the zombie it looks at the zombie.
+        if (dist < FACE_FROM) forceFacing = true else if (dist > FACE_UNTIL) forceFacing = false
+        if (forceFacing) aimAt(zombie) else lookForward(player, ParkourPlanner.yawTo(pick.standX - player.x, pick.standZ - player.z), wander = false)
         // Arrive within 0.8, leave again only past 1.4: no stop-go every tick around the stand point.
         if (toStand < 0.8) forceAtStand = true else if (toStand > 1.4) forceAtStand = false
-        if (!forceAtStand) stepToward(player, walk, pick.standX, pick.standZ, toStand > SPRINT_FROM, false) else walk.stand(false)
+        // A sprint once begun goes on to near the spot: letting go of it early is a hitch.
+        val sprint = toStand > if (player.isSprinting) 1.5 else SPRINT_FROM
+        if (!forceAtStand) stepToward(player, walk, pick.standX, pick.standZ, sprint, false, final = false) else walk.stand(false)
         val points = zombies.firstOrNull { it.id == zombie.id }?.points ?: 0
         val onTarget = crosshairIs(mc, zombie)
-        val dist = player.distanceTo(zombie)
         attack.tick(mc, points > 0 && onTarget && dist < REACH)
         logEvery("force target=${zombie.id} points=$points dist=${"%.1f".format(Locale.ROOT, dist)} toStand=${"%.1f".format(Locale.ROOT, toStand)} " +
-            "atStand=$forceAtStand crosshair=$onTarget zombies=${zombies.size}")
+            "atStand=$forceAtStand facing=$forceFacing keys=$heldSector push=${"%.1f,%.1f".format(Locale.ROOT, pick.pushX, pick.pushZ)} " +
+            "void=${"%.1f".format(Locale.ROOT, pick.toVoid)} stand=${"%.1f,%.1f".format(Locale.ROOT, pick.standX, pick.standZ)} crosshair=$onTarget zombies=${zombies.size}")
     }
 
     // ---- Discipline ----
@@ -776,16 +793,18 @@ object DojoMacro {
         val g = grid
         var tx = plan.targetX
         var tz = plan.targetZ
-        if (g != null && !g.safe(tx, tz, settings.edgeMargin())) {
-            // A retreat near the rim goes as far as the floor stays safe instead of standing still.
-            val clamped = if (plan.retreat) g.safeAlong(player.x, player.z, tx, tz, settings.edgeMargin()) else null
-            if (clamped == null) {
-                walk.stand(false)
-                logEvery("stamina target off the floor ${"%.1f,%.1f".format(Locale.ROOT, tx, tz)} retreat=${plan.retreat}")
-                return
-            }
-            tx = clamped[0]
-            tz = clamped[1]
+        if (g != null && !g.safe(tx, tz, BODY)) {
+            // Off the floor: as far that way as the body fits. With no room left to back away only the sideways part is gone, and
+            // from a spot at the very rim back toward the middle: it never just waits for the wall.
+            val alongX = staminaDir?.let { it.first != 0 } ?: false
+            val spots = listOfNotNull(
+                g.safeAlong(player.x, player.z, tx, tz, BODY),
+                if (alongX) g.safeAlong(player.x, player.z, player.x, tz, BODY) else g.safeAlong(player.x, player.z, tx, player.z, BODY),
+            )
+            val spot = spots.firstOrNull { hypot(it[0] - player.x, it[1] - player.z) > 0.2 } ?: if (spots.isEmpty()) center else spots.last()
+            tx = spot[0]
+            tz = spot[1]
+            logEvery("stamina target off the floor, goes to ${"%.1f,%.1f".format(Locale.ROOT, tx, tz)} retreat=${plan.retreat}")
         }
         if (!stepToward(player, walk, tx, tz, false, false)) walk.stand(false)
         logEvery("stamina holes=${holes.size} target=${"%.2f,%.2f".format(Locale.ROOT, tx, tz)} jump=${plan.jump} retreat=${plan.retreat} " +
@@ -834,6 +853,10 @@ object DojoMacro {
         moveBefore = null
         val player = Minecraft.getInstance().player ?: return
         if (running == Test.NONE) return
+        if (!DojoFailsafe.applies(running, DojoSession.test, DojoSession.live())) {
+            stop("test over")
+            return
+        }
         val grace = System.currentTimeMillis() - DojoSession.testStartMs < DojoFailsafe.GRACE_MS
         val reason = DojoFailsafe.trip(before, player.position(), yawBefore, player.yRot, pitchBefore, player.xRot, grace) ?: return
         log("failsafe $reason from=${"%.2f,%.2f,%.2f".format(Locale.ROOT, before.x, before.y, before.z)} to=${"%.2f,%.2f,%.2f".format(Locale.ROOT, player.x, player.y, player.z)} " +
@@ -842,7 +865,7 @@ object DojoMacro {
     }
 
     private const val SCAN_RADIUS = 32
-    private const val BODY = 0.3
+    private const val BODY = DojoGrid.BODY
     private const val REACH = 3.0
     private const val APPROACH = 2.2
     private const val FULL_CHARGE_MS = 1_000L
@@ -857,7 +880,7 @@ object DojoMacro {
     /** Walls were measured at 6 to 12 ticks a block in the first live run. */
     private const val DEFAULT_WALL_PER_TICK = 0.12
 
-    /** A heading further off the view than this mixes the keys; nearer, W alone and the view turns. */
+    /** Swiftness: a heading further off the view than this mixes the keys; nearer, W alone and the view turns. */
     private const val STRAFE_FROM_DEGREES = 35.0
 
     /** Sprint when the walk left is longer than this, in blocks. */
@@ -869,10 +892,19 @@ object DojoMacro {
     /** Swiftness landing: brake when the slide would carry the feet more than this past the block's edge (body half is 0.3). */
     private const val LANDING_KEEP = 0.15
 
-    /** Tenacity: how far ahead on the ring the walk aims (radians), and the sweep of the view with no fireball (35 degrees a second). */
+    /** Swiftness: how far round the feet wool is looked for when none was tracked. */
+    private const val WOOL_REACH = 4
+
+    /** Discipline: a zombie this near the floor still counts as on it. */
     private const val NEAR_FLOOR = 2
-    private const val RING_LEAD = 0.6
-    private const val SWEEP_DEGREES_PER_TICK = 1.75f
+
+    /** Tenacity: the most ping (in ticks) the fireballs are run ahead by, and the ticks an entity is drawn late. */
+    private const val MAX_LEAD_TICKS = 6.0
+    private const val INTERPOLATION_TICKS = 2.0
+
+    /** Force: look at the zombie from this near, and at the way again past the second. */
+    private const val FACE_FROM = 5.0
+    private const val FACE_UNTIL = 7.0
 
     /** Control: arrows looked at within this many blocks; one passing nearer than [ARROW_DANGER] in the next second is dodged. */
     private const val ARROW_RADIUS = 24.0

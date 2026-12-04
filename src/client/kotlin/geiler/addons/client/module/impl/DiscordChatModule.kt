@@ -7,6 +7,11 @@ import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
+import geiler.addons.client.module.TextSetting
+import geiler.addons.client.utility.ChatNotice
+import geiler.addons.client.utility.LocalPaths
+import geiler.addons.client.voice.VoiceInput
+import geiler.addons.client.voice.VoiceRules
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.SettingGroup
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
@@ -27,12 +32,16 @@ class DiscordChatModule private constructor(
     private val chatButton: BooleanSetting,
     private val pollSeconds: NumberSetting,
     open: ModuleAction,
+    private val voiceLanguage: TextSetting,
+    voiceProgram: ModuleAction,
+    voiceModel: ModuleAction,
+    voicePath: ModuleAction,
 ) : Module(
     "Discord Chat",
     "Read and write the Discord server's channels in game, with screenshots. Needs a bot token (ask the server owner).",
     Category.MISCELLANEOUS,
     false,
-    chatButton, pollSeconds, open,
+    chatButton, pollSeconds, open, voiceLanguage, voiceProgram, voiceModel, voicePath,
 ) {
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 200L, 384)
     private var opens = 0
@@ -41,7 +50,10 @@ class DiscordChatModule private constructor(
     @JvmField var screenState = "closed"
 
     init {
-        group(SettingGroup("Discord", chatButton, pollSeconds, open))
+        group(
+            SettingGroup("Discord", chatButton, pollSeconds, open),
+            SettingGroup("Voice Input", null, false, listOf(voiceLanguage, voiceProgram, voiceModel, voicePath), emptyList()),
+        )
     }
 
     override fun onEnable() {
@@ -58,6 +70,25 @@ class DiscordChatModule private constructor(
     fun pollMs(): Long = (pollSeconds.value() * 1000f).toLong().coerceAtLeast(2000L)
 
     fun event(text: String) = diagnostics.event(text)
+
+    /** The mic button: starts a recording, or ends the running one. [done] gets the text, or the reason there is none. */
+    fun toggleVoice(done: (VoiceInput.Result) -> Unit) {
+        if (VoiceInput.state != VoiceInput.State.IDLE) {
+            VoiceInput.stop()
+            return
+        }
+        val model = LocalPaths.get(VOICE_MODEL)
+        if (model == null) {
+            done(VoiceInput.Result(null, "Choose a Whisper model in the Discord Chat module settings.", 0))
+            return
+        }
+        val program = LocalPaths.get(VOICE_PROGRAM)
+        event("VOICE_START customProgram=${program != null}")
+        VoiceInput.start(program ?: "whisper-cli", model, VoiceRules.language(voiceLanguage.value())) {
+            event("VOICE_END audioMs=${it.audioMs} chars=${it.text?.length ?: 0} error=${it.error}")
+            done(it)
+        }
+    }
 
     fun tick() {
         if (!isEnabled()) return
@@ -109,11 +140,22 @@ class DiscordChatModule private constructor(
     }
 
     companion object {
+        private const val VOICE_PROGRAM = "voice.program"
+        private const val VOICE_MODEL = "voice.model"
+
         @JvmField
         val INSTANCE: DiscordChatModule = DiscordChatModule(
             BooleanSetting("Chat Button", true),
             NumberSetting("Refresh Seconds", 2f, 30f, 3f, true),
             ModuleAction("Open", "Open Discord Chat (also /ga discord).", Runnable { INSTANCE.open() }),
+            TextSetting("Voice Language", "Voice Language (auto, en, de, ...)", "auto", 4),
+            ModuleAction("Choose Whisper Program", "The whisper-cli program of whisper.cpp; not needed when it is on your PATH.") {
+                LocalPaths.choose(VOICE_PROGRAM, "Select whisper-cli") { ChatNotice.send("Voice Input: Whisper program set.") }
+            },
+            ModuleAction("Choose Whisper Model", "A whisper.cpp model file such as ggml-base.bin.") {
+                LocalPaths.choose(VOICE_MODEL, "Select Whisper Model") { ChatNotice.send("Voice Input: Whisper model set.") }
+            },
+            ModuleAction("Use Whisper From PATH", "Forget the chosen Whisper program.") { LocalPaths.set(VOICE_PROGRAM, null) },
         )
     }
 }

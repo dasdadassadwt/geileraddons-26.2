@@ -37,6 +37,9 @@ class PestWidgetReader {
     /** Reads the Sprayonator row of the same widget. */
     fun readSpray(): Optional<PestSprayText.Observation> = PestSprayText.parse(lines!!.get())
 
+    /** The first row of the Pests widget naming a bonus, as shown; only used as evidence for the fortune timer. */
+    fun readBonusRow(): Optional<String> = PestSprayText.bonusRow(lines!!.get())
+
     companion object {
         private var warnedAboutOrdering = false
 

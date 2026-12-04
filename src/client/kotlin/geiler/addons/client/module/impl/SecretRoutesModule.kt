@@ -133,6 +133,7 @@ class SecretRoutesModule private constructor(
     private val showSecretSplits = spec.toggle("showSecretSplits")
     private val sendChatMessages = spec.toggle("sendChatMessages")
     private val showHud = spec.toggle("showHud")
+    private val hudBackground = spec.toggle("background")
     private val hudOnlyWhenRecording = spec.toggle("hudOnlyWhenRecording")
 
     // F7 / M7 Boss Predev
@@ -297,6 +298,7 @@ class SecretRoutesModule private constructor(
             HudLine("PB: 12.450s", 0xFFFFAA00.toInt()),
         ),
         islands = setOf(Island.CATACOMBS),
+        background = { hudBackground.value() },
     )
 
     private val profileSettings: List<Setting> = listOf(
@@ -363,7 +365,7 @@ class SecretRoutesModule private constructor(
         if (isEnabled() && !DungeonContextTracker.inDungeon()) "Waiting for a dungeon" else null
 
     override fun onEnable() {
-        diagnostics.enable("pack=${routePack.value()} predev=${pdRoutesEnabled.value()} line=${lineType.value()} pb=${trackPersonalBests.value()}")
+        diagnostics.enable("pack=${routePack.value()} predev=${pdRoutesEnabled.value()} line=${lineType.value()} pb=${trackPersonalBests.value()} background=${hudBackground.value()}")
     }
 
     override fun onDisable() {

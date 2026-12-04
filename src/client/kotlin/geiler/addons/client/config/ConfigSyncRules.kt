@@ -48,8 +48,8 @@ object ConfigSyncRules {
     private val codeSuffixes = listOf(".jar", ".exe", ".dll", ".bat", ".cmd", ".ps1", ".sh", ".vbs")
     // Downloaded caches, debug output and exports are rebuilt or belong to one PC.
     // recordings/ and macros/worlds/ hold large per-PC captures and walk-graph caches that rebuild locally.
-    private val skippedDirs = listOf("exports/", "captures/", "neu-constants/", "recordings/", "macros/worlds/").map { "$OWN_DIR/$it" }
-    private val skippedFiles = setOf("shard-price-history.json", "player-presentations-cache.json", "neu-item-list.commit").map { "$OWN_DIR/$it" }.toSet()
+    private val skippedDirs = listOf("exports/", "captures/", "neu-constants/", "cosmetics/mojang-capes/", "cosmetics/skins/", "recordings/", "dungeon-recordings/", "macros/worlds/").map { "$OWN_DIR/$it" }
+    private val skippedFiles = setOf("shard-price-history.json", "player-presentations-cache.json", "neu-item-list.commit", "local-paths.json").map { "$OWN_DIR/$it" }.toSet()
 
     /**
      * What the player ticked. A rule covers its path and everything under it; the longest matching rule wins, so a

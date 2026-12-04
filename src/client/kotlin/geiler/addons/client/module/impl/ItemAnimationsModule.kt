@@ -1,5 +1,7 @@
 package geiler.addons.client.module.impl
 
+import org.joml.Matrix4f
+import org.joml.Vector3f
 import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.math.Axis
 import geiler.addons.client.module.BooleanSetting
@@ -35,6 +37,7 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
     settings.swingSpeed,
     settings.changeHand,
     settings.changeMap,
+    settings.showArm,
     settings.ignoreEffects,
     settings.noReequipReset,
     settings.inPlaceSwing,
@@ -55,6 +58,7 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
     private val swingSpeed = settings.swingSpeed
     private val changeHand = settings.changeHand
     private val changeMap = settings.changeMap
+    private val showArm = settings.showArm
     private val ignoreEffects = settings.ignoreEffects
     private val noReequipReset = settings.noReequipReset
     private val inPlaceSwing = settings.inPlaceSwing
@@ -79,6 +83,12 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
     private val diagnostics = moduleDiagnostics(Category.VISUAL, MAX_DIAGNOSTIC_EVENTS_PER_TICK, STATUS_HEARTBEAT_TICKS, MAX_DIAGNOSTIC_LINE_LENGTH,
     )
     private var transformCallsSinceStatus = 0
+    private var armsDrawnSinceStatus = 0
+    private var armsSkippedSinceStatus = 0
+    private var armCapture = false
+    private var lastArmState = ""
+    private var lastArmGrip = "none"
+    private var armItemPose: Matrix4f? = null
     private var transformsAppliedSinceStatus = 0
     private var scaleScopesSinceStatus = 0
     private var eligibleScaleScopesSinceStatus = 0
@@ -112,7 +122,7 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
                 settings.noHandSway,
             ),
             SettingGroup("Pull-Out", settings.pullOutStyle, settings.pullOutSpeed),
-            SettingGroup("Apply To", settings.changeHand, settings.changeMap),
+            SettingGroup("Apply To", settings.changeHand, settings.changeMap, settings.showArm),
         )
     }
 
@@ -144,6 +154,7 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
         val swingSpeed = NumberSetting("swingSpeed", "Swing Speed", -4.0f, 4.0f, 0.08f)
         val changeHand = BooleanSetting("changeHand", "Change Empty Hand", true)
         val changeMap = BooleanSetting("changeMap", "Change Holding Map", true)
+        val showArm = BooleanSetting("showArm", "Show Arm With Item", false)
         val ignoreEffects = BooleanSetting("ignoreEffects", "Ignore Haste and Fatigue", true)
         val noReequipReset = BooleanSetting("noReequipReset", "No Reequip Reset", true)
         val inPlaceSwing = BooleanSetting("inplaceSwing", "In Place Swing", true)
@@ -173,6 +184,42 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
         if (!isEnabled()) return false
         if (stack == null || stack.isEmpty) return changeHand.value()
         return !stack.has(DataComponents.MAP_ID) || changeMap.value()
+    }
+
+    /**
+     * Whether the player's arm is drawn under a held main-hand item. Maps draw their own hands, and an empty hand
+     * already is the arm, so [heldItem] must be a real, non-map item.
+     */
+    fun showsArm(mainHand: Boolean, heldItem: Boolean): Boolean {
+        return isEnabled() && showArm.value() && mainHand && heldItem
+    }
+
+    /** Opens the window in which the next held-item layer reports the pose its model is drawn with. */
+    fun beginArmCapture() {
+        armCapture = true
+        armItemPose = null
+    }
+
+    /** Called for every item layer after its display transform and size; only the first of a window is kept. */
+    fun captureArmItemPose(pose: PoseStack) {
+        if (armCapture && armItemPose == null) armItemPose = Matrix4f(pose.last().pose())
+    }
+
+    fun endArmCapture(): Matrix4f? {
+        armCapture = false
+        return armItemPose.also { armItemPose = null }
+    }
+
+    /** [drawn] is false when the item gave no usable pose; [grip] is its grip point in camera space, if it had one. */
+    fun countArm(drawn: Boolean, stack: ItemStack, grip: Vector3f?) {
+        if (drawn) armsDrawnSinceStatus = incrementCount(armsDrawnSinceStatus)
+        else armsSkippedSinceStatus = incrementCount(armsSkippedSinceStatus)
+        // The event below is taken while the item is still being pulled out; the status line carries the settled grip.
+        lastArmGrip = grip?.let { "%.2f,%.2f,%.2f".format(java.util.Locale.ROOT, it.x, it.y, it.z) } ?: "no-layer"
+        val state = "${stack.item}:$drawn"
+        if (state == lastArmState) return
+        lastArmState = state
+        diagnostics.event("ARM item=${stack.item} drawn=$drawn grip=$lastArmGrip")
     }
 
     fun applyTransform(pose: PoseStack?, stack: ItemStack?) {
@@ -257,6 +304,9 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
         pose.scale(multiplier, multiplier, multiplier)
         pose.translate(-64.0f, -64.0f, 0.0f)
     }
+
+    /** The arm drawn with [stack] is sized like the item, so the Scale slider keeps their proportion. */
+    fun armScale(stack: ItemStack?): Float = if (affects(stack)) scaleMultiplier() else 1f
 
     private fun scaleMultiplier(): Float = Math.pow(2.0, scale.value().toDouble()).toFloat()
 
@@ -379,7 +429,7 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
                     "scaleScope=$scaleScopesSinceStatus/$eligibleScaleScopesSinceStatus;" +
                     "deferredScale=$deferredScalesAppliedSinceStatus;" +
                     "mapScale=$mapScaleCallsSinceStatus/$mapScalesAppliedSinceStatus;" +
-                    "swingProgress=$swingProgressCallsSinceStatus/$swingProgressSuppressedSinceStatus;pullOuts=$pullOutsSinceStatus}"
+                    "swingProgress=$swingProgressCallsSinceStatus/$swingProgressSuppressedSinceStatus;pullOuts=$pullOutsSinceStatus;armsDrawn=$armsDrawnSinceStatus/$armsSkippedSinceStatus;armGrip=$lastArmGrip}"
                 resetDiagnosticCounters()
                 line
             },
@@ -397,6 +447,7 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
             "yaw=${yawOffset.value()};pitch=${pitchOffset.value()};roll=${rollOffset.value()};" +
             "scaleExponent=${scale.value()};swingSpeedExponent=${swingSpeed.value()};" +
             "changeHand=${changeHand.value()};changeMap=${changeMap.value()};ignoreEffects=${ignoreEffects.value()};" +
+            "showArm=${showArm.value()};" +
             "noReequipReset=${noReequipReset.value()};inPlaceSwing=${inPlaceSwing.value()};" +
             "noSwing=${noSwing.value()};noSwingTerm=${noSwingTerm.value()};noHandSway=${noHandSway.value()};" +
             "pullOutStyle=${pullOutStyle.value()};pullOutSpeed=${pullOutSpeed.value()}}"
@@ -412,6 +463,8 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
         swingProgressCallsSinceStatus = 0
         swingProgressSuppressedSinceStatus = 0
         pullOutsSinceStatus = 0
+        armsDrawnSinceStatus = 0
+        armsSkippedSinceStatus = 0
     }
 
     private fun incrementCount(value: Int): Int = (value + 1).coerceAtMost(MAX_DIAGNOSTIC_COUNT)

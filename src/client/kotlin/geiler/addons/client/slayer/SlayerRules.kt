@@ -127,8 +127,22 @@ object SlayerRules {
         if (plain.isNullOrEmpty()) return null
         val lower = plain.lowercase(Locale.ROOT)
         val match = ALL_MINIBOSS_NAMES.firstOrNull { lower.contains(it) } ?: return null
-        return match.split(' ').joinToString(" ") { word -> word.replaceFirstChar { it.uppercase(Locale.ROOT) } }
+        return titleCase(match)
     }
+
+    /** The plain boss name inside a label such as `[Lv377] Atoned Horror 10M/10M❤`, or null when [plain] names no boss. */
+    @JvmStatic
+    fun bossName(plain: String?): String? {
+        val lower = plain?.lowercase(Locale.ROOT) ?: return null
+        return BOSS_NAMES.firstOrNull { (name, _) -> lower.contains(name) }?.let { (name, _) -> titleCase(name) }
+    }
+
+    /** The name a Slayer is known by, for example `Voidgloom Seraph`. */
+    @JvmStatic
+    fun bossTitle(family: Family): String = titleCase(BOSS_NAMES.first { it.second == family }.first)
+
+    private fun titleCase(name: String): String =
+        name.split(' ').joinToString(" ") { word -> word.replaceFirstChar { it.uppercase(Locale.ROOT) } }
 
     /** Sven pup labels (`Sven Pup ...`). The exact live wording is unverified, so the match is by phrase only. */
     @JvmStatic

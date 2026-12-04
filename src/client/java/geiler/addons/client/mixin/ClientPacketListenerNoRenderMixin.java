@@ -23,7 +23,8 @@ public abstract class ClientPacketListenerNoRenderMixin {
 		"Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V",
 		shift = At.Shift.AFTER), cancellable = true)
 	private void geileraddons$noRenderParticles(ClientboundLevelParticlesPacket packet, CallbackInfo ci) {
-		if (NoRenderModule.INSTANCE.shouldCancelParticlePacket(packet)) ci.cancel();
+		if (NoRenderModule.INSTANCE.shouldCancelParticlePacket(packet)
+			|| geiler.addons.client.module.impl.AshfangHelperModule.INSTANCE.hidesParticles()) ci.cancel();
 	}
 
 	/** Geyser Fishing: records the geyser and drops its particles next to the bobber. */

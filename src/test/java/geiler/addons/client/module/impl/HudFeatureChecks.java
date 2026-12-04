@@ -4,12 +4,8 @@ import geiler.addons.client.dungeon.DungeonFloor;
 import geiler.addons.client.dungeon.helpers.DungeonBloodCampTrackerChecks;
 import geiler.addons.client.dungeon.helpers.DungeonMaskProcTimers;
 import geiler.addons.client.dungeon.helpers.DungeonSplitTracker;
-import geiler.addons.client.farming.SlayerHourlyStats;
 import geiler.addons.client.hud.TitleAlertStackChecks;
 import geiler.addons.client.module.BooleanSetting;
-import geiler.addons.client.module.Category;
-import geiler.addons.client.module.Setting;
-import geiler.addons.client.module.SettingGroup;
 import java.util.List;
 
 /** Focused offline checks for HUD row construction, countdowns, and feature state boundaries. */
@@ -21,7 +17,28 @@ public final class HudFeatureChecks {
 		DungeonBloodCampTrackerChecks.run();
 		checkInvincibilityCountdowns();
 		TitleAlertStackChecks.run();
-		checkSlayerVisibilityAndSessionState();
+		checkHudBackgroundToggles();
+	}
+
+	private static void checkHudBackgroundToggles() {
+		for (geiler.addons.client.module.Module module : List.of(BazaarModule.INSTANCE, CarnivalModule.INSTANCE,
+				ShardFusionModule.INSTANCE,
+				SecretRoutesModule.INSTANCE, VisitorShoppingListModule.INSTANCE)) {
+			requireToggle(module, "Background", true);
+		}
+		requireToggle(CrystalHollowsHelperModule.INSTANCE, "Map Background", true);
+		requireToggle(TabWidgetModule.INSTANCE, "Background", false);
+	}
+
+	private static void requireToggle(geiler.addons.client.module.Module module, String name, boolean byDefault) {
+		BooleanSetting toggle = module.groups().stream().flatMap(group -> group.settings().stream())
+			.filter(setting -> setting instanceof BooleanSetting && setting.name().equals(name))
+			.map(setting -> (BooleanSetting) setting).findFirst()
+			.orElseThrow(() -> new AssertionError(module.name() + " has a " + name + " toggle"));
+		boolean saved = toggle.rawValue();
+		toggle.reset();
+		require(toggle.rawValue() == byDefault, module.name() + " " + name + " defaults to " + byDefault);
+		toggle.setValue(saved);
 	}
 
 	private static void checkRunSplitRows() {
@@ -158,69 +175,6 @@ public final class HudFeatureChecks {
 			== DungeonMaskProcTimers.Proc.PHOENIX
 			&& timers.reading(DungeonMaskProcTimers.Proc.PHOENIX).activeTicks() == 80,
 			"Phoenix proc uses its observed source signal and configured active duration");
-	}
-
-	private static void checkSlayerVisibilityAndSessionState() {
-		checkSlayerModuleDefaults();
-		long lastActive = 1_000_000_000L;
-		long window = 60_000_000_000L;
-		require(SlayerTrackerModule.shouldDisplayForActivity(true, 0L, 0L, window),
-			"a spawned Slayer boss keeps the tracker visible");
-		require(SlayerTrackerModule.shouldDisplayForContext(true, false, true, 0L, 0L, window)
-			&& !SlayerTrackerModule.shouldDisplayForContext(true, true, true, 0L, 0L, window)
-			&& !SlayerTrackerModule.shouldDisplayForContext(false, false, true, 0L, 0L, window),
-			"Slayer HUD visibility requires an active feature and hides during dungeons");
-		require(SlayerTrackerModule.shouldDisplayForActivity(false, lastActive, lastActive + window - 1L, window)
-			&& !SlayerTrackerModule.shouldDisplayForActivity(false, lastActive, lastActive + window, window)
-			&& !SlayerTrackerModule.shouldDisplayForActivity(false, 0L, lastActive, window),
-			"the Slayer HUD hides once the idle window passes without slaying activity, and never shows without any");
-		SlayerHourlyStats stats = new SlayerHourlyStats();
-		stats.tick(true, 1_000_000_000L);
-		stats.tick(true, 2_000_000_000L);
-		stats.recordKill(3_000_000_000L);
-		stats.tick(false, 4_000_000_000L);
-		require(stats.sessionKills() == 1 && stats.totalKills() == 1
-			&& stats.sessionActiveNanos() == 2_000_000_000L
-			&& stats.totalActiveNanos() == 2_000_000_000L,
-			"ending an individual Slayer quest preserves session and lifetime counts and elapsed time");
-	}
-
-	private static void checkSlayerModuleDefaults() {
-		SlayerTrackerModule module = SlayerTrackerModule.INSTANCE;
-		require(module.name().equals("Slayer Tracker") && module.displayName().equals("Slayer Tracker")
-			&& module.configName().equals("Slayer Tracker")
-			&& module.description().equals("Counts Slayer bosses per hour.")
-			&& module.id().equals("slayer_tracker") && module.category() == Category.SLAYER
-			&& !module.defaultEnabled(),
-			"Slayer Tracker keeps its registered identity, category and default-off state and is no longer marked work in progress");
-
-		require(module.booleanSettings().stream().map(BooleanSetting::name).toList()
-			.equals(List.of("Show Totals", "Background")),
-			"Slayer Tracker keeps only its stats and display toggles; alerts moved to Slayer Alerts");
-		require(module.booleanSettings().stream().allMatch(setting -> setting.name().equals("Background") == setting.rawValue()),
-			"Slayer Tracker keeps its toggle defaults");
-		require(module.choiceSettings().isEmpty() && module.textSettings().isEmpty()
-			&& module.numberSettings().size() == 1 && module.numberSettings().get(0).name().equals("Idle Hide")
-			&& module.numberSettings().get(0).value() == 60f,
-			"Slayer Tracker has no time display, title or alert text settings, only the 60 s idle hide window");
-		require(module.actions().size() == 1
-			&& module.actions().getFirst().name().equals("Reset Session Stats"),
-			"Slayer Tracker keeps the session-reset action");
-
-		List<String> groupNames = module.groups().stream().map(SettingGroup::name).toList();
-		require(groupNames.equals(List.of("Stats", "Display")), "Slayer Tracker keeps its two settings sections");
-		require(groupSettings(module, "Stats").equals(List.of("Show Totals", "Reset Session Stats"))
-			&& groupSettings(module, "Display").equals(List.of("Background", "Idle Hide")),
-			"Slayer Tracker keeps each setting in the same visible section and order");
-	}
-
-	private static List<String> groupSettings(SlayerTrackerModule module, String groupName) {
-		return module.groups().stream()
-			.filter(group -> groupName.equals(group.name()))
-			.findFirst().orElseThrow()
-			.settings().stream()
-			.map(Setting::name)
-			.toList();
 	}
 
 	private static void require(boolean condition, String message) {

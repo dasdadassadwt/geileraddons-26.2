@@ -19,6 +19,7 @@ public abstract class LevelExtractorNoRenderMixin {
 		double y, double z, Operation<Boolean> original) {
 		if (NoRenderModule.INSTANCE.shouldCancelRender(entity)) return false;
 		if (HidePlayersModule.INSTANCE.shouldHide(entity)) return false;
+		if (geiler.addons.client.module.impl.AshfangHelperModule.INSTANCE.shouldHide(entity)) return false;
 		return original.call(instance, entity, frustum, x, y, z);
 	}
 }

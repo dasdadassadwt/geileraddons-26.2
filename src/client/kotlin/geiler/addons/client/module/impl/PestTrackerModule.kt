@@ -1,31 +1,41 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.hud.TitleAlertStack
+import geiler.addons.client.location.Island
+import geiler.addons.client.profit.ActivityRules
+import geiler.addons.client.profit.ItemGainFeed
+import geiler.addons.client.profit.ProfitItems
+import geiler.addons.client.profit.ProfitRules
+import geiler.addons.client.profit.ProfitSettings
+import geiler.addons.client.profit.ProfitTrackerModule
+import geiler.addons.client.tree.ChatText
 import geiler.addons.client.utility.ClientThread
 import geiler.addons.client.utility.DurationText
-import geiler.addons.client.hud.TextLinesPanel
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.scoreboard.ScoreboardSnapshotCapture
-import geiler.addons.client.location.Island
-import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.farming.GardenCurrentPlotParser
 import geiler.addons.client.farming.GardenPlotGrid
 import geiler.addons.client.farming.InfestedPlotTracker
 import geiler.addons.client.farming.PestCooldownText
 import geiler.addons.client.farming.PestCooldownTimer
-import geiler.addons.client.farming.PestHourlyStats
+import geiler.addons.client.farming.PestKind
 import geiler.addons.client.farming.PestSpawnAverage
+import geiler.addons.client.utility.ClientJsonFile
+import geiler.addons.client.utility.ModPaths
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.world.inventory.Slot
+import geiler.addons.client.farming.PestFortuneTimer
 import geiler.addons.client.farming.PestSprayText
 import geiler.addons.client.farming.PestSpawnChatParser
 import geiler.addons.client.farming.PestToolFilter
 import geiler.addons.client.farming.PestWidgetReader
 import geiler.addons.client.farming.PersistentHourlyStatsStore
-import geiler.addons.client.hud.HudElement
+import geiler.addons.client.farming.RareCropRules
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.KeyMappingMirror
 import geiler.addons.client.module.ClientKeyMappingRegistrar
-import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
@@ -34,8 +44,6 @@ import geiler.addons.client.macro.MacroRunner
 import geiler.addons.client.macro.MacroScript
 import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.Font
-import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
@@ -44,19 +52,22 @@ import net.minecraft.world.scores.DisplaySlot
 import java.util.Locale
 import java.util.Optional
 import kotlin.math.ceil
-import kotlin.math.max
 import kotlin.math.roundToLong
 
-/** Pest cooldown HUD, spawn tracking, persistent kill rate, and chat-derived infested-plot warp. */
-class PestTrackerModule private constructor(private val settings: Settings) : Module(
-    "Pest Tracker",
-    "Shows pest cooldowns, spawn timing, kill rates, and recent infested plots.",
+/**
+ * Farming Profit Tracker (formerly Pest Tracker; the saved config name stays "Pest Tracker"): Garden crops, rare
+ * crops, pest drops and spray costs on the shared profit panel, plus the pest cooldown, alerts and infested-plot warp.
+ * Detection after SkyHanni's pest, rare crop and crop money trackers.
+ */
+class PestTrackerModule private constructor(private val settings: Settings) : ProfitTrackerModule(
+    "Farming Profit Tracker",
+    "Crop and pest profit on the Garden, with pest cooldown, spawn timing, alerts and infested-plot warp.",
     Category.FARMING,
-    false,
-    *settings.allSettings.toTypedArray(),
-), HudElement {
-    private val totalMode = settings.totalMode
-    private val showBackground = settings.showBackground
+    "farming",
+    "pest_tracker",
+    settings.common,
+    settings.allSettings,
+) {
     private val showSpray = settings.showSpray
     private val filterByTool = settings.filterByTool
     private val farmingToolFilter = settings.farmingToolFilter
@@ -76,7 +87,6 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
     private val alertSound = settings.alertSound
 
     private val widgetReader = PestWidgetReader()
-    private val stats = PestHourlyStats()
     private val spawnAverage = PestSpawnAverage()
     private val cooldown = PestCooldownTimer()
     private val infestedPlots = InfestedPlotTracker()
@@ -84,40 +94,30 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
     private var ticksUntilWidgetRead = 0
     private var ticksWithoutGarden = 0
     private var wasInGarden = false
-    private var lastStatsSaveNanos = 0L
-    private var lastSavedTotalNanos = -1L
-    private var lastSavedTotalKills = -1
-    private var cachedLines: Array<String>? = null
     private var spray: PestSprayText.Observation? = null
-    private var cachedSecond = -1L
-    private var cachedTotals = false
+    private val fortune = PestFortuneTimer()
+    private var fortuneLoaded = false
+    private var fortuneStartedMs = 0L
+    private var pesthunterScreen: Any? = null
+    private var bonusRow = ""
+    private var lastCropMs = 0L
+    private var lastPestKillMs = 0L
+    private var cropBucket = FARMING
 
-    // Automatic, bounded diagnostics run while this module is enabled. They omit raw chat and player data.
-    private var diagnosticTick = 0L
-    private var lastStatusTick = 0L
-    private var eventBudgetTick = Long.MIN_VALUE
-    private var eventsThisTick = 0
-    private var suppressedEvents = 0
-    private var widgetReadsObserved = 0
+    private val pending = ProfitRules.Pending(PENDING_MS)
+
+    // Counters for the automatic status line; no raw chat or player data.
     private var widgetReadMisses = 0
-    private var spawnEvents = 0
-    private var cleanEvents = 0
-    private var killEvents = 0
-    private var cropActions = 0
-    private var warningEvents = 0
-    private var readyEvents = 0
-    private var warpAttempts = 0
-    private var warpSuccesses = 0
     private var lastDiagnosticWidgetState = PestCooldownText.State.UNKNOWN
     private var lastDiagnosticWidgetSeconds = -1
+    private var cropActions = 0
+    private var ignoredGains = 0
 
     init {
-        val saved = PersistentHourlyStatsStore.loadPests()
-        stats.restoreTotal(saved.kills, saved.activeNanos)
-        lastSavedTotalKills = stats.totalKills()
-        lastSavedTotalNanos = stats.totalGardenNanos()
+        val common = settings.common
         group(
-            SettingGroup("Rates", settings.totalMode, settings.resetSessionAction),
+            SettingGroup("Tracker", common.price, common.view, common.rows, common.pause, common.hide, settings.separatePests),
+            SettingGroup("Rates", settings.resetSessionAction),
             SettingGroup(
                 "Pest Timer",
                 settings.useCustomCooldown,
@@ -133,9 +133,9 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
                 settings.farmingToolFilter,
                 settings.vacuumFilter,
                 settings.lassoFilter,
-                settings.showBackground,
                 settings.showSpray,
             ),
+            SettingGroup("Pest Fortune", settings.showFortune, settings.fortuneAlert),
             SettingGroup(
                 "Alerts",
                 settings.spawnAlert,
@@ -149,33 +149,31 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
         )
     }
 
-    override fun onEnable() {
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.FARMING, name(), true)
-        diagnosticEvent("FEATURE_ENABLED")
-    }
+    override val fallbackTitle: String = "Farming"
+
+    override fun islands(): Set<Island> = setOf(Island.GARDEN)
+
+    override fun fallbackBucket(): String = FARMING
 
     override fun onDisable() {
-        diagnosticEvent("FEATURE_DISABLED", allowDisabled = true)
-        persistFinalTotalsSnapshot()
         resetTransientState()
-        GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.FARMING, name(), false)
+        super.onDisable()
     }
-
-    fun stats(): PestHourlyStats = stats
 
     fun spawnAverage(): PestSpawnAverage = spawnAverage
 
     fun infestedPlots(): InfestedPlotTracker = infestedPlots
 
     /** Client END tick hook. The Garden context, widget, and timer all advance from real client ticks. */
-    fun tick() {
+    override fun tick() {
+        super.tick()
         val mc = Minecraft.getInstance()
-        if (diagnosticTick < Long.MAX_VALUE) diagnosticTick++
         val now = System.nanoTime()
         settings.warpKey.sync()
         while (registeredWarpKey.consumeClick()) {
             if (isEnabled() && mc.gui.screen() == null) warpToLatestInfestedPlot()
         }
+        if (isEnabled()) tickFortune(mc)
         val level = mc.level
         if (level !== lastLevel) {
             val previousLevelPresent = lastLevel != null
@@ -188,7 +186,6 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
             }
         }
         val garden = isEnabled() && level != null && mc.player != null && HypixelModApi.onGarden()
-        stats.tick(garden, now)
         if (!garden) {
             ticksUntilWidgetRead = 0
             if (wasInGarden && ++ticksWithoutGarden >= CONTEXT_GRACE_TICKS) {
@@ -198,8 +195,6 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
                 ticksWithoutGarden = 0
                 diagnosticEvent("GARDEN_CONTEXT_EXPIRED")
             }
-            persistTotalsIfDue(now)
-            tickDiagnostics(now)
             return
         }
         wasInGarden = true
@@ -210,7 +205,6 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
             if (observed.isPresent) {
                 val value = observed.get()
                 cooldown.observeWidget(value, now)
-                widgetReadsObserved = saturatedIncrement(widgetReadsObserved)
                 val state = value.state()
                 val seconds = value.remainingSeconds()
                 if (state != lastDiagnosticWidgetState || seconds != lastDiagnosticWidgetSeconds) {
@@ -219,7 +213,13 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
                     lastDiagnosticWidgetSeconds = seconds
                 }
             } else {
-                widgetReadMisses = saturatedIncrement(widgetReadMisses)
+                widgetReadMisses++
+            }
+            widgetReader.readBonusRow().ifPresent {
+                if (it != bonusRow) {
+                    bonusRow = it
+                    diagnosticEvent("WIDGET_BONUS row=${diagnosticToken(it)}")
+                }
             }
             if (showSpray.value()) {
                 widgetReader.readSpray().ifPresent {
@@ -239,19 +239,91 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
                 cooldownWarningLeadSeconds.intValue(),
             )
         ) {
-            warningEvents = saturatedIncrement(warningEvents)
             val remaining = ceil(cooldown.remainingSeconds(now, customCooldown, customSeconds)).toInt()
             diagnosticEvent("COOLDOWN_WARNING remainingSeconds=$remaining")
             emitTrackingAlert("Pest cooldown is ready in $remaining seconds.")
         }
         if (cooldown.consumeReadyEvent(now, customCooldown, customSeconds)) {
-            readyEvents = saturatedIncrement(readyEvents)
             diagnosticEvent("COOLDOWN_READY macroEvent=true alertEnabled=${cooldownReadyAlert.value()}")
             MacroRunner.triggerExternalEvent(MacroScript.Trigger.PEST_COOLDOWN_READY)
             if (cooldownReadyAlert.value()) emitTrackingAlert("Pest cooldown is ready.")
         }
-        persistTotalsIfDue(now)
-        tickDiagnostics(now)
+    }
+
+    /** A click in Pesthunter Phillip's menu; handing in a filled Vacuum Bag starts the Farming Fortune countdown. */
+    fun onSlotClick(screen: AbstractContainerScreen<*>, slot: Slot?) {
+        if (!isEnabled() || !HypixelModApi.onGarden()) return
+        val title = screen.title.string
+        if (ChatText.stripForMatch(title).trim() != PESTHUNTER) return
+        val stack = slot?.item ?: return
+        val item = SkyblockItems.realName(stack)
+        val lore = SkyblockItems.loreLines(stack)
+        diagnosticEvent("PESTHUNTER_CLICK item=${diagnosticToken(item)} lore=${diagnosticLore(lore)}")
+        val fallbackMinutes = if (finnegan.value()) 60 else 30
+        val handIn = PestFortuneTimer.handIn(title, item, lore, fallbackMinutes) ?: return
+        loadFortune()
+        fortuneStartedMs = System.currentTimeMillis()
+        fortune.start(handIn.fortune, handIn.minutes, fortuneStartedMs)
+        saveFortune()
+        diagnosticEvent("FORTUNE_STARTED fortune=${handIn.fortune} minutes=${handIn.minutes}")
+    }
+
+    private fun tickFortune(mc: Minecraft) {
+        loadFortune()
+        val now = System.currentTimeMillis()
+        if (fortune.consumeExpired(now)) {
+            saveFortune()
+            diagnosticEvent("FORTUNE_ENDED")
+            if (settings.showFortune.value() && settings.fortuneAlert.value()) emitTrackingAlert("Pest Farming Fortune has run out.")
+        }
+        val screen = mc.gui?.screen() as? AbstractContainerScreen<*>
+        if (screen == null || ChatText.stripForMatch(screen.title.string).trim() != PESTHUNTER) {
+            pesthunterScreen = null
+            return
+        }
+        val items = screen.menu.slots.take((screen.menu.slots.size - 36).coerceAtLeast(0)).map { it.item }.filter { !it.isEmpty }
+        val bonus = items.firstOrNull { ChatText.stripForMatch(SkyblockItems.realName(it)).trim() == "Pesthunter Bonus" } ?: return
+        val lore = SkyblockItems.loreLines(bonus)
+        // The first sight of each menu is logged: it is the live evidence for the names and the remaining-time wording.
+        if (pesthunterScreen !== screen) {
+            pesthunterScreen = screen
+            diagnosticEvent("PESTHUNTER_MENU items=${items.size} bonusLore=${diagnosticLore(lore)}")
+        }
+        // The menu can still read INACTIVE for a moment after a hand-in.
+        if (fortune.remainingMs(now) > 0 && now - fortuneStartedMs > FORTUNE_GRACE_MS &&
+            PestFortuneTimer.isInactive(screen.title.string, SkyblockItems.realName(bonus), lore)
+        ) {
+            fortune.clear()
+            saveFortune()
+            diagnosticEvent("FORTUNE_CLEARED reason=menu-inactive")
+        }
+    }
+
+    private fun loadFortune() {
+        if (fortuneLoaded) return
+        fortuneLoaded = true
+        val saved = ClientJsonFile.read(fortunePath(), SavedFortune::class.java) ?: return
+        fortune.restore(saved.expiresAtMs, saved.fortune, System.currentTimeMillis())
+    }
+
+    private fun saveFortune() {
+        val saved = SavedFortune().also { it.expiresAtMs = fortune.expiresAtMs; it.fortune = fortune.fortune }
+        ClientJsonFile.writeAsync(fortunePath(), ClientJsonFile.GSON.toJson(saved))
+    }
+
+    private fun fortunePath() = ModPaths.dir().resolve("pest-fortune.json")
+
+    private fun fortuneText(): String {
+        val left = fortune.remainingMs(System.currentTimeMillis())
+        return if (left <= 0) "§7none" else "§6+${fortune.fortune} §f${formatDuration((left + 999) / 1000)}"
+    }
+
+    private fun diagnosticLore(lore: List<String>): String =
+        lore.map { diagnosticToken(it) }.filter { it != "none" }.joinToString("|").take(300).ifEmpty { "none" }
+
+    private class SavedFortune {
+        var expiresAtMs = 0L
+        var fortune = 0
     }
 
     /** Feed raw inbound chat from the one existing client message hook. */
@@ -268,7 +340,6 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
             cooldown.onSpawn(now)
             val afkLimit = afkGapLimitSeconds.intValue().toLong() * SECOND_NANOS
             spawnAverage.onSpawn(now, afkLimit, excludeAfk.value(), !event.whileOffline())
-            spawnEvents = saturatedIncrement(spawnEvents)
             diagnosticEvent(
                 "PEST_SPAWN amount=${event.knownAmount()} offline=${event.whileOffline()} " +
                     "plotCount=${event.plotNames().size} plots=${diagnosticPlots(event.plotNames())}",
@@ -281,14 +352,7 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
         if (cleanPlot.isPresent) {
             val plot = cleanPlot.get()
             infestedPlots.observeCleanPlot(plot)
-            cleanEvents = saturatedIncrement(cleanEvents)
             diagnosticEvent("PLOT_CLEAN plot=${diagnosticToken(plot)}")
-        }
-        if (PestSpawnChatParser.isPestKill(rawMessage)) {
-            stats.recordKill(now)
-            killEvents = saturatedIncrement(killEvents)
-            diagnosticEvent("PEST_KILL recorded=true")
-            persistTotalsNow()
         }
     }
 
@@ -298,7 +362,11 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
         if (!ClientThread.here { onCropAction() }) return
         if (!isEnabled() || mc.level == null || mc.player == null || !HypixelModApi.onGarden()) return
         spawnAverage.onCropAction(System.nanoTime())
-        cropActions = saturatedIncrement(cropActions)
+        cropActions++
+        val now = System.currentTimeMillis()
+        lastCropMs = now
+        // Counted on the ledger directly: one diagnostic line per broken block would drown the log.
+        ledger.count(cropBucket, bucketName(cropBucket), BLOCKS, 1.0, now)
     }
 
     override fun onDisconnect() {
@@ -306,6 +374,7 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
         resetTransientState()
         infestedPlots.onDisconnect()
         if (isEnabled()) diagnosticEvent("DISCONNECT_SESSION_PLOTS_CLEARED")
+        super.onDisconnect()
     }
 
     /** Chooses the newest known infested plot other than the current one when an alternative exists. */
@@ -315,7 +384,6 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
             mc.execute { warpToLatestInfestedPlot() }
             return false
         }
-        warpAttempts = saturatedIncrement(warpAttempts)
         if (!isEnabled() || mc.level == null || mc.player == null || !HypixelModApi.onGarden()) {
             diagnosticEvent("WARP_REJECTED reason=not-on-garden")
             alert("Join the Garden before warping to an infested plot.")
@@ -337,18 +405,8 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
             return false
         }
         connection.sendCommand("plottp $commandName")
-        warpSuccesses = saturatedIncrement(warpSuccesses)
         diagnosticEvent("WARP_SUBMITTED plot=${diagnosticToken(targetPlot.name)} current=${diagnosticToken(current)}")
         return true
-    }
-
-    /** Captures the current Garden elapsed time and enqueues the durable totals snapshot. */
-    fun persistFinalTotalsSnapshot() {
-        val mc = Minecraft.getInstance()
-        if (!ClientThread.here { persistFinalTotalsSnapshot() }) return
-        val garden = isEnabled() && mc.level != null && mc.player != null && HypixelModApi.onGarden()
-        stats.tick(garden, System.nanoTime())
-        persistTotalsNow()
     }
 
     override fun configName(): String = "Pest Tracker"
@@ -358,123 +416,146 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
         return isEnabled() && mc.level != null && mc.player != null && HypixelModApi.onGarden()
     }
 
-    override fun hudIslands(): Set<Island> = setOf(Island.GARDEN)
-
-    override fun id(): String = "pest_tracker"
-
-    override fun displayName(): String = "Pest Tracker"
-
-    override fun visible(): Boolean {
-        val mc = Minecraft.getInstance()
-        if (!isActive() || mc.player == null) return false
-        val main = mc.player?.mainHandItem ?: return false
-        val off = mc.player?.offhandItem ?: return false
+    /** The panel also shows whenever a tool the filter selects is held, so the pest timer is there before any gain. */
+    override fun wantsPanel(nowMs: Long): Boolean {
+        if (!isActive()) return false
+        val player = Minecraft.getInstance().player ?: return false
         return PestToolFilter.shouldShow(
             filterByTool.value(),
             farmingToolFilter.value(),
             vacuumFilter.value(),
             lassoFilter.value(),
-            geiler.addons.client.utility.SkyblockItems.realName(main),
-            geiler.addons.client.utility.SkyblockItems.realName(off),
+            SkyblockItems.realName(player.mainHandItem),
+            SkyblockItems.realName(player.offhandItem),
         )
     }
 
-    override fun previewMode(): String = if (visible()) "live" else "sample"
-
-    override fun width(font: Font?): Int = width(font!!, lines())
-
-    override fun previewWidth(font: Font?): Int = width(font!!, previewLines())
-
-    private fun width(font: Font, lines: Array<String>): Int {
-        var width = 100
-        for (line in lines) width = max(width, font.width(line))
-        return width + 10
+    private fun bucketName(bucket: String): String = when {
+        bucket == PESTS -> "Pest Farming"
+        bucket == FARMING -> fallbackTitle
+        else -> "${bucket.removePrefix(CROP_PREFIX)} Farming"
     }
 
-    override fun height(font: Font?): Int = height(lines(), font!!)
+    private fun pestBucket(): String = if (settings.separatePests.value()) PESTS else FARMING
 
-    override fun previewHeight(font: Font?): Int = height(previewLines(), font!!)
+    private fun cropBucketOf(crop: String): String =
+        if (!settings.separatePests.value()) FARMING else if (crop == "Farming") cropBucket else "$CROP_PREFIX$crop"
 
-    override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
-        renderLines(graphics, font, x, y, lines())
+    private fun add(bucket: String, id: String, amount: Long, source: String) = record(bucket, bucketName(bucket), id, amount, source)
+
+    private fun holdsPestTool(): Boolean {
+        val player = Minecraft.getInstance().player ?: return false
+        return PestToolFilter.shouldShow(true, false, true, true, SkyblockItems.realName(player.mainHandItem), "")
     }
 
-    override fun renderPreview(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
-        renderLines(graphics, font, x, y, previewLines())
-    }
-
-    private fun renderLines(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, lines: Array<String>) =
-        TextLinesPanel.drawHeaderLines(graphics, font, x, y, lines, showBackground.value(), width(font, lines), height(lines, font))
-
-    private fun previewLines(): Array<String> =
-        if (visible()) {
-            lines()
-        } else {
-            val sample = arrayListOf(
-                "Pests ${if (totalMode.value()) "total" else "session"}",
-                "2.4/h  12 kills",
-                "Cooldown  00:42",
-                "Last spawn  04:18",
-                "Average gap  05:36",
-            )
-            if (showSpray.value()) sample.add("Spray  Compost 12m 00s")
-            sample.toTypedArray()
+    override fun onGain(gain: ItemGainFeed.Gain) {
+        val now = System.currentTimeMillis()
+        when (gain.source) {
+            ItemGainFeed.Source.SHARD -> if (ActivityRules.isPestShard(gain.id)) add(pestBucket(), gain.id, gain.amount, "shard") else ignoredGains++
+            ItemGainFeed.Source.COINS ->
+                if (lastPestKillMs > 0 && gain.amount in PEST_COINS) add(pestBucket(), gain.id, gain.amount, "pest_coins")
+            else -> {
+                // These two books drop without a chat line.
+                if (gain.source == ItemGainFeed.Source.INVENTORY && gain.id in ActivityRules.PEST_BOOKS && holdsPestTool()) {
+                    add(pestBucket(), gain.id, gain.amount, "pest_book")
+                    return
+                }
+                val amount = pending.take(gain.id, gain.amount, now)
+                if (amount <= 0) return
+                val crop = ActivityRules.crop(gain.id)
+                if (crop == null || now - lastCropMs > CROP_GAIN_WINDOW_MS) {
+                    ignoredGains++
+                    return
+                }
+                val bucket = cropBucketOf(crop)
+                if (bucket != PESTS) cropBucket = bucket
+                add(bucket, gain.id, amount, gain.source.name)
+            }
         }
+    }
 
-    private fun lines(): Array<String> {
+    override fun onChat(plain: String, message: Component) {
+        val line = plain.trim()
+        val kill = PestSpawnChatParser.parseKill(line).orElse(null)
+        if (kill != null) {
+            lastPestKillMs = System.currentTimeMillis()
+            val id = countedByChat(kill.item, kill.amount, "pest_loot") ?: return
+            if (ActivityRules.countsKill(kill.pest, id)) count(pestBucket(), bucketName(pestBucket()), KILLS)
+            return
+        }
+        ActivityRules.pestRareDrop(line)?.let {
+            val id = ProfitItems.id(it.name)
+            if (id != null && ActivityRules.isPestItem(id)) countedByChat(it.name, it.amount, "pest_rare_drop")
+            return
+        }
+        ActivityRules.spray(line)?.let { (id, amount) ->
+            use(pestBucket(), bucketName(pestBucket()), id, amount)
+            count(pestBucket(), bucketName(pestBucket()), SPRAYS, amount.toDouble())
+            return
+        }
+        val crop = RareCropRules.name(line) ?: return
+        count(cropBucket, bucketName(cropBucket), RARE_CROPS)
+        if (holdsPestTool() && ProfitItems.id(crop) in ActivityRules.PEST_RARE_CROPS) countedByChat(crop, 1, "pest_rare_crop")
+    }
+
+    private fun countedByChat(item: String, amount: Long, source: String): String? {
+        val id = ProfitItems.id(item)
+        if (id == null) {
+            diagnosticEvent("UNRESOLVED name=${diagnosticToken(ChatText.plain(item))} source=$source")
+            return null
+        }
+        add(pestBucket(), id, amount, source)
+        pending.add(id, amount, System.currentTimeMillis())
+        return id
+    }
+
+    /** The pest kills of the tracker before the shared panel. */
+    override fun importOld(data: ProfitRules.Data): Boolean {
+        val kills = PersistentHourlyStatsStore.loadPests().kills
+        if (kills > 0) data.bucket(pestBucket(), bucketName(pestBucket())).counters.merge(KILLS, kills.toDouble(), Double::plus)
+        return true
+    }
+
+    override fun footer(bucket: ProfitRules.Bucket, summary: ProfitRules.Summary, activeMs: Long, total: Boolean): List<String> {
         val now = System.nanoTime()
-        val second = now / SECOND_NANOS
-        val totals = totalMode.value()
-        val current = cachedLines
-        if (current == null || cachedSecond != second || cachedTotals != totals) {
-            val updated = buildLines(now, totals)
-            cachedLines = updated
-            cachedSecond = second
-            cachedTotals = totals
-            return updated
+        val out = ArrayList<String>()
+        val blocks = bucket.counter(BLOCKS)
+        if (blocks > 0) {
+            val perSecond = if (activeMs >= 60_000L) String.format(Locale.ROOT, " §7(%.1f/s)", blocks * 1000.0 / activeMs) else ""
+            out.add("§7Blocks: §a${grouped(blocks.toLong())}$perSecond")
         }
-        return current
+        if (bucket.counter(RARE_CROPS) > 0) out.add("§7Rare crops: ${rated(bucket.counter(RARE_CROPS), activeMs)}")
+        out.add("§7Pest kills: ${rated(bucket.counter(KILLS), activeMs)}")
+        if (bucket.counter(SPRAYS) > 0) out.add("§7Sprays used: §a${grouped(bucket.counter(SPRAYS).toLong())}")
+        val seconds = cooldown.remainingSeconds(now, useCustomCooldown.value(), effectiveCustomCooldownSeconds())
+        val cooldownText = when {
+            cooldown.widgetState() == PestCooldownText.State.MAX_PESTS -> "§cMAX PESTS"
+            seconds < 0 -> "§8unknown"
+            seconds == 0.0 && cooldown.widgetState() == PestCooldownText.State.READY -> "§aREADY"
+            seconds == 0.0 -> "§eWaiting"
+            else -> "§f" + formatDuration(ceil(seconds).toLong())
+        }
+        out.add("§7Pest cooldown: $cooldownText")
+        val average = spawnAverage.averageSeconds()
+        if (spawnAverage.hasSpawn()) {
+            out.add(
+                "§7Last spawn: §f${formatDuration((now - spawnAverage.lastSpawnNanos()) / SECOND_NANOS)}" +
+                    if (average > 0) " §7Average gap: §f${formatDuration(average.roundToLong())}" else "",
+            )
+        }
+        if (showSpray.value()) out.add("§7Spray: §f${PestSprayText.text(spray)}")
+        if (settings.showFortune.value()) out.add("§7Pest Fortune: ${fortuneText()}")
+        val plots = infestedPlots.snapshot()
+        if (plots.isNotEmpty()) out.add("§7Infested: §f${formatPlotLocations(plots.map { it.name })}")
+        return out
     }
 
-    private fun buildLines(now: Long, totals: Boolean): Array<String> {
-        val kills = if (totals) stats.totalKills() else stats.sessionKills()
-        val rate = if (totals) stats.totalKillsPerHour() else stats.sessionKillsPerHour()
-        val lastSpawn = if (!spawnAverage.hasSpawn()) "-" else formatDuration(
-            (now - spawnAverage.lastSpawnNanos()) / SECOND_NANOS,
-        )
-        val cooldownSeconds = cooldown.remainingSeconds(now, useCustomCooldown.value(), effectiveCustomCooldownSeconds())
-        val cooldownText = when {
-            cooldown.widgetState() == PestCooldownText.State.MAX_PESTS -> "MAX PESTS"
-            cooldownSeconds < 0 -> "unknown"
-            cooldownSeconds == 0.0 && cooldown.widgetState() == PestCooldownText.State.READY -> "READY"
-            cooldownSeconds == 0.0 -> "Waiting"
-            else -> formatDuration(ceil(cooldownSeconds).toLong())
-        }
-        val average = spawnAverage.averageSeconds()
-        val lines = arrayListOf(
-            "Pests ${if (totals) "total" else "session"}",
-            String.format(Locale.ROOT, "%.1f/h  %d kills", rate, kills),
-            "Cooldown  $cooldownText",
-            "Last spawn  $lastSpawn",
-            "Average gap  ${if (average <= 0) "-" else formatDuration(average.roundToLong())}",
-        )
-        if (showSpray.value()) lines.add("Spray  ${PestSprayText.text(spray)}")
-        return lines.toTypedArray()
-    }
+    override fun diagnosticState(): String =
+        "garden=$wasInGarden widget=${cooldown.widgetState().name} widgetMisses=$widgetReadMisses " +
+            "cropActions=$cropActions ignoredGains=$ignoredGains " +
+            "plots=${infestedPlots.snapshot().size} separate=${settings.separatePests.value()}"
 
     private fun effectiveCustomCooldownSeconds(): Int = if (finnegan.value()) 75 else customCooldownSeconds.intValue()
-
-    private fun persistTotalsIfDue(now: Long) {
-        if (stats.totalKills() == lastSavedTotalKills && stats.totalGardenNanos() == lastSavedTotalNanos) return
-        if (lastStatsSaveNanos == 0L || now - lastStatsSaveNanos >= STATS_SAVE_INTERVAL_NANOS) persistTotalsNow()
-    }
-
-    private fun persistTotalsNow() {
-        PersistentHourlyStatsStore.savePests(stats.totalKills(), stats.totalGardenNanos())
-        lastSavedTotalKills = stats.totalKills()
-        lastSavedTotalNanos = stats.totalGardenNanos()
-        lastStatsSaveNanos = System.nanoTime()
-    }
 
     private fun resetTransientState() {
         spawnAverage.reset()
@@ -485,6 +566,9 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
         lastDiagnosticWidgetState = PestCooldownText.State.UNKNOWN
         lastDiagnosticWidgetSeconds = -1
         spray = null
+        pending.clear()
+        lastCropMs = 0L
+        lastPestKillMs = 0L
     }
 
     private fun formatSpawnAlert(spawn: PestSpawnChatParser.Spawn): String {
@@ -540,76 +624,7 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
         )
     }
 
-    private fun tickDiagnostics(nowNanos: Long) {
-        if (!isEnabled() || diagnosticTick - lastStatusTick < STATUS_INTERVAL_TICKS) return
-        val mc = Minecraft.getInstance()
-        val remaining = cooldown.remainingSeconds(
-            nowNanos,
-            useCustomCooldown.value(),
-            effectiveCustomCooldownSeconds(),
-        )
-        val latestPlot = infestedPlots.latest().map { diagnosticToken(it.name) }.orElse("none")
-        recordDiagnostic(
-            "STATUS intervalTicks=$STATUS_INTERVAL_TICKS enabled=true active=${isActive()} " +
-                "worldPresent=${mc.level != null} playerPresent=${mc.player != null} garden=$wasInGarden " +
-                "widgetState=${cooldown.widgetState().name} widgetRemainingSeconds=${diagnosticSeconds(remaining)} " +
-                "widgetReadsObserved=$widgetReadsObserved widgetReadMisses=$widgetReadMisses " +
-                "spawnEvents=$spawnEvents cleanEvents=$cleanEvents killEvents=$killEvents cropActions=$cropActions " +
-                "warningEvents=$warningEvents readyEvents=$readyEvents " +
-                "sessionKills=${stats.sessionKills()} sessionGardenSeconds=${stats.sessionGardenNanos() / SECOND_NANOS} " +
-                "sessionPerHour=${String.format(Locale.ROOT, "%.1f", stats.sessionKillsPerHour())} " +
-                "totalKills=${stats.totalKills()} totalGardenSeconds=${stats.totalGardenNanos() / SECOND_NANOS} " +
-                "totalPerHour=${String.format(Locale.ROOT, "%.1f", stats.totalKillsPerHour())} " +
-                "spawnSeen=${spawnAverage.hasSpawn()} averageSamples=${spawnAverage.sampleCount()} " +
-                "averageSeconds=${diagnosticSeconds(spawnAverage.averageSeconds())} " +
-                "knownInfestedPlots=${infestedPlots.snapshot().size} latestPlot=$latestPlot " +
-                "totalMode=${totalMode.value()} background=${showBackground.value()} " +
-                "toolFilter=${filterByTool.value()} farmingTools=${farmingToolFilter.value()} " +
-                "vacuum=${vacuumFilter.value()} lasso=${lassoFilter.value()} excludeAfk=${excludeAfk.value()} " +
-                "afkGapLimitSeconds=${afkGapLimitSeconds.intValue()} customCooldown=${useCustomCooldown.value()} " +
-                "effectiveCooldownSeconds=${effectiveCustomCooldownSeconds()} " +
-                "warningLeadSeconds=${cooldownWarningLeadSeconds.intValue()} finnegan=${finnegan.value()} " +
-                "spawnAlert=${spawnAlert.value()} warningAlert=${cooldownWarningAlert.value()} " +
-                "readyAlert=${cooldownReadyAlert.value()} alertChat=${alertChat.value()} " +
-                "alertTitle=${alertTitle.value()} alertSound=${alertSound.value()} " +
-                "warpAttempts=$warpAttempts warpSuccesses=$warpSuccesses suppressedEvents=$suppressedEvents",
-        )
-        lastStatusTick = diagnosticTick
-        widgetReadsObserved = 0
-        widgetReadMisses = 0
-        spawnEvents = 0
-        cleanEvents = 0
-        killEvents = 0
-        cropActions = 0
-        warningEvents = 0
-        readyEvents = 0
-        warpAttempts = 0
-        warpSuccesses = 0
-        suppressedEvents = 0
-    }
-
-    private fun diagnosticEvent(event: String, allowDisabled: Boolean = false) {
-        if (!isEnabled() && !allowDisabled) return
-        if (eventBudgetTick != diagnosticTick) {
-            eventBudgetTick = diagnosticTick
-            eventsThisTick = 0
-        }
-        if (eventsThisTick >= MAX_DIAGNOSTIC_EVENTS_PER_TICK) {
-            suppressedEvents = saturatedIncrement(suppressedEvents)
-            return
-        }
-        eventsThisTick++
-        recordDiagnostic("EVENT ${event.replace('\r', ' ').replace('\n', ' ')}")
-    }
-
-    private fun recordDiagnostic(line: String) {
-        GeilerAddonsLog.write(
-            Category.FARMING,
-            name(),
-            diagnosticTick,
-            line.replace('\r', ' ').replace('\n', ' ').take(MAX_DIAGNOSTIC_LINE_CHARS),
-        )
-    }
+    private fun diagnosticEvent(event: String) = diagnostics.event(event.replace('\r', ' ').replace('\n', ' '))
 
     private fun diagnosticPlots(plots: List<String>): String {
         val sample = plots.take(MAX_DIAGNOSTIC_PLOT_SAMPLES).joinToString(",") { diagnosticToken(it) }
@@ -622,24 +637,26 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
             .take(MAX_DIAGNOSTIC_TOKEN_CHARS)
             .ifEmpty { "none" }
 
-    private fun diagnosticSeconds(value: Double): String =
-        if (!value.isFinite()) "unknown" else String.format(Locale.ROOT, "%.1f", value)
-
-    private fun saturatedIncrement(value: Int): Int = if (value >= MAX_DIAGNOSTIC_COUNT) MAX_DIAGNOSTIC_COUNT else value + 1
-
     companion object {
         private const val SECOND_NANOS = 1_000_000_000L
-        private const val STATS_SAVE_INTERVAL_NANOS = 5_000_000_000L
+        private const val PESTHUNTER = "Pesthunter"
+        private const val FORTUNE_GRACE_MS = 10_000L
         private const val WIDGET_POLL_TICKS = 10
         private const val CONTEXT_GRACE_TICKS = 40
         private const val MAX_AFK_GAP_SECONDS = 3600
-        private const val STATUS_INTERVAL_TICKS = 100L
-        private const val MAX_DIAGNOSTIC_COUNT = 1_000_000
-        private const val MAX_DIAGNOSTIC_EVENTS_PER_TICK = 16
-        private const val MAX_DIAGNOSTIC_LINE_CHARS = 4096
         private const val MAX_DIAGNOSTIC_PLOT_SAMPLES = 4
         private const val MAX_DIAGNOSTIC_TOKEN_CHARS = 48
         private const val MAX_SPAWN_TITLE_PLOTS = 5
+        private const val FARMING = "farming"
+        private const val PESTS = "pest"
+        private const val CROP_PREFIX = "crop:"
+        private const val BLOCKS = "blocks"
+        private const val RARE_CROPS = "rareCrops"
+        private const val SPRAYS = "sprays"
+        private const val KILLS = "kills"
+        private const val CROP_GAIN_WINDOW_MS = 60_000L
+        private const val PENDING_MS = 60_000L
+        private val PEST_COINS = 1_000L..10_000L
 
         private val registeredWarpKey = ClientKeyMappingRegistrar.register(
             KeyMapping(
@@ -659,13 +676,9 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
         private fun formatDuration(seconds: Long): String = DurationText.clock(seconds, padMinutes = true)
 
         private fun resetSession() {
-            val module = INSTANCE
-            module.stats.resetSession(System.nanoTime())
-            module.persistTotalsNow()
-            module.diagnosticEvent("SESSION_RESET")
+            INSTANCE.reset()
+            INSTANCE.diagnosticEvent("SESSION_RESET")
         }
-
-        private fun height(lines: Array<String>, font: Font): Int = lines.size * (font.lineHeight + 1) + 8
 
         private fun readCurrentPlotName(mc: Minecraft): Optional<String> {
             val level = mc.level ?: return Optional.empty()
@@ -681,9 +694,11 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
     }
 
     private class Settings {
-        val totalMode = BooleanSetting("Show Totals", false)
-        val showBackground = BooleanSetting("Background", true)
+        val common = ProfitSettings()
+        val separatePests = BooleanSetting("Separate Pests", false)
         val showSpray = BooleanSetting("Show Spray Timer", true)
+        val showFortune = BooleanSetting("Show Pest Fortune Timer", true)
+        val fortuneAlert = BooleanSetting("Pest Fortune End Alert", true)
         val filterByTool = BooleanSetting("Filter HUD by Held Tool", true)
         val farmingToolFilter = BooleanSetting("Farming Tools", true)
         val vacuumFilter = BooleanSetting("Pest Vacuum", true)
@@ -711,9 +726,10 @@ class PestTrackerModule private constructor(private val settings: Settings) : Mo
         /** Not persisted: the vanilla key mapping stays the source of truth. */
         val warpKey = KeyMappingMirror(registeredWarpKey, "Warp Key")
         val allSettings: List<Setting> = listOf(
-            totalMode,
-            showBackground,
+            separatePests,
             showSpray,
+            showFortune,
+            fortuneAlert,
             filterByTool,
             farmingToolFilter,
             vacuumFilter,

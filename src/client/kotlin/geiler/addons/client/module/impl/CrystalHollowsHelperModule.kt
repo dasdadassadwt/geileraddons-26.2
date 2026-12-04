@@ -51,7 +51,7 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
     Category.MINING,
     false,
     settings.structures, settings.scan, settings.chatCoordinates, settings.nucleus, settings.labels, settings.chests, settings.chestColor,
-    settings.map, settings.mapSize, settings.mapImage,
+    settings.map, settings.mapSize, settings.mapImage, settings.mapBackground,
 ), HudElement {
     private val scan = settings.scan
     private val structures = settings.structures
@@ -63,6 +63,7 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
     private val map = settings.map
     private val mapSize = settings.mapSize
     private val mapImage = settings.mapImage
+    private val mapBackground = settings.mapBackground
 
     private class Waypoint(val name: String, val argb: Int, val x: Int, val y: Int, val z: Int, val structure: CrystalHollowsRules.Structure?)
 
@@ -95,13 +96,13 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
     }
 
     init {
-        group(SettingGroup("Waypoints", structures, scan, chatCoordinates, nucleus, labels), SettingGroup("Treasure Chests", chests, chestColor), SettingGroup("Map", map, mapSize, mapImage))
+        group(SettingGroup("Waypoints", structures, scan, chatCoordinates, nucleus, labels), SettingGroup("Treasure Chests", chests, chestColor), SettingGroup("Map", map, mapSize, mapImage, mapBackground))
     }
 
     private fun block(id: String?): Block? = id?.let { Identifier.tryParse(it) }?.let(BuiltInRegistries.BLOCK::getValue)
 
     private fun settingsText(): String =
-        "structures=${structures.value()};map=${map.value()}@${mapSize.intValue()};image=${mapImage.value()};scan=${scan.value()};chat=${chatCoordinates.value()};nucleus=${nucleus.value()};chests=${chests.value()}"
+        "structures=${structures.value()};map=${map.value()}@${mapSize.intValue()};image=${mapImage.value()};background=${mapBackground.value()};scan=${scan.value()};chat=${chatCoordinates.value()};nucleus=${nucleus.value()};chests=${chests.value()}"
 
     override fun onEnable() {
         reset()
@@ -420,7 +421,9 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
     /** A top-down map of the whole Hollows: the Nucleus, every marker found so far, and you. */
     override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
         val size = mapSize.intValue()
-        GuiTheme.roundedRectBordered(graphics, x - 1, y - 1, size + 2, size + 2, GuiTheme.RADIUS_SMALL, MAP_BG, MAP_BG, GuiTheme.CARD_BORDER)
+        if (mapBackground.value()) {
+            GuiTheme.roundedRectBordered(graphics, x - 1, y - 1, size + 2, size + 2, GuiTheme.RADIUS_SMALL, MAP_BG, MAP_BG, GuiTheme.CARD_BORDER)
+        }
         if (mapImage.value()) {
             // Skyblocker's Hollows picture (LGPL-3.0), scaled from its 621 px to the map size.
             val pose = graphics.pose()
@@ -492,6 +495,7 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
         val map = BooleanSetting("Show Map", true)
         val mapSize = NumberSetting("Map Size", 60f, 200f, 110f, true)
         val mapImage = BooleanSetting("Map Image", true)
+        val mapBackground = BooleanSetting("Map Background", true)
     }
 
     companion object {

@@ -18,7 +18,7 @@ object BazaarOrderRules {
     enum class State { OK, MATCHED, OUTBID, UNKNOWN }
 
     /** [approx]: the price came from a chat total divided by the amount, not from the menu. */
-    data class Order(
+    data class Order @JvmOverloads constructor(
         val side: Side,
         val name: String,
         val productId: String?,
@@ -26,8 +26,10 @@ object BazaarOrderRules {
         val amount: Int,
         val filled: Int,
         val approx: Boolean,
+        val expired: Boolean = false,
     ) {
-        val full: Boolean get() = filled >= amount
+        /** No longer on the book: filled completely, or expired with whatever it filled. */
+        val full: Boolean get() = filled >= amount || expired
     }
 
     sealed class ChatEvent {
@@ -96,7 +98,13 @@ object BazaarOrderRules {
         is ChatEvent.Filled -> replaceFirst(orders, { it.side == event.side && it.name == event.name && !it.full && it.amount == event.amount }) {
             it.copy(filled = it.amount)
         }
-        is ChatEvent.Claimed -> removeFirst(orders) { it.side == event.side && it.name == event.name && (it.full || it.amount == event.amount) }
+        is ChatEvent.Claimed -> {
+            val left = removeFirst(orders) { it.side == event.side && it.name == event.name && (it.full || it.amount == event.amount) }
+            // A partial claim proves at least that many are filled.
+            if (left !== orders) left else replaceFirst(orders, { it.side == event.side && it.name == event.name }) {
+                it.copy(filled = maxOf(it.filled, minOf(it.amount, event.amount)))
+            }
+        }
         is ChatEvent.Cancelled -> if (event.side == Side.SELL) {
             removeFirst(orders) { it.side == Side.SELL && it.name == event.name && it.amount - it.filled == event.amount }
         } else {
@@ -138,9 +146,7 @@ object BazaarOrderRules {
         }
         if (amount <= 0 || price <= 0.0) return null
         val side = if (m.groupValues[1] == "BUY") Side.BUY else Side.SELL
-        // An expired order no longer sits on the book; count it as finished so it never alerts.
-        val done = if (expired) amount else filled.coerceAtMost(amount)
-        return Order(side, m.groupValues[2].trim(), productId?.ifEmpty { null }, price, amount, done, false)
+        return Order(side, m.groupValues[2].trim(), productId?.ifEmpty { null }, price, amount, filled.coerceAtMost(amount), false, expired)
     }
 
     /**
@@ -175,15 +181,28 @@ object BazaarOrderRules {
         }
     }
 
-    /** How an order is listed on the panel, in sort order: outbid red, matched and open yellow, filled green. */
-    enum class Kind { OUTBID, MATCHED, OPEN, FILLED }
+    /** How an order is listed on the panel, in sort order: outbid red, matched and open yellow, filled green, expired grey. */
+    enum class Kind { OUTBID, MATCHED, OPEN, FILLED, EXPIRED }
 
     @JvmStatic
     fun kind(order: Order, state: State): Kind = when {
-        order.full -> Kind.FILLED
+        order.filled >= order.amount -> Kind.FILLED
+        order.expired -> Kind.EXPIRED
         state == State.OUTBID -> Kind.OUTBID
         state == State.MATCHED -> Kind.MATCHED
         else -> Kind.OPEN
+    }
+
+    /**
+     * The fill count the public book proves for [order], never below the known one. Only when the price is exact, it is
+     * the player's only order at that price ([ownAtPrice] == 1) and the level holds one order: its amount is what is left.
+     */
+    @JvmStatic
+    fun filledFromBook(order: Order, levels: List<BookLevel>, ownAtPrice: Int): Int {
+        if (order.full || order.approx || ownAtPrice != 1) return order.filled
+        val level = levels.firstOrNull { abs(it.price - order.unitPrice) < 0.05 } ?: return order.filled
+        if (level.orders != 1 || level.amount <= 0L || level.amount > order.amount - order.filled) return order.filled
+        return order.amount - level.amount.toInt()
     }
 
     class Ahead(val items: Long, val orders: Int)

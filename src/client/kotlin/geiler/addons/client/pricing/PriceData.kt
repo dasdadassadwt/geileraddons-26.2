@@ -142,6 +142,24 @@ object SkyblockItemIds {
         return shards[name]
     }
 
+    /**
+     * The price APIs' id for a NEU id: `X;1` is an enchanted book, a potion, a rune or (when [pet]) a pet; anything else
+     * is unchanged apart from NEU's `-` for `:`.
+     */
+    @JvmStatic
+    fun priceId(neu: String, pet: Boolean): String {
+        val split = neu.indexOf(';')
+        if (split < 0) return neu.replace('-', ':')
+        val name = neu.substring(0, split)
+        val tier = neu.substring(split + 1)
+        return when {
+            pet -> "LVL_1_${TIERS.getOrElse(tier.toIntOrNull() ?: 0) { "COMMON" }}_$name"
+            name.startsWith("POTION_") -> "${name.removePrefix("POTION_")}_POTION_$tier"
+            name.endsWith("_RUNE") -> "${name}_$tier"
+            else -> "ENCHANTMENT_${name.uppercase(Locale.ENGLISH)}_$tier"
+        }
+    }
+
     /** The id NEU and Skyblocker's recipe data use (`TYPE;tier` for pets, `ENCHANT;level` for books, and so on). */
     @JvmStatic
     fun neuName(tag: CompoundTag): String {

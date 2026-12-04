@@ -1,6 +1,7 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.farming.PestWidgetReader
+import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.hud.HudElement
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
@@ -31,10 +32,11 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
 ) {
     private class Settings {
         val islandFilter = BooleanSetting("Island Filter", true)
-        val appearance = MiningHudAppearance()
+        val appearance = MiningHudAppearance(backgroundDefault = false)
         val toggles: Map<String, BooleanSetting> = TabWidgetRules.WIDGETS.associate { it.id to BooleanSetting(it.name, false) }
 
-        fun all(): List<Setting> = listOf<Setting>(islandFilter, appearance.textScale) + toggles.values
+        fun all(): List<Setting> =
+            listOf<Setting>(islandFilter, appearance.textScale, appearance.background, appearance.backgroundColor) + toggles.values
     }
 
     private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 400)
@@ -54,7 +56,7 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
         val byGroup = TabWidgetRules.WIDGETS.groupBy { it.group }
         group(
             SettingGroup("Display", s.islandFilter),
-            SettingGroup("Appearance", s.appearance.textScale),
+            SettingGroup("Appearance", s.appearance.textScale, s.appearance.background, s.appearance.backgroundColor),
             *byGroup.map { (name, widgets) -> SettingGroup(name, *widgets.map { s.toggles.getValue(it.id) }.toTypedArray()) }.toTypedArray(),
         )
     }
@@ -68,7 +70,7 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
     override fun onEnable() {
         blocks = emptyMap()
         tickCount = 0L
-        diagnostics.enable("filter=${s.islandFilter.value()} widgets=${enabledIds().joinToString(",").ifEmpty { "none" }}")
+        diagnostics.enable("filter=${s.islandFilter.value()} background=${s.appearance.background.value()} widgets=${enabledIds().joinToString(",").ifEmpty { "none" }}")
     }
 
     override fun onDisable() {
@@ -138,9 +140,9 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
 
         override fun previewMode(): String = if (lines().isEmpty()) "sample" else "live"
 
-        override fun width(font: Font?): Int = Math.round(innerWidth(font!!, lines().ifEmpty { sample() }) * scale())
+        override fun width(font: Font?): Int = Math.round((innerWidth(font!!, lines().ifEmpty { sample() }) + pad() * 2) * scale())
 
-        override fun height(font: Font?): Int = Math.round(innerHeight(lines().ifEmpty { sample() }) * scale())
+        override fun height(font: Font?): Int = Math.round((innerHeight(lines().ifEmpty { sample() }) + pad() * 2) * scale())
 
         override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) = draw(graphics, font, x, y, lines())
 
@@ -148,6 +150,9 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
             draw(graphics, font, x, y, lines().ifEmpty { sample() })
 
         private fun scale(): Float = s.appearance.textScale.value()
+
+        /** Extra margin around the text, only while the background is on. */
+        private fun pad(): Int = if (s.appearance.background.value()) BACKGROUND_PAD else 0
 
         private fun faces(rows: List<Row>): Boolean = rows.any { it.skin != null }
 
@@ -165,7 +170,14 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
             graphics.pose().pushMatrix()
             graphics.pose().translate(x.toFloat(), y.toFloat())
             graphics.pose().scale(scale(), scale())
-            // No frame or cell fill: text only (user request).
+            // Text only by default; the optional background is one panel, never per-cell fills.
+            if (s.appearance.background.value()) {
+                GuiTheme.roundedRect(
+                    graphics, 0, 0, innerWidth(font, rows) + pad() * 2, innerHeight(rows) + pad() * 2, 3,
+                    s.appearance.backgroundColor.argb(),
+                )
+                graphics.pose().translate(pad().toFloat(), pad().toFloat())
+            }
             for ((index, row) in rows.withIndex()) {
                 val top = 1 + index * ROW_STEP
                 var textX = 1
@@ -185,6 +197,7 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
         private const val CELL_HEIGHT = 8
         private const val ROW_STEP = 9
         private const val FACE_STEP = 9
+        private const val BACKGROUND_PAD = 3
 
         @JvmField
         val INSTANCE = TabWidgetModule(Settings())

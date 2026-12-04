@@ -307,6 +307,10 @@ object DungeonContextTracker {
     @JvmStatic
     fun shouldEnableClearEsp(dungeon: Boolean, clear: Boolean): Boolean = dungeon && clear
 
+    /** In a dungeon with boss entry observed (also true after the boss is down, until the dungeon is left). */
+    @JvmStatic
+    fun isBossPhase(): Boolean = inDungeon && mobEspBossPhase
+
     /** Dungeon Mob ESP remains available from Entry through Blood Clear, until boss entry is observed. */
     @JvmStatic
     fun isMobEspPhase(): Boolean = shouldEnableMobEsp(inDungeon, mobEspBossPhase)

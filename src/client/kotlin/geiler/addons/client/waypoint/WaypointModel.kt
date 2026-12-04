@@ -53,6 +53,10 @@ class WaypointGroup(
     @Transient
     var currentIndex: Int = 0
 
+    /** A waypoint left with `/ga waypoint next|previous`, ignored until the player leaves it; runtime only, -1 none. */
+    @Transient
+    var heldIndex: Int = -1
+
     fun waypointType(): WaypointType = WaypointType.fromId(type)
 
     fun appliesTo(current: Island): Boolean = island.isEmpty() || (current.mode() != null && current.mode() == island)

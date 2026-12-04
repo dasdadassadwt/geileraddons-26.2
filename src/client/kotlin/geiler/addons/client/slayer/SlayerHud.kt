@@ -33,11 +33,6 @@ object SlayerHudText {
         return String.format(Locale.ROOT, "%.1f", value).removeSuffix(".0") + unit
     }
 
-    /** The boss name without its leading symbol and trailing health. */
-    @JvmStatic
-    fun bossName(label: String): String =
-        label.replace(HEALTH, "").trim().trimStart { !it.isLetter() }
-
     /** `12.3s` under a minute, `1m 05s` after. */
     @JvmStatic
     fun duration(seconds: Float): String =

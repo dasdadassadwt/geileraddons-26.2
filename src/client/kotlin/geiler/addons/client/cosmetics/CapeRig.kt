@@ -90,9 +90,9 @@ object CapeRig {
         CosmeticStyle.CUSTOM_CAPE -> CapeModel(
             base = TexturedMesh.capeBox(CustomCapeStore.ACTIVE_KEY, TexturedMesh.TintMode.CUSTOM_CAPE, stackedLining = true),
         )
-        else -> CapeModel(
-            base = TexturedMesh.capeBox("capes/royal", TexturedMesh.TintMode.COMPOSITE_DUAL),
-        )
+        else -> style.textureHash?.let {
+            CapeModel(base = TexturedMesh.capeBox(MinecraftCapeRules.KEY_PREFIX + it, TexturedMesh.TintMode.CUSTOM_CAPE, stackedLining = true))
+        } ?: CapeModel(base = TexturedMesh.capeBox("capes/royal", TexturedMesh.TintMode.COMPOSITE_DUAL))
     }
 
     /**

@@ -19,7 +19,7 @@ object ChestRollRules {
     enum class Phase { SPIN, SETTLE, REVEAL, DONE }
 
     /**
-     * One card of the strip. [rarity] is 0 (common) to 5 (mythic); [icon] is a registry id used when there is no real stack;
+     * One card of the strip. [rarity] is 0 (common) to 7 (special); [icon] is a registry id used when there is no real stack;
      * [id] is the NEU internal name of the real item (empty for enchanted books, which are plain vanilla books in SkyBlock too).
      */
     class Card @JvmOverloads constructor(val name: String, val rarity: Int, val weight: Double, val icon: String, val id: String = "")
@@ -27,7 +27,7 @@ object ChestRollRules {
     private val TIER_TITLE = Regex("""^(Wood|Gold|Diamond|Emerald|Obsidian|Bedrock)(?: Chest)?$""")
     private val FLOOR_TITLE = Regex("""^(Master )?Catacombs - (?:Floor ([IVX]+|\d+)|Entrance)$""")
     private val ESSENCE = Regex("""^\w+ Essence x\d+$""")
-    private val RARITIES = listOf("COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC")
+    private val RARITIES = listOf("COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC", "DIVINE", "SPECIAL")
 
     @JvmStatic
     fun tierOf(title: String?): Tier? {
@@ -71,18 +71,23 @@ object ChestRollRules {
     @JvmStatic
     fun buildStrip(winner: Card, pool: List<Card>, size: Int, winnerIndex: Int, rng: Random): List<Card> {
         require(winnerIndex in 0 until size) { "winner index $winnerIndex outside strip of $size" }
-        val total = pool.sumOf { it.weight }
         return List(size) { i ->
             when {
                 i == winnerIndex || pool.isEmpty() -> winner
-                i % 3 == 0 && total > 0 -> weighted(pool, total, rng)
+                i % 3 == 0 -> draw(pool, rng)
                 else -> pool[rng.nextInt(pool.size)]
             }
         }
     }
 
-    private fun weighted(pool: List<Card>, total: Double, rng: Random): Card {
-        var x = rng.nextDouble() * total
+    /** The best chest a floor can give: the last tier of [tiers] with loot, or null when there is none. */
+    @JvmStatic
+    fun bestTier(tiers: Map<String, List<Card>>): Tier? = Tier.entries.lastOrNull { !tiers[it.label].isNullOrEmpty() }
+
+    /** One card of a non-empty [pool], drawn by drop weight. */
+    @JvmStatic
+    fun draw(pool: List<Card>, rng: Random): Card {
+        var x = rng.nextDouble() * pool.sumOf { it.weight }
         for (card in pool) {
             x -= card.weight
             if (x <= 0) return card

@@ -248,6 +248,7 @@ class VisitorShoppingListModule private constructor() : Module(
     Category.FARMING,
     false,
     showIcons,
+    background,
 ), HudElement {
     private val needs = LinkedHashMap<String, Map<String, Int>>()
     private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 240)
@@ -279,7 +280,9 @@ class VisitorShoppingListModule private constructor() : Module(
     override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
         val width = width(font)
         val rowHeight = rowHeight(font)
-        GuiTheme.roundedRectBordered(graphics, x, y, width, height(font), GuiTheme.RADIUS_SMALL, GuiTheme.PANEL_TOP, GuiTheme.PANEL_BOTTOM, GuiTheme.BORDER)
+        if (background.value()) {
+            GuiTheme.roundedRectBordered(graphics, x, y, width, height(font), GuiTheme.RADIUS_SMALL, GuiTheme.PANEL_TOP, GuiTheme.PANEL_BOTTOM, GuiTheme.BORDER)
+        }
         shown().forEachIndexed { index, row ->
             val rowY = y + PAD + index * rowHeight
             val textY = rowY + (rowHeight - font.lineHeight) / 2
@@ -302,7 +305,7 @@ class VisitorShoppingListModule private constructor() : Module(
         read = 0
         // Prices come from the Bazaar data set, which loads on demand; icons are built from the item name.
         PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.VISITOR_SHOPPING, true)
-        diagnostics.enable("source=visitor menu lore (every tick while a menu is open) and tab list visitors, rebuilt every 10 ticks; icons=${showIcons.value()}")
+        diagnostics.enable("source=visitor menu lore (every tick while a menu is open) and tab list visitors, rebuilt every 10 ticks; icons=${showIcons.value()} background=${background.value()}")
     }
 
     override fun onDisable() {
@@ -459,6 +462,7 @@ class VisitorShoppingListModule private constructor() : Module(
             "RAW_BEEF" to Items.BEEF, "RABBIT" to Items.RABBIT, "COOKED_RABBIT" to Items.COOKED_RABBIT, "RAW_FISH" to Items.COD, "RAW_SALMON" to Items.SALMON, "COOKED_FISH" to Items.COOKED_COD,
         )
         private val showIcons = BooleanSetting("Show Icons", true)
+        private val background = BooleanSetting("Background", true)
         private val SAMPLE = listOf(
             VisitorRules.Row("§7Visitor Shopping List §e2 §8(§a1 ready§8)", costText = "§7Total §61.25M"),
             VisitorRules.Row("§fEnchanted Baked Potato §e10", "Enchanted Baked Potato", 10, "§61.25M"),

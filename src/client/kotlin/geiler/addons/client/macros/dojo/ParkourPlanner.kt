@@ -32,16 +32,19 @@ object ParkourPlanner {
 
     /**
      * @param px feet x, [pz] feet z, [feetY] feet y
+     * @param bx the x of the block that holds the player ([bz] its z): with the feet over its edge that is not the one under them
      * @param tx the target wool block's x, [ty] its y (its top is ty + 1), [tz] its z
      */
     @JvmStatic
-    fun plan(px: Double, pz: Double, feetY: Double, onGround: Boolean, tx: Int, ty: Int, tz: Int): Move {
+    @JvmOverloads
+    fun plan(
+        px: Double, pz: Double, feetY: Double, onGround: Boolean, tx: Int, ty: Int, tz: Int,
+        bx: Int = floor(px).toInt(), bz: Int = floor(pz).toInt(),
+    ): Move {
         val dx = tx + 0.5 - px
         val dz = tz + 0.5 - pz
         val dist = hypot(dx, dz)
         if (dist < ARRIVED) return STAND
-        val bx = floor(px).toInt()
-        val bz = floor(pz).toInt()
         val gap = max(abs(tx - bx), abs(tz - bz)) - 1
         val stepUp = ty + 1.0 > feetY + 0.5
         val yaw = yawTo(dx, dz)
@@ -60,7 +63,8 @@ object ParkourPlanner {
     fun edgeAhead(px: Double, pz: Double, ux: Double, uz: Double): Double = edgeAlong(px, pz, floor(px).toInt(), floor(pz).toInt(), ux, uz)
 
     /** How far the feet go along (ux, uz) before leaving block bx, bz. */
-    private fun edgeAlong(px: Double, pz: Double, bx: Int, bz: Int, ux: Double, uz: Double): Double {
+    @JvmStatic
+    fun edgeAlong(px: Double, pz: Double, bx: Int, bz: Int, ux: Double, uz: Double): Double {
         fun exit(p: Double, lo: Int, u: Double): Double = when {
             u > 1e-9 -> (lo + 1 - p) / u
             u < -1e-9 -> (lo - p) / u

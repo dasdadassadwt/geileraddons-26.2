@@ -78,15 +78,11 @@ object NeuRecipes {
         return text to 1.0
     }
 
-    /** NEU names enchanted books `NAME;level`; the Bazaar names them `ENCHANTMENT_NAME_level`. */
+    /** [id] when the price data knows it, else its price-API form (books, potions, runes) when that is known. */
     fun priceKey(id: String, known: (String) -> Boolean): String {
         if (known(id)) return id
-        val semicolon = id.indexOf(';')
-        if (semicolon > 0) {
-            val book = "ENCHANTMENT_${id.substring(0, semicolon)}_${id.substring(semicolon + 1)}"
-            if (known(book)) return book
-        }
-        return id
+        val converted = SkyblockItemIds.priceId(id, false)
+        return if (known(converted)) converted else id
     }
 
     /** Crafting costs with a shared cache; [buyOrder] prices Bazaar ingredients at the buy-order price. */

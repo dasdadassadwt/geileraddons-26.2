@@ -39,6 +39,9 @@ class WalkInput(private val player: LocalPlayer) : ClientInput() {
     /** The line is one that needs the exact heading - a ledge, a jump, a tight passage - and keeps the sector mix; else the view leads and the keys push forward. */
     private var preciseAsked = false
 
+    /** The key direction asked for by [hold], or [NO_SECTOR]. */
+    private var heldSector = NO_SECTOR
+
     private val mixer = SectorMixer()
     private val jumpGuard = JumpGuard()
 
@@ -54,7 +57,14 @@ class WalkInput(private val player: LocalPlayer) : ClientInput() {
         sprinting = sprint
         jumping = jump
         strafeAsked = strafe
+        heldSector = NO_SECTOR
         preciseAsked = precise
+    }
+
+    /** Hold one key direction, a sector to the right of the view (0 forward, 2 right, 4 back, 6 left), whatever the view does. */
+    fun hold(sector: Int, sprint: Boolean, jump: Boolean) {
+        walk(Mth.wrapDegrees(player.yRot + sector * SECTOR_DEGREES.toFloat()), sprint, jump, strafe = true)
+        heldSector = sector
     }
 
     /** The yaw the keys are being pointed at, or NaN when none is asked for; for diagnostics. */
@@ -117,7 +127,7 @@ class WalkInput(private val player: LocalPlayer) : ClientInput() {
             val sector = when (decision) {
                 TurnFirst.Decision.HOLD -> NO_SECTOR
                 TurnFirst.Decision.FORWARD -> 0
-                TurnFirst.Decision.MIX -> mixer.next(off / SECTOR_DEGREES)
+                TurnFirst.Decision.MIX -> if (heldSector != NO_SECTOR) heldSector else mixer.next(off / SECTOR_DEGREES)
             }
             when (if (sector == NO_SECTOR) NO_SECTOR else Math.floorMod(sector, 8)) {
                 NO_SECTOR -> Unit

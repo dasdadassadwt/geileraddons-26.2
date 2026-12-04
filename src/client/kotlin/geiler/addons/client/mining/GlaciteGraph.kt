@@ -1,12 +1,13 @@
 package geiler.addons.client.mining
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import geiler.addons.client.tree.ChatText
 import java.util.PriorityQueue
 
 /**
- * The Glacite Tunnels walking graph and the route logic of SkyHanni's Tunnels Maps (LGPL-2.1), with its
- * `island_graphs/GLACITE_TUNNELS` data (SkyHanni-REPO, MIT). Nodes are walkable points; the named ones are the
+ * An island walking graph (SkyHanni-REPO `island_graphs`, MIT), used by the Glacite Guide with its bundled
+ * `GLACITE_TUNNELS` data and the route logic of SkyHanni's Tunnels Maps (LGPL-2.1), and by the Crimson Isle helpers. Nodes are walkable points; the named ones are the
  * gemstone spots, ore fields, fairy souls and the campfire a route can end at.
  */
 class GlaciteGraph private constructor(private val nodes: Map<Int, Node>) {
@@ -42,10 +43,18 @@ class GlaciteGraph private constructor(private val nodes: Map<Int, Node>) {
         map
     }
 
+    /** Every node labelled exactly [name], target or not. */
+    fun named(name: String): List<Node> = nodes.values.filter { it.name == name }
+
     fun nearest(px: Double, py: Double, pz: Double): Node? = nodes.values.minByOrNull { it.distanceTo(px, py, pz) }
 
-    /** Dijkstra over the neighbour weights; null when [to] cannot be reached from [from]. */
-    fun shortest(from: Node, to: Node): Path? {
+    /** The ids of the nodes within [range] of the point. */
+    fun within(px: Double, py: Double, pz: Double, range: Double): List<Int> =
+        nodes.values.filter { it.distanceTo(px, py, pz) <= range }.map { it.id }
+
+    /** Dijkstra over the neighbour weights, never entering a [blocked] node; null when [to] cannot be reached from [from]. */
+    @JvmOverloads
+    fun shortest(from: Node, to: Node, blocked: Set<Int> = emptySet()): Path? {
         val dist = HashMap<Int, Double>()
         val previous = HashMap<Int, Int>()
         val queue = PriorityQueue<Pair<Double, Int>>(compareBy { it.first })
@@ -57,7 +66,7 @@ class GlaciteGraph private constructor(private val nodes: Map<Int, Node>) {
             if (id == to.id) break
             val node = nodes[id] ?: continue
             for ((next, weight) in node.neighbours) {
-                if (nodes[next] == null) continue
+                if (nodes[next] == null || next in blocked) continue
                 val candidate = d + weight
                 if (candidate < (dist[next] ?: Double.MAX_VALUE)) {
                     dist[next] = candidate
@@ -107,19 +116,21 @@ class GlaciteGraph private constructor(private val nodes: Map<Int, Node>) {
         private fun plain(label: String): String = ChatText.stripSection(label).trim()
 
         @JvmStatic
-        fun parse(json: String): GlaciteGraph {
-            val root = JsonParser.parseString(json).asJsonObject
+        fun parse(json: String): GlaciteGraph = parse(JsonParser.parseString(json).asJsonObject)
+
+        /** Reads both key spellings of the repo files: `p`/`n`/`e` (bundled) and `Position`/`Name`/`Neighbours`. */
+        fun parse(root: JsonObject): GlaciteGraph {
             val nodes = LinkedHashMap<Int, Node>()
             for ((key, element) in root.entrySet()) {
                 val id = key.toIntOrNull() ?: continue
                 val obj = element.asJsonObject
-                val parts = obj.get("p").asString.split(":")
+                val parts = (obj.get("p") ?: obj.get("Position"))?.asString?.split(":") ?: continue
                 if (parts.size != 3) continue
                 val neighbours = LinkedHashMap<Int, Double>()
-                obj.getAsJsonObject("e")?.entrySet()?.forEach { (to, weight) ->
+                (obj.getAsJsonObject("e") ?: obj.getAsJsonObject("Neighbours"))?.entrySet()?.forEach { (to, weight) ->
                     to.toIntOrNull()?.let { neighbours[it] = weight.asDouble }
                 }
-                val name = obj.get("n")?.asString?.let { plain(it) }?.takeIf { it.isNotEmpty() }
+                val name = (obj.get("n") ?: obj.get("Name"))?.asString?.let { plain(it) }?.takeIf { it.isNotEmpty() }
                 nodes[id] = Node(id, parts[0].toDouble(), parts[1].toDouble(), parts[2].toDouble(), name, neighbours)
             }
             return GlaciteGraph(nodes)

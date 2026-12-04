@@ -100,6 +100,10 @@ object SeaCreatureRules {
     @JvmStatic
     fun byCatchMessage(clean: String): Creature? = BY_MESSAGE[clean]
 
+    /** The rare creature with exactly this name, or null. */
+    @JvmStatic
+    fun byName(name: String): Creature? = RARE.firstOrNull { it.pattern.matches(name) }
+
     @JvmStatic
     fun isDoubleHook(clean: String): Boolean = DOUBLE_HOOK.matches(clean)
 

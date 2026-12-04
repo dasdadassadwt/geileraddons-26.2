@@ -9,10 +9,12 @@ object OrderedWaypointRules {
 
     /**
      * Returns the new current index. Each waypoint the player stands within [radius] of (measured to the block
-     * centre) becomes current if the skipping and backwards switches allow it.
+     * centre) becomes current if the switches allow it: the next one always, a later one with skipping, an earlier one
+     * (or the previous) with going backwards. [ignore] is a waypoint just left by command.
      * [positions] holds `{x, y, z}` block coordinates in route order.
      */
     @JvmStatic
+    @JvmOverloads
     fun advance(
         currentIndex: Int,
         px: Double,
@@ -22,24 +24,32 @@ object OrderedWaypointRules {
         radius: Double,
         allowBackwards: Boolean,
         allowSkipping: Boolean,
+        ignore: Int = -1,
     ): Int {
         val count = positions.size
         if (count == 0) return 0
         var current = currentIndex.coerceIn(0, count - 1)
-        val radiusSquared = radius * radius
         for (i in 0 until count) {
+            if (i == ignore) continue
             val next = (current + 1) % count
             val previous = (current - 1 + count) % count
-            val notBackwards = allowBackwards || i == next
-            val notSkipping = allowSkipping || i == next || i == previous
-            if (!notBackwards || !notSkipping) continue
-            val p = positions[i]
-            val dx = px - (p[0] + 0.5)
-            val dy = py - (p[1] + 0.5)
-            val dz = pz - (p[2] + 0.5)
-            if (dx * dx + dy * dy + dz * dz < radiusSquared) current = i
+            val allowed = when {
+                i == next -> true
+                i == previous -> allowBackwards
+                i > current -> allowSkipping
+                else -> allowBackwards && allowSkipping
+            }
+            if (allowed && within(px, py, pz, positions[i], radius)) current = i
         }
         return current
+    }
+
+    @JvmStatic
+    fun within(px: Double, py: Double, pz: Double, position: IntArray, radius: Double): Boolean {
+        val dx = px - (position[0] + 0.5)
+        val dy = py - (position[1] + 0.5)
+        val dz = pz - (position[2] + 0.5)
+        return dx * dx + dy * dy + dz * dz < radius * radius
     }
 
     /** The role of waypoint [index] around [current]: previous (red), current (white), next (green) or hidden. */

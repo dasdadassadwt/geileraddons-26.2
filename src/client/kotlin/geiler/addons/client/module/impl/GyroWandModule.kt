@@ -22,7 +22,7 @@ import net.minecraft.world.item.Items
 class GyroWandModule private constructor(private val settings: Settings) : Module(
     "Gyro Wand",
     "Shows area of effect and cooldown of the Gyrokinetic Wand.",
-    Category.VISUAL,
+    Category.COMBAT,
     false,
     *settings.spec.settings.toTypedArray(),
 ) {
@@ -34,7 +34,7 @@ class GyroWandModule private constructor(private val settings: Settings) : Modul
     private var casts = 0L
     private var drawnFrames = 0L
     private var lastRenderOutcome = "not-rendered"
-    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 400)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 400)
 
     override fun onEnable() {
         casts = 0L

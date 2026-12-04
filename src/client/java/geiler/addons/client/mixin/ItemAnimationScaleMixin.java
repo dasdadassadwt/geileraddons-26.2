@@ -17,5 +17,6 @@ public abstract class ItemAnimationScaleMixin {
 	private void geileraddons$scaleAfterDisplayTransform(PoseStack pose, SubmitNodeCollector collector,
 		int packedLight, int packedOverlay, int flags, CallbackInfo ci) {
 		ItemAnimationsModule.INSTANCE.applyDeferredItemScale(pose);
+		ItemAnimationsModule.INSTANCE.captureArmItemPose(pose);
 	}
 }
