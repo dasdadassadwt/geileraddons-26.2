@@ -24,17 +24,32 @@ class AccountDropdown(private val screen: Screen) {
     private var rows = emptyList<Row>()
     private var open = false
     private var first = 0
-    private val selected = Row(MARGIN, "", null) { if (open) close() else open() }
+    private val selected = Row(MARGIN, MARGIN, "", null) { if (open) close() else open() }
 
     fun attach() {
         showSelected()
         Screens.getWidgets(screen).add(selected)
-        // The list covers other widgets, which would be offered the click first, so an open list takes every click.
+        // Route both the header button and open rows ahead of the screen so earlier widgets (like ServerSelectionList)
+        // cannot steal clicks from the dropdown.
         ScreenMouseEvents.allowMouseClick(screen).register { _, event ->
-            if (!open || selected.isMouseOver(event.x(), event.y())) return@register true
-            val row = rows.firstOrNull { it.isMouseOver(event.x(), event.y()) || it.contains(event.x(), event.y()) }
-            if (row == null) close() else row.mouseClicked(event, false)
-            false
+            val rowIndex = if (open) {
+                rows.indexOfFirst { it.isMouseOver(event.x(), event.y()) || it.contains(event.x(), event.y()) }
+            } else {
+                -1
+            }
+            val decision = AccountDropdownState.routeClick(
+                open = open,
+                overSelected = selected.isMouseOver(event.x(), event.y()),
+                rowIndex = rowIndex,
+                primaryButton = event.button() == 0,
+            )
+            when (decision.action) {
+                AccountDropdownState.ClickAction.TOGGLE_SELECTED -> selected.mouseClicked(event, false)
+                AccountDropdownState.ClickAction.CLICK_ROW -> rows[decision.rowIndex].mouseClicked(event, false)
+                AccountDropdownState.ClickAction.CLOSE -> close()
+                AccountDropdownState.ClickAction.CONSUME, AccountDropdownState.ClickAction.PASS_THROUGH -> Unit
+            }
+            decision.allowScreenClick
         }
         ScreenMouseEvents.allowMouseScroll(screen).register { _, _, _, _, vertical ->
             if (open) scroll(if (vertical > 0) -1 else 1)
@@ -47,6 +62,14 @@ class AccountDropdown(private val screen: Screen) {
             rows.forEach { it.extractContents(graphics, mouseX, mouseY, partialTick) }
         }
         ScreenEvents.remove(screen).register { close() }
+    }
+
+    /** Removes every widget this dropdown added and drops any held account list; safe on re-init or resize. */
+    fun detach() {
+        close()
+        val widgets = Screens.getWidgets(screen)
+        if (screen.focused === selected) screen.focused = null
+        widgets.remove(selected)
     }
 
     private fun showSelected() {
@@ -73,7 +96,7 @@ class AccountDropdown(private val screen: Screen) {
         val now = System.currentTimeMillis() / 1000
         replaceRows(accounts.drop(first).take(visibleRows()).mapIndexed { index, account ->
             val expired = account.expired(now)
-            Row(rowY(index), if (expired) "${account.name} (expired)" else account.name, account.id) { switchTo(account) }.apply {
+            Row(selected.x, rowY(index), if (expired) "${account.name} (expired)" else account.name, account.id) { switchTo(account) }.apply {
                 active = !expired
                 if (expired) setTooltip(Tooltip.create(Component.literal("Open the launcher to refresh this account.")))
             }
@@ -82,7 +105,7 @@ class AccountDropdown(private val screen: Screen) {
 
     private fun showMessage(text: String) = replaceRows(
         listOf(
-            Row(rowY(0), text, null) { }.apply {
+            Row(selected.x, rowY(0), text, null) { }.apply {
                 active = false
                 setTooltip(Tooltip.create(Component.literal(text)))
             },
@@ -116,8 +139,8 @@ class AccountDropdown(private val screen: Screen) {
     private fun visibleRows(): Int = maxOf(1, (screen.height - MARGIN - selected.y) / HEIGHT - 1)
 
     /** A face and a name; [selected] also shows the arrow of the list. */
-    private inner class Row(y: Int, label: String, private var id: UUID?, onClick: () -> Unit) : Button(
-        MARGIN, y, WIDTH, HEIGHT, Component.literal(label), Button.OnPress { onClick() }, Button.CreateNarration { it.get() },
+    private inner class Row(x: Int, y: Int, label: String, private var id: UUID?, onClick: () -> Unit) : Button(
+        x, y, WIDTH, HEIGHT, Component.literal(label), Button.OnPress { onClick() }, Button.CreateNarration { it.get() },
     ) {
         private var profile = id?.let { ResolvableProfile.createUnresolved(it) }
 

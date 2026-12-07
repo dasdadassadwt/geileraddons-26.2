@@ -20,11 +20,7 @@ import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.renderer.RenderPipelines
-import net.minecraft.client.renderer.entity.state.LivingEntityRenderState
-import net.minecraft.util.Mth
 import net.minecraft.world.entity.LivingEntity
-import org.joml.Quaternionf
-import org.joml.Vector3f
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.network.chat.Component
@@ -45,10 +41,16 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
 
     /** The card list keeps its scroll across a slot's settings and across reopening the menu. */
     private var scroll: Int
-        get() = if (skinView) skinScroll else if (editing == null) cardScroll else settingsScroll
+        get() = if (wardrobeView) wardrobeScroll else if (skinView) skinScroll else if (editing == null) cardScroll else settingsScroll
         set(value) {
-            if (skinView) skinScroll = value else if (editing == null) cardScroll = value else settingsScroll = value
+            if (wardrobeView) wardrobeScroll = value
+            else if (skinView) skinScroll = value else if (editing == null) cardScroll = value else settingsScroll = value
         }
+    /** The Wardrobe (saved outfit presets) view in place of the cards. */
+    private var wardrobeView = false
+    private var wardrobeScroll = 0
+    private var wardrobeNameBox: EditBox? = null
+    private val wardrobePanel by lazy { WardrobePanel(font) }
     /** The account skin view in place of the cards. */
     private var skinView = false
     private var skinScroll = 0
@@ -72,6 +74,9 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
     private var barTrack: Rect? = null
     private var barThumb: Rect? = null
     private var barGrab: Int? = null
+
+    /** The categories the player opened; every category starts collapsed. */
+    private val openSections = HashSet<String>()
 
     /** Preview turn (degrees) set by dragging the player; [turning] while the drag is held. */
     private var turning = false
@@ -121,12 +126,19 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         }
         hexBox = box
         val name = addRenderableWidget(EditBox(font, 0, 0, 60, 16, Component.literal("Player name")))
-        name.setMaxLength(16)
+        // Room for a saved skin's new name; Copy Player checks player names itself.
+        name.setMaxLength(32)
         name.value = skinPanel.name
         name.setHint(Component.literal("Player name"))
         name.setResponder { skinPanel.name = it }
         name.visible = false
         skinNameBox = name
+        val preset = addRenderableWidget(EditBox(font, 0, 0, 60, 16, Component.literal("Preset name")))
+        preset.setMaxLength(geiler.addons.client.cosmetics.WardrobeRules.MAX_NAME)
+        preset.value = wardrobePanel.name
+        preset.setResponder { wardrobePanel.name = it }
+        preset.visible = false
+        wardrobeNameBox = preset
     }
 
     // ---- drawing --------------------------------------------------------------------------------
@@ -139,6 +151,7 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         pickerHue = null
         hexBox?.visible = false
         skinNameBox?.visible = false
+        wardrobeNameBox?.visible = false
         if (editing == null) closePicker()
         graphics.fill(0, 0, width, height, GuiTheme.DIALOG_SHADE)
         val panel = panel()
@@ -147,16 +160,31 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         val back = Rect(panel.x + 10, panel.y + 8, 14 + font.width("Cosmetics"), 14)
         graphics.text(font, "‹  Cosmetics", back.x, back.y + 3,
             if (back.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.TEXT_PRIMARY else GuiTheme.TEXT_SECONDARY, false)
-        targets.add(back to { if (skinView) skinView = false else if (editing != null) editing = null else onClose() })
-        val note = if (skinView) "Changes your real skin; everyone sees it" else "Only you see what you pick here"
-        graphics.text(font, note, panel.right - 10 - font.width(note), back.y + 3, GuiTheme.TEXT_MUTED, false)
+        targets.add(back to {
+            if (wardrobeView) wardrobeView = false else if (skinView) skinView = false else if (editing != null) editing = null else onClose()
+        })
+        if (skinView) {
+            val note = "Changes your real skin; everyone sees it"
+            graphics.text(font, note, panel.right - 10 - font.width(note), back.y + 3, GuiTheme.TEXT_MUTED, false)
+        }
         val skin = Rect(back.right + 14, back.y, font.width("Skin  ›") + 10, 14)
         GuiTheme.roundedRect(graphics, skin.x, skin.y, skin.w, skin.h, 4,
             if (skin.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.BUTTON_HOVER else GuiTheme.CARD_BG)
         graphics.text(font, "Skin  ›", skin.x + 5, skin.y + 3, GuiTheme.TEXT_PRIMARY, false)
         targets.add(skin to {
             editing = null
+            wardrobeView = false
             skinView = !skinView
+        })
+        val wardrobe = Rect(skin.right + 6, back.y, font.width("Wardrobe  ›") + 10, 14)
+        GuiTheme.roundedRect(graphics, wardrobe.x, wardrobe.y, wardrobe.w, wardrobe.h, 4,
+            if (wardrobe.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.BUTTON_HOVER else GuiTheme.CARD_BG)
+        graphics.text(font, "Wardrobe  ›", wardrobe.x + 5, wardrobe.y + 3, GuiTheme.TEXT_PRIMARY, false)
+        targets.add(wardrobe to {
+            editing = null
+            skinView = false
+            wardrobeView = !wardrobeView
+            module.note("UI WARDROBE open=$wardrobeView")
         })
 
         drawPreview(graphics, previewBox(panel), mouseX, mouseY)
@@ -166,7 +194,8 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         contentTargetsFrom = targets.size
         graphics.enableScissor(content.x, content.y, content.right, content.bottom)
         val editingSlot = editing
-        contentHeight = if (skinView) drawSkins(graphics, content, mouseX, mouseY)
+        contentHeight = if (wardrobeView) drawWardrobe(graphics, content, mouseX, mouseY)
+        else if (skinView) drawSkins(graphics, content, mouseX, mouseY)
         else if (editingSlot == null) drawCards(graphics, content, mouseX, mouseY)
         else drawSettings(graphics, content, editingSlot, mouseX, mouseY)
         graphics.disableScissor()
@@ -190,7 +219,13 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
     private fun drawSkins(graphics: GuiGraphicsExtractor, box: Rect, mouseX: Int, mouseY: Int): Int {
         val nameBox = skinNameBox ?: return 0
         // The name box is a real widget drawn outside the scissor, so it only shows while its whole row is inside.
-        return skinPanel.draw(graphics, box.x, box.y - scroll, box.w, mouseX, mouseY, nameBox,
+        return skinPanel.draw(graphics, box.x, box.y - scroll, box.w, mouseX, mouseY, nameBox, box.y, box.bottom,
+            { row -> row >= box.y && row + 16 <= box.bottom }) { x, y, w, h, action -> targets.add(Rect(x, y, w, h) to action) }
+    }
+
+    private fun drawWardrobe(graphics: GuiGraphicsExtractor, box: Rect, mouseX: Int, mouseY: Int): Int {
+        val nameBox = wardrobeNameBox ?: return 0
+        return wardrobePanel.draw(graphics, box.x, box.y - scroll, box.w, mouseX, mouseY, nameBox, box.y, box.bottom,
             { row -> row >= box.y && row + 16 <= box.bottom }) { x, y, w, h, action -> targets.add(Rect(x, y, w, h) to action) }
     }
 
@@ -222,43 +257,63 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
      * [previewPitch]) instead of following the mouse; head and body face the same way.
      */
     private fun drawPlayer(graphics: GuiGraphicsExtractor, area: Rect, scale: Int, player: LivingEntity) {
-        val state = minecraft.entityRenderDispatcher.getRenderer(player).createRenderState(player, 1f)
-        state.shadowPieces.clear()
-        state.outlineColor = 0
-        if (state is LivingEntityRenderState) {
-            state.bodyRot = 180f + previewYaw
-            state.yRot = 0f
-            state.xRot = 0f
-            state.boundingBoxWidth /= state.scale
-            state.boundingBoxHeight /= state.scale
-            state.scale = 1f
-        }
-        val camera = Quaternionf().rotateX(previewPitch * Mth.DEG_TO_RAD)
-        val rotation = Quaternionf().rotateZ(Mth.PI).mul(camera)
-        val offset = Vector3f(0f, state.boundingBoxHeight / 2f + 0.0625f, 0f)
-        graphics.entity(state, scale.toFloat(), offset, rotation, camera, area.x, area.y, area.right, area.bottom)
+        // In the skin view, the hovered or last clicked saved skin is shown on your player.
+        val saved = if (skinView) skinPanel.previewed() else null
+        PlayerModelPreview.draw(graphics, player, area.x, area.y, area.right, area.bottom, scale, previewYaw, previewPitch,
+            saved?.let { geiler.addons.client.cosmetics.MinecraftSkins.texture(it.id) }, saved?.slim == true)
     }
 
-    /** The card grid: a section per slot, then the body sliders. Returns the content height. */
+    /**
+     * The categories, each a dropdown that starts collapsed: a section per slot (Capes split into the mod's own and the
+     * official Minecraft ones), then the body sliders. Returns the content height.
+     */
     private fun drawCards(graphics: GuiGraphicsExtractor, box: Rect, mouseX: Int, mouseY: Int): Int {
         val columns = max(1, (box.w + CARD_GAP) / (CARD_W + CARD_GAP))
         var y = box.y - scroll
-        for (slot in CosmeticSlot.entries) {
-            graphics.text(font, slot.label, box.x, y + 2, GuiTheme.TEXT_PRIMARY, false)
-            y += 14
-            val styles = slot.styles()
+        val sections = CosmeticSlot.entries.flatMap { slot ->
+            if (slot != CosmeticSlot.CAPE) listOf(slot.label to slot.styles())
+            else slot.styles().partition { it.textureHash == null }.let { (own, minecraft) -> listOf("Capes" to own, "Minecraft Capes" to minecraft) }
+        }
+        for ((label, styles) in sections) {
+            if (styles.isEmpty()) continue
+            val open = sectionHeader(graphics, box, y, label, styles.size, mouseX, mouseY)
+            y += SECTION_H
+            if (!open) continue
             for ((index, style) in styles.withIndex()) {
                 val card = Rect(box.x + (index % columns) * (CARD_W + CARD_GAP), y + (index / columns) * (CARD_H + CARD_GAP), CARD_W, CARD_H)
                 drawCard(graphics, card, style, box, mouseX, mouseY)
             }
-            y += ((styles.size + columns - 1) / columns) * (CARD_H + CARD_GAP) + 6
+            y += ((styles.size + columns - 1) / columns) * (CARD_H + CARD_GAP) + 4
         }
-        graphics.text(font, "Body", box.x, y + 2, GuiTheme.TEXT_PRIMARY, false)
-        y += 16
-        y = slider(graphics, box, y, module.chestSetting(), "Chest", mouseX, mouseY)
-        y = slider(graphics, box, y, module.waistSetting(), "Waist", mouseX, mouseY)
-        y = slider(graphics, box, y, module.bellySetting(), "Belly", mouseX, mouseY)
+        if (sectionHeader(graphics, box, y, "Body", 0, mouseX, mouseY)) {
+            y += SECTION_H + 2
+            y = slider(graphics, box, y, module.chestSetting(), "Chest", mouseX, mouseY)
+            y = slider(graphics, box, y, module.waistSetting(), "Waist", mouseX, mouseY)
+            y = slider(graphics, box, y, module.bellySetting(), "Belly", mouseX, mouseY)
+        } else {
+            y += SECTION_H
+        }
         return y + scroll - box.y + 4
+    }
+
+    /** A category's dropdown row; a click opens or closes it. Returns whether it is open. */
+    private fun sectionHeader(graphics: GuiGraphicsExtractor, box: Rect, y: Int, label: String, count: Int, mouseX: Int, mouseY: Int): Boolean {
+        val open = label in openSections
+        val row = Rect(box.x, y, box.w, SECTION_H - 3)
+        if (row.bottom < box.y || row.y > box.bottom) return open
+        val hovered = mouseY >= box.y && mouseY < box.bottom && row.contains(mouseX.toDouble(), mouseY.toDouble())
+        GuiTheme.roundedRect(graphics, row.x, row.y, row.w, row.h, GuiTheme.RADIUS_SMALL, if (hovered) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG)
+        graphics.text(font, (if (open) "▾  " else "▸  ") + label, row.x + 6, row.y + (row.h - 8) / 2, GuiTheme.TEXT_PRIMARY, false)
+        if (count > 0) {
+            val text = count.toString()
+            graphics.text(font, text, row.right - 6 - font.width(text), row.y + (row.h - 8) / 2, GuiTheme.TEXT_MUTED, false)
+        }
+        targets.add(Rect(row.x, max(row.y, box.y), row.w, min(row.bottom, box.bottom) - max(row.y, box.y)) to {
+            if (!openSections.remove(label)) openSections.add(label)
+            module.note("UI SECTION $label open=${label in openSections}")
+            click()
+        })
+        return open
     }
 
     private fun drawCard(graphics: GuiGraphicsExtractor, card: Rect, style: CosmeticStyle, clip: Rect, mouseX: Int, mouseY: Int) {
@@ -648,6 +703,8 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         if (event.key() == GLFW.GLFW_KEY_ESCAPE) {
             if (openColor != null) {
                 closePicker()
+            } else if (wardrobeView) {
+                wardrobeView = false
             } else if (skinView) {
                 skinView = false
             } else if (editing != null) {
@@ -701,6 +758,8 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         const val PICKER_W = 160
         const val CARD_H = 94
         const val CARD_GAP = 8
+        /** A category dropdown row and the space under it. */
+        const val SECTION_H = 21
         const val ICON_SIZE = 96
         const val ICON_SHOWN = 62
         const val GEAR_SIZE = 128

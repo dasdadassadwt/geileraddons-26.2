@@ -88,7 +88,7 @@ object SecretRouteCatalog {
                 "interact" -> INTERACT
                 "item" -> ITEM
                 "bat" -> BAT
-                "exitroute" -> EXITROUTE
+                "exit", "exitroute" -> EXITROUTE
                 else -> null
             }
         }

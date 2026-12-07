@@ -103,6 +103,14 @@ object TabWidgetRules {
     ).map { Regex(it) }
 
 
+    private val PLAYER_LISTS = setOf("players", "dungeonparty")
+
+    /**
+     * Whether row [row] of widget [id] (0 is the header) shows its tab-list face. Every tab entry carries a skin, and on
+     * rows that are not a player it is Hypixel's blank grey filler.
+     */
+    fun showsFace(id: String, row: Int): Boolean = row > 0 && id in PLAYER_LISTS
+
     /** A tab row without formatting codes, no-break spaces or edge spaces; null is an empty row. */
     fun clean(line: String?): String = ChatText.stripSection(line.orEmpty()).replace(' ', ' ').trim()
 

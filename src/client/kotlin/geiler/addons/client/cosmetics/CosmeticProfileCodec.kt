@@ -79,7 +79,8 @@ object CosmeticProfileCodec {
         val styles = slot.styles()
         val styleId = text(json.get("style"))
         val style = if (styleId == null) {
-            require(styles.size == 1) { "style is required" }
+            // The halo slot had one style when profiles started writing `"halo": {}`; that still means the plain halo.
+            require(styles.size == 1 || slot == CosmeticSlot.HALO) { "style is required" }
             styles[0]
         } else {
             val resolved = CosmeticStyle.byId(slot, styleId) ?: throw IllegalArgumentException("unknown style $styleId")

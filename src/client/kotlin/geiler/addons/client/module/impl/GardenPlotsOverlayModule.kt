@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.farming.GardenPlotMenu
 import geiler.addons.client.farming.GardenPlotStore
 import geiler.addons.client.farming.GardenPlotsRules
 import geiler.addons.client.farming.PestWidgetReader
@@ -85,7 +86,7 @@ class GardenPlotsOverlayModule private constructor() : Module(
 
     fun registerScreenEvents() {
         ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
-            if (screen is ContainerScreen && screen.title.string.trim() == MENU_TITLE) {
+            if (screen is ContainerScreen && screen.title.string.trim() == GardenPlotMenu.TITLE) {
                 ScreenEvents.remove(screen).register { capture(screen) }
             } else if (screen is InventoryScreen) {
                 ScreenMouseEvents.allowMouseClick(screen).register { _, event -> !handleClick(screen, event.x(), event.y(), event.button()) }
@@ -104,13 +105,9 @@ class GardenPlotsOverlayModule private constructor() : Module(
         val slots = screen.menu.slots
         val updated = plots.copyOf()
         var read = 0
-        for (slotIndex in 0 until minOf(slots.size, GardenPlotsRules.GRID * 9)) {
-            val index = GardenPlotsRules.menuIndex(slotIndex)
-            if (index < 0) continue
-            val stack = slots[slotIndex].item
-            if (stack.isEmpty || BuiltInRegistries.ITEM.getKey(stack.item).path in NOT_PLOT_ITEMS) continue
-            val name = GardenPlotsRules.plotName(stack.hoverName.string) ?: continue
-            updated[index] = GardenPlotStore.Entry(name, stack.copyWithCount(1))
+        for (cell in GardenPlotMenu.read { slots.getOrNull(it)?.item }) {
+            val name = cell.name?.takeIf { !cell.barn } ?: continue
+            updated[cell.gridIndex] = GardenPlotStore.Entry(name, cell.stack!!.copyWithCount(1))
             read++
         }
         if (read == 0) {
@@ -134,7 +131,7 @@ class GardenPlotsOverlayModule private constructor() : Module(
         val font = Minecraft.getInstance().font
         val mc = InventorySurfaces.isMinecraft(style.value())
         val (x, y) = origin(screen, graphics.guiWidth())
-        InventorySurfaces.panel(graphics, x, y, GardenPlotsRules.WIDTH, GardenPlotsRules.HEIGHT, mc, highlight = false)
+        InventorySurfaces.panel(graphics, x, y, GardenPlotsRules.WIDTH, GardenPlotsRules.HEIGHT, mc)
         graphics.text(font, "Garden Plots", x + 8, y + 6, InventorySurfaces.labelColor(mc), false)
         val blink = (System.currentTimeMillis() and 512L) != 0L
         val hoveredCell = GardenPlotsRules.cellAt(mouseX - x, mouseY - y)
@@ -211,11 +208,9 @@ class GardenPlotsOverlayModule private constructor() : Module(
     }
 
     companion object {
-        private const val MENU_TITLE = "Configure Plots"
         private const val INFESTED_TICKS = 60L
         private const val COMMAND_GAP_MILLIS = 500L
         private const val HOVER_FILL = 0x80FFFFFF.toInt()
-        private val NOT_PLOT_ITEMS = setOf("red_stained_glass_pane", "black_stained_glass_pane", "oak_button")
         private val BUTTON_ITEMS = listOf("book", "ender_eye", "red_bed")
         private val BUTTON_LABELS = listOf("Open Desk", "TP to Garden spawn", "Set Garden spawn")
         private val style = InventorySurfaces.styleSetting()

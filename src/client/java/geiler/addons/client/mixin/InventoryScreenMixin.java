@@ -35,4 +35,27 @@ public abstract class InventoryScreenMixin {
 		CallbackInfoReturnable<Boolean> cir) {
 		InventoryButtonOverlay.mouseReleased((InventoryScreen) (Object) this);
 	}
+
+	/** Theme "Click GUI Inventories": a themed panel replaces the inventory texture. */
+	@com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method = "extractBackground",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blit(Lcom/mojang/blaze3d/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIFFIIII)V"))
+	private void geileraddons$themeBackground(GuiGraphicsExtractor graphics, com.mojang.blaze3d.pipeline.RenderPipeline pipeline,
+		net.minecraft.resources.Identifier texture, int x, int y, float u, float v, int width, int height, int textureWidth,
+		int textureHeight, com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> original) {
+		if (!geiler.addons.client.gui.InventoryTheme.applies(this)) {
+			original.call(graphics, pipeline, texture, x, y, u, v, width, height, textureWidth, textureHeight);
+		} else if (v == 0.0F) {
+			geiler.addons.client.gui.InventoryTheme.draw((net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) (Object) this, graphics);
+		}
+	}
+
+	/** Theme "Click GUI Inventories": the dark vanilla label color is unreadable on the themed panel. */
+	@com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method = "extractLabels",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;text(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;IIIZ)V"))
+	private void geileraddons$themeLabels(GuiGraphicsExtractor graphics, net.minecraft.client.gui.Font font,
+		net.minecraft.network.chat.Component text, int x, int y, int color, boolean shadow,
+		com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> original) {
+		if (geiler.addons.client.gui.InventoryTheme.hidesLabel(this, text)) return;
+		original.call(graphics, font, text, x, y, geiler.addons.client.gui.InventoryTheme.labelColor(this, color), shadow);
+	}
 }

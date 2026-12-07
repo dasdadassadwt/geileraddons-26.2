@@ -36,7 +36,8 @@ import kotlin.math.cos
  * the chest's main item; the item then grows, spins and shows its name, rarity and description, and the normal chest screen is
  * shown. The chest contents come from the open chest screen itself; the filler cards are real items of the floor's loot pool
  * (floor from the dungeon, else the last Croesus preview). The Test Roll button plays a roll over the game view without any chest.
- * `/ga case` plays a roll with a simulated drop over its own menu, also while the module is off.
+ * `/ga case` plays a roll with a simulated drop over its own menu, also while the module is off; several cases at once
+ * spin as stacked bands and reveal side by side.
  */
 class ChestRollModule private constructor(private val s: Settings) : Module(
     "Chest Roll",
@@ -66,6 +67,9 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
 
     private class Item(val stack: ItemStack, val name: String, val price: Double, val rarity: Int = -1)
 
+    /** One band of a roll: its cards, where it stops and the item it lands on. */
+    private class Lane(val strip: List<Face>, val winnerIndex: Int, val jitter: Double, val main: Item)
+
     /**
      * [screen] is null for a test roll, which is drawn over the game view instead of a chest screen. [onEnd] marks a simulated
      * roll (`/ga case`); it gets the milliseconds the animation really ran, however it ended.
@@ -73,14 +77,15 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
     private class Roll(
         val screen: AbstractContainerScreen<*>?,
         val tier: ChestRollRules.Tier,
-        val strip: List<Face>,
-        val winnerIndex: Int,
-        val jitter: Double,
+        /** More than one only for `/ga case`; sounds and the card ticks follow the first. */
+        val lanes: List<Lane>,
         val timeline: ChestRollRules.Timeline,
-        val main: Item,
         val others: List<Item>,
         val onEnd: ((Long) -> Unit)? = null,
     ) {
+        val strip get() = lanes[0].strip
+        val winnerIndex get() = lanes[0].winnerIndex
+        val main get() = lanes[0].main
         val startNanos = System.nanoTime()
         var offsetMs = 0L
         var lastCard = Int.MIN_VALUE
@@ -194,7 +199,7 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         val t = r.elapsed()
         val phase = r.timeline.phase(t)
         if (phase == ChestRollRules.Phase.SPIN) {
-            val card = ChestRollRules.cardUnder(trackX(r, t), centerX(), PITCH)
+            val card = ChestRollRules.cardUnder(trackX(r, r.lanes[0], t), centerX(), PITCH)
             if (card != r.lastCard) {
                 r.lastCard = card
                 val progress = r.timeline.spinProgress(t)
@@ -327,8 +332,8 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
     }
 
     /**
-     * Croesus preview tooltip: an unrolled chest's loot lines become obfuscated text of the same length, so hovering it does
-     * not spoil the roll. The name, cost and key lines stay readable.
+     * Croesus preview tooltip: an unrolled chest's loot and price lines become obfuscated text of the same length, so
+     * hovering it does not spoil the roll. The name and key lines stay readable.
      */
     fun onTooltip(stack: ItemStack, lines: MutableList<Component>) {
         if (!isEnabled() || stack.item != Items.PLAYER_HEAD) return
@@ -337,10 +342,11 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         val plain = lines.map { it.string }
         val range = ChestRollRules.lootLineRange(plain) ?: return
         if (revealedInPreview(stack.hoverName.string, plain.slice(range))) return
-        for (i in range) {
+        val spoilers = range.toList() + listOfNotNull(ChestRollRules.costLine(plain))
+        for (i in spoilers) {
             lines[i] = Component.literal(plain[i]).withStyle(ChatFormatting.GRAY, ChatFormatting.OBFUSCATED)
         }
-        if (scrambledLogged.add(stack.hoverName.string)) notePreviewHidden(0, range.count())
+        if (scrambledLogged.add(stack.hoverName.string)) notePreviewHidden(0, spoilers.size)
         if (scrambledLogged.size > MAX_ROLLED_CONTENTS) scrambledLogged.clear()
     }
 
@@ -353,7 +359,8 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         if (scrambledLines > 0) diagnostics.event("TOOLTIP_SCRAMBLED lines=$scrambledLines")
     }
 
-    private fun startRoll(screen: AbstractContainerScreen<*>?, tier: ChestRollRules.Tier, items: List<Item>, floorKey: String?, onEnd: ((Long) -> Unit)? = null) {
+    /** [extra] items each get a band of their own beside the chest's main item (`/ga case`). */
+    private fun startRoll(screen: AbstractContainerScreen<*>?, tier: ChestRollRules.Tier, items: List<Item>, floorKey: String?, onEnd: ((Long) -> Unit)? = null, extra: List<Item> = emptyList()) {
         val mainIndex = ChestRollRules.mainIndex(items.map { it.name }, items.map { it.price })
         if (mainIndex < 0) {
             diagnostics.event("SKIP no items tier=${tier.label}")
@@ -361,17 +368,22 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         }
         val main = items[mainIndex]
         val rng = Random()
-        val winnerIndex = WINNER_BASE + rng.nextInt(WINNER_SPREAD)
-        val strip = buildFaces(main, items, tier, floorKey, winnerIndex, rng)
+        realFaces = 0
+        iconFaces = 0
+        unresolved.clear()
+        val lanes = (listOf(main) + extra).map { item ->
+            val winnerIndex = WINNER_BASE + rng.nextInt(WINNER_SPREAD)
+            Lane(buildFaces(item, items, tier, floorKey, winnerIndex, rng), winnerIndex, rng.nextDouble() * 1.4 - 0.7, item)
+        }
         val spinMs = (s.spinSeconds.value() * 1000f).toLong().coerceIn(1000L, 12000L)
         val revealMs = ChestRollRules.revealMs(s.revealSeconds.value())
         roll = Roll(
-            screen, tier, strip, winnerIndex, (rng.nextDouble() * 1.4 - 0.7), ChestRollRules.Timeline(spinMs, ChestRollRules.SETTLE_MS, revealMs), main,
+            screen, tier, lanes, ChestRollRules.Timeline(spinMs, ChestRollRules.SETTLE_MS, revealMs),
             items.filterIndexed { i, _ -> i != mainIndex }, onEnd,
         )
         diagnostics.event(
             "START ${if (screen == null) "test " else if (onEnd != null) "simulated " else ""}tier=${tier.label} floor=$floorKey main=${main.name} price=${CroesusRules.money(main.price)} " +
-                "items=${items.size} strip=${strip.size} spin=${spinMs}ms reveal=${revealMs}ms blur=${s.blur.value()} " +
+                "items=${items.size} lanes=${lanes.size} strip=${lanes[0].strip.size} spin=${spinMs}ms reveal=${revealMs}ms blur=${s.blur.value()} " +
                 "faces real=$realFaces icon=$iconFaces itemList=${ItemListRepository.compiled?.stacks?.size ?: "not loaded"} unresolved=${unresolved.take(6)}",
         )
         sound("minecraft:block.chest.open", 0.8f, 1f)
@@ -398,9 +410,14 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         return Item(stack, card.name, price, card.rarity)
     }
 
-    /** `/ga case`: plays a roll that lands on [card] over the simulator's own [screen]; see [Roll.onEnd]. */
-    fun startSimulated(screen: AbstractContainerScreen<*>, tier: ChestRollRules.Tier, floorKey: String, card: ChestRollRules.Card, onEnd: (Long) -> Unit) {
-        if (roll == null) startRoll(screen, tier, listOf(cardItem(card, 0.0)), floorKey, onEnd)
+    /** Whether a roll is playing now. */
+    fun rolling(): Boolean = roll != null
+
+    /** `/ga case`: plays a roll that lands on [cards], a band each, over the simulator's own [screen]; see [Roll.onEnd]. */
+    fun startSimulated(screen: AbstractContainerScreen<*>, tier: ChestRollRules.Tier, floorKey: String, cards: List<ChestRollRules.Card>, onEnd: (Long) -> Unit) {
+        if (roll != null || cards.isEmpty()) return
+        val items = cards.map { cardItem(it, 0.0) }
+        startRoll(screen, tier, items.take(1), floorKey, onEnd, items.drop(1))
     }
 
     // ---- hooks called by the container-screen mixin ----
@@ -494,9 +511,6 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
             }
         }
         val icons = HashMap<String, ItemStack>()
-        realFaces = 0
-        iconFaces = 0
-        unresolved.clear()
         return ChestRollRules.buildStrip(winner, pool, winnerIndex + TAIL_CARDS, winnerIndex, rng).map { card ->
             faces.getOrPut(card) {
                 val real = realStack(card.id)
@@ -534,9 +548,9 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
 
     private fun centerX(): Double = Minecraft.getInstance().window.guiScaledWidth / 2.0
 
-    private fun trackX(r: Roll, t: Long): Double {
+    private fun trackX(r: Roll, lane: Lane, t: Long): Double {
         val start = centerX() - CARD / 2.0
-        val end = ChestRollRules.landingTrackX(r.winnerIndex, PITCH, CARD.toDouble(), centerX(), r.jitter)
+        val end = ChestRollRules.landingTrackX(lane.winnerIndex, PITCH, CARD.toDouble(), centerX(), lane.jitter)
         return start + (end - start) * r.timeline.spinProgress(t)
     }
 
@@ -621,8 +635,9 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         val fraction = r.timeline.revealFraction(t)
         val revealing = phase == ChestRollRules.Phase.REVEAL || phase == ChestRollRules.Phase.DONE
         val shutter = if (revealing) 1.0 - ChestRollRules.easeOut(fraction / SHUTTER_FRACTION) else 1.0
-        if (shutter > 0.0) drawBand(graphics, r, t, w, h, shutter, phase)
-        if (revealing) drawReveal(graphics, r, fraction, w, h)
+        if (shutter > 0.0) drawBands(graphics, r, t, w, h, shutter, phase)
+        if (!revealing) return
+        if (r.lanes.size == 1) drawReveal(graphics, r, fraction, w, h) else drawMultiReveal(graphics, r, fraction, w, h)
     }
 
     /**
@@ -651,21 +666,37 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         return applied
     }
 
-    private fun drawBand(graphics: GuiGraphicsExtractor, r: Roll, t: Long, w: Int, h: Int, shutter: Double, phase: ChestRollRules.Phase) {
-        val mid = h / 2
+    /** Every lane's band, stacked around the middle and shrunk about it when they do not fit. */
+    private fun drawBands(graphics: GuiGraphicsExtractor, r: Roll, t: Long, w: Int, h: Int, shutter: Double, phase: ChestRollRules.Phase) {
+        val count = r.lanes.size
+        val step = (if (r.onEnd != null) NAMED_BAND_HEIGHT else BAND_HEIGHT) + LANE_GAP
+        val scale = ChestRollRules.laneScale(count, count * step - LANE_GAP, h - 8).toFloat()
+        val reach = (w / 2 / scale).toInt() + 1
+        graphics.pose().pushMatrix()
+        graphics.pose().translate(w / 2f, h / 2f)
+        graphics.pose().scale(scale, scale)
+        graphics.pose().translate(-w / 2f, -h / 2f)
+        r.lanes.forEachIndexed { i, lane ->
+            drawBand(graphics, r, lane, t, h / 2 + ((i - (count - 1) / 2.0) * step).toInt(), w / 2 - reach, w / 2 + reach, shutter, phase)
+        }
+        graphics.pose().popMatrix()
+    }
+
+    private fun drawBand(graphics: GuiGraphicsExtractor, r: Roll, lane: Lane, t: Long, mid: Int, left: Int, right: Int, shutter: Double, phase: ChestRollRules.Phase) {
         val simulated = r.onEnd != null
         val font = Minecraft.getInstance().font
         val half = ((if (simulated) NAMED_BAND_HEIGHT else BAND_HEIGHT) / 2 * shutter).toInt()
         if (half <= 0) return
         val top = mid - half
         val bottom = mid + half
-        graphics.fill(0, top, w, bottom, 0xA0000000.toInt())
-        graphics.enableScissor(0, top, w, bottom)
-        val x0 = trackX(r, t)
+        graphics.fill(left, top, right, bottom, 0xA0000000.toInt())
+        graphics.enableScissor(left, top, right, bottom)
+        val x0 = trackX(r, lane, t)
         val cardTop = mid - CARD / 2
-        for ((i, face) in r.strip.withIndex()) {
+        // The strip repeats both ways, so the band is filled edge to edge before the spin, during it and after it lands.
+        for (i in ChestRollRules.visibleCards(x0, PITCH, CARD.toDouble(), left.toDouble(), right.toDouble())) {
+            val face = lane.strip[Math.floorMod(i, lane.strip.size)]
             val x = (x0 + i * PITCH).toInt()
-            if (x > w || x + CARD < 0) continue
             val color = rarityColor(face.rarity)
             graphics.fill(x, cardTop, x + CARD, cardTop + CARD, (color and 0xFFFFFF) or 0x55000000)
             graphics.fill(x, cardTop + CARD - 3, x + CARD, cardTop + CARD, color or 0xFF000000.toInt())
@@ -684,13 +715,13 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
                 }
                 graphics.pose().popMatrix()
             }
-            if (i == r.winnerIndex && phase != ChestRollRules.Phase.SPIN) {
+            if (i == lane.winnerIndex && phase != ChestRollRules.Phase.SPIN) {
                 val out = if (simulated) 1 else 0
                 outline(graphics, x - out, cardTop - out, CARD + out * 2, CARD + out * 2, 0xFFFFD24A.toInt())
             }
         }
         graphics.disableScissor()
-        val cx = w / 2
+        val cx = (left + right) / 2
         graphics.fill(cx - 1, top, cx + 1, bottom, 0xFFFFD24A.toInt())
         graphics.fill(cx - 4, top, cx + 4, top + 2, 0xFFFFD24A.toInt())
         graphics.fill(cx - 4, bottom - 2, cx + 4, bottom, 0xFFFFD24A.toInt())
@@ -780,6 +811,47 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         graphics.centeredText(font, Component.literal("§8Click to continue"), cx, y + font.lineHeight + 6, white)
     }
 
+    /** The reveal of several cases: each drop grows and spins in its own column, with its name and rarity below. */
+    private fun drawMultiReveal(graphics: GuiGraphicsExtractor, r: Roll, fraction: Double, w: Int, h: Int) {
+        val spin = ChestRollRules.revealSpin(fraction)
+        if (spin <= 0.01) return
+        val font = Minecraft.getInstance().font
+        val column = minOf(w / r.lanes.size, MAX_COLUMN)
+        val full = minOf(REVEAL_SCALE, (column - 12) / 16.0)
+        val box = (16 * full).toInt()
+        val cy = h * 2 / 5
+        val grow = easeOutBack(spin)
+        val scale = (REVEAL_START_SCALE + (full - REVEAL_START_SCALE) * grow).toFloat()
+        val flip = abs(cos(spin * 2.0 * PI)).coerceAtLeast(0.06).toFloat()
+        val text = ChestRollRules.revealText(fraction)
+        val alpha = (text * 255).toInt().coerceIn(0, 255)
+        var lowest = cy + box / 2
+        r.lanes.forEachIndexed { i, lane ->
+            val cx = w / 2 + ((i - (r.lanes.size - 1) / 2.0) * column).toInt()
+            val rarity = lane.strip[lane.winnerIndex].rarity
+            val rgb = rarityColor(rarity) and 0xFFFFFF
+            val half = box / 2 + 4
+            graphics.fill(cx - half, cy - half, cx + half, cy + half, ((0x38 * spin).toInt() shl 24) or rgb)
+            outline(graphics, cx - half, cy - half, half * 2, half * 2, ((spin * 255).toInt() shl 24) or rgb)
+            graphics.pose().pushMatrix()
+            graphics.pose().translate(cx.toFloat(), cy.toFloat())
+            graphics.pose().scale(scale * flip, scale)
+            graphics.pose().translate(-8f, -8f)
+            graphics.rarityItem(lane.main.stack, 0, 0)
+            graphics.pose().popMatrix()
+            if (text <= 0.02) return@forEachIndexed
+            var y = cy + half + 6
+            for (line in font.split(Component.literal(lane.main.name), column - 6).take(3)) {
+                graphics.text(font, line, cx - font.width(line) / 2, y, (alpha shl 24) or rgb)
+                y += font.lineHeight + 1
+            }
+            val display = SkyblockRarity.entries[rarity.coerceIn(0, MAX_RARITY)].display
+            graphics.centeredText(font, Component.literal("§l$display"), cx, y + 2, (alpha shl 24) or rgb)
+            lowest = maxOf(lowest, y + 2 + font.lineHeight)
+        }
+        if (text >= 1.0) graphics.centeredText(font, Component.literal("§8Click to continue"), w / 2, lowest + 12, (alpha shl 24) or 0xFFFFFF)
+    }
+
     /** The lore of the item without its closing rarity line, which the reveal shows on its own. */
     private fun descriptionLines(stack: ItemStack, rarityName: String): List<Component> {
         val lore = stack.get(DataComponents.LORE)?.lines().orEmpty()
@@ -811,6 +883,8 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         private const val PITCH = 48.0
         private const val BAND_HEIGHT = 64
         private const val NAMED_BAND_HEIGHT = 80
+        private const val LANE_GAP = 4
+        private const val MAX_COLUMN = 130
         private const val WINNER_BASE = 38
         private const val WINNER_SPREAD = 8
         private const val TAIL_CARDS = 8

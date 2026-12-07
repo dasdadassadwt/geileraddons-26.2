@@ -66,9 +66,38 @@ public final class HideSpamChecks {
 			&& HideSpamModule.match("") == null,
 			"player chat and near-miss lines pass");
 
+		// Shapes from the live chat log (2026-12-06), with and without the stacking counter.
+		for (String attunement : new String[] {"ASHEN", "AURIC", "SPIRIT", "CRYSTAL"}) {
+			check(HideSpamModule.match("Strike using the " + attunement + " attunement on your dagger!") == Line.ATTUNEMENT_STRIKE
+				&& HideSpamModule.match("Strike using the " + attunement + " attunement on your dagger! (x2)") == Line.ATTUNEMENT_STRIKE,
+				attunement + " strike matches");
+		}
+		check(HideSpamModule.match("Strike using the FIERY attunement on your dagger!") == null
+			&& HideSpamModule.match("Strike using the ASHEN attunement on your dagger! (2)") == null,
+			"an unknown attunement or a bad counter passes");
+		check(HideSpamModule.match("You earned 1,539 GEXP + 12 Event EXP from playing SkyBlock!") == Line.GEXP
+			&& HideSpamModule.match("You earned 125 GEXP from playing SkyBlock!") == Line.GEXP
+			&& HideSpamModule.match("You earned GEXP from playing SkyBlock!") == null,
+			"GEXP lines match with and without Event EXP");
+		check(HideSpamModule.match("[Sacks] +1,407 items. (Last 19s.)") == Line.SACKS
+			&& HideSpamModule.match("[Sacks] +1 item. (Last 5s.)") == Line.SACKS
+			&& HideSpamModule.match("[Sacks] +1 item. (Last 5s.) (x2)") == Line.SACKS
+			&& HideSpamModule.match("[Sacks] +1,039 items, -960 items. (Last 11s.)") == Line.SACKS
+			&& HideSpamModule.match("[Sacks] -1 item. (Last 4s.)") == Line.SACKS
+			&& HideSpamModule.match("[MVP+] Steve: [Sacks] +1 item. (Last 5s.)") == null,
+			"sacks lines match, player chat passes");
+		check(HideSpamModule.match("Your Slayer Kill gave you 250 HP healing for 5 seconds!") == Line.SLAYER_HEAL
+			&& HideSpamModule.match("Your Slayer Kill gave you 1,250 HP healing for 10 seconds! (x3)") == Line.SLAYER_HEAL,
+			"slayer heal lines match");
+		check(HideSpamModule.match("You took 1,500 true damage from Quazii's beam!") == Line.TRUE_DAMAGE
+			&& HideSpamModule.match("You took 400 true damage from Typhoeus's fire! (x2)") == Line.TRUE_DAMAGE
+			&& HideSpamModule.match("You took 90 true damage from a fire pit!") == Line.TRUE_DAMAGE
+			&& HideSpamModule.match("[MVP+] Steve: You took 90 true damage from a fire pit!") == null,
+			"true damage lines match any source");
+
 		HideSpamModule module = HideSpamModule.INSTANCE;
-		check(module.booleanSettings().size() == 11 && module.booleanSettings().stream().allMatch(s -> s.value()),
-			"all eleven line toggles default on");
+		check(module.booleanSettings().size() == 16 && module.booleanSettings().stream().allMatch(s -> s.value()),
+			"all sixteen line toggles default on");
 		check(!module.isEnabled() && !module.shouldHide("There are blocks in the way!"),
 			"Hide Spam is off by default and hides nothing while off");
 	}

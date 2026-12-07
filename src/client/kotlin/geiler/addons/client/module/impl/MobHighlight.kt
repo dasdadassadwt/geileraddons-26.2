@@ -9,9 +9,11 @@ import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
+import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.world.entity.Entity
 import java.util.Collections
 import java.util.EnumMap
+import java.util.UUID
 
 /**
  * One user-created mob highlight: what to match, how to draw it, and how often to look.
@@ -54,8 +56,15 @@ class MobHighlight internal constructor(private val highlightId: Int) {
         }
     }
 
-    /** Whatever the last scan matched; rebuilt wholesale rather than diffed. */
+    private class LatchedTarget(val bodyUuid: UUID, var labelId: Int = -1)
+
+    /** Live matched bodies, synced from [latchedBodies] so boxes persist across nameplate blips. */
     private val matchedEntities = ArrayList<Entity>()
+    private val latchedBodies = BoundedIntMap<LatchedTarget>(MAX_LATCHED)
+    private val latchedLabels = HashMap<Int, Int>()
+    private var lastMatchText: String? = null
+    private var lastMatchName: Boolean? = null
+    private var lastIslandMask: Long = Long.MIN_VALUE
     // Starts due so a new or edited highlight scans on its first tick instead of after a full interval.
     private var ticksSinceScan = Int.MAX_VALUE / 2
 
@@ -124,11 +133,93 @@ class MobHighlight internal constructor(private val highlightId: Int) {
 
     fun matches(): MutableList<Entity> = matchedEntities
 
+    fun latchedCount(): Int = latchedBodies.size
+
+    fun isLatchedBody(bodyId: Int, bodyUuid: UUID): Boolean =
+        latchedBodies[bodyId]?.bodyUuid == bodyUuid
+
+    fun isLatchedLabel(labelId: Int): Boolean = labelId in latchedLabels
+
+    fun latchBody(bodyId: Int, bodyUuid: UUID, labelId: Int = -1) {
+        latchedBodies.put(bodyId, LatchedTarget(bodyUuid, labelId))
+        if (labelId >= 0) latchedLabels[labelId] = bodyId
+        latchedLabels.entries.removeIf { (_, bId) -> bId !in latchedBodies }
+    }
+
+    /** Clears latched matches when `matchText`, `matchName`, or any island toggle is edited; returns true if edited. */
+    fun syncRuleConfig(): Boolean {
+        val text = matchTextSetting.value()
+        val byName = matchNameSetting.value()
+        val mask = islandMask()
+        if (lastMatchText == null) {
+            lastMatchText = text
+            lastMatchName = byName
+            lastIslandMask = mask
+            return false
+        }
+        if (text != lastMatchText || byName != lastMatchName || mask != lastIslandMask) {
+            lastMatchText = text
+            lastMatchName = byName
+            lastIslandMask = mask
+            clearMatches()
+            return true
+        }
+        return false
+    }
+
+    private fun islandMask(): Long {
+        var mask = 0L
+        for ((island, setting) in islandSettings) {
+            if (setting.value()) mask = mask or (1L shl island.ordinal)
+        }
+        return mask
+    }
+
+    fun forceDueNextScan() {
+        ticksSinceScan = scanIntervalSetting.intValue()
+    }
+
     /** @return true when the interval has elapsed, resetting the count */
     fun dueForScan(): Boolean {
         if (++ticksSinceScan < scanIntervalSetting.intValue()) return false
         ticksSinceScan = 0
         return true
+    }
+
+    fun pruneLatchedBodies(isBodyValid: (Int, UUID) -> Boolean) {
+        latchedBodies.prune { bodyId, entry -> isBodyValid(bodyId, entry.bodyUuid) }
+        latchedLabels.entries.removeIf { (_, bodyId) -> bodyId !in latchedBodies }
+    }
+
+    fun pruneLatched(level: ClientLevel) {
+        matchedEntities.clear()
+        latchedLabels.clear()
+        latchedBodies.prune { bodyId, entry ->
+            val body = level.getEntity(bodyId)
+            if (body == null || body.isRemoved || !body.isAlive || body.uuid != entry.bodyUuid) {
+                false
+            } else {
+                matchedEntities.add(body)
+                if (entry.labelId >= 0) {
+                    val label = level.getEntity(entry.labelId)
+                    if (label != null && !label.isRemoved && label.isAlive) {
+                        latchedLabels[entry.labelId] = bodyId
+                    } else {
+                        entry.labelId = -1
+                    }
+                }
+                true
+            }
+        }
+    }
+
+    fun latchFound(level: ClientLevel, found: List<Pair<Entity, Int>>) {
+        for ((target, labelId) in found) {
+            if (!isLatchedBody(target.id, target.uuid)) {
+                latchedBodies.put(target.id, LatchedTarget(target.uuid, labelId))
+            }
+        }
+        pruneLatched(level)
     }
 
     fun setMatches(found: List<Entity>) {
@@ -138,10 +229,13 @@ class MobHighlight internal constructor(private val highlightId: Int) {
 
     fun clearMatches() {
         matchedEntities.clear()
+        latchedBodies.clear()
+        latchedLabels.clear()
     }
 
     companion object {
         const val DEFAULT_DISPLAY_NAME = "New Highlight"
+        const val MAX_LATCHED = 512
         private const val MAX_TEXT_LENGTH = 48
 
         /** Keeps the island boundary independently testable from the client-only location handshake. */

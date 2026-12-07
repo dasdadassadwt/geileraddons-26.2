@@ -43,7 +43,8 @@ class CustomPartyFinderModule private constructor(private val memberStats: Boole
 ), ContainerSkin {
     private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
     private val search = TextFieldModel(32)
-    private var searchFocused = false
+    var searchFocused = false
+        private set
     private var scroll = 0
     /** Drawn scroll position in rows, eased toward [scroll]. */
     private var scrollAnim = 0f

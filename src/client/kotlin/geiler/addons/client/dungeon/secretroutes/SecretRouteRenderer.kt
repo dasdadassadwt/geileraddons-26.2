@@ -52,13 +52,9 @@ class SecretRouteRenderer {
         val particleDensity: Double,
         val particleTickInterval: Int,
         val filledBoxAlpha: Float,
-        val playerToSecret: Boolean,
-        val playerToSecretArgb: Int,
-        val playerToSecretWidth: Float,
-        val playerToEtherwarp: Boolean,
-        val useEtherwarpColorForTracer: Boolean,
-        val playerToEtherwarpArgb: Int,
-        val playerToEtherwarpWidth: Float,
+        /** One switch for both tracers (to the current secret and the etherwarp target); color follows the target type. */
+        val tracers: Boolean,
+        val tracerWidth: Float,
         val etherwarps: CategoryStyle,
         val mines: CategoryStyle,
         val levers: CategoryStyle,
@@ -77,6 +73,14 @@ class SecretRouteRenderer {
         val exitTextArgb: Int,
         val exitTextScale: Float,
     )
+
+    /** The secret tracer takes the color of the secret it points at. */
+    private fun secretTracerArgb(style: RenderStyle, type: SecretRouteCatalog.SecretType?): Int = when (type) {
+        SecretRouteCatalog.SecretType.ITEM -> style.secretItem.primaryArgb
+        SecretRouteCatalog.SecretType.BAT -> style.secretBat.primaryArgb
+        SecretRouteCatalog.SecretType.EXITROUTE -> style.exitTextArgb
+        else -> style.secretInteract.primaryArgb
+    }
 
     private data class WorldLabel(val pos: Vec3, val text: String, val argb: Int, val scale: Float)
 
@@ -208,13 +212,13 @@ class SecretRouteRenderer {
             else (currentIdx + style.visibleSteps.coerceIn(1, 5)).coerceAtMost(steps.size)
 
             // Player-to-Secret tracer (drawn once for active step)
-            if (style.playerToSecret) {
+            if (style.tracers) {
                 val target = session.currentSecretWorldPos()
                 if (target != null) {
                     WorldTracer.draw(
                         pose, buffers,
                         Vec3(target.x + 0.5, target.y + 0.5, target.z + 0.5),
-                        style.playerToSecretArgb, style.playerToSecretWidth, depthTested,
+                        secretTracerArgb(style, steps[currentIdx].secretType), style.tracerWidth, depthTested,
                     )
                     lastLinesDrawn++
                     drew = true
@@ -234,12 +238,11 @@ class SecretRouteRenderer {
                     step.etherwarps.forEachIndexed { idx, rel ->
                         val world = room.toWorld(rel)
                         if (session.brokenBlocks.contains(world)) return@forEachIndexed
-                        if (isPrimary && !style.wholeRoute && style.playerToEtherwarp && world == session.currentEtherwarpTarget) {
-                            val tracerColor = if (style.useEtherwarpColorForTracer) cat.primaryArgb else style.playerToEtherwarpArgb
+                        if (isPrimary && !style.wholeRoute && style.tracers && world == session.currentEtherwarpTarget) {
                             WorldTracer.draw(
                                 pose, buffers,
                                 Vec3(world.x + 0.5, world.y + 0.5, world.z + 0.5),
-                                tracerColor, style.playerToEtherwarpWidth, depthTested,
+                                cat.primaryArgb, style.tracerWidth, depthTested,
                             )
                             lastLinesDrawn++
                         }
@@ -399,6 +402,17 @@ class SecretRouteRenderer {
     companion object {
         /** One interval emits at most this many particles over all segments of the step (L-102). */
         private const val MAX_PARTICLES_PER_INTERVAL = 600
+
+        /** Later route steps use the category color pulled 45% toward gray; alpha is kept. */
+        @JvmStatic
+        fun nextStepArgb(argb: Int): Int {
+            fun dim(channel: Int) = (channel * 0.55f + 110 * 0.45f).toInt().coerceIn(0, 255)
+            val a = argb ushr 24
+            val r = dim((argb shr 16) and 0xFF)
+            val g = dim((argb shr 8) and 0xFF)
+            val b = dim(argb and 0xFF)
+            return (a shl 24) or (r shl 16) or (g shl 8) or b
+        }
 
         @JvmStatic
         fun resolveParticle(name: String?): ParticleOptions = when (name?.trim()?.uppercase(Locale.ROOT)) {

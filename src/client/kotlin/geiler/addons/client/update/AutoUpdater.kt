@@ -4,19 +4,14 @@ import com.google.gson.JsonArray
 import geiler.addons.GeilerAddons
 import net.fabricmc.loader.api.FabricLoader
 import java.io.IOException
-import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.HttpRequest
-import java.net.http.HttpResponse
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import java.time.Duration
 import java.util.zip.ZipFile
 import geiler.addons.client.utility.Platform
-import java.util.Locale
+import geiler.addons.client.utility.VerifiedDownload
 
 /**
  * Opt-in install of a newer release: downloads the release's own jar for this Minecraft version, checks its SHA-256
@@ -25,7 +20,6 @@ import java.util.Locale
  * batch file waits for it and does the swap; elsewhere the swap is immediate. Runs on the update thread only.
  */
 object AutoUpdater {
-    private val CONNECT_TIMEOUT = Duration.ofSeconds(10)
     private val DOWNLOAD_TIMEOUT = Duration.ofMinutes(3)
     private val WINDOWS = Platform.isWindows()
 
@@ -76,7 +70,7 @@ object AutoUpdater {
             val temp = Files.createTempFile(running.parent, "geileraddons-download-", ".tmp")
             try {
                 GeilerAddons.LOGGER.info("Auto update: downloading {} ({} bytes)", asset.name, asset.size)
-                val hash = download(asset, temp)
+                val hash = VerifiedDownload.toFile(asset.url, temp, asset.size, DOWNLOAD_TIMEOUT, AutoUpdateRules::trustedHost)
                 if (!AutoUpdateRules.digestMatches(asset.digest, hash)) return refuse("the download's SHA-256 does not match the release")
                 if (!manifestOk(temp, tag)) return refuse("the jar is not this mod at v$tag for Minecraft ${minecraftVersion()}")
                 Files.move(temp, staged, StandardCopyOption.REPLACE_EXISTING)
@@ -112,34 +106,6 @@ object AutoUpdater {
 
     private fun minecraftVersion(): String =
         FabricLoader.getInstance().getModContainer("minecraft").map { it.metadata.version.friendlyString }.orElse("")
-
-    /** Streams the asset into [target] under a size cap and returns its SHA-256 as lowercase hex. */
-    private fun download(asset: AutoUpdateRules.Asset, target: Path): String {
-        HttpClient.newBuilder().connectTimeout(CONNECT_TIMEOUT).followRedirects(HttpClient.Redirect.NORMAL).build().use { client ->
-            val request = HttpRequest.newBuilder(URI.create(asset.url)).timeout(DOWNLOAD_TIMEOUT)
-                .header("User-Agent", GeilerAddons.MOD_ID).GET().build()
-            val response = client.send(request, HttpResponse.BodyHandlers.ofInputStream())
-            response.body().use { body ->
-                if (response.statusCode() != 200) throw IOException("HTTP ${response.statusCode()}")
-                if (response.uri().scheme != "https" || !AutoUpdateRules.trustedHost(response.uri())) throw IOException("redirected to an untrusted host")
-                val digest = MessageDigest.getInstance("SHA-256")
-                var total = 0L
-                Files.newOutputStream(target).use { out ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = body.read(buffer)
-                        if (read < 0) break
-                        total += read
-                        if (total > AutoUpdateRules.MAX_JAR_BYTES || total > asset.size) throw IOException("the download is larger than the release says")
-                        digest.update(buffer, 0, read)
-                        out.write(buffer, 0, read)
-                    }
-                }
-                if (total != asset.size) throw IOException("the download is smaller than the release says")
-                return digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
-            }
-        }
-    }
 
     private fun manifestOk(jar: Path, tag: String): Boolean = ZipFile(jar.toFile()).use { zip ->
         val entry = zip.getEntry("fabric.mod.json") ?: return false

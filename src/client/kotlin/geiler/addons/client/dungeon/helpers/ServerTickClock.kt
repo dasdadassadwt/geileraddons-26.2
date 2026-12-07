@@ -33,6 +33,10 @@ object ServerTickClock {
     @JvmStatic
     fun count(): Long = counter.count()
 
+    /** Raw server tick pings since the last reset (Relic Timer, as Devonian and Odin count). */
+    @JvmStatic
+    fun pingCount(): Long = counter.pingCount()
+
     @JvmStatic
     fun reset() = counter.reset()
 }

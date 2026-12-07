@@ -85,11 +85,13 @@ object DungeonContextTracker {
             inDungeon = true
             if (!wasInDungeon) clearPhase = shouldBeginClearPhase(clearEspClosedForRun)
             lastDungeonSignal = now
-            if (signal.floor != null) detectedFloor = signal.floor
+            // A sidebar without a dungeon signal can hold text that only looks like a floor.
+            if (signal.inDungeon && signal.floor != null) detectedFloor = signal.floor
         } else if (inDungeon && DungeonContextLifecycleRules.shouldExitOnSidebarLoss(
                 mobEspBossPhase,
                 bossLevel === currentLevel,
                 lastDungeonSignal != 0L && now - lastDungeonSignal > EXIT_GRACE_NANOS,
+                runStarted,
             )
         ) {
             inDungeon = false

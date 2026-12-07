@@ -28,6 +28,7 @@ class GhostVisionModule private constructor() : Module(
     private val fillColor = spec.color("fillColor")
     private val outlineColor = spec.color("outlineColor")
     private val hideCharge = spec.toggle("hideCharge")
+    private val showCreeper = spec.toggle("showCreeper")
 
     private var ghosts: Set<Int> = emptySet()
     private var drawn = 0
@@ -35,7 +36,7 @@ class GhostVisionModule private constructor() : Module(
 
     override fun onEnable() {
         ghosts = emptySet()
-        diagnostics.enable("style=${style.value()} hideCharge=${hideCharge.value()}")
+        diagnostics.enable("style=${style.value()} hideCharge=${hideCharge.value()} showCreeper=${showCreeper.value()}")
     }
 
     override fun onDisable() {
@@ -71,6 +72,9 @@ class GhostVisionModule private constructor() : Module(
 
     /** Called from the Creeper mixin: a ghost is never drawn charged. */
     fun suppressCharge(creeper: Creeper): Boolean = isEnabled() && hideCharge.value() && creeper.id in ghosts
+
+    /** Called from the Entity mixin: with Show Creeper on, a ghost is drawn as a normal, visible creeper. */
+    fun suppressInvisibility(creeper: Creeper): Boolean = isEnabled() && showCreeper.value() && creeper.id in ghosts
 
     fun render(context: LevelRenderContext) {
         drawn = 0

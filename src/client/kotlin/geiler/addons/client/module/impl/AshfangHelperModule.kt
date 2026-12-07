@@ -26,6 +26,7 @@ import net.minecraft.world.level.entity.EntityTypeTest
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
+import java.util.UUID
 
 /** Ashfang fight helpers: blaze boxes, gravity orbs, blazing souls, hiding clutter and two timers. */
 class AshfangHelperModule private constructor(private val spec: ModuleSettingsSpec.Spec) : Module(
@@ -52,6 +53,9 @@ class AshfangHelperModule private constructor(private val spec: ModuleSettingsSp
     private val souls = ArrayList<ArmorStand>()
     private val hiddenLabels = HashSet<Int>()
     private val seenBlazes = HashSet<Int>()
+    private val standCache = StandHeadCache(MAX_SEEN)
+    private val hideCache = HideDecisionCache(MAX_HIDE_CACHE)
+    private val bossLatch = BossLatch()
     private val clock = AshfangRules.ResetClock()
     private var boss: Entity? = null
     private var lastLevel: ClientLevel? = null
@@ -75,7 +79,7 @@ class AshfangHelperModule private constructor(private val spec: ModuleSettingsSp
         group(*spec.groups.toTypedArray())
     }
 
-    /** The fight helpers only act while Ashfang's own name tag is loaded. */
+    /** The fight helpers only act while Ashfang is loaded and alive. */
     private val fighting: Boolean get() = isActive() && boss != null
 
     override fun isActive(): Boolean = isEnabled() && HypixelModApi.currentIsland() == Island.CRIMSON_ISLE
@@ -107,6 +111,9 @@ class AshfangHelperModule private constructor(private val spec: ModuleSettingsSp
         souls.clear()
         hiddenLabels.clear()
         seenBlazes.clear()
+        standCache.clear()
+        hideCache.clear()
+        bossLatch.clear()
         clock.clear()
         boss = null
         frozenUntilMs = 0L
@@ -124,7 +131,7 @@ class AshfangHelperModule private constructor(private val spec: ModuleSettingsSp
             reset()
         }
         if (level == null || player == null || !isActive()) {
-            if (boss != null) reset()
+            if (boss != null || standCache.size() > 0 || hideCache.size() > 0) reset()
             return
         }
         if (++ticks >= SCAN_TICKS) {
@@ -140,8 +147,16 @@ class AshfangHelperModule private constructor(private val spec: ModuleSettingsSp
     private fun scan(level: ClientLevel, at: Vec3) {
         val player = Minecraft.getInstance().player ?: return
         tracker.scan(level, player, SCAN_RANGE)
-        val found = tracker.sightings.firstOrNull { it.tag.blaze == null }?.body
+        val trackerBoss = tracker.sightings.firstOrNull { it.tag.blaze == null }?.body
         val previous = boss
+        val found = if (trackerBoss != null) {
+            bossLatch.latch(trackerBoss.id, trackerBoss.uuid)
+            trackerBoss
+        } else {
+            bossLatch.resolve { id, uuid ->
+                level.getEntity(id)?.takeIf { !it.isRemoved && it.isAlive && it.uuid == uuid }
+            }
+        }
         if (found == null && previous != null) {
             // A boss that vanished next to the player died; one that left the loaded area keeps the clock.
             if (previous.position().distanceTo(at) < SCAN_RANGE / 2) clock.clear()
@@ -153,7 +168,10 @@ class AshfangHelperModule private constructor(private val spec: ModuleSettingsSp
         hiddenLabels.clear()
         orbs.clear()
         souls.clear()
-        if (found == null) return
+        if (found == null) {
+            standCache.clear()
+            return
+        }
         for (sighting in tracker.sightings) {
             if (sighting.tag.blaze == null) continue
             if (sighting.tag.fullHealth) hiddenLabels.add(sighting.label.id)
@@ -162,11 +180,22 @@ class AshfangHelperModule private constructor(private val spec: ModuleSettingsSp
                 diagnostics.event("BLAZE ${sighting.tag.blaze} resetMs=${clock.remainingMs(System.currentTimeMillis())}")
             }
         }
+        standCache.prune { standId, uuid ->
+            level.getEntity(standId)?.let { !it.isRemoved && it.isAlive && it.uuid == uuid } == true
+        }
         val area = AABB.ofSize(at, SCAN_RANGE, SCAN_RANGE, SCAN_RANGE)
         for (stand in level.getEntities(EntityTypeTest.forClass(ArmorStand::class.java), area) { true }) {
-            when (SkullTextures.textureHash(stand.getItemBySlot(EquipmentSlot.HEAD))) {
-                ORB_TEXTURE -> orbs.add(stand)
-                SOUL_TEXTURE -> souls.add(stand)
+            val head = stand.getItemBySlot(EquipmentSlot.HEAD)
+            when (standCache.classify(stand.id, stand.uuid, head) {
+                when (SkullTextures.textureHash(head)) {
+                    ORB_TEXTURE -> StandHeadCache.Kind.ORB
+                    SOUL_TEXTURE -> StandHeadCache.Kind.SOUL
+                    else -> StandHeadCache.Kind.NONE
+                }
+            }) {
+                StandHeadCache.Kind.ORB -> orbs.add(stand)
+                StandHeadCache.Kind.SOUL -> souls.add(stand)
+                StandHeadCache.Kind.NONE -> {}
             }
         }
     }
@@ -184,9 +213,17 @@ class AshfangHelperModule private constructor(private val spec: ModuleSettingsSp
     /** Entities left out of the visible set: damage numbers, glowstone effect stands and full-health blaze names. */
     fun shouldHide(entity: Entity): Boolean {
         if (entity !is ArmorStand || !fighting) return false
-        val hide = (hideFullNames.value() && entity.id in hiddenLabels) ||
-            (hideDamageSplash.value() && entity.customName?.let { AshfangRules.isDamageSplash(ChatText.plain(it.string)) } == true) ||
-            (hideParticles.value() && EquipmentSlot.entries.any { entity.getItemBySlot(it).hoverName.string == "Glowstone" })
+        val nameRef = entity.customName
+        val headRef = entity.getItemBySlot(EquipmentSlot.HEAD)
+        val fullName = entity.id in hiddenLabels
+        val settingsBits = (if (hideFullNames.value()) 1 else 0) or
+            (if (hideDamageSplash.value()) 2 else 0) or
+            (if (hideParticles.value()) 4 else 0)
+        val hide = hideCache.getOrCompute(entity.id, entity.uuid, nameRef, headRef, fullName, settingsBits) {
+            (hideFullNames.value() && fullName) ||
+                (hideDamageSplash.value() && nameRef?.let { geiler.addons.client.combat.DamageSplash.matches(ChatText.plain(it.string)) } == true) ||
+                (hideParticles.value() && EquipmentSlot.entries.any { entity.getItemBySlot(it).hoverName.string == "Glowstone" })
+        }
         if (hide) hidden++
         return hide
     }
@@ -289,10 +326,97 @@ class AshfangHelperModule private constructor(private val spec: ModuleSettingsSp
             graphics.text(font, line() ?: sample, x, y, -1)
     }
 
+    /** Latches the Ashfang boss by entity ID and UUID across brief nameplate blips. */
+    class BossLatch {
+        var entityId: Int = -1
+            private set
+        var entityUuid: UUID? = null
+            private set
+
+        fun latch(id: Int, uuid: UUID) {
+            entityId = id
+            entityUuid = uuid
+        }
+
+        fun <E : Any> resolve(lookup: (Int, UUID) -> E?): E? {
+            val uuid = entityUuid ?: return null
+            if (entityId < 0) return null
+            val resolved = lookup(entityId, uuid)
+            if (resolved == null) clear()
+            return resolved
+        }
+
+        fun clear() {
+            entityId = -1
+            entityUuid = null
+        }
+    }
+
+    /** Bounded skull-head cache for Ashfang orbs, souls, and negative-cached non-matching stands. */
+    class StandHeadCache(maxEntries: Int = MAX_SEEN) {
+        enum class Kind { ORB, SOUL, NONE }
+        private class Entry(val uuid: UUID, val headRef: Any?, val kind: Kind)
+
+        private val entries = BoundedIntMap<Entry>(maxEntries)
+
+        fun size(): Int = entries.size
+
+        fun clear() = entries.clear()
+
+        fun prune(keep: (Int, UUID) -> Boolean) = entries.prune { id, e -> keep(id, e.uuid) }
+
+        fun classify(entityId: Int, uuid: UUID, headRef: Any?, compute: () -> Kind): Kind {
+            val cached = entries[entityId]
+            if (cached != null && cached.uuid == uuid && cached.headRef === headRef) return cached.kind
+            val kind = compute()
+            entries.put(entityId, Entry(uuid, headRef, kind))
+            return kind
+        }
+    }
+
+    /** Bounded `shouldHide` cache keyed by entity identity, name reference, head reference, and settings state. */
+    class HideDecisionCache(maxEntries: Int = MAX_HIDE_CACHE) {
+        private class Entry(
+            val uuid: UUID,
+            val nameRef: Any?,
+            val headRef: Any?,
+            val fullName: Boolean,
+            val settingsMask: Int,
+            val hide: Boolean,
+        )
+
+        private val entries = BoundedIntMap<Entry>(maxEntries)
+
+        fun size(): Int = entries.size
+
+        fun clear() = entries.clear()
+
+        fun getOrCompute(
+            entityId: Int,
+            uuid: UUID,
+            nameRef: Any?,
+            headRef: Any?,
+            fullName: Boolean,
+            settingsMask: Int,
+            compute: () -> Boolean,
+        ): Boolean {
+            val cached = entries[entityId]
+            if (cached != null && cached.uuid == uuid && cached.nameRef === nameRef &&
+                cached.headRef === headRef && cached.fullName == fullName && cached.settingsMask == settingsMask
+            ) {
+                return cached.hide
+            }
+            val result = compute()
+            entries.put(entityId, Entry(uuid, nameRef, headRef, fullName, settingsMask, result))
+            return result
+        }
+    }
+
     companion object {
         private const val SCAN_TICKS = 4
         private const val SCAN_RANGE = 64.0
-        private const val MAX_SEEN = 512
+        const val MAX_SEEN = 512
+        const val MAX_HIDE_CACHE = 1024
         private const val LINE_WIDTH = 2.0f
         private const val BLAZE_ALPHA = 40
         private const val SOUL_SIZE = 0.7

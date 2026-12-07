@@ -216,7 +216,7 @@ object HudManager {
             if (screen !is AbstractContainerScreen<*>) return@register
             ScreenEvents.afterForeground(screen).apply {
                 addPhaseOrdering(Event.DEFAULT_PHASE, OVER_SCREEN_PHASE)
-                register(OVER_SCREEN_PHASE, ScreenEvents.AfterForeground { _, graphics, _, _, _ -> draw(graphics) { it.drawsOverScreens() } })
+                register(OVER_SCREEN_PHASE, ScreenEvents.AfterForeground { _, graphics, _, _, _ -> drawOverScreen(graphics) })
             }
             ScreenMouseEvents.allowMouseClick(screen).apply {
                 addPhaseOrdering(OVER_SCREEN_PHASE, Event.DEFAULT_PHASE)
@@ -228,6 +228,10 @@ object HudManager {
     }
 
     private val OVER_SCREEN_PHASE = GeilerAddons.id("hud_over_screen")
+
+    /** The [HudElement.drawsOverScreens] pass. A screen that replaces vanilla extraction calls it, as the event never fires there. */
+    @JvmStatic
+    fun drawOverScreen(graphics: GuiGraphicsExtractor) = draw(graphics) { it.drawsOverScreens() }
 
     private fun draw(graphics: GuiGraphicsExtractor, include: (HudElement) -> Boolean) {
         val mc = Minecraft.getInstance()

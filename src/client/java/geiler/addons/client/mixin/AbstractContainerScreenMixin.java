@@ -231,6 +231,11 @@ public abstract class AbstractContainerScreenMixin {
 			ci.cancel();
 			return;
 		}
+		if (geiler.addons.client.module.impl.HuntingAxeBlockerModule.INSTANCE.onSlotClicked(
+			slot == null ? null : slot.getItem(), button)) {
+			ci.cancel();
+			return;
+		}
 		if (geiler.addons.client.module.impl.TerminalSolverModule.INSTANCE.onSlotClicked(screen, slotId, button)) {
 			ci.cancel();
 			return;
@@ -267,5 +272,14 @@ public abstract class AbstractContainerScreenMixin {
 		geiler.addons.client.module.impl.TerminalSolverModule.INSTANCE.onScreenClosed((AbstractContainerScreen<?>) (Object) this);
 		geiler.addons.client.module.impl.StorageOverlayModule.INSTANCE.onScreenClosed((AbstractContainerScreen<?>) (Object) this);
 		ExperimentSolverModule.INSTANCE.onScreenClosed();
+	}
+
+	/** Theme "Click GUI Inventories": the dark vanilla label color is unreadable on the themed panel. */
+	@com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation(method = "extractLabels",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;text(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;IIIZ)V"))
+	private void geileraddons$themeLabels(GuiGraphicsExtractor graphics, net.minecraft.client.gui.Font font,
+		net.minecraft.network.chat.Component text, int x, int y, int color, boolean shadow,
+		com.llamalad7.mixinextras.injector.wrapoperation.Operation<Void> original) {
+		original.call(graphics, font, text, x, y, geiler.addons.client.gui.InventoryTheme.labelColor(this, color), shadow);
 	}
 }

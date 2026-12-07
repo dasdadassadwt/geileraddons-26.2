@@ -20,6 +20,9 @@ import net.minecraft.world.item.DyeColor
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.Vec3
+import java.util.Collections
+import java.util.Locale
+import java.util.UUID
 
 /**
  * Livid's highlight in F5: learns the marker wool, snapshots the Livid entities each client tick and draws the box,
@@ -30,11 +33,14 @@ object DungeonLividHighlight {
 
     @Volatile
     private var snapshot = LividHighlightSnapshot.empty(null)
+    private var watcherLevel: ClientLevel? = null
+    private var watcherEntityId = -1
+    private var watcherUuid: UUID? = null
 
     /** Drops the snapshot when the level changed. */
     @JvmStatic
     fun onLevel(level: ClientLevel?) {
-        if (snapshot.level !== level) clear(level)
+        if (snapshot.level !== level || (watcherLevel != null && watcherLevel !== level)) clear(level)
     }
 
     /** Records why no candidate scan ran this tick and drops the snapshot. */
@@ -42,7 +48,26 @@ object DungeonLividHighlight {
     fun skip(reason: String, level: ClientLevel?) {
         DungeonAssistModule.INSTANCE.skipLividCandidateScan(reason)
         clear(level)
+        if (reason == "outside-dungeon") clearWatcherLatch()
     }
+
+    /** Whether a latched Livid target can bypass the 64-block entity scan this tick. */
+    @JvmStatic
+    fun shouldUseLatchedTarget(
+        hasSelectedTarget: Boolean,
+        targetAliveAndMatching: Boolean,
+        trackWatcher: Boolean,
+        lividRoom: Boolean,
+        watcherLatchedAndAlive: Boolean,
+    ): Boolean = hasSelectedTarget && targetAliveAndMatching && (!trackWatcher || lividRoom || watcherLatchedAndAlive)
+
+    /** Whether a latched Watcher entity can bypass the 64-block scan outside the Livid boss room. */
+    @JvmStatic
+    fun shouldUseLatchedWatcher(
+        lividRoom: Boolean,
+        trackWatcher: Boolean,
+        watcherLatchedAndAlive: Boolean,
+    ): Boolean = !lividRoom && trackWatcher && watcherLatchedAndAlive
 
     /** Scans nearby entities for Livid candidates (and Watcher names for run splits when [trackWatcher]). */
     @JvmStatic
@@ -51,6 +76,7 @@ object DungeonLividHighlight {
         val closedReason = gateClosedReason(odin, true)
         val lividRoom = closedReason == null
         if (closedReason != null) odin.skipLividCandidateScan(closedReason)
+        if (watcherLevel !== level) clearWatcherLatch()
         if (!lividRoom && !trackWatcher) {
             clear(level)
             return
@@ -65,25 +91,80 @@ object DungeonLividHighlight {
             }
         }
 
-        val entitiesById = LinkedHashMap<Int, LivingEntity>()
+        val latchedWatcher = if (trackWatcher && watcherLevel === level && watcherEntityId >= 0) {
+            (level.getEntity(watcherEntityId) as? LivingEntity)?.takeIf {
+                !it.isRemoved && it.isAlive && it.uuid == watcherUuid
+            }
+        } else {
+            null
+        }
+        if (trackWatcher && watcherEntityId >= 0 && latchedWatcher == null) {
+            clearWatcherLatch()
+        }
+
+        if (lividRoom) {
+            val selectedTarget = odin.lividSelectedTarget(false)
+            val latchedTarget = selectedTarget?.let { target ->
+                (level.getEntity(target.entityId) as? LivingEntity)?.takeIf {
+                    !it.isRemoved && it.isAlive && it.health > 0.0f && target.uuid == it.uuid
+                }
+            }
+            if (shouldUseLatchedTarget(
+                    selectedTarget != null,
+                    latchedTarget != null,
+                    trackWatcher,
+                    true,
+                    latchedWatcher != null,
+                ) && latchedTarget != null
+            ) {
+                if (latchedWatcher != null) {
+                    val watcherName = latchedWatcher.customName?.string ?: latchedWatcher.name.string
+                    odin.observeWatcherName(watcherName)
+                }
+                val current = snapshot
+                if (current.level !== level || current.entitiesById.size != 1 ||
+                    current.entitiesById[latchedTarget.id] !== latchedTarget
+                ) {
+                    snapshot = LividHighlightSnapshot.latched(level, latchedTarget)
+                }
+                odin.observeLividTargetPresence(snapshot.entitiesById)
+                return
+            }
+        } else if (shouldUseLatchedWatcher(false, trackWatcher, latchedWatcher != null) && latchedWatcher != null) {
+            val watcherName = latchedWatcher.customName?.string ?: latchedWatcher.name.string
+            odin.observeWatcherName(watcherName)
+            clear(level)
+            return
+        }
+
+        val entitiesById = if (lividRoom) LinkedHashMap<Int, LivingEntity>() else null
         var scannedLividEntities = 0
         var namedLividCandidates = 0
         var markerMatches = 0
-        val candidateSamples = ArrayList<String>()
+        val candidateSamples = if (lividRoom) ArrayList<String>() else null
         for (entity in level.getEntitiesOfClass(LivingEntity::class.java, player.boundingBox.inflate(64.0))) {
             val displayName = entity.customName?.string ?: entity.name.string
-            if (trackWatcher) odin.observeWatcherName(displayName)
+            if (trackWatcher) {
+                odin.observeWatcherName(displayName)
+                if (!entity.isRemoved && entity.isAlive && isWatcherDisplayName(displayName)) {
+                    watcherLevel = level
+                    watcherEntityId = entity.id
+                    watcherUuid = entity.uuid
+                }
+            }
             if (lividRoom) {
                 scannedLividEntities++
                 if (DungeonLividTracker.isLividEntityName(displayName)) {
                     namedLividCandidates++
-                    if (candidateSamples.size < 6) candidateSamples += "$displayName:${entity.id}"
+                    if (candidateSamples != null && candidateSamples.size < 6) {
+                        candidateSamples += "$displayName:${entity.id}"
+                    }
                     if (odin.observeLividPlayerEntity(entity.uuid, entity.id, displayName)) markerMatches++
                 }
-                entitiesById[entity.id] = entity
+                entitiesById?.put(entity.id, entity)
             }
         }
-        if (lividRoom) {
+        if (lividRoom && entitiesById != null) {
             odin.observeLividTargetPresence(entitiesById)
             odin.recordLividCandidateScan(
                 scannedLividEntities,
@@ -91,11 +172,18 @@ object DungeonLividHighlight {
                 markerMatches,
                 candidateSamples,
             )
-            snapshot = LividHighlightSnapshot(level, entitiesById)
+            snapshot = if (entitiesById.isEmpty()) {
+                LividHighlightSnapshot.empty(level)
+            } else {
+                LividHighlightSnapshot.copyOf(level, entitiesById)
+            }
         } else {
             clear(level)
         }
     }
+
+    private fun isWatcherDisplayName(displayName: String?): Boolean =
+        displayName != null && displayName.lowercase(Locale.ROOT).contains("the watcher")
 
     /** Learns Livid's marker from the server block update, not from the player's crosshair. */
     @JvmStatic
@@ -240,15 +328,27 @@ object DungeonLividHighlight {
     @JvmStatic
     fun clear(level: ClientLevel?) {
         snapshot = LividHighlightSnapshot.empty(level)
+        if (level == null || watcherLevel !== level) clearWatcherLatch()
+    }
+
+    private fun clearWatcherLatch() {
+        watcherLevel = null
+        watcherEntityId = -1
+        watcherUuid = null
     }
 }
 
-private class LividHighlightSnapshot(level: ClientLevel?, entitiesById: Map<Int, LivingEntity>?) {
-    val level: ClientLevel? = level
-    val entitiesById: Map<Int, LivingEntity> =
-        entitiesById?.let { java.util.Map.copyOf(it) } ?: emptyMap()
-
+private class LividHighlightSnapshot private constructor(
+    val level: ClientLevel?,
+    val entitiesById: Map<Int, LivingEntity>,
+) {
     companion object {
+        fun copyOf(level: ClientLevel?, entitiesById: Map<Int, LivingEntity>?) =
+            LividHighlightSnapshot(level, entitiesById?.let { java.util.Map.copyOf(it) } ?: emptyMap())
+
         fun empty(level: ClientLevel?) = LividHighlightSnapshot(level, emptyMap())
+
+        fun latched(level: ClientLevel?, entity: LivingEntity) =
+            LividHighlightSnapshot(level, Collections.singletonMap(entity.id, entity))
     }
 }

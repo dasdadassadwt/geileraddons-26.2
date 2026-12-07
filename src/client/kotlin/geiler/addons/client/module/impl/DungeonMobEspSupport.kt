@@ -318,7 +318,11 @@ internal object DungeonMobEspSupport {
             if (source is ArmorStand) {
                 val byProtocolOrder = level.getEntity(source.getId() - 1)
                 if (byProtocolOrder is LivingEntity && byProtocolOrder !is ArmorStand
-                    && byProtocolOrder.distanceToSqr(source) <= 9.0
+                    && Nameplates.labelDistanceSqr(
+                        byProtocolOrder.getX(), byProtocolOrder.getY(), byProtocolOrder.getZ(),
+                        byProtocolOrder.getBbHeight().toDouble(),
+                        source.getX(), source.getY(), source.getZ(),
+                    ) <= 9.0
                 ) body = byProtocolOrder
                 else body = Nameplates.resolveUnambiguousBody(source, bodies, true) ?: continue
             }

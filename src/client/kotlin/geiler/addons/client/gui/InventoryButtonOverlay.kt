@@ -1107,15 +1107,7 @@ object InventoryButtonOverlay {
     }
 
     private fun textureKey(value: String): String {
-        try {
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(value.toByteArray(java.nio.charset.StandardCharsets.UTF_8))
-            val hex = StringBuilder(24)
-            for (index in 0 until 12) hex.append(String.format(Locale.ROOT, "%02x", digest[index]))
-            return hex.toString()
-        } catch (_: NoSuchAlgorithmException) {
-            return Integer.toUnsignedString(value.hashCode(), 16)
-        }
+        return geiler.addons.client.utility.Sha256.hex(value, 12)
     }
 
     private fun panel(

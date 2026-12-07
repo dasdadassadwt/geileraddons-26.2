@@ -9,7 +9,6 @@ import com.mojang.blaze3d.pipeline.RenderPipeline
 import com.mojang.blaze3d.pipeline.TextureTarget
 import com.mojang.blaze3d.platform.NativeImage
 import com.mojang.blaze3d.shaders.UniformType
-import com.mojang.blaze3d.systems.GpuQueryPool
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.textures.FilterMode
 import geiler.addons.GeilerAddons
@@ -140,7 +139,7 @@ object PanoramaRenderer {
 
             val encoder = device.createCommandEncoder()
             encoder.writeToBuffer(buffer.slice(), paramBytes)
-            val timing = startGpuTiming()
+            val timing = timer.start()
             encoder.createRenderPass({ "GeilerAddons panorama desert" }, tgt.getColorTextureView()!!, Optional.empty()).use { pass ->
                 if (timing != null) pass.writeTimestamp(timing, 0)
                 pass.setPipeline(PIPELINE)
@@ -327,35 +326,10 @@ object PanoramaRenderer {
      * GPU time of the desert pass in milliseconds, sampled about once a second, or -1 when unknown.
      * One query pair is in flight at a time; its result is read frames later, so nothing stalls.
      */
-    var gpuMillis = -1.0
-        private set
-    private var timingPool: GpuQueryPool? = null
-    private var timingPending = false
-    private var timingUnsupported = false
-    private var lastTimingNanos = 0L
+    private val timer = GpuPassTimer()
 
-    private fun startGpuTiming(): GpuQueryPool? {
-        if (timingUnsupported) return null
-        return try {
-            val pool = timingPool ?: RenderSystem.getDevice().createTimestampQueryPool(2).also { timingPool = it }
-            if (timingPending) {
-                val values = pool.getValues(0, 2)
-                if (values[0].isPresent && values[1].isPresent) {
-                    gpuMillis = (values[1].asLong - values[0].asLong) / 1e6
-                    timingPending = false
-                }
-                return null
-            }
-            val now = System.nanoTime()
-            if (now - lastTimingNanos < 1_000_000_000L) return null
-            lastTimingNanos = now
-            timingPending = true
-            pool
-        } catch (_: RuntimeException) {
-            timingUnsupported = true
-            null
-        }
-    }
+    val gpuMillis: Double
+        get() = timer.gpuMillis
 
     /** The same texels [PanoramaMath.terrainHeight] reads, so the camera flies over the sand the shader draws. */
     private fun createNoise(): DynamicTexture {
@@ -378,14 +352,12 @@ object PanoramaRenderer {
         noise = null
         params?.close()
         params = null
-        timingPool?.close()
-        timingPool = null
+        timer.close()
         fluidTexture?.close()
         fluidTexture = null
         fluid = null
         fluidLastTime = Float.NaN
         fluidLastMouseX = Float.NaN
-        timingPending = false
         if (includePhoto) reloadPhoto()
     }
 

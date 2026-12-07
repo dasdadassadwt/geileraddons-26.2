@@ -68,9 +68,14 @@ object DungeonRoomTracker {
         }
 
         val level: ClientLevel = requireNotNull(client?.level)
+        val player = requireNotNull(client?.player)
         val playerCell = playerCell(client)
+        val retained = state.footprint
+        val playerInOrAtRetained = retained != null && (
+            retained.contains(player.x, player.z) || isOnAdjacentDoorway(retained, player.x, player.z)
+        )
         val observed = currentMapFootprint(client)
-        state = observe(state, true, level, playerCell, observed)
+        state = observe(state, true, level, playerCell, playerInOrAtRetained, observed)
     }
 
     @JvmStatic
@@ -132,6 +137,23 @@ object DungeonRoomTracker {
         world: Any?,
         playerCell: DungeonRoomTracker.CellKey?,
         observed: DungeonRoomTracker.MapRoomFootprint?,
+    ): DungeonRoomTracker.TrackerState =
+        observe(previous, active, world, playerCell, false, observed)
+
+    /**
+     * Seam- and doorway-aware state update: retains the full multi-cell room footprint while the
+     * player walks across internal room seams or stands in an adjacent doorway seam, and expands
+     * cleanly if a strictly larger superset shape for the same room arrives from the map.
+     */
+    @JvmStatic
+    @JvmName("observe")
+    internal fun observe(
+        previous: DungeonRoomTracker.TrackerState?,
+        active: Boolean,
+        world: Any?,
+        playerCell: DungeonRoomTracker.CellKey?,
+        playerInOrAtRetainedRoom: Boolean,
+        observed: DungeonRoomTracker.MapRoomFootprint?,
     ): DungeonRoomTracker.TrackerState {
         if (!active || world == null) return DungeonRoomTracker.TrackerState.empty()
         val validObservation = if (confirmsPlayerCell(observed, playerCell)) observed else null
@@ -141,12 +163,18 @@ object DungeonRoomTracker {
 
         val retained = previous.footprint
         if (retained == null) return DungeonRoomTracker.TrackerState(world, validObservation)
-        if (playerCell == null || !retained.containsCell(playerCell)) {
-            // The player has left the retained cells. A new observation can establish the next room now.
+        val insideRetainedCell = playerCell != null && retained.containsCell(playerCell)
+        val stayingInRoom = insideRetainedCell || (playerCell == null && playerInOrAtRetainedRoom)
+        if (!stayingInRoom) {
+            // The player has stepped into a cell outside the retained room. Adopt the new room if known.
+            return DungeonRoomTracker.TrackerState(world, validObservation)
+        }
+        if (validObservation != null && isStrictSuperset(validObservation, retained)) {
+            // A partial 1-cell read finished expanding into the full multi-cell room shape.
             return DungeonRoomTracker.TrackerState(world, validObservation)
         }
         if (validObservation == null || !sameCells(retained, validObservation)) {
-            // Keep the confirmed shape during transient map loss while the player remains inside it.
+            // Keep the confirmed shape during transient map loss or seam/doorway crossings.
             return DungeonRoomTracker.TrackerState(world, retained)
         }
         return DungeonRoomTracker.TrackerState(world, validObservation)
@@ -168,9 +196,35 @@ object DungeonRoomTracker {
         if (cells.isNullOrEmpty() || !worldX.isFinite() || !worldZ.isFinite()
             || worldX < Int.MIN_VALUE || worldX > Int.MAX_VALUE
             || worldZ < Int.MIN_VALUE || worldZ > Int.MAX_VALUE) return false
-        val physical = DungeonGridRules.cellAt(floor(worldX).toInt(), floor(worldZ).toInt()) ?: return false
-        return DungeonRoomTracker.CellKey(physical.componentX, physical.componentZ) in cells
+        return DungeonGridRules.containsRoomBlock(
+            { cx, cz -> CellKey(cx, cz) in cells },
+            floor(worldX).toInt(),
+            floor(worldZ).toInt(),
+        )
     }
+
+    /** True when the player stands on a 1-block doorway seam immediately bordering [footprint]. */
+    @JvmStatic
+    fun isOnAdjacentDoorway(footprint: MapRoomFootprint?, position: BlockPos?): Boolean =
+        footprint != null && position != null && isOnAdjacentDoorway(footprint, position.x.toDouble(), position.z.toDouble())
+
+    @JvmStatic
+    fun isOnAdjacentDoorway(footprint: MapRoomFootprint?, worldX: Double, worldZ: Double): Boolean {
+        if (footprint == null || footprint.cells().isEmpty() || !worldX.isFinite() || !worldZ.isFinite()
+            || worldX < Int.MIN_VALUE || worldX > Int.MAX_VALUE
+            || worldZ < Int.MIN_VALUE || worldZ > Int.MAX_VALUE) return false
+        val cells = footprint.cells()
+        return DungeonGridRules.isOnRoomDoorwaySeam(
+            { cx, cz -> CellKey(cx, cz) in cells },
+            floor(worldX).toInt(),
+            floor(worldZ).toInt(),
+        )
+    }
+
+    private fun isStrictSuperset(
+        candidate: MapRoomFootprint,
+        retained: MapRoomFootprint,
+    ): Boolean = candidate.cells().size > retained.cells().size && candidate.cells().containsAll(retained.cells())
 
     private fun confirmsPlayerCell(
         footprint: DungeonRoomTracker.MapRoomFootprint?,

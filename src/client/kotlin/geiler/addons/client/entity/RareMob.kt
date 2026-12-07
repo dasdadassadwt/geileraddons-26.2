@@ -87,14 +87,15 @@ enum class RareMob(
         }
         private val LEVEL = Regex("""\[Lv\d+]""")
         private val HEALTH = Regex("""^ [\d.,]+[kKMB]?(?:/[\d.,]+[kKMB]?)?\s*❤""")
-        private val PREFIXES = listOf("Runic ", "Corrupted ")
+        /** Corrupted mobs put an obfuscated character before the word, which reads as a letter in plain text. */
+        private val PREFIXES = Regex("""^(?:Runic |.?Corrupted )+""")
 
         /** The preset whose name tag this is on [island], or null. The name must be followed by a health value. */
         @JvmStatic
         fun fromNameTag(raw: String, island: Island): RareMob? {
             if ('❤' !in raw) return null
             var text = ChatText.stripSection(raw).replace(LEVEL, "").trimStart { !it.isLetter() }
-            for (prefix in PREFIXES) text = text.removePrefix(prefix)
+            text = text.replaceFirst(PREFIXES, "")
             return entries.firstOrNull {
                 it.nameTag && it.island == island && text.startsWith(it.title) &&
                     HEALTH.containsMatchIn(text.substring(it.title.length))

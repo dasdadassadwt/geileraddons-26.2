@@ -19,6 +19,15 @@ public final class TabWidgetRulesChecks {
 		checkTable();
 		checkParse();
 		checkIslands();
+		checkFaces();
+	}
+
+	private static void checkFaces() {
+		TabWidgetRules rules = TabWidgetRules.INSTANCE;
+		require(rules.showsFace("players", 1) && rules.showsFace("dungeonparty", 3), "player rows keep their face");
+		require(!rules.showsFace("players", 0) && !rules.showsFace("dungeonparty", 0), "a header row has only a blank filler skin");
+		require(!rules.showsFace("pet", 0) && !rules.showsFace("pet", 1) && !rules.showsFace("commissions", 1),
+			"widgets that list no players draw no filler squares");
 	}
 
 	private static void checkTable() {

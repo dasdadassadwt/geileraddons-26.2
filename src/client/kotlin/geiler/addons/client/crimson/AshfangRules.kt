@@ -11,7 +11,6 @@ object AshfangRules {
 
     private val TAG = Regex("""\bAshfang(?: (Follower|Underling|Acolyte))? ([\d.,]+[kKMB]?)(?:/([\d.,]+[kKMB]?))?❤""")
     private val FREEZE = Regex("""^Ashfang Follower's Cryogenic Blast hit you for .* damage!$""")
-    private val DAMAGE = Regex("""^[✧✯]?[\d,]+(?:\.\d+)?[kMBT]?[✧✯]?[❤+⚔☄♞✧✯]?$""")
 
     const val FREEZE_MS = 3_000L
     const val RESET_MS = 46_100L
@@ -28,8 +27,6 @@ object AshfangRules {
     }
 
     fun isFreeze(plain: String): Boolean = FREEZE.matches(plain)
-
-    fun isDamageSplash(plain: String): Boolean = DAMAGE.matches(plain)
 
     /** Opaque green next to the player, red at [LABEL_RANGE] blocks and beyond. */
     fun distanceColor(distance: Double): Int {

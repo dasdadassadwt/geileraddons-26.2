@@ -36,8 +36,26 @@ public final class DungeonRoomFootprintChecks {
 			"a vertical connected cell is occupied");
 		check(!footprint.contains(baseX + DungeonGridRules.CELL_STRIDE + 10,
 			baseZ + DungeonGridRules.CELL_STRIDE + 10), "a diagonal cell outside the L is excluded");
-		check(!footprint.contains(baseX + DungeonGridRules.ROOM_SIZE, baseZ + 10),
-			"the one-block corridor gap is excluded from room occupancy");
+		check(footprint.contains(baseX + DungeonGridRules.ROOM_SIZE, baseZ + 10),
+			"the 1-block internal seam between connected cells of the same multi-cell room is included");
+		check(footprint.contains(baseX + 10, baseZ + DungeonGridRules.ROOM_SIZE),
+			"the vertical internal seam between connected cells of the same multi-cell room is included");
+		check(footprint.contains(baseX + DungeonGridRules.ROOM_SIZE, baseZ + DungeonGridRules.ROOM_SIZE),
+			"the inner corner seam of an L-shaped room is included");
+		check(!footprint.contains(baseX + DungeonGridRules.ROOM_SIZE, baseZ + DungeonGridRules.CELL_STRIDE + 10),
+			"an exterior doorway seam bordering an adjacent room outside the L is excluded from room bounds");
+		check(!footprint.contains(baseX - 1, baseZ + 10),
+			"an exterior seam outside the room's western border is excluded from room bounds");
+		check(DungeonRoomTracker.isOnAdjacentDoorway(footprint, baseX - 1, baseZ + 10)
+			&& DungeonRoomTracker.isOnAdjacentDoorway(footprint, baseX + DungeonGridRules.ROOM_SIZE,
+				baseZ + DungeonGridRules.CELL_STRIDE + 10)
+			&& !DungeonRoomTracker.isOnAdjacentDoorway(footprint, baseX + DungeonGridRules.ROOM_SIZE, baseZ + 10)
+			&& !DungeonRoomTracker.isOnAdjacentDoorway(footprint, baseX + 10, baseZ + 10),
+			"adjacent doorway detection matches exterior doorway seams without firing on internal seams or room interiors");
+		var twoByTwo = footprint(2, 3, 3, 3, 2, 4, 3, 4);
+		check(twoByTwo.contains(baseX + DungeonGridRules.ROOM_SIZE, baseZ + DungeonGridRules.ROOM_SIZE)
+			&& twoByTwo.contains(baseX + DungeonGridRules.ROOM_SIZE, baseZ + DungeonGridRules.CELL_STRIDE + 10),
+			"a 2x2 room forms one solid 63x63 confine including its center seam and all internal borders");
 		check(footprint.footprintKey().startsWith("cells:"), "the stable key contains only physical cell coordinates");
 		checkValueSemantics();
 	}
@@ -77,6 +95,19 @@ public final class DungeonRoomFootprintChecks {
 			playerCell, conflictingObservation);
 		check(afterStaleShape.footprint() != null && afterStaleShape.footprint().cells().equals(confirmed.cells()),
 			"a temporary different map shape does not replace the footprint under the player");
+
+		// Crossing an internal seam or standing in a doorway (playerCell == null) keeps the full room.
+		DungeonRoomTracker.TrackerState onInternalSeam = DungeonRoomTracker.observe(previous, true, world,
+			null, true, null);
+		check(onInternalSeam.footprint() != null && onInternalSeam.footprint().cells().equals(confirmed.cells()),
+			"crossing an internal multi-cell seam or room doorway retains the full room footprint");
+
+		// A partial 1-cell footprint expands cleanly when the map confirms the full multi-cell shape.
+		DungeonRoomTracker.TrackerState partial = new DungeonRoomTracker.TrackerState(world, footprint(2, 3));
+		DungeonRoomTracker.TrackerState expanded = DungeonRoomTracker.observe(partial, true, world,
+			playerCell, true, confirmed);
+		check(expanded.footprint() != null && expanded.footprint().cells().equals(confirmed.cells()),
+			"a superset multi-cell observation upgrades an earlier partial single-cell footprint");
 	}
 
 	private static void checksTransitionExitAndWorldClear() {

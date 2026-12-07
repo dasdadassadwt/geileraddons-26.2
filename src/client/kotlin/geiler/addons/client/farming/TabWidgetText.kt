@@ -80,10 +80,9 @@ object TabWidgetText {
                 infested = parsed.get()
                 continue
             }
-            // The count row, such as `5 pests`, carries no plot id but is part of the widget.
-            if (isPestCount(text)) continue
-            // Any other row makes this a partial read, so reject the whole widget.
-            return Optional.empty()
+            // Every other row of the widget (count, Cooldown, Spray, Bonus, ...) carries no plot id. Only the Plots row
+            // decides, as in the reference implementation: rejecting the widget for an unknown row hid every plot as soon
+            // as Hypixel added rows to it.
         }
         return if (infested == null) Optional.empty() else Optional.of(infested)
     }
@@ -134,17 +133,6 @@ object TabWidgetText {
             ids.add(id)
         }
         return Optional.of<Set<Int>>(ids)
-    }
-
-    /** Whether a row is the widget's pest-count line, such as `5 pests` or `1 pest`. */
-    private fun isPestCount(text: String): Boolean {
-        val space = text.indexOf(' ')
-        if (space <= 0) return false
-        for (index in 0 until space) {
-            if (!Character.isDigit(text[index])) return false
-        }
-        val noun = text.substring(space + 1).trim { it <= ' ' }
-        return noun == "pest" || noun == "pests"
     }
 
     /** Removes formatting, Hypixel glyphs and padding before matching. */

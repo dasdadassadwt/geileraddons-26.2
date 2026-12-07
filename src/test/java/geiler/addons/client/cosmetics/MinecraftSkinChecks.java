@@ -19,6 +19,19 @@ public final class MinecraftSkinChecks {
 		var skin = MinecraftSkinRules.read(png(classic));
 		check(skin != null && !skin.getSlim(), "an opaque fourth arm column means classic");
 		check(skin.getFace()[0] == 0xFFAA0000 && skin.getFace()[8 + 1] == 0xFF00BB00, "the face has the hat layer on top");
+		classic.setRGB(20, 20, 0xFF0000CC);
+		classic.setRGB(20, 52, 0xFF123456);
+		int[] front = MinecraftSkinRules.read(png(classic)).getFront();
+		int w = MinecraftSkinRules.FRONT_W;
+		check(front.length == w * MinecraftSkinRules.FRONT_H && front[4] == 0xFFAA0000 && front[w + 5] == 0xFF00BB00,
+			"the front view starts with the head, hat on top");
+		check(front[8 * w + 4] == 0xFF0000CC && front[20 * w + 8] == 0xFF123456 && front[0] == 0,
+			"body and left leg come from their own faces, and the space beside the head stays empty");
+		BufferedImage old = new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB);
+		old.setRGB(4, 20, 0xFF010203);
+		old.setRGB(7, 20, 0xFF040506);
+		int[] oldFront = MinecraftSkinRules.read(png(old)).getFront();
+		check(oldFront[20 * w + 4] == 0xFF010203 && oldFront[20 * w + 8] == 0xFF040506, "a 64x32 skin mirrors its right leg for the left");
 		check(MinecraftSkinRules.read(png(new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB))).getSlim(), "an empty column means slim");
 		check(!MinecraftSkinRules.read(png(new BufferedImage(64, 32, BufferedImage.TYPE_INT_ARGB))).getSlim(), "old skins are classic");
 		check(MinecraftSkinRules.read(png(new BufferedImage(128, 128, BufferedImage.TYPE_INT_ARGB))) == null

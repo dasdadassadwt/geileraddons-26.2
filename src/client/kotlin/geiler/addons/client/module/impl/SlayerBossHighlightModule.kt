@@ -130,12 +130,14 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
             restorePupNames()
         }
 
-        val signature = "$own/$others/$minis/${snapshot.ownerUnverified}"
+        // Body ids in the signature, so a box moving to another mob shows up in the log as a TARGETS line.
+        val signature = "$own/$others/$minis/${snapshot.ownerUnverified}/" + next.joinToString(",") { it.entity.id.toString() }
         if (signature != lastSignature) {
             lastSignature = signature
             diagnostics.event(
                 "TARGETS own=$own others=$others minibosses=$minis ownerLabels=${snapshot.ownerLabelsSeen} " +
-                    "ownerUnverified=${snapshot.ownerUnverified} bossesSeen=${snapshot.bosses.size}",
+                    "ownerUnverified=${snapshot.ownerUnverified} bossesSeen=${snapshot.bosses.size} " +
+                    "bodies=${snapshot.bosses.joinToString(",") { "${it.label.id}>${it.body.id}" }}",
             )
         }
         if (pupsThisTick > 0) diagnostics.event("PUP_NAMES_HIDDEN count=$pupsThisTick total=$pupNamesHidden")

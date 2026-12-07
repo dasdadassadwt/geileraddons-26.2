@@ -50,7 +50,6 @@ import geiler.addons.client.gui.GuiTheme.DIALOG_SHADE
 import geiler.addons.client.gui.GuiTheme.MODULE_PANEL_BOTTOM
 import geiler.addons.client.gui.GuiTheme.MODULE_PANEL_TOP
 import geiler.addons.client.gui.GuiTheme.PANEL_BOTTOM
-import geiler.addons.client.gui.GuiTheme.PANEL_HIGHLIGHT
 import geiler.addons.client.gui.GuiTheme.PANEL_TOP
 import geiler.addons.client.gui.GuiTheme.RADIUS
 import geiler.addons.client.gui.GuiTheme.RADIUS_SMALL
@@ -338,8 +337,6 @@ class ScratchMacroEditorScreen(internal val parent: Screen?, internal val macro:
         lastLayout = layout
         roundedRectBordered(graphics, layout.panel.x, layout.panel.y, layout.panel.w, layout.panel.h,
             RADIUS, PANEL_TOP, PANEL_BOTTOM, BORDER)
-        graphics.fill(layout.panel.x + 1, layout.panel.y + 1, layout.panel.x + layout.panel.w - 1,
-            layout.panel.y + 3, PANEL_HIGHLIGHT)
         renderHeader(graphics, layout, mouseX, mouseY)
 
         renderPalette(graphics, layout.palette, mouseX, mouseY)

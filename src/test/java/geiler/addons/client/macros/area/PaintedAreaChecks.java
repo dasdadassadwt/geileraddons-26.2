@@ -19,7 +19,23 @@ public final class PaintedAreaChecks {
 		checkRoundTrip();
 		checkGateIsOptional();
 		checkRest();
+		checkEtherwarpPad();
 		checkOldDefaultGate();
+	}
+
+	private static void checkEtherwarpPad() {
+		PaintedArea area = new PaintedArea("etherpad");
+		area.put(10, 140, 20, Paint.ETHERWARP_PAD, 0);
+		area.put(11, 140, 20, Paint.ETHERWARP_PAD, 0);
+		check(area.etherPadCount() == 2 && area.allows(10, 140, 20), "etherpad cells are walkable and counted");
+		check(area.restrictive() && !area.allows(15, 140, 20), "etherpad counts as painted walkable ground");
+		check(area.etherPadsNear(10.5, 140.0, 20.5, 3.0).size() == 2, "nearby etherpad lookup finds both pads");
+		check(area.etherPadsNear(50.0, 140.0, 50.0, 3.0).isEmpty(), "distant etherpad lookup finds none");
+		PaintedArea read = PaintedArea.parse("etherpad", area.serialize());
+		check(read != null && read.etherPadCount() == 2 && read.typeAt(10, 140, 20) == Paint.ETHERWARP_PAD,
+			"etherpad cells survive serialization");
+		area.erase(10, 140, 20);
+		check(area.etherPadCount() == 1, "erasing decrements etherpad count");
 	}
 
 	private static void checkRest() {

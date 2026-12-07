@@ -1,15 +1,27 @@
 package geiler.addons.client.mixin;
 
 import geiler.addons.client.module.impl.PlayerPresentationModule;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.PlayerTabOverlay;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import net.minecraft.world.scores.Objective;
+import net.minecraft.world.scores.Scoreboard;
 
 @Mixin(PlayerTabOverlay.class)
 public abstract class PlayerTabNameMixin {
+	/** Compact Tab List: draws its own tab list on SkyBlock instead of vanilla's. */
+	@Inject(method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;ILnet/minecraft/world/scores/Scoreboard;Lnet/minecraft/world/scores/Objective;)V",
+		at = @At("HEAD"), cancellable = true)
+	private void geileraddons$compactTabList(GuiGraphicsExtractor graphics, int width, Scoreboard scoreboard, Objective objective, CallbackInfo ci) {
+		if (geiler.addons.client.module.impl.CompactTabListModule.INSTANCE.replaceVanilla(graphics)) ci.cancel();
+	}
+
 	@Redirect(
 		method = "extractRenderState(Lnet/minecraft/client/gui/GuiGraphicsExtractor;ILnet/minecraft/world/scores/Scoreboard;Lnet/minecraft/world/scores/Objective;)V",
 		at = @At(value = "INVOKE",

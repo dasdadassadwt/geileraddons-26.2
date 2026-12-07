@@ -234,7 +234,7 @@ object ConfigSyncRules {
     @JvmStatic
     @JvmOverloads
     fun hash(files: Map<String, ByteArray>, sel: Selection? = null): String {
-        val digest = MessageDigest.getInstance("SHA-256")
+        val digest = geiler.addons.client.utility.Sha256.newDigest()
         if (sel != null) {
             digest.update(selectionJson(sel).toString().toByteArray(Charsets.UTF_8))
             digest.update(0)
@@ -246,7 +246,7 @@ object ConfigSyncRules {
             digest.update(0)
             digest.update(bytes)
         }
-        return digest.digest().joinToString("") { "%02x".format(Locale.ROOT, it) }
+        return geiler.addons.client.utility.Sha256.hexOf(digest.digest())
     }
 
     @JvmStatic

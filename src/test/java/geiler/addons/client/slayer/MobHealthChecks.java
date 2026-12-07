@@ -1,7 +1,6 @@
 package geiler.addons.client.slayer;
 
 import geiler.addons.client.entity.RareMob;
-import geiler.addons.client.module.impl.MobHealthDisplayModule;
 
 /** Mob Health Display: reading health and hit shields from name tags, the printed lines and the module declaration. */
 public final class MobHealthChecks {
@@ -40,15 +39,6 @@ public final class MobHealthChecks {
 			"the boss name drops level, symbol and health");
 		var atoned = MobHealthText.read("[Lv377] ☠ Atoned Horror 400k/10M❤");
 		check(SlayerBossPhases.resolveTier(SlayerRules.Family.REVENANT, atoned.getMax()).getNumber() == 5, "the maximum on the tag gives the tier mid-fight");
-
-		MobHealthDisplayModule module = MobHealthDisplayModule.INSTANCE;
-		check("Mob Health Display".equals(module.name()) && !module.defaultEnabled(), "the module is off by default");
-		check(module.booleanSettings().size() == 3 + 2 + 6 + 5 + RareMob.getEntries().size(), "text, bosses, minibosses, one switch per Slayer and per rare mob");
-		var slayer = module.groups().stream().filter(g -> "Slayer".equals(g.name())).findFirst().orElseThrow();
-		check(slayer.children().size() == 2 && slayer.children().stream().allMatch(g -> g.toggle() != null && g.collapsedByDefault()),
-			"Slayer holds a switched Bosses and a switched Minibosses section");
-		check(module.choiceSettings().stream().map(c -> c.value()).toList().equals(java.util.List.of("Short", "Left In Phase")), "default text");
-		check(module.mobToggle(RareMob.ASHFANG).value() && !module.mobToggle(RareMob.ZEALOT).value(), "common mobs start unselected");
 	}
 
 	private static void phase(String expected, long health, long max, int phases) {

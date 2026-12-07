@@ -35,6 +35,14 @@ public abstract class ClientPacketListenerNoRenderMixin {
 		if (geiler.addons.client.module.impl.GeyserFishingModule.INSTANCE.onParticle(packet)) ci.cancel();
 	}
 
+	/** Pest Waypoint: reads the vacuum tracker's particles and hides them when set. */
+	@Inject(method = "handleParticleEvent", at = @At(value = "INVOKE", target =
+		"Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V",
+		shift = At.Shift.AFTER), cancellable = true)
+	private void geileraddons$pestWaypointParticles(ClientboundLevelParticlesPacket packet, CallbackInfo ci) {
+		if (geiler.addons.client.module.impl.PestWaypointModule.INSTANCE.onParticle(packet)) ci.cancel();
+	}
+
 	@SuppressWarnings("unchecked")
 	@Inject(method = "handleSetEntityData", at = @At("TAIL"))
 	private void geileraddons$hideDeadNameTags(ClientboundSetEntityDataPacket packet, CallbackInfo ci) {

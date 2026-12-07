@@ -235,6 +235,7 @@ object CosmeticRig {
     // ---- halo: spins and floats -----------------------------------------------------------------
 
     private fun halo(piece: CosmeticPiece, motion: Motion, out: MutableList<Placement>) {
+        if (HaloRig.handles(piece.style)) return HaloRig.place(piece, motion, out)
         val bob = sin(motion.seconds * 1.6f * piece.speed) * 0.8f
         val spin = motion.seconds * 0.9f * piece.speed
         val m = Matrix4f()

@@ -114,11 +114,11 @@ public final class GeilerAddonsCommandTreeChecks {
 		CommandNode<FabricClientCommandSource> paint = child(area, "paint");
 		require(children(paint).contains("off") && children(paint).contains("name"), "/ga area paint takes off or an area name");
 		CommandNode<FabricClientCommandSource> brushRadius = child(child(paint, "name"), "radius");
-		require(children(brushRadius).equals(Set.of("allowed", "preferred", "forbidden", "wall", "rest", "erase")),
-			"/ga area paint <name> <radius> ends in one of the six paints");
+		require(children(brushRadius).equals(Set.of("allowed", "preferred", "forbidden", "wall", "rest", "etherpad", "erase")),
+			"/ga area paint <name> <radius> ends in one of the seven paints");
 		CommandNode<FabricClientCommandSource> brush = ga.getChild("brush");
 		require(brush != null && children(brush).equals(Set.of("off", "name")), "/ga brush takes off or an area name");
-		require(children(child(brush, "name")).equals(Set.of("allowed", "preferred", "forbidden", "wall", "rest", "erase")),
+		require(children(child(brush, "name")).equals(Set.of("allowed", "preferred", "forbidden", "wall", "rest", "etherpad", "erase")),
 			"/ga brush <name> is followed by the paint");
 		require(children(child(child(brush, "name"), "rest")).equals(Set.of("radius")) && command(child(child(child(brush, "name"), "rest"), "radius")),
 			"/ga brush <name> <type> <radius> executes");
@@ -179,6 +179,23 @@ public final class GeilerAddonsCommandTreeChecks {
 		CommandNode<FabricClientCommandSource> mob = child(radius, "mob");
 		require(command(mob) && ((ArgumentCommandNode<?, ?>) mob).getType() instanceof com.mojang.brigadier.arguments.StringArgumentType,
 			"/ga spawnmob <count> <radius> <mob> executes");
+
+		CommandNode<FabricClientCommandSource> tiki = ga.getChild("tiki");
+		require(tiki != null && !command(tiki), "/ga tiki needs a subcommand");
+		require(children(tiki).equals(Set.of("start", "stop", "status", "gui", "record", "route", "train")),
+			"/ga tiki has start, stop, status, gui, record, route and train");
+		for (String sub : new String[] {"start", "stop", "status", "gui"}) {
+			require(command(child(tiki, sub)), "/ga tiki " + sub + " executes");
+		}
+		CommandNode<FabricClientCommandSource> tikiRecord = child(tiki, "record");
+		require(children(tikiRecord).equals(Set.of("start", "stop", "status", "undo", "clear")),
+			"/ga tiki record has start, stop, status, undo and clear");
+		CommandNode<FabricClientCommandSource> tikiRoute = child(tiki, "route");
+		require(children(tikiRoute).equals(Set.of("show", "hide", "info", "list", "use", "delete-node", "delete-edge", "clear")),
+			"/ga tiki route has route management subcommands");
+		CommandNode<FabricClientCommandSource> tikiTrain = child(tiki, "train");
+		require(children(tikiTrain).equals(Set.of("start", "skip", "stop")),
+			"/ga tiki train has start, skip and stop");
 	}
 
 	private static void assertIntRange(CommandNode<FabricClientCommandSource> node, int min, int max, String message) {

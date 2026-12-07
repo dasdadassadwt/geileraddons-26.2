@@ -29,6 +29,9 @@ class SecretRouteRoomResolver {
         fun containsCell(componentX: Int, componentZ: Int): Boolean =
             cells.any { it.componentX == componentX && it.componentZ == componentZ }
 
+        fun containsBlock(blockX: Int, blockZ: Int): Boolean =
+            SecretRouteRoomResolver.containsBlock(cells, blockX, blockZ)
+
         fun toWorld(relative: SecretRouteCatalog.Vec3i): BlockPos {
             if (isBossPredev || orientation == null) return BlockPos(relative.x, relative.y, relative.z)
             val pos = DungeonRoomOrientationRules.toWorld(orientation, relative.x, relative.y, relative.z)
@@ -167,17 +170,24 @@ class SecretRouteRoomResolver {
             return UpdateResult(null, false, false, true)
         }
 
-        val cell = DungeonGridRules.cellAt(playerX, playerZ)
-        if (cell == null) {
-            return handleOutsideRoom(nowNanos)
-        }
-
         val existing = currentRoom
-        if (existing != null && existing.containsCell(cell.componentX, cell.componentZ)) {
-            val reentered = visualGraceDeadlineNanos >= 0L
+        if (existing != null && existing.containsBlock(playerX, playerZ)) {
             playerInCurrentRoom = true
             clearTransitionState()
-            return UpdateResult(existing, true, reentered, false)
+            return UpdateResult(existing, true, false, false)
+        }
+
+        val cell = DungeonGridRules.cellAt(playerX, playerZ)
+        if (cell == null) {
+            for (visited in passedRooms) {
+                if (visited.containsBlock(playerX, playerZ)) {
+                    currentRoom = visited
+                    playerInCurrentRoom = true
+                    clearTransitionState()
+                    return UpdateResult(visited, true, true, existing != null)
+                }
+            }
+            return handleOutsideRoom(nowNanos)
         }
 
         // Player stepped out of currentRoom: start 1s visual grace window while scanning the new cell
@@ -311,8 +321,47 @@ class SecretRouteRoomResolver {
         @JvmStatic
         fun isF7Floor(floor: DungeonFloor?): Boolean = floor == DungeonFloor.F7 || floor == DungeonFloor.M7
 
+        /** In the boss phase every route but the boss (F7/M7 predev) one is hidden. */
+        @JvmStatic
+        fun hiddenInBoss(bossPhase: Boolean, isBossPredev: Boolean): Boolean = bossPhase && !isBossPredev
+
         @JvmStatic
         fun isInBossBounds(x: Int, z: Int): Boolean =
             x in BOSS_MIN_X..BOSS_MAX_X && z in BOSS_MIN_Z..BOSS_MAX_Z
+
+        /**
+         * Returns true when world block `(blockX, blockZ)` lies inside any cell of [cells] OR on an
+         * internal 1-block grid seam (`localX == 31` / `localZ == 31`) connecting adjacent cells of
+         * the same multi-cell room (including a 2x2 center or L-shape inner corner). Exterior seams
+         * and doorways between different rooms return false.
+         */
+        @JvmStatic
+        fun containsBlock(cells: List<DungeonGridRules.Cell>, blockX: Int, blockZ: Int): Boolean {
+            if (cells.isEmpty()) return false
+            if (blockX < DungeonGridRules.GRID_MIN || blockX > DungeonGridRules.GRID_MAX ||
+                blockZ < DungeonGridRules.GRID_MIN || blockZ > DungeonGridRules.GRID_MAX
+            ) return false
+            val cx = Math.floorDiv(blockX - DungeonGridRules.GRID_MIN, DungeonGridRules.CELL_STRIDE)
+            val cz = Math.floorDiv(blockZ - DungeonGridRules.GRID_MIN, DungeonGridRules.CELL_STRIDE)
+            if (cx !in 0..5 || cz !in 0..5) return false
+            val localX = blockX - (DungeonGridRules.GRID_MIN + cx * DungeonGridRules.CELL_STRIDE)
+            val localZ = blockZ - (DungeonGridRules.GRID_MIN + cz * DungeonGridRules.CELL_STRIDE)
+            fun has(x: Int, z: Int): Boolean = cells.any { it.componentX == x && it.componentZ == z }
+            val onXSeam = localX >= DungeonGridRules.ROOM_SIZE
+            val onZSeam = localZ >= DungeonGridRules.ROOM_SIZE
+            return when {
+                !onXSeam && !onZSeam -> has(cx, cz)
+                onXSeam && !onZSeam -> has(cx, cz) && has(cx + 1, cz)
+                !onXSeam && onZSeam -> has(cx, cz) && has(cx, cz + 1)
+                else -> {
+                    var count = 0
+                    if (has(cx, cz)) count++
+                    if (has(cx + 1, cz)) count++
+                    if (has(cx, cz + 1)) count++
+                    if (has(cx + 1, cz + 1)) count++
+                    count >= 3
+                }
+            }
+        }
     }
 }

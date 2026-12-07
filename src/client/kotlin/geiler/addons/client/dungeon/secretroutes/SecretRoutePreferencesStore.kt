@@ -12,13 +12,11 @@ import java.nio.file.Path
 import java.util.Locale
 
 /**
- * Local persistence for per-room Secret Routes toggles/pack overrides and saved color profiles.
+ * Local persistence for per-room Secret Routes toggles and pack overrides.
  * Room overrides live in `config/geileraddons/secretroutes/room-overrides.json` (profile-transferable).
- * Color profiles live in `config/geileraddons/secretroutes/profiles/<name>.json`.
  */
 class SecretRoutePreferencesSession(
     private val overridesPath: Path,
-    private val profilesDir: Path,
 ) {
     private val disabledRooms = LinkedHashSet<String>()
     private val packOverrides = LinkedHashMap<String, SecretRouteCatalog.RoomPackOverride>()
@@ -146,106 +144,7 @@ class SecretRoutePreferencesSession(
         ClientJsonFile.writeAsync(overridesPath, ClientJsonFile.GSON.toJson(root))
     }
 
-    fun safeProfileFile(profileName: String?): Path? {
-        val trimmed = profileName?.trim().orEmpty()
-        if (trimmed.isEmpty() || trimmed.length > 64) return null
-        val fileName = if (trimmed.endsWith(".json", ignoreCase = true)) trimmed else "$trimmed.json"
-        if (!SAFE_PROFILE_NAME.matches(fileName) || fileName.contains("..")) return null
-        val root = profilesDir.toAbsolutePath().normalize()
-        val resolved = root.resolve(fileName).normalize()
-        return if (resolved.parent == root) resolved else null
-    }
-
-    fun listColorProfiles(): List<String> {
-        if (!Files.isDirectory(profilesDir)) return emptyList()
-        return try {
-            Files.list(profilesDir).use { stream ->
-                stream.filter { Files.isRegularFile(it) && it.fileName.toString().endsWith(".json", ignoreCase = true) }
-                    .map { it.fileName.toString().removeSuffix(".json") }
-                    .sorted(String.CASE_INSENSITIVE_ORDER)
-                    .toList()
-            }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    fun saveColorProfile(profileName: String?, values: Map<String, Any>): Boolean {
-        val path = safeProfileFile(profileName) ?: return false
-        val root = JsonObject()
-        root.addProperty("version", 1)
-        val colors = JsonObject()
-        val numbers = JsonObject()
-        val toggles = JsonObject()
-        val choices = JsonObject()
-        for ((key, value) in values) {
-            when (value) {
-                is IntArray -> {
-                    val arr = JsonArray()
-                    for (channel in value) arr.add(channel)
-                    colors.add(key, arr)
-                }
-                is Number -> numbers.addProperty(key, value.toFloat())
-                is Boolean -> toggles.addProperty(key, value)
-                is String -> choices.addProperty(key, value)
-            }
-        }
-        root.add("colors", colors)
-        root.add("numbers", numbers)
-        root.add("toggles", toggles)
-        root.add("choices", choices)
-        ClientJsonFile.writeAsync(path, ClientJsonFile.GSON.toJson(root))
-        return true
-    }
-
-    data class ColorProfileData(
-        val colors: Map<String, IntArray>,
-        val numbers: Map<String, Float>,
-        val toggles: Map<String, Boolean>,
-        val choices: Map<String, String>,
-    )
-
-    fun loadColorProfile(profileName: String?): ColorProfileData? {
-        val path = safeProfileFile(profileName) ?: return null
-        if (!Files.isRegularFile(path)) return null
-        return try {
-            if (Files.size(path) > ClientJsonFile.MAX_FILE_BYTES) return null
-            val parsed = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8))
-            if (!parsed.isJsonObject) return null
-            val root = parsed.asJsonObject
-            val colors = LinkedHashMap<String, IntArray>()
-            root.getAsJsonObject("colors")?.entrySet()?.forEach { (k, elem) ->
-                val arr = elem.takeIf { it.isJsonArray }?.asJsonArray ?: return@forEach
-                if (arr.size() >= 3) {
-                    val r = arr[0].asInt.coerceIn(0, 255)
-                    val g = arr[1].asInt.coerceIn(0, 255)
-                    val b = arr[2].asInt.coerceIn(0, 255)
-                    val a = if (arr.size() >= 4) arr[3].asInt.coerceIn(0, 255) else 255
-                    colors[k] = intArrayOf(r, g, b, a)
-                }
-            }
-            val numbers = LinkedHashMap<String, Float>()
-            root.getAsJsonObject("numbers")?.entrySet()?.forEach { (k, elem) ->
-                if (elem.isJsonPrimitive) numbers[k] = elem.asFloat
-            }
-            val toggles = LinkedHashMap<String, Boolean>()
-            root.getAsJsonObject("toggles")?.entrySet()?.forEach { (k, elem) ->
-                if (elem.isJsonPrimitive) toggles[k] = elem.asBoolean
-            }
-            val choices = LinkedHashMap<String, String>()
-            root.getAsJsonObject("choices")?.entrySet()?.forEach { (k, elem) ->
-                if (elem.isJsonPrimitive) choices[k] = elem.asString
-            }
-            ColorProfileData(colors, numbers, toggles, choices)
-        } catch (error: Exception) {
-            GeilerAddons.LOGGER.warn("Could not load Secret Routes color profile {}", profileName, error)
-            null
-        }
-    }
-
     companion object {
-        private val SAFE_PROFILE_NAME = Regex("^[A-Za-z0-9._-]+$")
-
         fun canonicalRoom(roomName: String): String =
             (SecretRouteCatalog.srmRoomName(roomName) ?: roomName).trim().lowercase(Locale.ROOT)
     }
@@ -253,10 +152,7 @@ class SecretRoutePreferencesSession(
 
 object SecretRoutePreferencesStore {
     private val baseDir: Path = ModPaths.dir().resolve("secretroutes")
-    private val session = SecretRoutePreferencesSession(
-        baseDir.resolve("room-overrides.json"),
-        baseDir.resolve("profiles"),
-    )
+    private val session = SecretRoutePreferencesSession(baseDir.resolve("room-overrides.json"))
 
     @JvmStatic
     fun initialize() = session.initialize()
@@ -283,15 +179,4 @@ object SecretRoutePreferencesStore {
     @JvmStatic
     fun cyclePackOverride(roomName: String?): SecretRouteCatalog.RoomPackOverride =
         session.cyclePackOverride(roomName)
-
-    @JvmStatic
-    fun listColorProfiles(): List<String> = session.listColorProfiles()
-
-    @JvmStatic
-    fun saveColorProfile(profileName: String?, values: Map<String, Any>): Boolean =
-        session.saveColorProfile(profileName, values)
-
-    @JvmStatic
-    fun loadColorProfile(profileName: String?): SecretRoutePreferencesSession.ColorProfileData? =
-        session.loadColorProfile(profileName)
 }

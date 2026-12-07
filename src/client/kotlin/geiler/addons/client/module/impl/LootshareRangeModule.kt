@@ -39,8 +39,10 @@ class LootshareRangeModule private constructor(private val s: Settings) : Module
     private val rareTracker = LabeledMobTracker(npcBodies = true) { name ->
         RareMob.fromNameTag(ChatText.plain(name.string), HypixelModApi.currentIsland())
     }
+    private val unmatchedCorrupted = HashSet<String>()
     private val creatureTracker = LabeledMobTracker { name ->
-        SeaCreatureRules.byNametag(ChatText.plain(name.string))
+        val plain = ChatText.plain(name.string)
+        SeaCreatureRules.byNametag(plain).also { if (it == null) noteUnmatched(plain) }
     }
     private val marks = ShareMarks()
     private val targets = ArrayList<Target>()
@@ -64,7 +66,15 @@ class LootshareRangeModule private constructor(private val s: Settings) : Module
         marks.clear()
         rareTracker.clear()
         creatureTracker.clear()
+        unmatchedCorrupted.clear()
         ticks = 0
+    }
+
+    /** Evidence for corrupted name tags nothing recognised; at most a few distinct names per world. */
+    private fun noteUnmatched(plain: String) {
+        if ("Corrupted" !in plain || '❤' !in plain || unmatchedCorrupted.size >= MAX_UNMATCHED) return
+        if (RareMob.fromNameTag(plain, HypixelModApi.currentIsland()) != null) return
+        if (unmatchedCorrupted.add(plain.filterNot { it.isDigit() })) diagnostics.event("UNMATCHED_TAG $plain")
     }
 
     /** From `AttackEntityCallback`; the attacked entity may be the mob or its name tag. */
@@ -173,6 +183,7 @@ class LootshareRangeModule private constructor(private val s: Settings) : Module
         private const val SCAN_TICKS = 10
         private const val SCAN_RANGE = 96.0
         private const val CROWD_LIMIT = 2
+        private const val MAX_UNMATCHED = 8
         private const val CROWD_DISTANCE_SQUARED = 100.0
         private const val GREEN = 0xFF55FF55.toInt()
         private const val RED = 0xFFFF5555.toInt()

@@ -442,7 +442,7 @@ object ConfigProfileCodec {
     }
 
     private fun sha256(value: ByteArray): String = try {
-        java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value))
+        geiler.addons.client.utility.Sha256.hex(value)
     } catch (impossible: NoSuchAlgorithmException) {
         throw IllegalStateException(impossible)
     }

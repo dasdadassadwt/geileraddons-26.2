@@ -5,16 +5,6 @@ import geiler.addons.client.tree.ChatText
 /** Garden keybind rules, after SkyHanni's custom keybinds: they apply on the Garden while a farming tool is held, off the barn and greenhouse. */
 object GardenKeybindRules {
     private val CONTROLS = setOf("key.attack", "key.use", "key.left", "key.right", "key.forward", "key.back", "key.jump", "key.sneak")
-    private val TOOL_WORDS = setOf("HOE", "DICER", "VACUUM")
-    private val TOOLS = setOf("COCO_CHOPPER", "CACTUS_KNIFE", "FUNGI_CUTTER", "SQUEAKY_MOUSEMAT")
-
-    /** Hoes, dicers, the other crop tools, the mousemat and pest vacuums, by SkyBlock id. */
-    @JvmStatic
-    fun isFarmingTool(skyblockId: String?): Boolean {
-        if (skyblockId == null) return false
-        return skyblockId in TOOLS || skyblockId.split('_').any { it in TOOL_WORDS }
-    }
-
     @JvmStatic
     fun isExcludedPlot(plotName: String?): Boolean =
         plotName != null && (plotName.equals("The Barn", true) || plotName.contains("greenhouse", true))
@@ -70,17 +60,53 @@ object GreenhouseRules {
     fun waterOk(lore: List<String>): Boolean =
         lore.any { val line = ChatText.stripSection(it).trim(); line == "This crop has enough water to" || line == "This crop doesn't need water!" }
 
+    /** `§a1h 40m`, colored by the time left (SkyHanni's `timerColor`: red under a minute, gold under 3, yellow under 10). */
     @JvmStatic
     fun timerText(secondsLeft: Long): String {
         if (secondsLeft <= 0) return "§cOVERDUE"
         val hours = secondsLeft / 3600
         val minutes = secondsLeft % 3600 / 60
         val seconds = secondsLeft % 60
-        return when {
-            hours > 0 -> "§a${hours}h ${minutes}m"
-            minutes > 0 -> "§a${minutes}m ${seconds}s"
-            else -> "§a${seconds}s"
+        val color = when {
+            secondsLeft <= 60 -> "§c"
+            secondsLeft <= 180 -> "§6"
+            secondsLeft <= 600 -> "§e"
+            else -> "§a"
         }
+        return color + when {
+            hours > 0 -> "${hours}h ${minutes}m"
+            minutes > 0 -> "${minutes}m ${seconds}s"
+            else -> "${seconds}s"
+        }
+    }
+
+    /** Phantomleaf hide-and-seek, after SkyHanni's `PhantomleafSolver`: chat lines start and stop it. */
+    const val PHANTOM_START = "Phantomleaf: Poof! Try and find me!"
+    const val PHANTOM_FOUND = "Phantomleaf: You found me!"
+    const val PHANTOM_FAIL = "Phantomleaf: That's not me! Better luck next time!"
+    const val PHANTOM_SOUND = "minecraft:block.note_block.basedrum"
+    const val PHANTOM_Y = 74
+    private const val VOLUME_SCALE = 30
+
+    /** The basedrum hint plays at a pitch of 0.61 to 0.62. */
+    @JvmStatic
+    fun isPhantomHint(soundId: String, pitch: Float): Boolean = soundId == PHANTOM_SOUND && pitch in 0.61f..0.62f
+
+    /**
+     * Blocks whose center lies exactly (within 0.001) at the distance the hint volume gives (`1 - distance / 30`) from the
+     * player at [x], [z]. Each result is `[blockX, blockZ]`; the hiding spot is at y [PHANTOM_Y].
+     */
+    @JvmStatic
+    fun phantomCandidates(x: Double, z: Double, volume: Float): List<IntArray> {
+        val radius = VOLUME_SCALE * (1.0 - volume)
+        val baseX = Math.floor(x).toInt()
+        val baseZ = Math.floor(z).toInt()
+        val out = ArrayList<IntArray>()
+        for (dx in -VOLUME_SCALE - 1..VOLUME_SCALE + 1) for (dz in -VOLUME_SCALE - 1..VOLUME_SCALE + 1) {
+            val d = Math.hypot(baseX + dx + 0.5 - x, baseZ + dz + 0.5 - z)
+            if (Math.abs(d - radius) < 0.001) out.add(intArrayOf(baseX + dx, baseZ + dz))
+        }
+        return out
     }
 }
 

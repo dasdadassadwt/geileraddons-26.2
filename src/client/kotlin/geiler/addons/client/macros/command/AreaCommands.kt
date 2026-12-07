@@ -76,7 +76,7 @@ object AreaCommands {
                         return@executes 0
                     }
                     PaintStore.show(name)
-                    reply(context, "Showing '$name': green allowed, gold preferred, red forbidden, purple wall, blue rest.")
+                    reply(context, "Showing '$name': green allowed, gold preferred, red forbidden, purple wall, blue rest, cyan etherpad.")
                     1
                 }),
         )
@@ -84,7 +84,7 @@ object AreaCommands {
             val names = PaintStore.names()
             reply(
                 context,
-                if (names.isEmpty()) "No areas yet. /ga area paint <name> <radius> <allowed|preferred|forbidden|wall|rest|erase>"
+                if (names.isEmpty()) "No areas yet. /ga area paint <name> <radius> <allowed|preferred|forbidden|wall|rest|etherpad|erase>"
                 else "Areas: " + names.joinToString(", ") { it + (if (it == config.paintArea) " (used)" else "") },
             )
             1
@@ -171,7 +171,7 @@ object AreaCommands {
         reply(
             context,
             "Brush: '$name', radius $radius, ${type?.label ?: "erase"}. Right click on the ground to paint; /ga area paint off to stop. " +
-                "Green is allowed, gold preferred, red forbidden, purple a wall, blue a place to rest.",
+                "Green is allowed, gold preferred, red forbidden, purple a wall, blue rest, cyan an etherwarp pad.",
         )
         return 1
     }

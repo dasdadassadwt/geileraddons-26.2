@@ -162,11 +162,11 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             val id = result.uuid
             if (root == null || id == null) {
                 status = result.error ?: "Lookup failed"
-                ProfileViewerModule.INSTANCE.onResult(false, 0, status, System.currentTimeMillis() - started)
+                ProfileViewerModule.INSTANCE.onResult(false, 0, status, System.currentTimeMillis() - started, result.timing)
                 return@fetchProfiles
             }
             val parsed = PvParser.profiles(root, id)
-            ProfileViewerModule.INSTANCE.onResult(parsed.isNotEmpty(), parsed.size, null, System.currentTimeMillis() - started)
+            ProfileViewerModule.INSTANCE.onResult(parsed.isNotEmpty(), parsed.size, null, System.currentTimeMillis() - started, result.timing)
             val loaded = Loaded(result.name, id, parsed, System.currentTimeMillis())
             if (CACHE.size >= MAX_CACHED) CACHE.entries.removeIf { System.currentTimeMillis() - it.value.at >= CACHE_MS }
             if (CACHE.size < MAX_CACHED) CACHE[player.lowercase(Locale.ROOT)] = loaded

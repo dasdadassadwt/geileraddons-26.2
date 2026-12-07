@@ -38,6 +38,7 @@ class CocoonAlertModule private constructor(spec: ModuleSettingsSpec.Spec) : Mod
 
     private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
     private val tracker = CocoonRules.Tracker()
+    private val standCache = StandCache()
     private var lastLevel: ClientLevel? = null
     private var ticks = 0
     private var plingsLeft = 0
@@ -52,8 +53,14 @@ class CocoonAlertModule private constructor(spec: ModuleSettingsSpec.Spec) : Mod
         diagnostics.disable()
     }
 
+    override fun onWorldChanged() {
+        lastLevel = null
+        reset()
+    }
+
     private fun reset() {
         tracker.clear()
+        standCache.clear()
         plingsLeft = 0
     }
 
@@ -95,6 +102,7 @@ class CocoonAlertModule private constructor(spec: ModuleSettingsSpec.Spec) : Mod
         val island = HypixelModApi.currentIsland()
         if (!overlay.value() || !SkyblockItems.inSkyblock() || island == Island.THE_RIFT) {
             tracker.clear()
+            standCache.clear()
         } else if (ticks % SCAN_TICKS == 0) {
             scan(level, player)
         }
@@ -104,9 +112,21 @@ class CocoonAlertModule private constructor(spec: ModuleSettingsSpec.Spec) : Mod
     private fun scan(level: ClientLevel, player: net.minecraft.client.player.LocalPlayer) {
         val now = now()
         val stands = ClientEntitySnapshot.nearby(level, player, SCAN_RANGE).filterIsInstance<ArmorStand>()
-        for (stand in stands) stand.customName?.let { tracker.label(stand.id, ChatText.plain(it.string), stand.x, stand.y, stand.z, now) }
+        val cocoons = ArrayList<ArmorStand>()
         for (stand in stands) {
-            if (SkullTextures.textureHash(stand.getItemBySlot(EquipmentSlot.HEAD)) != CocoonRules.SKULL_HASH) continue
+            val name = stand.customName
+            val head = stand.getItemBySlot(EquipmentSlot.HEAD)
+            val cached = standCache.getOrCompute(
+                stand.id,
+                head,
+                name,
+                resolveCocoon = { SkullTextures.textureHash(head) == CocoonRules.SKULL_HASH },
+                resolveName = { name?.let { ChatText.plain(it.string) } },
+            )
+            cached.plainName?.let { tracker.label(stand.id, it, stand.x, stand.y, stand.z, now) }
+            if (cached.isCocoon) cocoons.add(stand)
+        }
+        for (stand in cocoons) {
             tracker.stand(stand.id, stand.x, stand.y, stand.z, now)?.let { diagnostics.event("COCOON id=${it.id} mob=${it.mob} distance=${player.distanceTo(stand).toInt()}") }
         }
         tracker.prune(now) { id ->
@@ -138,7 +158,49 @@ class CocoonAlertModule private constructor(spec: ModuleSettingsSpec.Spec) : Mod
 
     private fun now() = System.nanoTime() / 1_000_000L
 
+    class CachedStand(
+        val headRef: Any?,
+        val nameRef: Any?,
+        val isCocoon: Boolean,
+        val plainName: String? = null,
+    )
+
+    /** Bounded negative/positive cache of armor stand head/name evaluations by object identity (`===`). */
+    class StandCache(private val capacity: Int = MAX_STAND_CACHE) {
+        private val entries = object : LinkedHashMap<Int, CachedStand>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, CachedStand>): Boolean =
+                size > capacity
+        }
+
+        fun getOrCompute(
+            standId: Int,
+            headRef: Any?,
+            nameRef: Any?,
+            resolveCocoon: () -> Boolean,
+            resolveName: () -> String?,
+        ): CachedStand {
+            val cached = entries[standId]
+            if (cached != null && cached.headRef === headRef && cached.nameRef === nameRef) {
+                return cached
+            }
+            val isCocoon = if (cached != null && cached.headRef === headRef) cached.isCocoon else resolveCocoon()
+            val plainName = when {
+                nameRef == null -> null
+                cached != null && cached.nameRef === nameRef -> cached.plainName
+                else -> resolveName()
+            }
+            val next = CachedStand(headRef, nameRef, isCocoon, plainName)
+            entries[standId] = next
+            return next
+        }
+
+        fun get(standId: Int): CachedStand? = entries[standId]
+        fun size(): Int = entries.size
+        fun clear() = entries.clear()
+    }
+
     companion object {
+        const val MAX_STAND_CACHE = 1024
         private const val SCAN_TICKS = 2
         private const val SCAN_RANGE = 64.0
         private const val SLAYER_PLINGS = 10

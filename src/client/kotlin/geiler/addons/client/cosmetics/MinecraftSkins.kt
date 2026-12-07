@@ -4,7 +4,10 @@ import geiler.addons.client.module.impl.CosmeticsModule
 import geiler.addons.client.utility.AtomicFiles
 import geiler.addons.client.utility.ClientJsonFile
 import geiler.addons.client.utility.ModPaths
+import com.mojang.blaze3d.platform.NativeImage
 import net.minecraft.client.Minecraft
+import net.minecraft.client.renderer.texture.DynamicTexture
+import net.minecraft.resources.Identifier
 import org.lwjgl.system.MemoryStack
 import org.lwjgl.util.tinyfd.TinyFileDialogs
 import java.net.http.HttpRequest
@@ -42,6 +45,7 @@ object MinecraftSkins {
     private val fileWorker = Executors.newSingleThreadExecutor { Thread(it, "geileraddons-skins").also { t -> t.isDaemon = true } }
     private val entries = ArrayList<Entry>()
     private val faces = HashMap<String, IntArray>()
+    private val fronts = HashMap<String, IntArray>()
     private var loaded = false
     private var blocked = false
 
@@ -58,7 +62,38 @@ object MinecraftSkins {
 
     fun face(id: String): IntArray? = faces[id]
 
+    /** The front view of a saved skin, see [MinecraftSkinRules.Skin.front]. */
+    fun front(id: String): IntArray? = fronts[id]
+
+    /** The saved skin worn through this list in this game session, or null. */
+    var wornId: String? = null
+        private set
+
     private fun file(id: String): Path = dir.resolve("$id.png")
+
+    /** Saved skins uploaded as textures for the 3D previews; null marks one that cannot be shown (64x32, unreadable). */
+    private val textures = HashMap<String, Identifier?>()
+
+    /** A saved skin's texture, uploaded on first use (client thread). Null falls back to the flat front view. */
+    fun texture(id: String): Identifier? {
+        if (id in textures) return textures[id]
+        val made = try {
+            val image = readFile(file(id))?.let { NativeImage.read(java.io.ByteArrayInputStream(it)) }
+            if (image == null || image.width != 64 || image.height != 64) {
+                image?.close()
+                null
+            } else {
+                Identifier.fromNamespaceAndPath("geileraddons", "saved_skins/$id").also {
+                    Minecraft.getInstance().textureManager.register(it, DynamicTexture({ "GeilerAddons saved skin $id" }, image))
+                }
+            }
+        } catch (e: Exception) {
+            note("SKIN_TEXTURE failed=${e.javaClass.simpleName}")
+            null
+        }
+        textures[id] = made
+        return made
+    }
 
     private fun load() {
         if (loaded) return
@@ -76,6 +111,7 @@ object MinecraftSkins {
             entry.name = MinecraftSkinRules.cleanName(entry.name)
             entries.add(entry)
             faces[entry.id] = skin.face
+            fronts[entry.id] = skin.front
         }
     }
 
@@ -126,6 +162,7 @@ object MinecraftSkins {
         }
         entries.add(entry)
         faces[id] = skin.face
+        fronts[id] = skin.front
         if (!save()) {
             entries.remove(entry)
             status = "Could not save the skin list"
@@ -141,9 +178,30 @@ object MinecraftSkins {
         save()
     }
 
+    fun rename(entry: Entry, name: String) {
+        val clean = MinecraftSkinRules.cleanName(name)
+        if (blocked || clean.isBlank() || clean == entry.name) return
+        val before = entry.name
+        entry.name = clean
+        if (save()) {
+            status = "Renamed to $clean"
+            note("SKIN_RENAME")
+        } else {
+            entry.name = before
+            status = "Could not save the skin list"
+        }
+    }
+
+    /** Adds the skin this account wears now (its public profile) to the list. */
+    // shortcut: reads the public session profile, which Mojang caches for about a minute after a skin change; read the
+    // authorized profile instead if that delay matters.
+    fun saveCurrent() = copyPlayer(Minecraft.getInstance().user.name)
+
     fun remove(entry: Entry) {
         if (blocked || !entries.remove(entry)) return
         faces.remove(entry.id)
+        fronts.remove(entry.id)
+        textures.remove(entry.id)?.let { Minecraft.getInstance().textureManager.release(it) }
         if (save()) {
             try {
                 Files.deleteIfExists(file(entry.id))
@@ -320,6 +378,7 @@ object MinecraftSkins {
                     worn.url = MinecraftSkinRules.activeSkin(result.text())?.url
                     save()
                 }
+                wornId = worn?.id
                 status = "Done. Rejoin the server to see the new skin everywhere"
             } else {
                 status = "Your skin was not changed" + (result?.let { " (HTTP ${it.status})" } ?: "")

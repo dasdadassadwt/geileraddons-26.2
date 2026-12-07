@@ -28,6 +28,7 @@ import net.minecraft.util.Util
 import org.lwjgl.glfw.GLFW
 import java.net.URI
 import geiler.addons.client.voice.VoiceInput
+import geiler.addons.client.voice.WhisperSetup
 import java.nio.file.Path
 import java.time.Instant
 import java.time.ZoneId
@@ -67,6 +68,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
     private var emojiTab = 0
     private var emojiScroll = 0
     private var emojiHover: String? = null
+    private var tooltip: Pair<Rect, String>? = null
     private var suggestions: List<DiscordEmoji.Suggestion> = emptyList()
     private var suggestQuery: String? = null
     private var suggestIndex = 0
@@ -347,12 +349,14 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
     override fun extractRenderState(graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int, partialTick: Float) {
         VisualModule.INSTANCE.refreshTheme()
         targets.clear()
+        tooltip = null
         graphics.fill(0, 0, width, height, GuiTheme.DIALOG_SHADE)
         val p = panel()
         GuiTheme.roundedRectBordered(graphics, p.x, p.y, p.w, p.h, GuiTheme.RADIUS, GuiTheme.PANEL_TOP, GuiTheme.PANEL_BOTTOM, GuiTheme.BORDER)
         graphics.text(font, "Discord Chat", p.x + 10, p.y + 8, GuiTheme.TEXT_PRIMARY, false)
         button(graphics, p.right - 20, p.y + 5, "✕", mouseX, mouseY) { onClose() }
-        button(graphics, p.right - 80, p.y + 5, if (settingsOpen) "Back" else "Settings", mouseX, mouseY) {
+        val toggle = if (settingsOpen) "Back" else "Settings"
+        button(graphics, p.right - 23 - buttonWidth(toggle, SETTINGS_ICON), p.y + 5, toggle, mouseX, mouseY, icon = SETTINGS_ICON) {
             settingsOpen = !settingsOpen
             if (!settingsOpen && channels.isEmpty()) loadChannels()
             updateWidgets()
@@ -364,15 +368,49 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
             if (pickerOpen) drawPicker(graphics, p, mouseX, mouseY)
         }
         super.extractRenderState(graphics, mouseX, mouseY, partialTick)
+        if (!pickerOpen && !emojiOpen) tooltip?.let { (anchor, label) -> drawTooltip(graphics, anchor, label) }
     }
 
-    private fun button(graphics: GuiGraphicsExtractor, x: Int, y: Int, label: String, mouseX: Int, mouseY: Int, enabled: Boolean = true, run: () -> Unit): Rect {
-        val r = Rect(x, y, font.width(label) + 8, 14)
+    private fun buttonWidth(label: String, icon: String?): Int = font.width(label) + 8 + (if (icon == null) 0 else ICON + 2)
+
+    /** A text button, with an emoji [icon] in front when given (its space stays empty until the image has loaded). */
+    private fun button(graphics: GuiGraphicsExtractor, x: Int, y: Int, label: String, mouseX: Int, mouseY: Int, enabled: Boolean = true, icon: String? = null, run: () -> Unit): Rect {
+        val r = Rect(x, y, buttonWidth(label, icon), 14)
+        frame(graphics, r, mouseX, mouseY, enabled, run)
+        if (icon != null) drawIcon(graphics, icon, r.x + 4, r.y + 2)
+        graphics.text(font, label, r.right - 4 - font.width(label), r.y + 3, if (enabled) GuiTheme.TEXT_PRIMARY else GuiTheme.TEXT_MUTED, false)
+        return r
+    }
+
+    /** An emoji-only button; [label] shows on hover, and [short] stands in while the image is not there. */
+    private fun iconButton(graphics: GuiGraphicsExtractor, x: Int, y: Int, icon: String, label: String, short: String, mouseX: Int, mouseY: Int, enabled: Boolean, run: () -> Unit) {
+        val r = Rect(x, y, ICON_BUTTON_W, 14)
+        frame(graphics, r, mouseX, mouseY, enabled, run)
+        if (!drawIcon(graphics, icon, r.x + (r.w - ICON) / 2, r.y + 2)) {
+            val text = GuiTheme.fit(font, short, r.w - 2)
+            graphics.text(font, text, r.x + (r.w - font.width(text)) / 2, r.y + 3, if (enabled) GuiTheme.TEXT_PRIMARY else GuiTheme.TEXT_MUTED, false)
+        } else if (!enabled) graphics.fill(r.x, r.y, r.right, r.bottom, ICON_DIM)
+        if (r.contains(mouseX.toDouble(), mouseY.toDouble())) tooltip = r to label
+    }
+
+    private fun frame(graphics: GuiGraphicsExtractor, r: Rect, mouseX: Int, mouseY: Int, enabled: Boolean, run: () -> Unit) {
         val hover = enabled && r.contains(mouseX.toDouble(), mouseY.toDouble())
         GuiTheme.roundedRect(graphics, r.x, r.y, r.w, r.h, 3, if (hover) GuiTheme.BUTTON_HOVER else GuiTheme.BUTTON_BG)
-        graphics.text(font, label, r.x + 4, r.y + 3, if (enabled) GuiTheme.TEXT_PRIMARY else GuiTheme.TEXT_MUTED, false)
         if (enabled) targets.add(0, r to run)
-        return r
+    }
+
+    private fun drawIcon(graphics: GuiGraphicsExtractor, icon: String, x: Int, y: Int): Boolean {
+        val url = DiscordCore.twemojiUrl(icon)
+        val img = emojis.fromUrl(url, url) ?: return false
+        graphics.blit(RenderPipelines.GUI_TEXTURED, img.id, x, y, 0f, 0f, ICON, ICON, img.width, img.height, img.width, img.height)
+        return true
+    }
+
+    private fun drawTooltip(graphics: GuiGraphicsExtractor, anchor: Rect, label: String) {
+        val w = font.width(label) + 8
+        val x = (anchor.x + (anchor.w - w) / 2).coerceIn(0, max(0, width - w))
+        GuiTheme.roundedRectBordered(graphics, x, anchor.y - 15, w, 13, 3, GuiTheme.PANEL_TOP, GuiTheme.PANEL_BOTTOM, GuiTheme.BORDER)
+        graphics.text(font, label, x + 4, anchor.y - 12, GuiTheme.TEXT_PRIMARY, false)
     }
 
     private fun drawSettings(graphics: GuiGraphicsExtractor, p: Rect, mouseX: Int, mouseY: Int) {
@@ -399,13 +437,18 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
             status = "token removed"
         }
         graphics.text(font, status, x + 130, p.y + 135, GuiTheme.TEXT_MUTED, false)
+        graphics.text(font, "Voice Input (whisper.cpp)", x, p.y + 152, GuiTheme.TEXT_SECONDARY, false)
+        val free = !WhisperSetup.busy
+        val detect = button(graphics, x, p.y + 163, "Detect Whisper", mouseX, mouseY, free, DETECT_ICON) { module.detectWhisper() }
+        button(graphics, detect.right + 4, p.y + 163, "Install Whisper", mouseX, mouseY, free, INSTALL_ICON) { module.installWhisper() }
+        graphics.text(font, GuiTheme.fit(font, WhisperSetup.status, p.right - x - 10), x, p.y + 181, GuiTheme.TEXT_MUTED, false)
         val help = listOf(
             "Anyone with this token controls the bot. Only trusted players get it.",
             "Messages you send show your Minecraft name and skin face.",
             "The token is stored in config/geileraddons/discord-token.json, not in config profiles.",
             "Emoji images: Twemoji (CC-BY 4.0).",
         )
-        for ((i, line) in help.withIndex()) graphics.text(font, line, x, p.y + 164 + i * 12, GuiTheme.TEXT_MUTED, false)
+        for ((i, line) in help.withIndex()) graphics.text(font, line, x, p.y + 193 + i * 10, GuiTheme.TEXT_MUTED, false)
     }
 
     private fun resetData() {
@@ -513,12 +556,13 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
             x += font.width(suffix)
             if (thread != null) {
                 val title = richLine(thread.name)
-                drawPlaced(graphics, title, x, m.y + 2, GuiTheme.TEXT_PRIMARY, m.right - x - 130)
-                x += min(title.lastOrNull()?.let { it.x + it.width } ?: 0, m.right - x - 130)
+                drawPlaced(graphics, title, x, m.y + 2, GuiTheme.TEXT_PRIMARY, m.right - x - 150)
+                x += min(title.lastOrNull()?.let { it.x + it.width } ?: 0, m.right - x - 150)
             }
             if (forumList() && !composing) {
-                button(graphics, m.right - 100, m.y - 1, "Refresh", mouseX, mouseY) { threadsAt[channel.id] = 0L }
-                button(graphics, m.right - 54, m.y - 1, "New Post", mouseX, mouseY, channel.writable) {
+                val newX = m.right - buttonWidth("New Post", POST_ICON)
+                button(graphics, newX - 3 - buttonWidth("Refresh", REFRESH_ICON), m.y - 1, "Refresh", mouseX, mouseY, icon = REFRESH_ICON) { threadsAt[channel.id] = 0L }
+                button(graphics, newX, m.y - 1, "New Post", mouseX, mouseY, channel.writable, POST_ICON) {
                     composing = true
                     composeTitle = null
                     updateWidgets()
@@ -532,7 +576,7 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
         val channel = selectedChannel()
         val headerEnd = drawHeader(graphics, m, channel, mouseX, mouseY)
         val problem = error
-        val statusRight = if (forumList() && !composing) m.right - 106 else m.right
+        val statusRight = if (forumList() && !composing) m.right - 6 - buttonWidth("New Post", POST_ICON) - buttonWidth("Refresh", REFRESH_ICON) - 3 else m.right
         if (problem != null) {
             val text = GuiTheme.fit(font, "⚠ $problem", max(40, statusRight - headerEnd - 10))
             graphics.text(font, text, statusRight - font.width(text), m.y + 2, GuiTheme.TEXT_ERROR, false)
@@ -557,22 +601,25 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
         }
         input.setX(m.x)
         input.setY(m.bottom - INPUT_H)
-        input.setWidth(m.w - 180)
+        input.setWidth(m.w - 5 * (ICON_BUTTON_W + 3) - 3)
         val voice = VoiceInput.state
-        val voiceLabel = when (voice) {
-            VoiceInput.State.IDLE -> "Mic"
-            VoiceInput.State.RECORDING -> "Stop"
-            VoiceInput.State.TRANSCRIBING -> "..."
+        val writable = canSend() && !(composing && composeTitle == null)
+        val rowY = m.bottom - INPUT_H + 2
+        fun slot(i: Int) = m.right - (5 - i) * (ICON_BUTTON_W + 3) + 3
+        val (voiceIcon, voiceLabel, voiceShort) = when (voice) {
+            VoiceInput.State.IDLE -> Triple("🎤", "Mic", "Mic")
+            VoiceInput.State.RECORDING -> Triple("⏹", "Stop recording", "Stop")
+            VoiceInput.State.TRANSCRIBING -> Triple("⏳", "Transcribing...", "...")
         }
-        button(
-            graphics, m.right - 176, m.bottom - INPUT_H + 2, voiceLabel, mouseX, mouseY,
+        iconButton(
+            graphics, slot(0), rowY, voiceIcon, voiceLabel, voiceShort, mouseX, mouseY,
             voice == VoiceInput.State.RECORDING || (voice == VoiceInput.State.IDLE && canSend()),
         ) { module.toggleVoice(::heard) }
-        val writable = canSend() && !(composing && composeTitle == null)
-        button(graphics, m.right - 142, m.bottom - INPUT_H + 2, "Emoji", mouseX, mouseY, canSend()) { openEmojiPicker() }
-        button(graphics, m.right - 104, m.bottom - INPUT_H + 2, "File", mouseX, mouseY, writable) { DiscordAttachments.pickFile(::attach) }
-        button(graphics, m.right - 72, m.bottom - INPUT_H + 2, "Shots", mouseX, mouseY, writable) { pickerOpen = true }
-        button(graphics, m.right - 34, m.bottom - INPUT_H + 2, if (composing && composeTitle == null) "Next" else "Send", mouseX, mouseY, canSend()) { send() }
+        iconButton(graphics, slot(1), rowY, "😀", "Emoji", "Emo", mouseX, mouseY, canSend()) { openEmojiPicker() }
+        iconButton(graphics, slot(2), rowY, "📎", "Attach file", "File", mouseX, mouseY, writable) { DiscordAttachments.pickFile(::attach) }
+        iconButton(graphics, slot(3), rowY, "🖼", "Screenshots", "Pic", mouseX, mouseY, writable) { pickerOpen = true }
+        val titleStep = composing && composeTitle == null
+        iconButton(graphics, slot(4), rowY, if (titleStep) "➡" else "📨", if (titleStep) "Next" else "Send", if (titleStep) "Next" else "Send", mouseX, mouseY, canSend()) { send() }
         drawSuggestions(graphics, m, mouseX, mouseY)
     }
 
@@ -914,6 +961,14 @@ class DiscordChatScreen(private val parent: Screen?) : Screen(Component.literal(
         private const val POST_H = 28
         private const val EMOJI_W = 10
         private const val EMOJI_CELL = 20
+        private const val ICON = 10
+        private const val ICON_BUTTON_W = 24
+        private const val ICON_DIM = 0x80000000.toInt()
+        private const val SETTINGS_ICON = "⚙"
+        private const val REFRESH_ICON = "🔄"
+        private const val POST_ICON = "📝"
+        private const val DETECT_ICON = "🔍"
+        private const val INSTALL_ICON = "⬇"
         private const val IMAGE_MAX_W = 240
         private const val IMAGE_MAX_H = 135
         private const val MAX_MESSAGES = 300

@@ -70,6 +70,9 @@ public final class SeaCreatureChecks {
 		require(SeaCreatureRules.byNametag("Lord Jawbus") == null, "a bare name without the level prefix is ignored");
 		require(SeaCreatureRules.byNametag("[Lv100] Squid 100❤") == null, "a common creature tag is ignored");
 		require(SeaCreatureRules.byNametag("[Lv600] Thunderstruck 5M❤") == null, "a longer word does not match");
+		require(SeaCreatureRules.byNametag("﴾ [Lv600] Lord Jawbus 100M/100M❤ ﴿") != null, "boss decorations before the level are allowed");
+		require(SeaCreatureRules.byNametag("a[Lv500] aCorrupted Thunder 35M/35M❤a") != null, "a corrupted creature is found");
+		require(SeaCreatureRules.byNametag("Party > Bob: [Lv600] Lord Jawbus") == null, "a level far into the text is not a name tag");
 	}
 
 	private static void checkAlertText() {

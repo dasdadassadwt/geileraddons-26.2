@@ -118,8 +118,12 @@ internal fun DungeonAssistModule.tickInternal(clientTick: Long, nowNanos: Long) 
     val client = Minecraft.getInstance()
     splitEntryBuffer.discardIfStale(inDungeon, floor, client.level, client.connection, nowNanos)
     if (runSplitsEnabled()) {
+        val wasRunning = splitTracker.running()
         if (floor != null) splitTracker.tickContext(floor)
         else if (!inDungeon) splitTracker.tickContext(null)
+        if (wasRunning && !splitTracker.running()) {
+            DungeonRunSplitsModule.INSTANCE.recordReset(if (floor == null) "left_dungeon" else "floor_changed")
+        }
     } else {
         splitEntryBuffer.clear()
         splitTracker.reset()

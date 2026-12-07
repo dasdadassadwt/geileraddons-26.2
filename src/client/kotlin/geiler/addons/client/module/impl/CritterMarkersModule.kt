@@ -93,6 +93,7 @@ class CritterMarkersModule private constructor(private val s: Settings) : Module
     private var floors: List<BlockPos> = emptyList()
     private var floorTicks = 0
     private var everFloors = 0
+    private val frameCache = FrameMarkerCache<Marker>()
 
     override fun isActive(): Boolean = isEnabled() && CritterSafari.inSafari()
     override fun inactiveReason(): String? = if (isEnabled() && !isActive()) "Not in the Critter Safari" else null
@@ -107,6 +108,7 @@ class CritterMarkersModule private constructor(private val s: Settings) : Module
         floors = emptyList()
         floorTicks = 0
         everFloors = 0
+        frameCache.clear()
         diagnostics.enable(
             "snooper=${s.snooperWalls.value()} troodon=${s.troodonWalls.value()} bees=${s.beeSpots.value()} mounds=${s.mounds.value()} " +
                 "trades=${s.trades.value()} bloodbats=${s.bloodbats.value()} duplico=${s.duplico.value()} " +
@@ -116,7 +118,13 @@ class CritterMarkersModule private constructor(private val s: Settings) : Module
 
     override fun onDisable() {
         floors = emptyList()
+        frameCache.clear()
         diagnostics.disable()
+    }
+
+    override fun onWorldChanged() {
+        floors = emptyList()
+        frameCache.clear()
     }
 
     /**
@@ -218,14 +226,21 @@ class CritterMarkersModule private constructor(private val s: Settings) : Module
     }
 
     fun render(context: LevelRenderContext) {
-        if (!isActive()) return
+        if (!isActive()) {
+            frameCache.clear()
+            return
+        }
+        val mc = Minecraft.getInstance()
         val markers = collect()
+        val gameTime = mc.level?.gameTime ?: Long.MIN_VALUE
+        val partial = mc.deltaTracker.getGameTimeDeltaPartialTick(false)
+        frameCache.store(gameTime, partial, markers)
         lastCount = markers.size
         if (markers.isEmpty()) {
             lastSubmitted = 0
             return
         }
-        val camera = Minecraft.getInstance().gameRenderer.mainCamera().position()
+        val camera = mc.gameRenderer.mainCamera().position()
         val pose = context.poseStack()
         val buffer = WorldRenderBuffer.current()
         var submitted = 0
@@ -244,13 +259,20 @@ class CritterMarkersModule private constructor(private val s: Settings) : Module
 
     /** Name and distance above each box, in the real font (in-world text does not render from any reachable level stage). */
     fun renderHud(graphics: GuiGraphicsExtractor) {
-        if (!isActive() || !s.labels.value()) return
+        if (!isActive()) {
+            frameCache.clear()
+            return
+        }
+        if (!s.labels.value()) return
         val mc = Minecraft.getInstance()
         val player = mc.player ?: return
-        if (mc.level == null || mc.gui.hud.isHidden()) return
+        val level = mc.level ?: return
+        if (mc.gui.hud.isHidden()) return
+        val partial = mc.deltaTracker.getGameTimeDeltaPartialTick(false)
+        val markers = frameCache.takeIfSameFrame(level.gameTime, partial) ?: collect()
         val camera = mc.gameRenderer.mainCamera()
         var drawn = 0
-        for (m in collect()) {
+        for (m in markers) {
             val centre = m.box.center
             val at = Vec3(centre.x, m.box.maxY + 0.4, centre.z)
             val text = "${m.label} ${player.position().distanceTo(centre).toInt()}m"
@@ -275,6 +297,32 @@ class CritterMarkersModule private constructor(private val s: Settings) : Module
                 "snooperLeft=${w.snooper.remaining()} troodonLeft=${w.troodon.remaining()} " +
                 "bees=${w.beeStatus.count { it == BeeStatus.NEST }}nest/${w.beeStatus.count { it == BeeStatus.CLEARED }}cleared " +
                 "trades=${CritterSafari.trades.all().size}"
+        }
+    }
+
+    /** Reuses one [collect] result across [render] and [renderHud] within the same rendered frame. */
+    class FrameMarkerCache<T> {
+        private var cached: List<T>? = null
+        private var cachedTick = Long.MIN_VALUE
+        private var cachedPartial = Float.NaN
+
+        fun store(tick: Long, partial: Float, items: List<T>) {
+            cachedTick = tick
+            cachedPartial = partial
+            cached = items
+        }
+
+        fun takeIfSameFrame(tick: Long, partial: Float): List<T>? {
+            val items = cached ?: return null
+            if (cachedTick != tick || cachedPartial != partial) return null
+            cached = null
+            return items
+        }
+
+        fun clear() {
+            cached = null
+            cachedTick = Long.MIN_VALUE
+            cachedPartial = Float.NaN
         }
     }
 

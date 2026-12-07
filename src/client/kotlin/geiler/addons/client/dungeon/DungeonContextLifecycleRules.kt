@@ -32,10 +32,17 @@ object DungeonContextLifecycleRules {
     fun clearEspClosedForRunAfterExit(closed: Boolean, confirmedExit: Boolean): Boolean =
         if (confirmedExit) false else closed
 
-    /** Hypixel's sidebar can drop its Catacombs line mid boss (M7 P5); leaving a dungeon always changes level. */
+    /**
+     * Hypixel's sidebar can drop its Catacombs line mid boss (M7 P5); leaving a dungeon always changes level.
+     * [runStarted] is cleared by every world change, so a started run stays until the level changes.
+     */
     @JvmStatic
-    fun shouldExitOnSidebarLoss(bossPhase: Boolean, sameLevelAsBoss: Boolean, graceExpired: Boolean): Boolean =
-        graceExpired && !(bossPhase && sameLevelAsBoss)
+    fun shouldExitOnSidebarLoss(
+        bossPhase: Boolean,
+        sameLevelAsBoss: Boolean,
+        graceExpired: Boolean,
+        runStarted: Boolean,
+    ): Boolean = graceExpired && !runStarted && !(bossPhase && sameLevelAsBoss)
 
     @JvmStatic
     fun shouldBeginClearPhase(closedByObservedBloodOrBossSignal: Boolean): Boolean =

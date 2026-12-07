@@ -47,6 +47,9 @@ class DungeonServerTickCounter {
         return highWater
     }
 
+    /** Server tick pings alone: one per server tick, so it follows lag exactly but can run fast. */
+    fun pingCount(): Long = pingTicks
+
     fun reset() {
         pingTicks = 0L
         anchorGameTime = -1L

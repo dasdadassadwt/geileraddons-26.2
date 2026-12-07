@@ -74,6 +74,7 @@ object AreaOverlay {
     private const val FORBIDDEN_COLOR = 0x80E5484D.toInt()
     private const val WALL_COLOR = 0x587B61FF
     private const val REST_COLOR = 0x7040A8F0
+    private const val ETHERPAD_COLOR = 0x7822D3EE
 
     @JvmStatic
     fun init(config: AreaKillerConfig) {
@@ -165,6 +166,7 @@ object AreaOverlay {
                     Paint.FORBIDDEN -> FORBIDDEN_COLOR
                     Paint.WALL -> WALL_COLOR
                     Paint.REST -> REST_COLOR
+                    Paint.ETHERWARP_PAD -> ETHERPAD_COLOR
                 }
                 Gizmos.cuboid(box, GizmoStyle.fill(color))
             }

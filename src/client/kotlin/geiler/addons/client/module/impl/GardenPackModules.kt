@@ -99,7 +99,7 @@ class GardenKeybindsModule private constructor() : Module(
             setActive(false)
         } else {
             if (ticks++ % PLOT_TICKS == 0) plot = GardenCurrentPlotParser.parse(SlayerSidebar.read(level.scoreboard)).orElse(null)
-            val tool = !requireTool.value() || GardenKeybindRules.isFarmingTool(skyblockId(player.mainHandItem))
+            val tool = !requireTool.value() || geiler.addons.client.farming.HeldTools.isFarmingTool(skyblockId(player.mainHandItem))
             setActive(client.gui.screen() == null && tool && !(excludeBarn.value() && GardenKeybindRules.isExcludedPlot(plot)))
         }
         diagnostics.status { "enabled=true active=$active plot=$plot overrides=$overrides activations=$activations suppressedEvents=$it" }
@@ -477,7 +477,7 @@ class VisitorShoppingListModule private constructor() : Module(
 /**
  * In the Greenhouse `Crop Diagnostics` menu: colours the status slot (green harvestable, yellow drops, red otherwise) and
  * the water slot when watered, and keeps a countdown to the next growth stage with a notice when it is ready, after
- * SkyHanni's greenhouse helpers.
+ * SkyHanni's greenhouse helpers. The Phantomleaf solver marks the hiding spot from the basedrum hint's volume.
  */
 class GreenhouseHelperModule private constructor() : Module(
     "Greenhouse Helper",
@@ -489,7 +489,12 @@ class GreenhouseHelperModule private constructor() : Module(
     private val highlightHarvest = spec.toggle("highlightHarvestable")
     private val highlightWater = spec.toggle("highlightWater")
     private val growthTimer = spec.toggle("growthTimer")
+    private val onlyWhenReady = spec.toggle("onlyShowWhenReady")
+    private val phantomleaf = spec.toggle("phantomleafSolver")
     private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 240)
+    private var phantomSearching = false
+    private var phantomLast: net.minecraft.world.phys.Vec3? = null
+    private var phantomSpots: List<IntArray> = emptyList()
     private var deadlineNanos = 0L
     private var notified = true
     private var drawn = 0L
@@ -502,7 +507,8 @@ class GreenhouseHelperModule private constructor() : Module(
     )
     override fun width(font: Font?): Int = font!!.width(text())
     override fun height(font: Font?): Int = font!!.lineHeight
-    override fun visible(): Boolean = isEnabled() && growthTimer.value() && deadlineNanos != 0L && gardenIsland()
+    override fun visible(): Boolean = isEnabled() && growthTimer.value() && deadlineNanos != 0L && gardenIsland() &&
+        (!onlyWhenReady.value() || System.nanoTime() >= deadlineNanos)
     override fun previewMode(): String = if (visible()) "live" else "sample"
     override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
         graphics.text(font, Component.literal(text()), x, y, 0xFFFFFFFF.toInt())
@@ -539,15 +545,89 @@ class GreenhouseHelperModule private constructor() : Module(
                 if (deadlineNanos == 0L || kotlin.math.abs(deadline - deadlineNanos) > NANOS_PER_SECOND * 5) diagnostics.event("TIMER seconds=$seconds")
                 deadlineNanos = deadline
                 notified = false
+                geiler.addons.client.farming.GardenProfileStore.current().greenhouseNextCycleAt = System.currentTimeMillis() + seconds * 1000
+                geiler.addons.client.farming.GardenProfileStore.save()
+            }
+        }
+        if (deadlineNanos == 0L) {
+            // The stage time is kept per profile, so the timer survives a restart as SkyHanni's does.
+            val at = geiler.addons.client.farming.GardenProfileStore.current().greenhouseNextCycleAt
+            val untilMillis = at - System.currentTimeMillis()
+            if (at != 0L && untilMillis > -MAX_OVERDUE_NANOS / 1_000_000) {
+                deadlineNanos = System.nanoTime() + untilMillis * 1_000_000
+                notified = untilMillis <= 0
             }
         }
         if (deadlineNanos != 0L && growthTimer.value() && !notified && System.nanoTime() >= deadlineNanos) {
             notified = true
             diagnostics.event("READY")
-            PlayerAlerts.alert("§aGreenhouse growth stage is ready")
+            PlayerAlerts.chat("§aGreenhouse Growth Stage is ready in the Garden")
+            Minecraft.getInstance().soundManager.play(
+                net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.NOTE_BLOCK_PLING.value(), 1.0f, 1.0f),
+            )
         }
         if (deadlineNanos != 0L && System.nanoTime() - deadlineNanos > MAX_OVERDUE_NANOS) deadlineNanos = 0L
-        diagnostics.status { "enabled=true inDiagnostics=${screen != null} timerSet=${deadlineNanos != 0L} highlightsDrawn=$drawn suppressedEvents=$it" }
+        if (!gardenIsland() && phantomSearching) resetPhantom()
+        diagnostics.status {
+            "enabled=true inDiagnostics=${screen != null} timerSet=${deadlineNanos != 0L} highlightsDrawn=$drawn " +
+                "phantomSearching=$phantomSearching phantomSpots=${phantomSpots.size} suppressedEvents=$it"
+        }
+    }
+
+    fun onChatMessage(plain: String) {
+        if (!isEnabled() || !phantomleaf.value() || !gardenIsland()) return
+        when {
+            plain.contains(GreenhouseRules.PHANTOM_START) -> {
+                resetPhantom()
+                phantomSearching = true
+                diagnostics.event("PHANTOM_START")
+            }
+            plain.contains(GreenhouseRules.PHANTOM_FOUND) || plain.contains(GreenhouseRules.PHANTOM_FAIL) -> {
+                diagnostics.event("PHANTOM_END found=${plain.contains(GreenhouseRules.PHANTOM_FOUND)} spots=${phantomSpots.size}")
+                resetPhantom()
+            }
+        }
+    }
+
+    /** Each hint heard while standing still (same x and z as the last hint) narrows the spot to the ring at that distance. */
+    fun onSound(soundId: String, volume: Float, pitch: Float) {
+        if (!isEnabled() || !phantomleaf.value() || !phantomSearching || !GreenhouseRules.isPhantomHint(soundId, pitch)) return
+        val here = Minecraft.getInstance().player?.position() ?: return
+        val last = phantomLast
+        if (last != null && last.x == here.x && last.z == here.z) {
+            phantomSpots = GreenhouseRules.phantomCandidates(here.x, here.z, volume)
+            diagnostics.event("PHANTOM_HINT volume=$volume spots=${phantomSpots.size}")
+            when {
+                phantomSpots.isEmpty() -> PlayerAlerts.chat("§eNo solutions found. Try moving a little.")
+                phantomSpots.size > 1 -> PlayerAlerts.chat("§eMultiple candidates found. Move a little to recalculate.")
+            }
+        }
+        phantomLast = here
+    }
+
+    private fun resetPhantom() {
+        phantomSearching = false
+        phantomLast = null
+        phantomSpots = emptyList()
+    }
+
+    /** The candidate hiding spots: green when one is left, yellow while several are, with a beam above. */
+    fun render(context: net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext) {
+        if (!isEnabled() || !phantomSearching || phantomSpots.isEmpty()) return
+        val camera = Minecraft.getInstance().gameRenderer.mainCamera().position()
+        val buffers = geiler.addons.client.render.WorldRenderBuffer.current()
+        val color = if (phantomSpots.size > 1) 0x66FFFF55 else 0x6655FF55
+        for (spot in phantomSpots) {
+            val x = spot[0] - camera.x
+            val z = spot[1] - camera.z
+            geiler.addons.client.render.EspRenderer.renderBox(
+                context.poseStack(), buffers, x, GreenhouseRules.PHANTOM_Y - camera.y, z, 1.0, 1.0, 1.0, color, color or (0xFF shl 24), 2f, false,
+            )
+            geiler.addons.client.render.EspRenderer.renderBox(
+                context.poseStack(), buffers, x + 0.375, GreenhouseRules.PHANTOM_Y + 1 - camera.y, z + 0.375, 0.25, 100.0, 0.25, color, 0, 0f, false,
+            )
+        }
+        geiler.addons.client.render.GeilerAddonsRenderTypes.endBatches(buffers)
     }
 
     /** Fills the status and water slots behind their items; called before the slots draw. */

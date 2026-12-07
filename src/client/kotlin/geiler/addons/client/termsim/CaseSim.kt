@@ -19,6 +19,9 @@ class CaseStats {
 
     private val floors = LinkedHashMap<String, Floor>()
 
+    /** Cases opened per click, one of [AMOUNTS]. */
+    var amount = 1
+
     fun floor(key: String): Floor = floors[key] ?: Floor()
 
     fun record(key: String, drop: String, animationMs: Long) {
@@ -41,14 +44,18 @@ class CaseStats {
         }
         return JsonObject().apply {
             addProperty("version", 1)
+            addProperty("amount", amount)
             add("floors", all)
         }
     }
 
     companion object {
+        val AMOUNTS = listOf(1, 2, 3, 5)
+
         /** Reads a saved file; a value that is not a positive number counts as nothing. */
         fun fromJson(root: JsonObject?): CaseStats {
             val stats = CaseStats()
+            number(root?.get("amount")).toInt().takeIf { it in AMOUNTS }?.let { stats.amount = it }
             for ((key, value) in objectOf(root?.get("floors"))?.entrySet().orEmpty()) {
                 val entry = objectOf(value) ?: continue
                 val drops = LinkedHashMap<String, Int>()
@@ -65,14 +72,24 @@ class CaseStats {
     }
 }
 
-/** The `/ga case` menu: one button per floor and a Master Mode toggle. [pool] is the loot table a floor rolls. */
+/**
+ * The `/ga case` menu: one button per floor, a Master Mode toggle, the number of cases per click and Auto Roll. [pool] is
+ * the loot table a floor rolls; [roll] starts a roll and says whether it started; [changed] saves the picked amount.
+ */
 class CaseMenu(
     private val pool: (String) -> List<ChestRollRules.Card>,
     private val stats: () -> CaseStats,
-    private val roll: (String) -> Unit,
+    private val roll: (String) -> Boolean,
+    private val changed: () -> Unit,
     rng: Random,
 ) : TermSim("Dungeon Case Simulator", 27, rng) {
     private var master = false
+    /** The floor of the last roll, which Auto Roll replays. */
+    private var lastFloor: String? = null
+    /** Auto Roll is on: the next roll starts once [pause] ticks have passed after a roll ended. */
+    var auto = false
+        private set
+    private var pause = -1
     private val dyes = listOf("lime_dye", "cyan_dye", "pink_dye", "brown_dye", "purple_dye", "orange_dye", "red_dye")
 
     private fun key(index: Int) = (if (master) "M" else "F") + (index - FIRST + 1)
@@ -84,8 +101,39 @@ class CaseMenu(
                 listOf("§7Switches the floors between", "§7their normal and Master tables.", "", "§eClick to toggle!"),
             )
             in FIRST..LAST -> SimItem(dyes[it - FIRST], it - FIRST + 1, (if (master) "§c" else "§a") + "Floor ${key(it)}", false, lore(key(it)))
+            AMOUNT -> SimItem(
+                "chest", stats().amount, "§eCases per click: §a${stats().amount}", false,
+                listOf("§7Opens " + CaseStats.AMOUNTS.joinToString(", ") + " cases at once.", "", "§eLeft click for more, right click for less!"),
+            )
+            AUTO -> SimItem(
+                if (auto) "clock" else "repeater", 1, "§eAuto Roll: " + if (auto) "§aON" else "§7OFF", auto,
+                listOf(
+                    if (lastFloor == null) "§7Roll a floor first." else "§7Rolls §a$lastFloor§7 again and again,",
+                    "§7${stats().amount} case(s) at a time, until stopped.", "§7Closing the menu stops it too.", "",
+                    if (auto) "§eClick to stop!" else "§eClick to start!",
+                ),
+            )
             else -> SimItem.BLACK
         }
+    }
+
+    /** The roll that [roll] started has ended (or was cut short); Auto Roll queues the next one. */
+    fun rollEnded() {
+        if (auto) pause = AUTO_PAUSE_TICKS
+        create()
+    }
+
+    override fun tick() {
+        if (!auto || pause < 0 || --pause > 0) return
+        pause = -1
+        val floor = lastFloor
+        if (floor == null || !roll(floor)) stopAuto()
+    }
+
+    private fun stopAuto() {
+        auto = false
+        pause = -1
+        create()
     }
 
     private fun lore(key: String): List<String> {
@@ -99,7 +147,8 @@ class CaseMenu(
         // A floor has up to 35 drops: past a short list they go two to a line so the tooltip fits the screen.
         val lines = if (drops.size <= SINGLE_LINES) drops else drops.chunked(2) { it.joinToString("  ") }
         return listOf("§7Chests opened: §e${floor.opened}", "§7Time in animation: §e${DurationText.words(floor.animationMs / 1000L)}", "") +
-            (if (lines.isEmpty()) listOf("§8No drops yet") else listOf("§7Drops:") + lines) + listOf("", "§eClick to open a chest!")
+            (if (lines.isEmpty()) listOf("§8No drops yet") else listOf("§7Drops:") + lines) +
+            listOf("", if (stats().amount == 1) "§eClick to open a chest!" else "§eClick to open ${stats().amount} chests!")
     }
 
     override fun click(index: Int, button: Int): SimOutcome = when (index) {
@@ -109,8 +158,27 @@ class CaseMenu(
             ok
         }
         in FIRST..LAST -> {
-            roll(key(index))
+            if (roll(key(index))) lastFloor = key(index)
             ignored
+        }
+        AUTO -> {
+            val floor = lastFloor
+            when {
+                auto -> stopAuto()
+                floor != null -> {
+                    auto = true
+                    create()
+                    if (!roll(floor)) stopAuto()
+                }
+            }
+            if (floor == null) ignored else ok
+        }
+        AMOUNT -> {
+            val sizes = CaseStats.AMOUNTS
+            stats().amount = sizes[(sizes.indexOf(stats().amount) + (if (button == 1) sizes.size - 1 else 1)) % sizes.size]
+            changed()
+            create()
+            ok
         }
         else -> ignored
     }
@@ -119,6 +187,10 @@ class CaseMenu(
         private const val TOGGLE = 4
         private const val FIRST = 10
         private const val LAST = 16
+        private const val AMOUNT = 22
+        private const val AUTO = 24
+        /** The menu shows between two auto rolls for this long, so its button can be clicked to stop. */
+        private const val AUTO_PAUSE_TICKS = 30
         private const val SINGLE_LINES = 14
 
         /** A drop with a lower chance (percent) than this is highlighted as rare. */
@@ -141,7 +213,7 @@ object CaseSim {
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.F7, "Case Simulator", true)
         log("OPEN floors=${ChestRollModule.LOOT.size} itemList=${ItemListRepository.status}")
         lateinit var menu: CaseMenu
-        menu = CaseMenu(::pool, { stats }, { roll(it, menu) }, Random.Default)
+        menu = CaseMenu(::pool, { stats }, { roll(it, menu) }, ::save, Random.Default)
         TermSimService.openMenu(menu)
     }
 
@@ -150,26 +222,33 @@ object CaseSim {
         return tiers[ChestRollRules.bestTier(tiers)?.label].orEmpty()
     }
 
-    private fun roll(floor: String, menu: CaseMenu) {
-        val screen = Minecraft.getInstance().gui.screen() as? TermSimScreen ?: return
+    /** Starts a roll of [floor]; false when it could not start. */
+    private fun roll(floor: String, menu: CaseMenu): Boolean {
+        val screen = Minecraft.getInstance().gui.screen() as? TermSimScreen ?: return false
+        if (ChestRollModule.INSTANCE.rolling()) return false
         if (ItemListRepository.compiled == null && ItemListRepository.status == "loading") {
             TermSimService.message("§eItem textures are still loading, try again in a moment.")
-            return
+            return false
         }
         val tier = ChestRollRules.bestTier(ChestRollModule.LOOT[floor].orEmpty())
         if (tier == null) {
             TermSimService.message("§cNo loot table for $floor.")
-            return
+            return false
         }
-        val card = ChestRollRules.draw(pool(floor), rng)
-        log("ROLL floor=$floor tier=${tier.label} drop=${card.name} chance=${card.weight}")
-        ChestRollModule.INSTANCE.startSimulated(screen, tier, floor, card) { millis ->
-            stats.record(floor, card.name, millis)
-            ClientJsonFile.writeAsync(path, stats.toJson().toString())
-            menu.create()
-            log("DONE floor=$floor drop=${card.name} ms=$millis opened=${stats.floor(floor).opened}")
+        val cards = List(stats.amount) { ChestRollRules.draw(pool(floor), rng) }
+        val drops = cards.joinToString(", ") { "${it.name} (${it.weight})" }
+        log("ROLL floor=$floor tier=${tier.label} amount=${cards.size} auto=${menu.auto} drops=$drops")
+        ChestRollModule.INSTANCE.startSimulated(screen, tier, floor, cards) { millis ->
+            // The animation ran once, so its time counts once.
+            cards.forEachIndexed { i, card -> stats.record(floor, card.name, if (i == 0) millis else 0L) }
+            save()
+            menu.rollEnded()
+            log("DONE floor=$floor amount=${cards.size} ms=$millis opened=${stats.floor(floor).opened}")
         }
+        return true
     }
+
+    private fun save() = ClientJsonFile.writeAsync(path, stats.toJson().toString()).let { }
 
     private fun log(line: String) = GeilerAddonsLog.write(Category.F7, "Case Simulator", 0L, line)
 }

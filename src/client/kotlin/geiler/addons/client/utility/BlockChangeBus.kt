@@ -2,6 +2,8 @@ package geiler.addons.client.utility
 
 import geiler.addons.client.dungeon.DungeonDoorTracker
 import geiler.addons.client.dungeon.helpers.DungeonLividHighlight
+import geiler.addons.client.macros.tiki.TikiMacro
+import geiler.addons.client.macros.tiki.TikiRouteRecorder
 import geiler.addons.client.module.impl.CrystalHollowsHelperModule
 import geiler.addons.client.module.impl.DungeonAssistModule
 import geiler.addons.client.module.impl.I4HelperModule
@@ -29,6 +31,8 @@ object BlockChangeBus {
         DungeonLividHighlight.onMarkerBlockUpdate(pos, newState)
         I4HelperModule.INSTANCE.onBlockChange(pos, newState)
         TikiHelperModule.INSTANCE.onBlockChange(pos, newState)
+        TikiRouteRecorder.onBlockChange(pos, oldState, newState)
+        TikiMacro.onBlockChange(pos, newState)
         DungeonDoorTracker.onBlockChange(pos)
         WitherDragonsModule.INSTANCE.onBlockUpdate(pos.x, pos.y, pos.z, newState.isAir)
         TerracottaTimerModule.INSTANCE.onBlockChange(pos, newState)

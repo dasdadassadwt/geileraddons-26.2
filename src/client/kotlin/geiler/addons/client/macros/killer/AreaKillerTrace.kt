@@ -21,6 +21,7 @@ import geiler.addons.client.macros.killer.AreaKillerMacro.Companion.start
 import geiler.addons.client.macros.killer.AreaKillerMacro.Companion.stop
 import geiler.addons.client.macros.killer.AreaKillerMacro.State
 import geiler.addons.client.macros.navigation.PathfindMacro
+import geiler.addons.client.macros.tiki.TikiMacro
 import geiler.addons.client.macros.pathing.AreaMemory
 import geiler.addons.client.macros.pathing.Path
 import geiler.addons.client.macros.pathing.Terrain
@@ -76,6 +77,7 @@ internal fun AreaKillerMacro.begin() {
 
     PathfindMacro.stop("killer started")
     DojoMacro.stop("killer started")
+    TikiMacro.stop("killer started")
     reset(client)
     area = candidate
     running = true

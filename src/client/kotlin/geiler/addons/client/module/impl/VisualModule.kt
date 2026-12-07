@@ -30,7 +30,8 @@ class VisualModule private constructor(settings: Settings) : Module(
     settings.background, settings.border, settings.accent, settings.text, settings.muted,
     settings.iconColor, settings.onyx, settings.tracker, settings.amethyst, settings.midnight, settings.forest,
     settings.aurora, settings.ember, settings.orchid, settings.iceGlass, settings.roseGlass,
-    settings.guiStyle, settings.clickGuiMotion, settings.lockGuiScale, settings.themeSurfaces,
+    settings.guiStyle, settings.clickGuiMotion, settings.lockGuiScale, settings.themeSurfaces, settings.clickGuiInventories,
+    settings.hideOffhandSlot, settings.hideCraftingGrid,
 ) {
     private val background = settings.background
     private val border = settings.border
@@ -42,6 +43,9 @@ class VisualModule private constructor(settings: Settings) : Module(
     private val guiStyle = settings.guiStyle
     private val lockGuiScale = settings.lockGuiScale
     private val themeSurfaces = settings.themeSurfaces
+    private val clickGuiInventories = settings.clickGuiInventories
+    private val hideOffhand = settings.hideOffhandSlot
+    private val hideCrafting = settings.hideCraftingGrid
 
     private var lastBackground = 0
     private var lastBorder = 0
@@ -65,7 +69,8 @@ class VisualModule private constructor(settings: Settings) : Module(
                 settings.forest, settings.aurora, settings.ember, settings.orchid,
                 settings.iceGlass, settings.roseGlass),
             SettingGroup("Click GUI", settings.guiStyle, settings.clickGuiMotion, settings.lockGuiScale),
-            SettingGroup("Surfaces", settings.themeSurfaces),
+            SettingGroup("Surfaces", settings.themeSurfaces, settings.clickGuiInventories,
+                settings.hideOffhandSlot, settings.hideCraftingGrid),
         )
 
         // Theme is a pseudo-module with no effective disable control: its values style every GUI
@@ -100,6 +105,13 @@ class VisualModule private constructor(settings: Settings) : Module(
          * the config key, and ModConfig carries the old value across once.
          */
         val themeSurfaces = BooleanSetting("Theme Macro + Inventory Colors", true)
+
+        /** Chest menus and the player inventory drawn in the click GUI style, see [geiler.addons.client.gui.InventoryTheme]. */
+        val clickGuiInventories = BooleanSetting("Click GUI Inventories", false)
+
+        /** With Click GUI Inventories: the player inventory leaves out the offhand slot or the 2x2 crafting grid. */
+        val hideOffhandSlot = BooleanSetting("Hide Offhand Slot", false)
+        val hideCraftingGrid = BooleanSetting("Hide Crafting Grid", false)
 
         val onyx = ModuleAction("Onyx", Runnable { VisualModule.preset(Preset.ONYX) })
         val tracker = ModuleAction("Tracker", Runnable { VisualModule.preset(Preset.TRACKER) })
@@ -305,6 +317,13 @@ class VisualModule private constructor(settings: Settings) : Module(
 
     /** Whether themed surfaces keep the accent instead of their own fixed colours. */
     fun themeSurfaces(): BooleanSetting = themeSurfaces
+
+    /** Whether vanilla chest menus and the inventory are drawn in the click GUI style. */
+    fun clickGuiInventories(): BooleanSetting = clickGuiInventories
+
+    fun hideOffhandSlot(): Boolean = hideOffhand.value()
+
+    fun hideCraftingGrid(): Boolean = hideCrafting.value()
 
     override fun showsToggleControl(): Boolean = false
 

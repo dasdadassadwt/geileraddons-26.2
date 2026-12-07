@@ -90,7 +90,7 @@ class InventoryHudModule private constructor() : Module(
         val fade = if (background.value()) InventoryHudRules.opacity(opacity.value()) else 0f
         val hotbar = hotbarShown()
         // The Click GUI panel's blue top line looks wrong over the world, so the HUD leaves it out.
-        InventorySurfaces.panel(graphics, x, y, InventoryHudRules.width(), InventoryHudRules.height(hotbar), mc, fade, false)
+        InventorySurfaces.panel(graphics, x, y, InventoryHudRules.width(), InventoryHudRules.height(hotbar), mc, fade)
         val rarity = ItemRarityBackgroundsModule.INSTANCE
         val rows = InventoryHudRules.rows(hotbar)
         for (row in 0 until rows) {

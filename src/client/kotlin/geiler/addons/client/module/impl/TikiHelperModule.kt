@@ -585,8 +585,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         val distance = player.position().distanceTo(Vec3(x, y, z))
         if (distance > trackRadius.intValue() + SOUND_SLACK) return
 
-        val name = sound.unwrapKey().map { it.identifier().toString() }
-            .orElseGet { sound.value().location().toString() }
+        val name = geiler.addons.client.utility.SoundHooks.id(sound)
         log(String.format(Locale.ROOT, "SOUND  %s pitch=%.3f vol=%.2f at=%.1f,%.1f,%.1f d=%.1f", name, pitch, volume, x, y, z, distance))
     }
 

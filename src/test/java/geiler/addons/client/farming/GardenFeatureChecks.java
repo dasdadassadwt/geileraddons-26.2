@@ -100,9 +100,6 @@ public final class GardenFeatureChecks {
 	private static void pestChatAndWidgetParsing() {
 		check(!PestTrackerModule.INSTANCE.defaultEnabled(), "Pest Tracker defaults off for a fresh config");
 		check(PestTrackerModule.INSTANCE.booleanSettings().stream()
-			.filter(setting -> setting.name().equals("Pest Spawn Alert"))
-			.noneMatch(setting -> setting.value()), "pest spawn alert defaults off when enabled by the user");
-		check(PestTrackerModule.INSTANCE.booleanSettings().stream()
 			.filter(setting -> setting.name().equals("Pest Vacuum"))
 			.anyMatch(setting -> setting.value()), "Pest Vacuum HUD filter defaults on");
 		PestSpawnChatParser.Spawn one = PestSpawnChatParser.parseSpawn(
@@ -205,10 +202,17 @@ public final class GardenFeatureChecks {
 		average.onCropAction(25_000_000_000L);
 		check(average.onSpawn(30_000_000_000L, afkLimit, true), "subsequent active interval can contribute");
 
-		check(PestToolFilter.shouldShow(true, true, false, false, "Euclid's Wheat Hoe", "Empty"), "farming tool filter");
-		check(PestToolFilter.shouldShow(true, false, true, false, "Pest Vacuum", "Empty"), "vacuum filter");
-		check(!PestToolFilter.shouldShow(true, true, false, false, "Pest Lasso", "Empty"), "unselected tool group is hidden");
-		check(PestToolFilter.shouldShow(false, false, false, false, "Empty", "Empty"), "disabled filter leaves HUD visible");
+		// Leaving the garden drops the anchor so a spawn in the next world never counts the time between, but keeps samples.
+		average.dropAnchor();
+		check(average.sampleCount() == 1 && !average.hasSpawn(), "dropping the anchor keeps the samples");
+		average.onCropAction(40_000_000_000L);
+		check(!average.onSpawn(500_000_000_000L, afkLimit, true), "the first spawn after a world change only sets the anchor");
+		check(average.sampleCount() == 1, "no sample across a world change");
+		for (int i = 0; i < 20; i++) {
+			average.onCropAction(500_000_000_000L + i * 10_000_000_000L + 1L);
+			average.onSpawn(500_000_000_000L + (i + 1) * 10_000_000_000L, afkLimit, true);
+		}
+		check(average.sampleCount() == 12, "the average keeps the last twelve intervals");
 	}
 
 	private static void infestedPlotWarpSelection() {

@@ -13,10 +13,17 @@ import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.utility.SkyblockEligibility
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
+import net.minecraft.world.entity.player.Player
+import net.minecraft.world.level.entity.EntityTypeTest
 import java.util.Locale
+import java.util.UUID
 
 /**
  * Highlights the rare goblins that spawn for you, after SkyHanni's Golden Goblin Highlight: a Golden or Diamond
@@ -38,8 +45,29 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
 
     private class Marked(val bodyId: Int, val raid: Boolean)
 
+    /** Pure bounded body latch for claimed Golden/Diamond Goblins and Superprotectrons. */
+    class GoblinLatch(maxEntries: Int = MAX_LATCHED) {
+        class Entry(val bodyUuid: UUID, val labelId: Int, val raid: Boolean)
+
+        private val entries = BoundedIntMap<Entry>(maxEntries)
+
+        fun size(): Int = entries.size
+
+        fun containsBody(bodyId: Int): Boolean = bodyId in entries
+
+        fun latch(bodyId: Int, bodyUuid: UUID, labelId: Int, raid: Boolean) =
+            entries.put(bodyId, Entry(bodyUuid, labelId, raid))
+
+        fun prune(keep: (Int, Entry) -> Boolean) = entries.prune(keep)
+
+        fun clear() = entries.clear()
+
+        fun entries(): Set<Map.Entry<Int, Entry>> = entries.entries()
+    }
+
     private val diagnostics = moduleDiagnostics(Category.MINING, 8, 100L, 400)
     private var marked: List<Marked> = emptyList()
+    private val latchedBodies = GoblinLatch(MAX_LATCHED)
     private var lastLevel: Any? = null
     private val ownLabelIds = HashSet<Int>()
     private val seenLabelIds = HashSet<Int>()
@@ -66,8 +94,11 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
         diagnostics.disable()
     }
 
+    override fun onWorldChanged() = reset()
+
     private fun reset() {
         marked = emptyList()
+        latchedBodies.clear()
         ownLabelIds.clear()
         seenLabelIds.clear()
         unresolvedLogged.clear()
@@ -98,7 +129,20 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
         }
         if (tick % SCAN_TICKS != 0L) return
         val now = System.nanoTime()
-        val found = ArrayList<Marked>(4)
+        val latchedLabels = HashSet<Int>(latchedBodies.size())
+        latchedBodies.prune { bodyId, entry ->
+            if ((entry.raid && !superprotectron.value()) || (!entry.raid && !ownGoblin.value())) {
+                false
+            } else {
+                val body = level.getEntity(bodyId)
+                val valid = body != null && !body.isRemoved && body.isAlive && body.uuid == entry.bodyUuid
+                if (valid) {
+                    val label = level.getEntity(entry.labelId)
+                    if (label != null && !label.isRemoved && label.isAlive) latchedLabels.add(entry.labelId)
+                }
+                valid
+            }
+        }
         val live = HashSet<Int>()
         for (entity in level.entitiesForRendering()) {
             if (entity !is ArmorStand) continue
@@ -115,35 +159,45 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
                 seenLabelIds.add(entity.id)
             }
             if (rare && entity.id !in ownLabelIds) continue
+            if (entity.id in latchedLabels) continue
             val body = bodyFor(level, entity, mc.player) ?: run {
                 if (unresolvedLogged.add(entity.id)) {
                     diagnostics.event("BODY_UNRESOLVED label=\"${name.take(40)}\" nearby=${nearbyTypes(level, entity)}")
                 }
                 null
             } ?: continue
-            found.add(Marked(body.id, raid))
+            latchedBodies.latch(body.id, body.uuid, entity.id, raid)
+            latchedLabels.add(entity.id)
         }
-        ownLabelIds.retainAll(live)
-        seenLabelIds.retainAll(live)
+        ownLabelIds.retainAll { it in live || it in latchedLabels }
+        seenLabelIds.retainAll { it in live || it in latchedLabels }
         unresolvedLogged.retainAll(live)
-        marked = found
+        marked = latchedBodies.entries().map { (bodyId, entry) -> Marked(bodyId, entry.raid) }
         diagnostics.statusOnChange {
             "marked=${marked.size} own=${ownLabelIds.size} spawnMessages=$spawnMessages claimed=$claimed"
         }
     }
 
-    /** Goblins are often player-model mobs, so players count as bodies here, except the local player standing beside one. */
-    private fun bodyFor(level: net.minecraft.client.multiplayer.ClientLevel, label: ArmorStand, self: net.minecraft.world.entity.Entity?): net.minecraft.world.entity.Entity? {
+    /** Goblins are often player-model mobs, so NPC players count as bodies here, never real players or the local player. */
+    private fun bodyFor(level: ClientLevel, label: ArmorStand, self: Entity?): Entity? {
         val nearby = level.getEntities(
-            net.minecraft.world.level.entity.EntityTypeTest.forClass(net.minecraft.world.entity.LivingEntity::class.java),
+            EntityTypeTest.forClass(LivingEntity::class.java),
             label.boundingBox.inflate(BODY_SEARCH),
-        ) { it !is ArmorStand && it !== self }
+        ) {
+            isEligibleBody(
+                isArmorStand = it is ArmorStand,
+                isSelf = it === self,
+                isPlayer = it is Player,
+                uuid = it.uuid,
+                alreadyLatched = latchedBodies.containsBody(it.id),
+            )
+        }
         return Nameplates.resolveBody(label, nearby, true)
     }
 
-    private fun nearbyTypes(level: net.minecraft.client.multiplayer.ClientLevel, label: ArmorStand): String =
+    private fun nearbyTypes(level: ClientLevel, label: ArmorStand): String =
         level.getEntities(
-            net.minecraft.world.level.entity.EntityTypeTest.forClass(net.minecraft.world.entity.Entity::class.java),
+            EntityTypeTest.forClass(Entity::class.java),
             label.boundingBox.inflate(BODY_SEARCH),
         ) { it !== label }.take(6).joinToString(",") {
             "${it.type}@${"%.1f".format(Locale.ROOT, it.position().distanceTo(label.position()))}"
@@ -158,7 +212,7 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
         val buffer = WorldRenderBuffer.current()
         val pose = context.poseStack()
         for (mark in marked) {
-            val entity = level.getEntity(mark.bodyId) ?: continue
+            val entity = level.getEntity(mark.bodyId)?.takeIf { !it.isRemoved && it.isAlive } ?: continue
             val box = ProjectedLabelRenderer.entityBox(entity)
             val color = if (mark.raid) superprotectronColor.opaqueArgb() else goblinColor.opaqueArgb()
             EspRenderer.renderBox(
@@ -184,8 +238,22 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
         private const val SCAN_TICKS = 5L
         private const val BODY_SEARCH = 3.0
         private const val CLAIM_WINDOW_NANOS = 10_000_000_000L
+        const val MAX_LATCHED = 512
         private const val FILL_ALPHA = 0x40000000
         private const val LINE_WIDTH = 3.0f
+
+        @JvmStatic
+        fun isEligibleBody(
+            isArmorStand: Boolean,
+            isSelf: Boolean,
+            isPlayer: Boolean,
+            uuid: UUID?,
+            alreadyLatched: Boolean,
+        ): Boolean {
+            if (isArmorStand || isSelf || alreadyLatched) return false
+            if (isPlayer && SkyblockEligibility.isRealPlayer(uuid)) return false
+            return true
+        }
 
         @JvmField
         val INSTANCE = GoblinHighlighterModule(Settings())

@@ -22,6 +22,7 @@ object SeaCreatureRules {
         )
     }
 
+    private const val MAX_TAG_DECORATION = 4
     private const val LEGENDARY = "§6"
     private const val MYTHIC = "§d"
     private const val RARE_COLOR = "§9"
@@ -110,7 +111,8 @@ object SeaCreatureRules {
     /** The rare creature a mob name tag such as `[Lv600] Lord Jawbus 100M❤` names, or null. */
     @JvmStatic
     fun byNametag(plain: String): Creature? {
-        if (!plain.startsWith("[Lv")) return null
+        // Boss and corrupted tags put a few decoration characters before the level.
+        if (plain.indexOf("[Lv") !in 0..MAX_TAG_DECORATION) return null
         return RARE.firstOrNull { it.pattern.containsMatchIn(plain) }
     }
 

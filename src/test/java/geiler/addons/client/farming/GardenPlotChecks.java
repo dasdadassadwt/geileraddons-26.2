@@ -542,8 +542,12 @@ public final class GardenPlotChecks {
 			"a header with no data rows is a partial read and is rejected");
 		check(read(List.of("§7Pests:", "§7Visitors (§e1§7)")).isEmpty(),
 			"a header followed by another widget is rejected");
-		check(read(List.of("§7Pests:", "§7Plots: §a3", "§dQueue: §bSkyBlock")).isEmpty(),
-			"a row the reader does not understand inside the block rejects the whole read");
+		check(read(List.of("§7Pests:", "§7Plots: §a3", "§dQueue: §bSkyBlock")).equals(Optional.of(Set.of(3))),
+			"a row the reader does not know inside the block is skipped, not a reason to drop the plot list");
+		check(read(List.of("§4§lPests:", " §fAlive: §c8", " §fPlots: §r§b2§r§f, §r§b5", " §fSpray: §7None",
+				" §fBonus: §cINACTIVE", " §fCooldown: §aREADY", "§a§lVisitors (§f3§a§l)"))
+				.equals(Optional.of(Set.of(2, 5))),
+			"the live widget with its Alive, Spray, Bonus and Cooldown rows still yields its plots");
 		check(read(List.of("§7Pests:", "§7Plots: §a3, 40")).isEmpty(),
 			"an out-of-grid plot id is rejected");
 		check(read(List.of("§7Pests:", "§7Plots: §a3, banana")).isEmpty(),

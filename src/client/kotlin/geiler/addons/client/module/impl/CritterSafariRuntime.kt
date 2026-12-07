@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.entity.ClientEntitySnapshot
 import geiler.addons.client.entity.Nameplates
 import geiler.addons.client.hunting.Critter
 import geiler.addons.client.hunting.CritterChatParser
@@ -17,14 +18,19 @@ import geiler.addons.client.hunting.TradeSpot
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
 import geiler.addons.client.location.SafariBiome
+import geiler.addons.client.slayer.SlayerPairingRules
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.Vec3
+import java.util.LinkedHashMap
 import java.util.UUID
+import java.util.function.Predicate
 
 /** One labelled critter the client knows about. [visible] (a line to it) is only worked out when asked. */
 class CritterSighting(val critter: Critter, val sparkling: Boolean, val label: Entity, val body: Entity?) {
@@ -51,6 +57,9 @@ object CritterSafari {
     private const val SWEEP_TICKS = 5
     private const val SWEEP_RADIUS = 64.0
     private const val MAX_SIGHTINGS = 256
+    private const val MAX_LATCHED_CRITTERS = 512
+    private const val BODY_PAIR_RADIUS = 3.0
+    private const val BODY_PAIR_RADIUS_SQ = BODY_PAIR_RADIUS * BODY_PAIR_RADIUS
     private const val MAX_QUEUE = 8
     private const val SEND_GAP_TICKS = 20L
 
@@ -69,6 +78,7 @@ object CritterSafari {
         private set
 
     private val sightingList = ArrayList<CritterSighting>()
+    private val critterLatch = CritterLatch(MAX_LATCHED_CRITTERS)
     private var previousIds: Set<UUID> = emptySet()
     private var fresh: List<CritterSighting> = emptyList()
     private var macawVisible = false
@@ -129,6 +139,7 @@ object CritterSafari {
         moundsBroken = 0
         moundRockmites = 0
         macawVisible = false
+        critterLatch.clear()
         outbox.clear()
         CritterSafariWorld.reset()
         CritterAlertsModule.INSTANCE.onRunStart()
@@ -137,6 +148,7 @@ object CritterSafari {
     private fun endRun() {
         val finished = run ?: return
         run = null
+        critterLatch.clear()
         finished.endedAtMillis = lastEventMillis.coerceAtLeast(finished.startedAtMillis + 1)
         if (!finished.isEmpty()) lastRun = finished
     }
@@ -149,6 +161,7 @@ object CritterSafari {
         if (!active()) {
             if (run != null) endRun()
             sightingList.clear()
+            critterLatch.clear()
             outbox.clear()
             return
         }
@@ -165,16 +178,19 @@ object CritterSafari {
                 // Warping to another Safari instance keeps the island, so only the world object tells the runs apart.
                 instanceResets++
                 sightingList.clear()
+                critterLatch.clear()
                 previousIds = emptySet()
                 startRun("instance")
             }
             lastWorld = world
         } else {
+            if (lastWorld !== world) critterLatch.clear()
             lastWorld = world
             ticksAway++
             val quiet = System.currentTimeMillis() - lastEventMillis >= RECENT_ACTIVITY_MILLIS
             if (run != null && quiet && ticksAway >= LEAVE_GRACE_TICKS) endRun()
             sightingList.clear()
+            critterLatch.clear()
             return
         }
 
@@ -215,17 +231,74 @@ object CritterSafari {
         val limit = SWEEP_RADIUS * SWEEP_RADIUS
         val ids = HashSet<UUID>()
         val newOnes = ArrayList<CritterSighting>()
+        val bodies = ArrayList<LivingEntity>()
+        val unlatched = ArrayList<UnlatchedLabel>()
+
+        critterLatch.prune { latched ->
+            val body = level.getEntity(latched.bodyId)
+            val label = level.getEntity(latched.labelId)
+            body == null || body.isRemoved || !body.isAlive || body.uuid != latched.bodyUuid ||
+                label == null || label.isRemoved
+        }
+
         sightingList.clear()
-        for (entity in level.entitiesForRendering()) {
-            if (sightingList.size >= MAX_SIGHTINGS) break
+        for (entity in ClientEntitySnapshot.nearby(level, player, SWEEP_RADIUS)) {
+            if (entity is LivingEntity && entity !is Player && Nameplates.hasBody(entity)) {
+                bodies.add(entity)
+            }
+            if (sightingList.size + unlatched.size >= MAX_SIGHTINGS) continue
             if (!entity.hasCustomName() || entity.distanceToSqr(player) > limit) continue
             val text = entity.customName?.string ?: continue
             val sparkling = CritterSpecies.sparkling(text)
             val critter = CritterSpecies.byName(sparkling ?: CritterSpecies.named(text)) ?: continue
-            val sighting = CritterSighting(critter, sparkling != null, entity, Nameplates.resolveBody(level, entity))
-            sightingList.add(sighting)
-            ids.add(entity.uuid)
-            if (entity.uuid !in previousIds) newOnes.add(sighting)
+            val isSparkling = sparkling != null
+
+            val latched = critterLatch.get(entity.id)
+            if (latched != null && latched.species == critter && latched.sparkling == isSparkling) {
+                val body = level.getEntity(latched.bodyId)
+                if (body != null && !body.isRemoved && body.isAlive && body.uuid == latched.bodyUuid) {
+                    val sighting = CritterSighting(critter, isSparkling, entity, body)
+                    sightingList.add(sighting)
+                    ids.add(entity.uuid)
+                    if (entity.uuid !in previousIds) newOnes.add(sighting)
+                    continue
+                }
+                critterLatch.remove(entity.id)
+            }
+            unlatched.add(UnlatchedLabel(entity, critter, isSparkling))
+        }
+
+        if (unlatched.isNotEmpty()) {
+            val bodyById = HashMap<Int, LivingEntity>(bodies.size * 2 + 1)
+            for (body in bodies) bodyById[body.id] = body
+            for (item in unlatched) {
+                if (sightingList.size >= MAX_SIGHTINGS) break
+                val label = item.label
+                val body: Entity? = if (label !is Player && Nameplates.hasBody(label)) {
+                    label
+                } else {
+                    val candidates = ArrayList<SlayerPairingRules.Candidate>()
+                    for (candidate in bodies) {
+                        if (candidate === label) continue
+                        val distSq = Nameplates.labelDistanceSqr(
+                            candidate.x, candidate.y, candidate.z, candidate.bbHeight.toDouble(),
+                            label.x, label.y, label.z,
+                        )
+                        if (distSq <= BODY_PAIR_RADIUS_SQ) {
+                            candidates.add(SlayerPairingRules.Candidate(candidate.id, distSq))
+                        }
+                    }
+                    val pickedId = SlayerPairingRules.pick(label.id, -1, candidates)
+                    if (pickedId >= 0) bodyById[pickedId] else null
+                }
+                if (body != null) {
+                    critterLatch.latch(body.id, body.uuid, label.id, item.critter, item.sparkling)
+                }
+                val sighting = CritterSighting(item.critter, item.sparkling, label, body)
+                sightingList.add(sighting)
+                ids.add(label.uuid)
+                if (label.uuid !in previousIds) newOnes.add(sighting)
+            }
         }
         previousIds = ids
         fresh = newOnes
@@ -239,6 +312,53 @@ object CritterSafari {
         val throughWalls = CritterTrackerModule.INSTANCE.nearbyThroughWalls()
         for (s in sightingList) if (countsNearby(s.visible, throughWalls)) counts.merge(s.critter, 1, Int::plus)
         run.setNearby(counts)
+    }
+
+    private class UnlatchedLabel(val label: Entity, val critter: Critter, val sparkling: Boolean)
+
+    /** Confirmed critter label-to-body pairing latched across sweeps. */
+    data class LatchedCritter(
+        val bodyId: Int,
+        val bodyUuid: UUID,
+        val labelId: Int,
+        val species: Critter,
+        val sparkling: Boolean,
+    )
+
+    /** Bounded FIFO latch (cap 512 by default) keyed by label entity id. */
+    class CritterLatch @JvmOverloads constructor(capacity: Int = MAX_LATCHED_CRITTERS) {
+        private val cap = maxOf(1, capacity)
+        private val entries = LinkedHashMap<Int, LatchedCritter>()
+
+        fun size(): Int = entries.size
+
+        fun get(labelId: Int): LatchedCritter? = entries[labelId]
+
+        fun latch(bodyId: Int, bodyUuid: UUID, labelId: Int, species: Critter, sparkling: Boolean): LatchedCritter {
+            val entry = LatchedCritter(bodyId, bodyUuid, labelId, species, sparkling)
+            if (!entries.containsKey(labelId) && entries.size >= cap) {
+                val oldest = entries.keys.iterator()
+                if (oldest.hasNext()) {
+                    oldest.next()
+                    oldest.remove()
+                }
+            }
+            entries[labelId] = entry
+            return entry
+        }
+
+        fun remove(labelId: Int): Boolean = entries.remove(labelId) != null
+
+        fun prune(isInvalid: Predicate<LatchedCritter>) {
+            val it = entries.values.iterator()
+            while (it.hasNext()) {
+                if (isInvalid.test(it.next())) it.remove()
+            }
+        }
+
+        fun values(): Collection<LatchedCritter> = entries.values
+
+        fun clear() = entries.clear()
     }
 
     /** A Macaw in plain sight, announced once when it appears (not on every sweep it stands there). */

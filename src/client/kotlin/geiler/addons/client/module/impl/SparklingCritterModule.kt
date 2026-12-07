@@ -3,6 +3,7 @@ package geiler.addons.client.module.impl
 import geiler.addons.client.render.WorldTracer
 import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.client.config.GeilerAddonsLog
+import geiler.addons.client.entity.ClientEntitySnapshot
 import geiler.addons.client.entity.Nameplates
 import geiler.addons.client.hunting.CritterSpecies
 import geiler.addons.client.location.HypixelModApi
@@ -18,6 +19,7 @@ import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.slayer.SlayerPairingRules
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Camera
@@ -30,13 +32,13 @@ import net.minecraft.network.chat.Component
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.EntityTypes
-import net.minecraft.world.level.entity.EntityTypeTest
-import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.util.ArrayList
-import java.util.HashSet
+import java.util.LinkedHashMap
+import java.util.LinkedHashSet
 import java.util.UUID
 import java.util.Locale
+import java.util.function.Predicate
 
 /**
  * Boxes sparkling critters in the Critter Safari, and can call one out to the party.
@@ -69,14 +71,14 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
     private val announce = settings.announce
     private val rangeToSend = settings.rangeToSend
 
-    /** What the last sweep found; rebuilt wholesale rather than diffed. */
+    /** Live sparkling sightings, updated incrementally from [sparklingLatch] rather than wiped every sweep. */
     private val sightings = ArrayList<Sighting>()
+    private val sparklingLatch = SparklingLatch(MAX_LATCHED_SPARKLINGS)
 
     /**
-     * Labels already called out, so a critter is announced once rather than every sweep.
-     * The label is the key because it is the thing that named the critter.
+     * Body UUIDs already called out, so a critter is announced once even if its label entity refreshes.
      */
-    private val announced = HashSet<UUID>()
+    private val announced = LinkedHashSet<UUID>()
     private var ticksSinceScan = 0
     private var wasActive = false
     private var lastLevel: ClientLevel? = null
@@ -133,6 +135,11 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.HUNTING, name(), false)
     }
 
+    override fun onWorldChanged() {
+        lastLevel = null
+        reset()
+    }
+
     fun tick() {
         if (!isEnabled()) return
         diagnosticTick++
@@ -162,6 +169,10 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
 
         // Catching one removes the entity, so its box goes without waiting for the next sweep.
         sightings.removeIf { sighting -> sighting.body.isRemoved() || !sighting.body.isAlive() }
+        sparklingLatch.prune { latched ->
+            val body = level.getEntity(latched.bodyId)
+            body == null || body.isRemoved || !body.isAlive || body.uuid != latched.bodyUuid
+        }
 
         if (++ticksSinceScan < rescanTime.intValue()) {
             reportDiagnostics(true, mc)
@@ -175,6 +186,7 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
 
     private fun reset() {
         sightings.clear()
+        sparklingLatch.clear()
         announced.clear()
         ticksSinceScan = 0
         wasActive = false
@@ -188,43 +200,71 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
 
     private fun scan(level: ClientLevel, player: LocalPlayer) {
         val range = minOf(Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0, MAX_RANGE.toDouble())
-        val area = AABB.ofSize(player.position(), range * 2, range * 2, range * 2)
-        val nearby = level.getEntities(
-            EntityTypeTest.forClass(Entity::class.java),
-            area,
-        ) { entity -> entity !== player }
+        val nearby = ClientEntitySnapshot.nearby(level, player, range)
 
-        val labels = ArrayList<Entity>()
-        val species = ArrayList<String>()
+        var labelCount = 0
+        val unlatchedLabels = ArrayList<UnlatchedLabel>()
         val bodies = ArrayList<Entity>()
         for (entity in nearby) {
+            if (entity === player) continue
             if (entity.hasCustomName()) {
                 val rare = CritterSpecies.sparkling(entity.getCustomName()?.getString())
                 if (rare != null) {
-                    labels.add(entity)
-                    species.add(rare)
+                    labelCount++
+                    val latched = sparklingLatch.get(entity.id)
+                    if (latched != null && latched.species == rare) {
+                        val body = level.getEntity(latched.bodyId)
+                        if (body != null && !body.isRemoved && body.isAlive && body.uuid == latched.bodyUuid) {
+                            if (sightings.none { it.body.id == body.id }) {
+                                sightings.add(Sighting(latched.species, entity, body))
+                            }
+                            continue
+                        }
+                        sparklingLatch.remove(entity.id)
+                        sightings.removeIf { it.label.id == entity.id }
+                    }
+                    unlatchedLabels.add(UnlatchedLabel(entity, rare))
                     continue
                 }
             }
             if (isMobLike(entity)) bodies.add(entity)
         }
 
-        sightings.clear()
         var unpaired = 0
-        for (index in labels.indices) {
-            val label = labels[index]
-            val body = pair(bodies, label)
-            if (body != null) {
-                sightings.add(Sighting(species[index], label, body))
-            } else {
-                unpaired++
+        if (unlatchedLabels.isNotEmpty()) {
+            val bodyById = HashMap<Int, Entity>(bodies.size * 2 + 1)
+            for (body in bodies) bodyById[body.id] = body
+            for (item in unlatchedLabels) {
+                val label = item.label
+                val candidates = ArrayList<SlayerPairingRules.Candidate>()
+                for (candidate in bodies) {
+                    val distanceSq = Nameplates.labelDistanceSqr(
+                        candidate.x, candidate.y, candidate.z, candidate.bbHeight.toDouble(),
+                        label.x, label.y, label.z,
+                    )
+                    if (distanceSq <= LABEL_TO_MOB_RADIUS_SQ) {
+                        candidates.add(SlayerPairingRules.Candidate(candidate.id, distanceSq))
+                    }
+                }
+                val pickedId = SlayerPairingRules.pick(label.id, -1, candidates)
+                val body = if (pickedId >= 0) bodyById[pickedId] else if (Nameplates.hasBody(label)) label else null
+                if (body != null) {
+                    val evicted = sparklingLatch.latch(label.id, body.id, body.uuid, item.species)
+                    if (evicted != null) {
+                        sightings.removeIf { it.label.id == evicted.labelId && it.body.id == evicted.bodyId }
+                    }
+                    sightings.removeIf { it.label.id == label.id || it.body.id == body.id }
+                    sightings.add(Sighting(item.species, label, body))
+                } else {
+                    unpaired++
+                }
             }
         }
 
         val sample = sightings.take(MAX_DIAGNOSTIC_SPECIES).joinToString(",") { it.species }.ifEmpty { "-" }
         lastScanSummary =
-            "range=${range.toInt()};nearby=${nearby.size};labels=${labels.size};bodies=${bodies.size};" +
-                "paired=${sightings.size};unpaired=$unpaired;species=$sample"
+            "range=${range.toInt()};nearby=${nearby.size};labels=$labelCount;bodies=${bodies.size};" +
+                "paired=${sightings.size};latched=${sparklingLatch.size()};unpaired=$unpaired;species=$sample"
     }
 
     /**
@@ -243,21 +283,6 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
             type !== EntityTypes.PLAYER &&
             type !== EntityTypes.ITEM &&
             Nameplates.hasBody(entity)
-    }
-
-    /** The nearest mob under a label, or the label itself when it is the mob. */
-    private fun pair(bodies: List<Entity>, label: Entity): Entity? {
-        var best: Entity? = null
-        var bestDistance = LABEL_TO_MOB_RADIUS * LABEL_TO_MOB_RADIUS
-        for (body in bodies) {
-            val distance = body.position().distanceToSqr(label.position())
-            if (distance >= bestDistance) continue
-            bestDistance = distance
-            best = body
-        }
-        if (best != null) return best
-        // A marker with no hitbox of its own would produce an invisible box.
-        return if (Nameplates.hasBody(label)) label else null
     }
 
     // ---- announcing ---------------------------------------------------------------------
@@ -286,7 +311,8 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
                 outOfRange++
                 continue
             }
-            if (!announced.add(sighting.label.getUUID())) {
+            val bodyUuid = sighting.body.getUUID()
+            if (!SparklingCritterDecisions.recordAnnouncement(announced, bodyUuid, MAX_ANNOUNCED)) {
                 alreadyAnnounced++
                 continue
             }
@@ -466,7 +492,60 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
         lastHudRender = "attempted=$attempted;submitted=$submitted;removed=$removed"
     }
 
+    private class UnlatchedLabel(val label: Entity, val species: String)
+
     private data class Sighting(val species: String, val label: Entity, val body: Entity)
+
+    /** Confirmed sparkling critter `(bodyId, bodyUuid, species)` latched under its label id. */
+    data class LatchedSparkling(
+        val labelId: Int,
+        val bodyId: Int,
+        val bodyUuid: UUID,
+        val species: String,
+    )
+
+    /** Bounded FIFO latch (cap 256 by default) preserving confirmed sparkling pairings across sweeps. */
+    class SparklingLatch @JvmOverloads constructor(capacity: Int = MAX_LATCHED_SPARKLINGS) {
+        private val cap = maxOf(1, capacity)
+        private val entries = LinkedHashMap<Int, LatchedSparkling>()
+
+        fun size(): Int = entries.size
+
+        fun get(labelId: Int): LatchedSparkling? = entries[labelId]
+
+        /** Latches `(bodyId, bodyUuid, species)` under [labelId]; returns any evicted entry when at capacity. */
+        fun latch(labelId: Int, bodyId: Int, bodyUuid: UUID, species: String): LatchedSparkling? {
+            var evicted: LatchedSparkling? = null
+            if (!entries.containsKey(labelId) && entries.size >= cap) {
+                val oldest = entries.values.iterator()
+                if (oldest.hasNext()) {
+                    evicted = oldest.next()
+                    oldest.remove()
+                }
+            }
+            entries[labelId] = LatchedSparkling(labelId, bodyId, bodyUuid, species)
+            return evicted
+        }
+
+        fun remove(labelId: Int): Boolean = entries.remove(labelId) != null
+
+        fun prune(isInvalid: Predicate<LatchedSparkling>): List<LatchedSparkling> {
+            val removed = ArrayList<LatchedSparkling>()
+            val it = entries.values.iterator()
+            while (it.hasNext()) {
+                val entry = it.next()
+                if (isInvalid.test(entry)) {
+                    removed.add(entry)
+                    it.remove()
+                }
+            }
+            return removed
+        }
+
+        fun values(): Collection<LatchedSparkling> = entries.values
+
+        fun clear() = entries.clear()
+    }
 
     private class Settings {
         val color = ColorSetting("Color", 255, 200, 0, 255)
@@ -493,6 +572,9 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
 
         /** The label sits directly above its mob, so the pairing radius can be tight. */
         private const val LABEL_TO_MOB_RADIUS = 3.0
+        private const val LABEL_TO_MOB_RADIUS_SQ = LABEL_TO_MOB_RADIUS * LABEL_TO_MOB_RADIUS
+        private const val MAX_LATCHED_SPARKLINGS = 256
+        private const val MAX_ANNOUNCED = 512
 
         private const val BOX_LINE_WIDTH = 2.0f
         private const val TRACER_WIDTH = 2.0f
@@ -533,4 +615,20 @@ object SparklingCritterDecisions {
     /** Preserves the original inclusive upper bound used by party callouts. */
     @JvmStatic
     fun isWithinAnnouncementRange(distance: Double, range: Double): Boolean = !(distance > range)
+
+    /** Records [bodyUuid] in [announced] up to [maxEntries] (FIFO eviction), returning false if already present. */
+    @JvmStatic
+    fun recordAnnouncement(announced: MutableSet<java.util.UUID>, bodyUuid: java.util.UUID, maxEntries: Int): Boolean {
+        if (bodyUuid in announced) return false
+        val cap = maxOf(1, maxEntries)
+        if (announced.size >= cap) {
+            val oldest = announced.iterator()
+            if (oldest.hasNext()) {
+                oldest.next()
+                oldest.remove()
+            }
+        }
+        announced.add(bodyUuid)
+        return true
+    }
 }

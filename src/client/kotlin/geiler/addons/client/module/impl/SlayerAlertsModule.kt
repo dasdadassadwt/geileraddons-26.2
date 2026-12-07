@@ -11,7 +11,9 @@ import geiler.addons.client.slayer.SlayerBossTracker
 import geiler.addons.client.slayer.SlayerMinibossMemory
 import geiler.addons.client.slayer.SlayerRules
 import net.minecraft.client.Minecraft
+import geiler.addons.client.tree.ChatText
 import net.minecraft.network.chat.Component
+import net.minecraft.world.entity.decoration.ArmorStand
 import java.util.EnumMap
 
 /**
@@ -122,6 +124,22 @@ class SlayerAlertsModule private constructor(private val s: Settings) : Module(
         }
     }
 
+    /**
+     * Alerts in the tick the miniboss name packet arrives (SkyHanni fires its mob spawn event from the entity packets),
+     * instead of waiting for the tracker scan and label pairing. The tick path then finds the label already seen.
+     */
+    fun onArmorStandName(stand: ArmorStand) {
+        if (!isActive() || !s.minibossAlert.value() || !minibossesPrimed || !SlayerBossTracker.snapshot.questActive) return
+        val name = stand.customName?.let { ChatText.plain(it.string) } ?: return
+        if (!SlayerRules.isMinibossName(name, null)) return
+        val player = Minecraft.getInstance().player ?: return
+        if (stand.distanceToSqr(player) > MINIBOSS_RADIUS * MINIBOSS_RADIUS) return
+        if (seenMinibosses.isNew(stand.id, stand.id, SlayerBossTracker.clock())) {
+            diagnostics.event("MINIBOSS_PACKET label=${stand.id}")
+            alertMiniboss(name, stand.id, -1)
+        }
+    }
+
     private fun alertBoss(type: BossType?) {
         val allowed = SlayerAlertRules.bossFilterAllows(
             SlayerAlertRules.BossObservation(type, false), s.filters.mapValues { it.value.value() }, s.unclassified.value(),
@@ -143,8 +161,9 @@ class SlayerAlertsModule private constructor(private val s: Settings) : Module(
         val name = SlayerRules.minibossName(label) ?: "Slayer miniboss"
         minibossAlerts++
         diagnostics.event("MINIBOSS_ALERT name=$name label=$labelId body=$bodyId")
+        // No chat line for minibosses: Hypixel already posts one. Title and sound stay.
         emit(SlayerAlertRules.presentation(
-            s.chat.value(), s.title.value(), s.sound.value(), s.titleTicks.intValue(), s.minibossText.value(),
+            false, s.title.value(), s.sound.value(), s.titleTicks.intValue(), s.minibossText.value(),
             null, null, name,
         ))
     }

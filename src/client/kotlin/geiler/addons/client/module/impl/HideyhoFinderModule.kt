@@ -1,6 +1,7 @@
 package geiler.addons.client.module.impl
 
 import com.mojang.blaze3d.vertex.PoseStack
+import geiler.addons.client.entity.ClientEntitySnapshot
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.entity.Nameplates
 import geiler.addons.client.location.HypixelModApi
@@ -23,10 +24,11 @@ import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.ClientAsset
 import net.minecraft.util.ARGB
 import net.minecraft.world.entity.Entity
-import net.minecraft.world.level.entity.EntityTypeTest
-import net.minecraft.world.phys.AABB
+import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
+import java.util.UUID
+import java.util.function.IntFunction
 import kotlin.math.sqrt
 
 /** Finds and boxes the Hideyho wherever it appears in Critter Safari. */
@@ -42,7 +44,10 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
     private val scanInterval = settings.scanInterval
     private val debugMode = settings.debugMode
 
-    /** The Hideyho as of the last sweep; cleared by a sweep that no longer finds it. */
+    /** Confirmed Hideyho `(entityId, uuid)` latched until dead or removed. */
+    private val latch = HideyhoLatch()
+
+    /** The Hideyho as of the last sweep; cleared when the latched entity dies or is removed. */
     private var found: Entity? = null
 
     /** Every fake player the last sweep looked at, kept only while Debug Mode is effective. */
@@ -80,14 +85,20 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
     }
 
     override fun onDisable() {
-        val hadFound = found != null
+        val hadFound = found != null || latch.isLatched()
         val candidateCount = candidates.size
         reset()
         diagnostics.event("CLEARED found=$hadFound debugCandidates=$candidateCount")
         diagnostics.disable()
     }
 
+    override fun onWorldChanged() {
+        lastLevel = null
+        reset()
+    }
+
     private fun reset() {
+        latch.clear()
         found = null
         candidates.clear()
         ticksSinceScan = 0
@@ -130,14 +141,19 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
             return
         }
 
-        // Killing it removes the entity, so the box goes without waiting for the next sweep.
-        val currentFound = found
-        if (currentFound != null && (currentFound.isRemoved() || !currentFound.isAlive())) {
-            found = null
+        // Killing or unloading it removes the entity, so the latch clears immediately without waiting for the next sweep.
+        val latchedLive = latch.validate { id ->
+            val entity = level.getEntity(id)
+            if (entity != null && !entity.isRemoved && entity.isAlive) entity.uuid else null
         }
+        found = if (latchedLive) level.getEntity(latch.entityId) else null
         if (++ticksSinceScan >= scanInterval.intValue()) {
             ticksSinceScan = 0
-            scan(level, player)
+            if (latch.shouldScan()) {
+                scan(level, player)
+            } else {
+                candidates.clear()
+            }
         }
         reportDiagnostics(gate, level, player)
     }
@@ -156,15 +172,10 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
         val renderDistanceChunks = Minecraft.getInstance().options.getEffectiveRenderDistance()
         val range = minOf(renderDistanceChunks * 16.0, MAX_RANGE.toDouble())
         val at = player.position()
-        val area = AABB.ofSize(at, range * 2, range * 2, range * 2)
+        val nearby = ClientEntitySnapshot.nearby(level, player, range)
 
         candidates.clear()
-        if (debugMode.value()) {
-            candidates.addAll(level.getEntities(EntityTypeTest.forClass(AbstractClientPlayer::class.java), area) {
-                it !== player
-            })
-        }
-
+        val showDebugCandidates = debugMode.value()
         var nearbyEntities = 0
         var aliveEntities = 0
         var fakePlayers = 0
@@ -172,26 +183,28 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
         var nameMatches = 0
         var textureOnlyMatches = 0
         var nameOnlyMatches = 0
-        val matches = level.getEntities(EntityTypeTest.forClass(Entity::class.java), area) { entity ->
-            if (entity !== player) {
-                nearbyEntities = incrementBounded(nearbyEntities)
-                if (entity is AbstractClientPlayer) fakePlayers = incrementBounded(fakePlayers)
+        val livingBodies = ArrayList<LivingEntity>()
+        val matches = ArrayList<Entity>()
+        for (entity in nearby) {
+            if (entity === player) continue
+            nearbyEntities = incrementBounded(nearbyEntities)
+            if (entity is AbstractClientPlayer) {
+                fakePlayers = incrementBounded(fakePlayers)
+                if (showDebugCandidates) candidates.add(entity)
             }
-            if (entity === player || !entity.isAlive()) {
-                false
-            } else {
-                aliveEntities = incrementBounded(aliveEntities)
-                val textureMatch = isTextureHashMatch(entity)
-                // Keep the same short-circuit order as the selector: a skin match skips name work.
-                val nameMatch = !textureMatch && isNameFallbackMatch(entity)
-                if (textureMatch) textureMatches = incrementBounded(textureMatches)
-                if (nameMatch) nameMatches = incrementBounded(nameMatches)
-                when {
-                    textureMatch -> textureOnlyMatches = incrementBounded(textureOnlyMatches)
-                    nameMatch -> nameOnlyMatches = incrementBounded(nameOnlyMatches)
-                }
-                textureMatch || nameMatch
+            if (!entity.isAlive()) continue
+            aliveEntities = incrementBounded(aliveEntities)
+            if (entity is LivingEntity) livingBodies.add(entity)
+            val textureMatch = isTextureHashMatch(entity)
+            // Keep the same short-circuit order as the selector: a skin match skips name work.
+            val nameMatch = !textureMatch && isNameFallbackMatch(entity)
+            if (textureMatch) textureMatches = incrementBounded(textureMatches)
+            if (nameMatch) nameMatches = incrementBounded(nameMatches)
+            when {
+                textureMatch -> textureOnlyMatches = incrementBounded(textureOnlyMatches)
+                nameMatch -> nameOnlyMatches = incrementBounded(nameOnlyMatches)
             }
+            if (textureMatch || nameMatch) matches.add(entity)
         }
 
         var best: Entity? = null
@@ -203,7 +216,7 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
             // Name fallback can land on a floating label; exact fake-player matches resolve directly.
             val directHideyho = isDirectHideyhoEntityMatch(match)
             if (directHideyho) directMatches = incrementBounded(directMatches)
-            val body = Nameplates.resolveBody(level, match, directHideyho)
+            val body = Nameplates.resolveBody(match, livingBodies, directHideyho)
             if (body == null) {
                 unresolvedMatches = incrementBounded(unresolvedMatches)
                 continue
@@ -215,7 +228,13 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
                 best = body
             }
         }
-        found = best
+        if (best != null) {
+            latch.latch(best.id, best.uuid)
+            found = best
+        } else {
+            latch.clear()
+            found = null
+        }
         scansSinceStatus = incrementBounded(scansSinceStatus)
         lastScan = "rangeBlocks=${oneDecimal(range)},renderDistanceChunks=$renderDistanceChunks" +
             ",nearby=$nearbyEntities,alive=$aliveEntities,fakePlayers=$fakePlayers" +
@@ -289,7 +308,7 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
                 ",rangeBlocks=${oneDecimal(range)},maxRangeBlocks=$MAX_RANGE" +
                 ",scanIntervalTicks=${scanInterval.intValue()},ticksSinceScan=$ticksSinceScan" +
                 ",debugMode=${debugMode.value()},debugCandidates=${candidates.size}" +
-                ",colorArgb=${argbHex(color.argb())},found=${found != null}" +
+                ",colorArgb=${argbHex(color.argb())},found=${found != null},latched=${latch.isLatched()}" +
                 ",scansSinceStatus=$scansSinceStatus,lastScan={$lastScan},lastRender={$lastRender}"
         }
         diagnostics.statusOnChangeBy(DIAGNOSTIC_MIN_INTERVAL_TICKS, { state() }) {
@@ -310,6 +329,43 @@ class HideyhoFinderModule private constructor(settings: Settings) : Module(
 
     private fun argbHex(argb: Int): String =
         "0x${Integer.toHexString(argb).uppercase(Locale.ROOT).padStart(8, '0')}"
+
+    /** Pure latch state machine keeping confirmed Hideyho `(entityId, uuid)` until dead or removed. */
+    class HideyhoLatch {
+        var entityId: Int = -1
+            private set
+        var uuid: UUID? = null
+            private set
+
+        fun isLatched(): Boolean = entityId >= 0 && uuid != null
+
+        fun latch(entityId: Int, uuid: UUID) {
+            this.entityId = entityId
+            this.uuid = uuid
+        }
+
+        fun clear() {
+            entityId = -1
+            uuid = null
+        }
+
+        /** Returns true while the live entity at [entityId] still matches [uuid]; clears the latch otherwise. */
+        fun validate(liveUuidForId: IntFunction<UUID?>): Boolean {
+            val expected = uuid ?: return false
+            if (entityId < 0) {
+                clear()
+                return false
+            }
+            val actual = liveUuidForId.apply(entityId)
+            if (actual != expected) {
+                clear()
+                return false
+            }
+            return true
+        }
+
+        fun shouldScan(): Boolean = !isLatched()
+    }
 
     private data class Gate(
         val island: Island?,

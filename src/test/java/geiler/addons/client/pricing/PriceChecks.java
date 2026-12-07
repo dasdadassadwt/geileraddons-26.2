@@ -161,6 +161,9 @@ public final class PriceChecks {
 			&& NetworthSupport.priceOf(data, "C") == 3.0 && NetworthSupport.priceOf(data, "D") == 0.0,
 			"value prices: bazaar buy, then 3-day average, then lowest BIN");
 		require(NetworthSupport.estimate(tag("HYPERION"), 1, id -> 1.0) == 0.0, "no item data means no estimate");
+		require(NetworthSupport.stackValue(data, "A", tag("HYPERION"), 3) == 15.0, "a stack of a Bazaar item is worth its sell price times the count");
+		require(NetworthSupport.stackValue(data, "B", tag("HYPERION"), 3) == 0.0
+			&& NetworthSupport.estimate(data, tag("HYPERION"), 1) == 0.0, "an item off the Bazaar falls back to the estimate, none without item data");
 		require(NetworthSupport.load("{\"items\": 3}") == null && NetworthSupport.load("nope") == null, "bad item data is rejected");
 	}
 

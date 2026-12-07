@@ -76,13 +76,12 @@ class HeatAndColdModule private constructor(settings: Settings) : Module(
     }
 
     /** `handleSoundEvent` HEAD: true drops the wolf pant at 90+ heat in the Crystal Hollows depths. */
-    fun onSound(packet: ClientboundSoundPacket): Boolean {
+    fun onSound(packet: ClientboundSoundPacket, id: String): Boolean {
         if (!isEnabled() || !muteHeat.value()) return false
         val mc = Minecraft.getInstance()
         if (!mc.isSameThread || !MiningContext.on(Island.CRYSTAL_HOLLOWS)) return false
         val player = mc.player ?: return false
         if (player.y > DEPTHS_Y || (heat ?: 0) < MUTE_HEAT) return false
-        val id = packet.sound.value().location().toString()
         if (!MiningConditions.isHeatSound(id, packet.volume, packet.pitch)) return false
         muted++
         diagnostics.event("HEAT_SOUND_MUTED heat=$heat y=${player.y.toInt()} muted=$muted")

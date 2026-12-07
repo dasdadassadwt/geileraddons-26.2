@@ -48,11 +48,10 @@ class HideF7BossSoundsModule private constructor(private val s: Settings) : Modu
      * `ClientPacketListener.handleSoundEvent` HEAD. Returns true to drop the packet. The packet is also seen once on the
      * network thread before it is re-queued; only the client-thread pass decides.
      */
-    fun onSound(packet: ClientboundSoundPacket): Boolean {
+    fun onSound(packet: ClientboundSoundPacket, soundId: String): Boolean {
         if (!isEnabled()) return false
         val client = Minecraft.getInstance()
         if (!client.isSameThread || !F7Support.inFloor7Boss()) return false
-        val soundId = packet.sound.value().location().toString()
         val action = decide(soundId, packet.volume, packet.pitch, s.cancelAboveCap.value(), s.capVolume.value())
         when (action) {
             Action.PASS -> {

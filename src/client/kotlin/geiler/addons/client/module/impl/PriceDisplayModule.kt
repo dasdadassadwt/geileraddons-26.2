@@ -111,7 +111,7 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     /** The price data downloaded so far (empty maps until a data set arrives). */
     fun prices(): PriceSnapshot = data
 
-    /** The modules that can ask for prices. Item List needs Bazaar, Lowest BIN and NPC; Visitor Shopping List and Hunting Methods only the Bazaar; the others Bazaar and Lowest BIN. */
+    /** The modules that can ask for prices. Item List needs Bazaar, Lowest BIN and NPC; Visitor Shopping List and Hunting Methods only the Bazaar; Container Value also the item, 3-day average and shard data; the others Bazaar and Lowest BIN. */
     enum class Demand(val lowestBin: Boolean) {
         ITEM_LIST(true),
         VISITOR_SHOPPING(false),
@@ -119,6 +119,7 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
         PROFIT(true),
         CROESUS(true),
         HUNTING(false),
+        CONTAINER_VALUE(true),
     }
 
     /** Turns [source]'s price demand on or off; switching it on asks for a refresh on the next tick. */
@@ -143,12 +144,14 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
         Dataset.BAZAAR -> s.bazaarPrice.value() || demands.isNotEmpty() || craftingOn() || s.essenceCost.value() || s.estimatedValue.value()
         Dataset.LOWEST_BIN -> s.lowestBin.value() || demands.any { it.lowestBin } || craftingOn() || s.estimatedValue.value()
         Dataset.ONE_DAY -> s.averageBin.value() && s.averageType.value() != "THREE_DAY"
-        Dataset.THREE_DAY -> (s.averageBin.value() && s.averageType.value() != "ONE_DAY") || s.estimatedValue.value()
+        Dataset.THREE_DAY -> (s.averageBin.value() && s.averageType.value() != "ONE_DAY") || estimating()
         Dataset.MOTES -> s.motesPrice.value() && HypixelModApi.currentIsland() == Island.THE_RIFT
         Dataset.GEORGE -> s.georgePrice.value()
-        Dataset.ITEMS -> s.estimatedValue.value()
-        Dataset.SHARDS -> s.bazaarPrice.value() || s.estimatedValue.value()
+        Dataset.ITEMS -> estimating()
+        Dataset.SHARDS -> s.bazaarPrice.value() || estimating()
     }
+
+    private fun estimating() = s.estimatedValue.value() || Demand.CONTAINER_VALUE in demands
 
     private fun craftingOn() = s.craftingCost.value() != "OFF"
 
@@ -238,6 +241,19 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
         threeDay: Map<String, Double>? = c.threeDayAverage,
     ) = PriceSnapshot(npc, george, motes, bazaar, lowestBin, oneDay, threeDay)
 
+    /** The id [tag]'s item is priced under; an attribute shard is looked up by its [name] (and counted for the diagnostics). */
+    fun marketId(tag: net.minecraft.nbt.CompoundTag, name: String): String {
+        if (SkyblockItemIds.id(tag) == "ATTRIBUTE_SHARD") {
+            val shard = SkyblockItemIds.shardApiId(name, shardNames)
+            if (shard != null) {
+                shardsResolved++
+                return shard
+            }
+            shardsUnresolved++
+        }
+        return SkyblockItemIds.apiId(tag)
+    }
+
     /** Appends the price lines for [stack] to a tooltip being built. */
     fun addToTooltip(stack: ItemStack, lines: MutableList<Component>) {
         if (!isEnabled() || !onSkyblock() || lines.isEmpty()) return
@@ -250,14 +266,7 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
             s.npcPrice.value(), s.georgePrice.value(), s.motesPrice.value(), s.averageBin.value(),
             s.averageType.value(), s.lowestBin.value(), s.bazaarPrice.value(),
         )
-        var apiId = SkyblockItemIds.apiId(tag)
-        if (id == "ATTRIBUTE_SHARD") {
-            val shard = SkyblockItemIds.shardApiId(geiler.addons.client.utility.SkyblockItems.realName(stack), shardNames)
-            if (shard != null) {
-                apiId = shard
-                shardsResolved++
-            } else shardsUnresolved++
-        }
+        val apiId = marketId(tag, geiler.addons.client.utility.SkyblockItems.realName(stack))
         val built = ArrayList(PriceLines.build(data, options, PriceItem(id, apiId, count, SkyblockItemIds.pet(tag))))
         val extras = ArrayList<String>()
         if (s.essenceCost.value() && inEssenceShop()) {
@@ -269,8 +278,7 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
         }
         if (craftingOn()) craftCost(SkyblockItemIds.neuName(tag))?.let { cost -> PriceLines.craftLine(cost, count)?.let { extras.add(it) } }
         if (s.estimatedValue.value() && data.bazaar?.containsKey(apiId) != true) {
-            val snapshot = data
-            val value = NetworthSupport.estimate(tag, count) { NetworthSupport.priceOf(snapshot, it) }
+            val value = NetworthSupport.estimate(data, tag, count)
             if (value > 0) extras.add("§6Est. Item Value: §r" + PriceLines.coins(value, count, true))
         }
         if (extras.isNotEmpty()) {

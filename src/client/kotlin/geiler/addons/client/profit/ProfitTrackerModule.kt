@@ -213,7 +213,6 @@ abstract class ProfitTrackerModule(
         if (summary.costs > 0) footer.add("§7Costs: §c-${CoinFormat.coins(summary.costs)}")
         footer.addAll(footer(bucket, summary, activeMs, view == ProfitRules.TOTAL))
         footer.add("§7$view: ${DurationText.padded(activeMs, true)}" + if (ledger.clock.paused) " §c(Paused)" else "")
-        if (summary.missing > 0) footer.add("§8${summary.missing} item(s) without a price")
         val title = bucket.name.ifEmpty { fallbackTitle }
         return ProfitHud.Panel(title, rows, window.offset, others, footer)
     }

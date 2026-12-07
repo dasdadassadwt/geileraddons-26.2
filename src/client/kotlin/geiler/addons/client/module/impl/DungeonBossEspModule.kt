@@ -23,6 +23,8 @@ import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.phys.AABB
+import java.util.Collections
+import java.util.UUID
 
 /** F7 Wither Boss and known Mimic chest highlights, split out of Dungeon Mob ESP. */
 class DungeonBossEspModule private constructor(
@@ -42,6 +44,13 @@ class DungeonBossEspModule private constructor(
     settings.mobOutline,
 ) {
     companion object {
+        const val WITHER_FALLBACK_INTERVAL_TICKS = 10
+
+        /** Skips nearby Wither scans while a live latched Wither exists and throttles empty scans to every 10 ticks. */
+        @JvmStatic
+        fun shouldRunWitherFallbackScan(hasLiveLatchedWither: Boolean, fallbackTickCounter: Int): Boolean =
+            !hasLiveLatchedWither && fallbackTickCounter % WITHER_FALLBACK_INTERVAL_TICKS == 0
+
         @JvmField
         val INSTANCE = DungeonBossEspModule(Settings())
     }
@@ -50,6 +59,10 @@ class DungeonBossEspModule private constructor(
     @Volatile private var mimicChests: List<BlockPos?> = emptyList()
     private val roomCoreScanner = DungeonMapCoreScanner.SHARED
     private var lastLevel: ClientLevel? = null
+    private var latchedWitherLevel: ClientLevel? = null
+    private var latchedWitherId = -1
+    private var latchedWitherUuid: UUID? = null
+    private var witherFallbackTick = 0
     private val diagnostics = moduleDiagnostics(Category.F7)
 
     init {
@@ -71,6 +84,24 @@ class DungeonBossEspModule private constructor(
         diagnostics.disable()
         targets = emptyList()
         mimicChests = emptyList()
+        clearWitherLatch()
+        DungeonMimicChestDetector.clear()
+    }
+
+    override fun onWorldChanged() {
+        lastLevel = null
+        targets = emptyList()
+        mimicChests = emptyList()
+        clearWitherLatch()
+        roomCoreScanner.reset()
+        DungeonMimicChestDetector.clear()
+    }
+
+    private fun clearWitherLatch() {
+        latchedWitherLevel = null
+        latchedWitherId = -1
+        latchedWitherUuid = null
+        witherFallbackTick = 0
     }
 
     private fun scanWither(): Boolean {
@@ -89,11 +120,13 @@ class DungeonBossEspModule private constructor(
 
     fun tick() {
         val client = Minecraft.getInstance()
-        if (client.level != lastLevel) {
+        if (client.level !== lastLevel) {
             lastLevel = client.level
             targets = emptyList()
             mimicChests = emptyList()
+            clearWitherLatch()
             roomCoreScanner.reset()
+            DungeonMimicChestDetector.clear()
         }
         if (!isEnabled()) return
         diagnostics.advance()
@@ -102,33 +135,71 @@ class DungeonBossEspModule private constructor(
         if (!isActive() || level == null || player == null) {
             targets = emptyList()
             mimicChests = emptyList()
+            clearWitherLatch()
+            DungeonMimicChestDetector.clear()
             diagnostics.statusOnChange { "idle active=false dungeon=${DungeonContextTracker.inDungeon()}" }
             return
         }
-        val next = ArrayList<LivingEntity>()
         val floor = DungeonContextTracker.currentFloor()
         if (scanWither() && floor != null) {
-            val bossPhaseObserved = DungeonContextTracker.inDungeon() && !DungeonContextTracker.isMobEspPhase()
             val range = settings.range.intValue()
-            for (entity in ClientEntitySnapshot.nearby(level, player, range.toDouble())) {
-                if (entity !is LivingEntity || entity.isRemoved() || !entity.isAlive() ||
-                    entity.distanceToSqr(player) > range.toDouble() * range
-                ) continue
-                val isWither = entity.getType() == EntityTypes.WITHER
-                if (!isWither) continue
-                val earlyMatch = DungeonSpecialMobRules.isEarlyF7WitherBoss(
-                    floor.number() == 7, bossPhaseObserved, true,
-                )
-                val namedMatch = earlyMatch || DungeonSpecialMobRules.isF7WitherBoss(
-                    floor.number() == 7, true, DungeonMobEspSupport.plainName(entity),
-                )
-                if (namedMatch) next.add(entity)
+            val rangeSquared = range.toDouble() * range
+            val latchedCandidate = if (latchedWitherLevel === level && latchedWitherId >= 0) {
+                (level.getEntity(latchedWitherId) as? LivingEntity)?.takeIf {
+                    !it.isRemoved() && it.isAlive() && it.uuid == latchedWitherUuid && it.getType() == EntityTypes.WITHER
+                }
+            } else {
+                null
             }
+            if (latchedCandidate != null) {
+                if (latchedCandidate.distanceToSqr(player) <= rangeSquared) {
+                    if (targets.size != 1 || targets[0] !== latchedCandidate) {
+                        targets = Collections.singletonList(latchedCandidate)
+                    }
+                } else if (targets.isNotEmpty()) {
+                    targets = emptyList()
+                }
+            } else {
+                if (latchedWitherId >= 0 || latchedWitherLevel !== level) clearWitherLatch()
+                val runFallback = shouldRunWitherFallbackScan(false, witherFallbackTick)
+                witherFallbackTick++
+                if (runFallback) {
+                    val bossPhaseObserved = DungeonContextTracker.inDungeon() && !DungeonContextTracker.isMobEspPhase()
+                    val next = ArrayList<LivingEntity>()
+                    for (entity in ClientEntitySnapshot.nearby(level, player, range.toDouble())) {
+                        if (entity !is LivingEntity || entity.isRemoved() || !entity.isAlive() ||
+                            entity.distanceToSqr(player) > rangeSquared
+                        ) continue
+                        if (entity.getType() != EntityTypes.WITHER) continue
+                        val earlyMatch = DungeonSpecialMobRules.isEarlyF7WitherBoss(
+                            floor.number() == 7, bossPhaseObserved, true,
+                        )
+                        val namedMatch = earlyMatch || DungeonSpecialMobRules.isF7WitherBoss(
+                            floor.number() == 7, true, DungeonMobEspSupport.plainName(entity),
+                        )
+                        if (namedMatch) {
+                            next.add(entity)
+                            if (latchedWitherId < 0) {
+                                latchedWitherLevel = level
+                                latchedWitherId = entity.id
+                                latchedWitherUuid = entity.uuid
+                                witherFallbackTick = 0
+                            }
+                        }
+                    }
+                    targets = if (next.isEmpty()) emptyList() else java.util.List.copyOf(next)
+                } else if (targets.isNotEmpty()) {
+                    targets = emptyList()
+                }
+            }
+        } else {
+            clearWitherLatch()
+            if (targets.isNotEmpty()) targets = emptyList()
         }
-        targets = java.util.List.copyOf(next)
         mimicChests = if (settings.mimic.value() && DungeonContextTracker.isClearPhase()) {
             DungeonMimicChestDetector.detect(client, roomCoreScanner)
         } else {
+            DungeonMimicChestDetector.clear()
             emptyList()
         }
         diagnostics.statusOnChange {

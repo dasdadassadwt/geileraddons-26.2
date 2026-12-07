@@ -40,6 +40,17 @@ class SecretRouteAttempt(private val clockNanos: () -> Long = System::nanoTime) 
         return elapsed
     }
 
+    /** Undoes a single optimistic step completion when Hypixel reports that the chest was locked. */
+    fun uncompleteStep(index: Int) {
+        if (index < 0 || !collected.get(index)) return
+        if (finished) {
+            invalid = true
+            return
+        }
+        collected.clear(index)
+        if (splits.isNotEmpty()) splits.removeAt(splits.size - 1)
+    }
+
     fun elapsedMillis(): Long = ((clockNanos() - enteredAtNanos) / 1_000_000L).coerceAtLeast(0L)
 
     fun splitsMillis(): List<Long> = splits.toList()

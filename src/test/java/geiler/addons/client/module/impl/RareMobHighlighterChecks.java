@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl;
 
+import geiler.addons.client.entity.Nameplates;
 import geiler.addons.client.entity.RareMob;
 import geiler.addons.client.location.Island;
 
@@ -24,6 +25,15 @@ public final class RareMobHighlighterChecks {
 		tag("[Lv5] Scatha 10/10❤", Island.CRYSTAL_HOLLOWS, RareMob.SCATHA);
 		tag("[Lv55] Zealot 13,000/13,000❤", Island.HUB, null);
 		tag("Zealot", Island.THE_END, null);
+		// Corrupted mobs carry an obfuscated character before "Corrupted" and after the health.
+		tag("[Lv100] aCorrupted Vanquisher 800k/800k❤a", Island.CRIMSON_ISLE, RareMob.VANQUISHER);
+		tag("§8[§7Lv55§8] §c§ka§5Corrupted Zealot §a52k§f/§a52k§c❤§c§ka", Island.THE_END, RareMob.ZEALOT);
+		tag("[Lv100] aCorrupted Zealot Bruiser 65k/65k❤a", Island.THE_END, null);
+
+		// A Wither is 3.5 tall: its tag floats near its head, far from its feet.
+		check(Nameplates.labelDistanceSqr(0, 70, 0, 3.5, 0, 74.2, 0) < 1.0, "a tag above a tall mob is close to it");
+		check(Nameplates.labelDistanceSqr(0, 70, 0, 3.5, 0, 72, 0) == 0.0, "a tag inside the body's height has no vertical gap");
+		check(Nameplates.labelDistanceSqr(2, 70, 0, 2.0, 0, 69, 0) == 5.0, "a tag below the feet measures to the feet");
 		tag("Ashfang's Follower 5/5❤", Island.CRIMSON_ISLE, null);
 
 		RareMobHighlighterModule module = RareMobHighlighterModule.INSTANCE;

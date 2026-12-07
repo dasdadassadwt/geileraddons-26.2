@@ -68,6 +68,9 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
     private var lastDungeonContext = false
     private var contextInitialized = false
     private var wasActive = false
+    private var fallbackScanTick = 0
+    private var targetsDirty = false
+    private var lastCollectRenderTargets = false
 
     private val diagnostics = moduleDiagnostics(Category.F7, MAX_DIAGNOSTIC_EVENTS_PER_TICK, DIAGNOSTIC_HEARTBEAT_TICKS, 1024,
     )
@@ -117,6 +120,15 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
         wasActive = false
     }
 
+    override fun onWorldChanged() {
+        clearRuntimeState()
+        lastLevel = null
+        lastFloor = null
+        lastDungeonContext = false
+        contextInitialized = false
+        wasActive = false
+    }
+
     fun tick() {
         val client = Minecraft.getInstance()
         if (isEnabled()) diagnostics.advance()
@@ -139,32 +151,34 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
         }
         val activeLevel = level ?: return
         val activePlayer = player ?: return
-        if (!wasActive || contextChanged) seedExistingTargets(client)
+        val enteringActive = !wasActive || contextChanged
+        if (enteringActive) seedExistingTargets(client)
         wasActive = true
         val nowNanos = System.nanoTime()
-        nearbyExactStands = 0
-        nearbyPickupItems = 0
-        for (entity in ClientEntitySnapshot.nearby(activeLevel, activePlayer, settings.range.intValue().toDouble())) {
-            if (entity.isRemoved || !entity.isAlive) continue
-            if (entity is ItemEntity) {
-                val type = pickupItemType(entity)
-                if (type != null) {
-                    nearbyPickupItems++
-                    pickupArbitrator.observeKeyEntity(entity.id, keyKind(type), nowNanos)
-                }
-            } else if (entity is ArmorStand) {
-                val type = keyStandType(entity)
-                if (type != null) {
-                    nearbyExactStands++
-                    trackKeyStand(entity, type, metadataDetection = false)
+        val runFallbackScan = shouldRunFallbackScan(fallbackScanTick, enteringActive)
+        fallbackScanTick++
+        if (runFallbackScan) {
+            nearbyExactStands = 0
+            nearbyPickupItems = 0
+            for (entity in ClientEntitySnapshot.nearby(activeLevel, activePlayer, settings.range.intValue().toDouble())) {
+                if (entity.isRemoved || !entity.isAlive) continue
+                if (entity is ItemEntity) {
+                    val type = pickupItemType(entity)
+                    if (type != null) {
+                        nearbyPickupItems++
+                        pickupArbitrator.observeKeyEntity(entity.id, keyKind(type), nowNanos)
+                    }
+                } else if (entity is ArmorStand) {
+                    val type = keyStandType(entity)
+                    if (type != null) {
+                        nearbyExactStands++
+                        trackKeyStand(entity, type, metadataDetection = false)
+                    }
                 }
             }
         }
         pruneTrackedKeyStands(activeLevel)
-        targets = if (DungeonKeyAlertRules.shouldCollectRenderTargets(
-                settings.highlightDrops.value(), settings.keyTracer.value(),
-            )
-        ) java.util.List.copyOf(trackedKeyStands.values) else emptyList()
+        publishRenderTargets()
 
         if (settings.alertPickups.value() && settings.alertLocalPickups.value()) {
             for (pickup in pickupArbitrator.takeReadyPacketPickups(nowNanos)) {
@@ -190,7 +204,10 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
         val type = keyStandType(stand)
         if (type == null) {
             metadataNonmatches++
-            if (trackedKeyStands.remove(stand.uuid) != null) publishRenderTargets()
+            if (trackedKeyStands.remove(stand.uuid) != null) {
+                targetsDirty = true
+                publishRenderTargets()
+            }
             return
         }
         metadataMatches++
@@ -285,6 +302,9 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
         pickupArbitrator.clear()
         trackedKeyStands.clear()
         targets = emptyList()
+        targetsDirty = false
+        lastCollectRenderTargets = false
+        fallbackScanTick = 0
         nearbyExactStands = 0
         nearbyPickupItems = 0
     }
@@ -301,15 +321,20 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
 
     private fun trackKeyStand(stand: ArmorStand, type: DungeonDoorTracker.Type, metadataDetection: Boolean) {
         val uuid = stand.uuid
-        if (!trackedKeyStands.containsKey(uuid) && trackedKeyStands.size >= MAX_TRACKED_KEY_STANDS) {
+        val existing = trackedKeyStands[uuid]
+        if (existing == null && trackedKeyStands.size >= MAX_TRACKED_KEY_STANDS) {
             val oldest = trackedKeyStands.keys.iterator()
             if (oldest.hasNext()) {
                 oldest.next()
                 oldest.remove()
                 trackedStandEvictions++
+                targetsDirty = true
             }
         }
-        trackedKeyStands[uuid] = KeyTarget(stand, type)
+        if (existing == null || existing.entity !== stand || existing.type != type) {
+            trackedKeyStands[uuid] = KeyTarget(stand, type)
+            targetsDirty = true
+        }
         if (!metadataDetection) spawnAnnouncements.rememberExisting(uuid)
     }
 
@@ -318,7 +343,10 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
         while (iterator.hasNext()) {
             val target = iterator.next().value
             val entity = target.entity
-            if (entity.isRemoved || !entity.isAlive || level.getEntity(entity.id) !== entity) iterator.remove()
+            if (entity.isRemoved || !entity.isAlive || level.getEntity(entity.id) !== entity) {
+                iterator.remove()
+                targetsDirty = true
+            }
         }
     }
 
@@ -418,10 +446,18 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
     }
 
     private fun publishRenderTargets() {
-        targets = if (DungeonKeyAlertRules.shouldCollectRenderTargets(
-                settings.highlightDrops.value(), settings.keyTracer.value(),
-            )
-        ) java.util.List.copyOf(trackedKeyStands.values) else emptyList()
+        val collect = DungeonKeyAlertRules.shouldCollectRenderTargets(
+            settings.highlightDrops.value(), settings.keyTracer.value(),
+        )
+        if (!collect) {
+            if (targets.isNotEmpty()) targets = emptyList()
+            lastCollectRenderTargets = false
+            return
+        }
+        if (!shouldRebuildRenderTargets(collect, targetsDirty, lastCollectRenderTargets)) return
+        targets = if (trackedKeyStands.isEmpty()) emptyList() else java.util.List.copyOf(trackedKeyStands.values)
+        targetsDirty = false
+        lastCollectRenderTargets = true
     }
 
     private fun logEvent(client: Minecraft?, event: String?) {
@@ -526,10 +562,24 @@ class DungeonKeyPickupModule private constructor(private val settings: Settings)
     }
 
     companion object {
+        const val FALLBACK_SCAN_INTERVAL_TICKS = 10
         private const val MAX_TRACKED_KEY_STANDS = 256
         private const val MAX_DIAGNOSTIC_EVENTS_PER_TICK = 32
         private const val DIAGNOSTIC_SAMPLE_TICKS = 20L
         private const val DIAGNOSTIC_HEARTBEAT_TICKS = 100L
+
+        /** Throttles fallback entity sweeps in [tick] while packet hooks handle immediate spawns and pickups. */
+        @JvmStatic
+        fun shouldRunFallbackScan(tickCounter: Int, enteringActive: Boolean): Boolean =
+            enteringActive || tickCounter % FALLBACK_SCAN_INTERVAL_TICKS == 0
+
+        /** Rebuilds the immutable render target snapshot only when tracked stands or collection gating changed. */
+        @JvmStatic
+        fun shouldRebuildRenderTargets(
+            collectRenderTargets: Boolean,
+            dirty: Boolean,
+            wasCollecting: Boolean,
+        ): Boolean = collectRenderTargets && (dirty || !wasCollecting)
 
         @JvmField
         val INSTANCE = DungeonKeyPickupModule(Settings())

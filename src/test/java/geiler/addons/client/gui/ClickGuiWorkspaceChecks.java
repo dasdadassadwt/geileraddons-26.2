@@ -32,8 +32,8 @@ public final class ClickGuiWorkspaceChecks {
 			Category.FAVORITES)),
 			"the Normal workspace lists its categories in their declared order");
 		check(Category.Companion.of(Workspace.MACROS).equals(List.of(
-			Category.ENGINE, Category.AREA_KILLER, Category.SIM, Category.CRIMSON_ISLE)),
-			"the Macros workspace lists Engine, Area Killer, Sim and Crimson Isles");
+			Category.ENGINE, Category.AREA_KILLER, Category.SIM, Category.CRIMSON_ISLE, Category.HUNTING_MACRO)),
+			"the Macros workspace lists Engine, Area Killer, Sim, Crimson Isles and Hunting");
 		int counted = Category.Companion.of(Workspace.NORMAL).size() + Category.Companion.of(Workspace.MACROS).size();
 		check(counted == Category.values().length, "every category belongs to exactly one workspace");
 		check("Sim".equals(Category.SIM.displayName()) && "Engine".equals(Category.ENGINE.displayName())

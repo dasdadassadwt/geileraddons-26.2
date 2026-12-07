@@ -45,11 +45,11 @@ public final class GardenPackChecks {
 	}
 
 	private static void checkKeybindRules() {
-		check(GardenKeybindRules.isFarmingTool("THEORETICAL_HOE_WHEAT_3") && GardenKeybindRules.isFarmingTool("PUMPKIN_DICER_2")
-			&& GardenKeybindRules.isFarmingTool("COCO_CHOPPER") && GardenKeybindRules.isFarmingTool("CACTUS_KNIFE")
-			&& GardenKeybindRules.isFarmingTool("FUNGI_CUTTER") && GardenKeybindRules.isFarmingTool("SQUEAKY_MOUSEMAT")
-			&& GardenKeybindRules.isFarmingTool("SKYMART_VACUUM"), "farming tools, mousemat and vacuum are recognised");
-		check(!GardenKeybindRules.isFarmingTool("DIAMOND_SWORD") && !GardenKeybindRules.isFarmingTool("SHOE_OF_LUCK") && !GardenKeybindRules.isFarmingTool(null),
+		check(HeldTools.isFarmingTool("THEORETICAL_HOE_WHEAT_3") && HeldTools.isFarmingTool("PUMPKIN_DICER_2")
+			&& HeldTools.isFarmingTool("COCO_CHOPPER") && HeldTools.isFarmingTool("CACTUS_KNIFE")
+			&& HeldTools.isFarmingTool("FUNGI_CUTTER") && HeldTools.isFarmingTool("SQUEAKY_MOUSEMAT")
+			&& HeldTools.isFarmingTool("SKYMART_VACUUM"), "farming tools, mousemat and vacuum are recognised");
+		check(!HeldTools.isFarmingTool("DIAMOND_SWORD") && !HeldTools.isFarmingTool("SHOE_OF_LUCK") && !HeldTools.isFarmingTool(null),
 			"a sword, a word merely containing HOE and no item are not farming tools");
 		check(GardenKeybindRules.isExcludedPlot("The Barn") && GardenKeybindRules.isExcludedPlot("Greenhouse") && !GardenKeybindRules.isExcludedPlot("12") && !GardenKeybindRules.isExcludedPlot(null),
 			"the barn and the greenhouse are the excluded plots");
@@ -108,6 +108,15 @@ public final class GardenPackChecks {
 		check(GreenhouseRules.waterOk(List.of("This crop has enough water to", "grow")) && GreenhouseRules.waterOk(List.of("This crop doesn't need water!")) && !GreenhouseRules.waterOk(List.of("Needs water")), "water status");
 		check(GreenhouseRules.timerText(0).contains("OVERDUE"), "a passed timer reads overdue");
 		check(GreenhouseRules.timerText(6020).contains("1h 40m"), "a running timer reads hours and minutes");
+		check(GreenhouseRules.timerText(45).equals("§c45s") && GreenhouseRules.timerText(150).equals("§62m 30s")
+			&& GreenhouseRules.timerText(500).startsWith("§e") && GreenhouseRules.timerText(6020).startsWith("§a"), "timer colors by time left");
+		check(GreenhouseRules.isPhantomHint("minecraft:block.note_block.basedrum", 0.615f) && !GreenhouseRules.isPhantomHint("minecraft:block.note_block.basedrum", 0.7f),
+			"the Phantomleaf hint pitch");
+		// Player at a block center, volume for a distance of 3: the four axis neighbours 3 blocks away match exactly.
+		var spots = GreenhouseRules.phantomCandidates(10.5, 20.5, 0.9f);
+		check(spots.size() == 4 && spots.stream().anyMatch(p -> p[0] == 13 && p[1] == 20) && spots.stream().anyMatch(p -> p[0] == 10 && p[1] == 17),
+			"Phantomleaf spots at the hint distance: " + spots.size());
+		check(GreenhouseRules.phantomCandidates(10.5, 20.5, 0.123f).isEmpty(), "no block at an odd distance");
 	}
 
 	private static void checkBazaar() {

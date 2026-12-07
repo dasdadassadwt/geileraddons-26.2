@@ -3,7 +3,9 @@ package geiler.addons.client.mixin;
 import geiler.addons.client.access.PlayerTabOverlayAccess;
 import net.minecraft.client.gui.components.PlayerTabOverlay;
 import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.gen.Accessor;
 import org.spongepowered.asm.mixin.gen.Invoker;
 
 import java.util.List;
@@ -23,4 +25,12 @@ import java.util.List;
 public interface PlayerTabOverlayInvoker extends PlayerTabOverlayAccess {
 	@Invoker("getPlayerInfos")
 	List<PlayerInfo> geileraddons$getPlayerInfos();
+
+	@Override
+	@Accessor("header")
+	Component geileraddons$getHeader();
+
+	@Override
+	@Accessor("footer")
+	Component geileraddons$getFooter();
 }

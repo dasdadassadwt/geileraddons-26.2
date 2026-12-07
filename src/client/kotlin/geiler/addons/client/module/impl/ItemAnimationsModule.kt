@@ -200,9 +200,9 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
         armItemPose = null
     }
 
-    /** Called for every item layer after its display transform and size; only the first of a window is kept. */
-    fun captureArmItemPose(pose: PoseStack) {
-        if (armCapture && armItemPose == null) armItemPose = Matrix4f(pose.last().pose())
+    /** Called for every item layer after its display transform and size, before any special-model local transform. */
+    fun captureArmItemPose(pose: PoseStack.Pose) {
+        if (armCapture && armItemPose == null) armItemPose = Matrix4f(pose.pose())
     }
 
     fun endArmCapture(): Matrix4f? {
@@ -278,8 +278,8 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
         if (scopes.isNotEmpty()) scopes.pop()
     }
 
-    /** Called after vanilla's model/display transform, so size changes stay centered on the item model. */
-    fun applyDeferredItemScale(pose: PoseStack?) {
+    /** Called after vanilla's display transform and before any special-model local transform, keeping size centered on the item model. */
+    fun applyDeferredItemScale(pose: PoseStack.Pose?) {
         val scopes = itemScaleScopes.get()
         if (scopes.isEmpty()) return
         if (isEnabled()) {

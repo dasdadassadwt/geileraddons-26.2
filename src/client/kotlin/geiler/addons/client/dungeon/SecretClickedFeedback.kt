@@ -187,6 +187,12 @@ object SecretClickedFeedback {
         chimes++
     }
 
+    /** Secret Clicked's "Preview Chime" button: plays the configured chime once, anywhere. */
+    fun previewChime() {
+        val played = ModuleSounds.play(SecretClickedModule.sound.value(), SecretClickedModule.volume.value(), SecretClickedModule.pitch.value())
+        diagnostics.event("SOUND source=preview outcome=${if (played) "played" else "invalid_sound_id"}")
+    }
+
     fun render(context: LevelRenderContext) {
         if (!active() || boxes.isEmpty() || !SecretClickedModule.boxes.value()) return
         if (inBoss() && !SecretClickedModule.boxesInBoss.value()) return

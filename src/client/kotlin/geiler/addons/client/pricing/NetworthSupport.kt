@@ -66,6 +66,15 @@ object NetworthSupport {
         }
     }
 
+    /** [estimate] priced from [data] (Bazaar buy, 3-day average, lowest BIN): the one estimate the tooltip line and Container Value share. */
+    @JvmStatic
+    fun estimate(data: PriceSnapshot, tag: CompoundTag, count: Int): Double = estimate(tag, count) { priceOf(data, it) }
+
+    /** One stack's worth: [count] times the Bazaar sell price of [apiId] when it trades there, else the item value estimate. */
+    @JvmStatic
+    fun stackValue(data: PriceSnapshot, apiId: String, tag: CompoundTag, count: Int): Double =
+        data.bazaar?.get(apiId)?.sellPrice?.let { it * count } ?: estimate(data, tag, count)
+
     /** Value of one pet as the library prices it (`LVL_1_` / `LVL_100_` / `LVL_200_<TIER>_<TYPE>` prices, skin, held item, candy). */
     @JvmStatic
     fun pet(type: String, xp: Double, tier: String, candyUsed: Int, heldItem: String?, skin: String?, price: ToDoubleFunction<String>): Double = try {

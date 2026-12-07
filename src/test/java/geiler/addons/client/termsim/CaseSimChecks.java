@@ -100,6 +100,15 @@ public final class CaseSimChecks {
 		require(broken.floor("F1").getOpened() == 0 && broken.floor("F2").getOpened() == 0 && broken.floor("F2").getAnimationMs() == 0L
 			&& broken.floor("F2").getDrops().equals(Map.of("B", 2)), "bad values are dropped, good ones kept");
 		require(CaseStats.Companion.fromJson(null).floor("F1").getOpened() == 0, "a missing file is empty statistics");
+		require(CaseStats.Companion.fromJson(null).getAmount() == 1, "one case per click by default");
+		stats.setAmount(5);
+		require(CaseStats.Companion.fromJson(JsonParser.parseString(stats.toJson().toString()).getAsJsonObject()).getAmount() == 5,
+			"the case amount is saved");
+		require(CaseStats.Companion.fromJson(JsonParser.parseString("{\"amount\":400}").getAsJsonObject()).getAmount() == 1,
+			"an amount the menu cannot pick is ignored");
+		require(ChestRollRules.laneScale(1, 80, 270) == 1.0 && ChestRollRules.laneScale(3, 244, 270) == 1.0, "bands that fit are not scaled");
+		double scale = ChestRollRules.laneScale(5, 408, 270);
+		require(scale < 1.0 && 408 * scale <= 270, "five bands shrink to fit a small window");
 	}
 
 	private static void checkMenu(Map<String, Map<String, List<Card>>> loot) {
@@ -107,8 +116,12 @@ public final class CaseSimChecks {
 		stats.record("M7", "Dark Claymore", 65_000L);
 		stats.record("M7", "Hot Potato Book", 1_000L);
 		List<String> rolled = new ArrayList<>();
+		int[] saves = {0};
 		CaseMenu menu = new CaseMenu(floor -> best(loot, floor), () -> stats, floor -> {
 			rolled.add(floor);
+			return true;
+		}, () -> {
+			saves[0]++;
 			return kotlin.Unit.INSTANCE;
 		}, new kotlin.random.XorWowRandom(1, 2));
 		menu.create();
@@ -119,6 +132,26 @@ public final class CaseSimChecks {
 		require(menu.getSlots()[10].getName().contains("M1") && menu.getSlots()[16].getName().contains("M7"), "the toggle turns the floors into Master Mode");
 		menu.click(16, 0);
 		require(rolled.equals(List.of("F1", "M7")), "a floor button rolls its floor, the border does nothing: " + rolled);
+		// Auto Roll replays the last floor after each roll until it is clicked again.
+		menu.click(24, 0);
+		require(menu.getAuto() && rolled.equals(List.of("F1", "M7", "M7")), "Auto Roll starts with the last floor: " + rolled);
+		menu.tick();
+		require(rolled.size() == 3, "no new roll while one is playing");
+		menu.rollEnded();
+		for (int i = 0; i < 30; i++) menu.tick();
+		require(rolled.size() == 4 && rolled.get(3).equals("M7"), "after a roll ends and a short pause, the next one starts: " + rolled);
+		menu.click(24, 0);
+		menu.rollEnded();
+		for (int i = 0; i < 40; i++) menu.tick();
+		require(!menu.getAuto() && rolled.size() == 4, "a second click stops Auto Roll");
+		for (int expected : new int[] {2, 3, 5, 1}) {
+			menu.click(22, 0);
+			require(stats.getAmount() == expected && menu.getSlots()[22].getName().contains(String.valueOf(expected)),
+				"the amount button cycles to " + expected);
+		}
+		menu.click(22, 1);
+		require(stats.getAmount() == 5 && saves[0] == 5, "right click cycles back, and every change is saved");
+		stats.setAmount(1);
 		List<String> lore = menu.getSlots()[16].getLore();
 		require(lore.stream().anyMatch(l -> l.contains("Chests opened") && l.contains("2"))
 			&& lore.stream().anyMatch(l -> l.contains("1m 6s")), "the tooltip shows the count and the time: " + lore);

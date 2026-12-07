@@ -10,6 +10,7 @@ import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.impl.DungeonMobEspModule.GroupStyle
 import geiler.addons.client.module.impl.DungeonMobEspModule.HudRenderDiagnostics
 import geiler.addons.client.module.impl.DungeonMobEspModule.TracerRenderDiagnostics
+import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.TracerGeometry
 import geiler.addons.client.render.WorldRenderBuffer
 import net.minecraft.client.Minecraft
@@ -43,7 +44,7 @@ internal fun DungeonMobEspModule.renderRememberedGroup(
         val bounds = target.bounds()
         val shadowAssassin = group == DungeonMobTargetMemory.Group.MINIBOSS &&
             DungeonMobEspSupport.isShadowAssassin(target.label())
-        val box = rememberedShadowAssassinBounds(client, target, partialTick) ?: AABB(
+        val box = rememberedEntityBounds(client, target, partialTick) ?: AABB(
             bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ(),
         )
         if (group != DungeonMobTargetMemory.Group.STARRED &&
@@ -82,18 +83,22 @@ internal fun DungeonMobEspModule.renderLook(
     )
 }
 
-internal fun DungeonMobEspModule.rememberedShadowAssassinBounds(
+internal fun DungeonMobEspModule.rememberedEntityBounds(
     client: Minecraft?,
     target: DungeonMobTargetMemory.Target?,
     partialTick: Float,
 ): AABB? {
     val level = client?.level ?: return null
-    if (target == null || !target.fullShadowAssassin()) return null
+    if (target == null) return null
     val loaded = level.getEntity(target.entityId())
     if (loaded !is LivingEntity || loaded.isRemoved() || !loaded.isAlive() ||
         target.uuid() != loaded.getUUID()
     ) return null
-    return DungeonMobEspSupport.fullShadowAssassinBounds(loaded, partialTick)
+    return if (target.fullShadowAssassin()) {
+        DungeonMobEspSupport.fullShadowAssassinBounds(loaded, partialTick)
+    } else {
+        ProjectedLabelRenderer.entityBox(loaded)
+    }
 }
 
 internal fun DungeonMobEspModule.renderWorldGroup(
@@ -117,9 +122,9 @@ internal fun DungeonMobEspModule.renderWorldGroup(
         tracerDiagnostics?.consider(removed, alive, shadowAssassin)
         if (removed || !alive) continue
         val box = if (shadowAssassin) {
-            DungeonMobEspSupport.fullShadowAssassinBounds(entity, partialTick) ?: entity.getBoundingBox()
+            DungeonMobEspSupport.fullShadowAssassinBounds(entity, partialTick) ?: ProjectedLabelRenderer.entityBox(entity)
         } else {
-            entity.getBoundingBox()
+            ProjectedLabelRenderer.entityBox(entity)
         }
         if (renderLook(
                 look, pose, buffers, camera, forward, box, elapsedTicks,
@@ -207,11 +212,8 @@ internal fun DungeonMobEspModule.renderRememberedHudGroup(
             continue
         }
         val cached = target.bounds()
-        val bounds = if (target.fullShadowAssassin()) {
-            rememberedShadowAssassinBounds(client, target, partialTick)
-        } else {
-            null
-        } ?: AABB(cached.minX(), cached.minY(), cached.minZ(), cached.maxX(), cached.maxY(), cached.maxZ())
+        val bounds = rememberedEntityBounds(client, target, partialTick)
+            ?: AABB(cached.minX(), cached.minY(), cached.minZ(), cached.maxX(), cached.maxY(), cached.maxZ())
         val center = bounds.getCenter()
         if (DungeonMobEspSupport.isOutsideRememberedHudRange(
                 group, player.distanceToSqr(center.x, center.y, center.z), maxRange,
@@ -275,7 +277,7 @@ internal fun DungeonMobEspModule.renderHudGroup(
         val bounds = if (shadowAssassin) {
             DungeonMobEspSupport.fullShadowAssassinBounds(entity, partialTick)
         } else {
-            entity.getBoundingBox()
+            ProjectedLabelRenderer.entityBox(entity)
         }
         val submission = DungeonMobEspSupport.draw2dBox(
             graphics, camera, entity, bounds, look.fill.argb(), look.outline.argb(),

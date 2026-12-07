@@ -89,6 +89,9 @@ public final class StorageOverlayRulesChecks {
 		require(StorageOverlayRules.fittingColumns(9, 300) == 9, "wide room keeps nine columns");
 		require(StorageOverlayRules.fittingColumns(9, 100) == 4, "narrow room drops columns until it fits");
 		require(StorageOverlayRules.fittingColumns(9, 10) == 1, "never fewer than one column");
+		require(StorageOverlayRules.fittingPerRow(3, 600, 4) == 3, "room for three pages keeps three per row");
+		require(StorageOverlayRules.fittingPerRow(6, 100, 4) == 2, "narrow room drops pages per row until one-column cards fit");
+		require(StorageOverlayRules.fittingPerRow(6, 5, 4) == 1, "never fewer than one page per row");
 		require(StorageOverlayRules.pageRows(54, 9) == 5, "echest has five item rows");
 		require(StorageOverlayRules.pageRows(36, 9) == 3, "36-slot backpack has three rows");
 		require(StorageOverlayRules.pageRows(9, 9) == 0 && StorageOverlayRules.pageRows(0, 9) == 0, "no item rows");

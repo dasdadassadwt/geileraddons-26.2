@@ -18,8 +18,8 @@ public final class CodeStyleChecks {
 	private static final Set<String> SCREEN_ALLOWLIST = Set.of(
 		"BlockPickerScreen", "ClickGuiClassicScreen", "ClickGuiScreen", "ClickGuiScreenImpl", "ConfigResetScreen", "ConfigSyncFolderScreen", "ConfigTransferScreen", "CosmeticsScreen", "CustomCapeEditorScreen", "DiscordChatScreen",
 		"DungeonFloorPickerScreen", "DungeonGuideEditorScreen", "DungeonGuideStagesScreen", "FolderManagerScreen",
-		"GuiColorPickerScreen", "InventoryButtonPickerScreen", "InventoryButtonTextScreen", "ItemPickerScreen", "MacroShareScreen", "MoveUiScreen",
-		"HuntingMethodsScreen", "PlayerSizeEditorScreen", "ProfileViewerScreen", "RenameScreen", "ScoreboardFontImportScreen", "ScratchMacroEditorScreen", "ShardFusionScreen", "SpinWheelScreen",
+		"GuiColorPickerScreen", "InventoryButtonPickerScreen", "InventoryButtonTextScreen", "MacroShareScreen", "MoveUiScreen",
+		"HuntingMethodsScreen", "PlayerSizeEditorScreen", "ProfileViewerScreen", "RenameScreen", "ScoreboardFontImportScreen", "ScratchMacroEditorScreen", "SearchPickerScreen", "SessionScreen", "ShardFusionScreen", "SpinWheelScreen",
 		"TikiCoordManagerScreen", "WaypointManagerScreen");
 	private static final int MAX_FACADE_PAIRS = 0;
 	private static final int MAX_FILE_LINES = 2000;

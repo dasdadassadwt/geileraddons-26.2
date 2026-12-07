@@ -157,12 +157,7 @@ class DungeonRoomMapRasterText {
     }
 
     private fun digest(value: String): String {
-        return try {
-            val bytes = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
-            HexFormat.of().formatHex(bytes, 0, 16)
-        } catch (_: NoSuchAlgorithmException) {
-            java.lang.Integer.toUnsignedString(value.hashCode(), 16).lowercase(Locale.ROOT)
-        }
+        return geiler.addons.client.utility.Sha256.hex(value, 16)
     }
 
     private data class Key(

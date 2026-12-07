@@ -22,14 +22,18 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The on-disk copy of the Storage Overlay cache, one gzip NBT file per player under `config/geileraddons/storage-overlay/`.
- * Stacks go through the game's own item codec, so lore and custom data survive. Encoding and decoding run on the client
- * thread (they read live stacks and registries); only the file write runs on a worker.
+ * Stacks go through the game's own item codec, so lore and custom data survive. A page is encoded once, while the
+ * registries its stacks came from are current: after a server swap the old stacks no longer encode. Encoding runs on the
+ * client thread (it reads live stacks and registries); only the file write runs on a worker.
  */
 object StorageOverlayStore {
     private const val VERSION = 1
 
+    /** One saved page: its decoded stacks and the tags they were read from, which are written back unchanged. */
+    class LoadedPage(val items: List<ItemStack>, val tag: ListTag)
+
     /** The pages read back, how many were dropped as unreadable, the file size, and whether the file failed to load. */
-    class Loaded(val pages: Map<Int, List<ItemStack>>, val dropped: Int, val bytes: Long, val failed: Boolean = false)
+    class Loaded(val pages: Map<Int, LoadedPage>, val dropped: Int, val bytes: Long, val failed: Boolean = false)
 
     private val writer = Executors.newSingleThreadExecutor { task -> Thread(task, "geileraddons-storage-overlay").apply { isDaemon = true } }
 
@@ -57,7 +61,7 @@ object StorageOverlayStore {
                 return Loaded(emptyMap(), 0, size, failed = true)
             }
             val ops = RegistryOps.create(NbtOps.INSTANCE, registries)
-            val pages = HashMap<Int, List<ItemStack>>()
+            val pages = HashMap<Int, LoadedPage>()
             var dropped = 0
             val list = root.getListOrEmpty("pages")
             for (i in 0 until list.size) {
@@ -76,44 +80,49 @@ object StorageOverlayStore {
         return Loaded(emptyMap(), 0, 0, failed = true)
     }
 
-    private fun decodePage(entry: CompoundTag, ops: RegistryOps<Tag>): Pair<Int, List<ItemStack>>? {
+    private fun decodePage(entry: CompoundTag, ops: RegistryOps<Tag>): Pair<Int, LoadedPage>? {
         val index = entry.getIntOr("index", -1)
         val tags = entry.getListOrEmpty("items")
         if (!StorageOverlayRules.validPageIndex(index) || !StorageOverlayRules.validPageItems(tags.size)) return null
         val items = ArrayList<ItemStack>(tags.size)
         for (tag in tags) items.add(ItemStack.OPTIONAL_CODEC.parse(ops, tag).result().orElse(null) ?: return null)
-        return index to items
+        return index to LoadedPage(items, tags)
     }
 
-    /** The encoded cache, how many stacks were saved as a plain copy (or empty), and the first such stack and its error. */
-    class Encoded(val root: CompoundTag, val fallbacks: Int, val firstFailure: String?)
+    /** One encoded page, how many stacks were saved as a plain copy (or empty), and the first such stack and its error. */
+    class Encoded(val tag: ListTag, val fallbacks: Int, val firstFailure: String?)
 
     /**
-     * Encodes [pages] (index to item slots) on the calling thread. A stack the item codec refuses is saved as a plain copy
+     * Encodes the item slots of page [index] on the calling thread. A stack the item codec refuses is saved as a plain copy
      * (same item and count, no extra data), or empty when even that fails, so one odd item never blocks the whole save.
      */
-    fun encode(pages: List<Pair<Int, List<ItemStack>>>, registries: HolderLookup.Provider): Encoded {
+    fun encodePage(index: Int, items: List<ItemStack>, registries: HolderLookup.Provider): Encoded {
         val ops = RegistryOps.create(NbtOps.INSTANCE, registries)
-        val list = ListTag()
+        val tags = ListTag()
         var fallbacks = 0
         var firstFailure: String? = null
-        for ((index, items) in pages) {
-            val tags = ListTag()
-            for (stack in items) {
-                val full = ItemStack.OPTIONAL_CODEC.encodeStart(ops, stack)
-                val tag = full.result().orElse(null) ?: run {
-                    fallbacks++
-                    if (firstFailure == null) {
-                        val id = BuiltInRegistries.ITEM.getKey(stack.item).toString()
-                        firstFailure = "page=$index item=$id x${stack.count}: " +
-                            full.error().map { it.message() }.orElse("unknown").take(160)
-                    }
-                    val plain = ItemStack(stack.item, StorageOverlayRules.saveCount(stack.count))
-                    ItemStack.OPTIONAL_CODEC.encodeStart(ops, plain).result().orElse(null)
-                        ?: ItemStack.OPTIONAL_CODEC.encodeStart(ops, ItemStack.EMPTY).result().orElseThrow()
+        for (stack in items) {
+            val full = ItemStack.OPTIONAL_CODEC.encodeStart(ops, stack)
+            val tag = full.result().orElse(null) ?: run {
+                fallbacks++
+                if (firstFailure == null) {
+                    val id = BuiltInRegistries.ITEM.getKey(stack.item).toString()
+                    firstFailure = "page=$index item=$id x${stack.count}: " +
+                        full.error().map { it.message() }.orElse("unknown").take(160)
                 }
-                tags.add(tag)
+                val plain = ItemStack(stack.item, StorageOverlayRules.saveCount(stack.count))
+                ItemStack.OPTIONAL_CODEC.encodeStart(ops, plain).result().orElse(null)
+                    ?: ItemStack.OPTIONAL_CODEC.encodeStart(ops, ItemStack.EMPTY).result().orElseThrow()
             }
+            tags.add(tag)
+        }
+        return Encoded(tags, fallbacks, firstFailure)
+    }
+
+    /** The cache file contents for [pages] (index to encoded item slots). The tags must not be changed afterwards. */
+    fun root(pages: List<Pair<Int, ListTag>>): CompoundTag {
+        val list = ListTag()
+        for ((index, tags) in pages) {
             val entry = CompoundTag()
             entry.putInt("index", index)
             entry.put("items", tags)
@@ -122,7 +131,7 @@ object StorageOverlayStore {
         val root = CompoundTag()
         root.putInt("version", VERSION)
         root.put("pages", list)
-        return Encoded(root, fallbacks, firstFailure)
+        return root
     }
 
     /** Writes [root] for [playerId] on the worker through a temp file, so a crash never leaves a half-written cache. */

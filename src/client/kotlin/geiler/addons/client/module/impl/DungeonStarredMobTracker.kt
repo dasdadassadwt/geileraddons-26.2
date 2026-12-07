@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.entity.Nameplates
 import geiler.addons.client.tree.ChatText
 import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.multiplayer.ClientLevel
@@ -11,28 +12,43 @@ import java.util.LinkedHashMap
 import java.util.LinkedHashSet
 import java.util.function.IntFunction
 import java.util.function.IntPredicate
+import java.util.function.IntToDoubleFunction
 
 /** Packet-fed starred-nameplate association using Devonian's nameplate classes and entity-ID offsets. */
 class DungeonStarredMobTracker {
     companion object {
         const val MAX_TRACKED_NAMEPLATES = 2048
-        private const val LOADED_ENTITY_RECONCILE_TICKS = 5L
+        private const val LOADED_ENTITY_RECONCILE_TICKS = 10L
         private const val MAX_LOADED_ENTITIES_PER_RECONCILE = 8192
         private const val SPATIAL_SEARCH_RADIUS_SQUARED = 9.0
         private const val SPATIAL_AMBIGUITY_GAP = 0.75
 
         @JvmStatic
-        fun resolveSpatialBodyId(label: LabelPosition?, candidates: List<BodyCandidate?>?): SpatialResolution {
+        fun resolveSpatialBodyId(label: LabelPosition?, candidates: List<BodyCandidate?>?): SpatialResolution =
+            resolveSpatialBodyId(label, candidates, null)
+
+        /**
+         * Resolves a nameplate to a unique living body below it. When [bodyHeight] is provided,
+         * distance is measured to the body's vertical hitbox span via [Nameplates.labelDistanceSqr]
+         * so tall mobs (Fels, Wither Skeletons) do not sit on the 3-block feet cutoff.
+         */
+        @JvmStatic
+        fun resolveSpatialBodyId(
+            label: LabelPosition?,
+            candidates: List<BodyCandidate?>?,
+            bodyHeight: IntToDoubleFunction?,
+        ): SpatialResolution {
             if (label == null || candidates.isNullOrEmpty()) return SpatialResolution(-1, false)
             var best: BodyCandidate? = null
             var bestDistance = Double.MAX_VALUE
             var secondDistance = Double.MAX_VALUE
             for (candidate in candidates) {
                 if (candidate == null || candidate.entityId < 0 || candidate.y >= label.y) continue
-                val dx = candidate.x - label.x
-                val dy = candidate.y - label.y
-                val dz = candidate.z - label.z
-                val distance = dx * dx + dy * dy + dz * dz
+                val height = if (bodyHeight == null) 0.0 else maxOf(0.0, bodyHeight.applyAsDouble(candidate.entityId))
+                val distance = Nameplates.labelDistanceSqr(
+                    candidate.x, candidate.y, candidate.z, height,
+                    label.x, label.y, label.z,
+                )
                 if (distance > SPATIAL_SEARCH_RADIUS_SQUARED) continue
                 if (distance < bestDistance) {
                     secondDistance = bestDistance
@@ -130,7 +146,13 @@ class DungeonStarredMobTracker {
     @JvmRecord
     data class SpatialResolution(val bodyId: Int, val ambiguous: Boolean)
 
-    private data class NameplateState(val bodyId: Int, val mobClass: MobClass?, val starred: Boolean)
+    private data class NameplateState(
+        val bodyId: Int,
+        val mobClass: MobClass?,
+        val starred: Boolean,
+        val cachedBodyId: Int = -1,
+        val cachedSource: ResolutionSource = ResolutionSource.ENTITY_ID_OFFSET,
+    )
 
     private val nameplates = LinkedHashMap<Int, NameplateState>()
     private val classCounts = LongArray(MobClass.values().size)
@@ -202,40 +224,72 @@ class DungeonStarredMobTracker {
         }
         loadedEntitiesVisited += visited
         reconciledNameplates += observedNameplates.size
-        val iterator = nameplates.keys.iterator()
-        while (iterator.hasNext()) {
-            if (observedNameplates.contains(iterator.next())) continue
-            iterator.remove()
-            staleNameplatesRemoved++
+        val capped = visited > MAX_LOADED_ENTITIES_PER_RECONCILE
+        if (!capped) {
+            val iterator = nameplates.keys.iterator()
+            while (iterator.hasNext()) {
+                if (observedNameplates.contains(iterator.next())) continue
+                iterator.remove()
+                staleNameplatesRemoved++
+            }
         }
-        lastEvent = if (visited > MAX_LOADED_ENTITIES_PER_RECONCILE) {
+        lastEvent = if (capped) {
             "loaded-nameplate-reconcile-capped"
         } else {
             "loaded-nameplates-reconciled"
         }
     }
 
+    /** True when at least one classified nameplate lacks a live cached or ID-offset body and needs spatial lookup. */
+    fun hasUnresolvedNameplates(isEligibleLivingBody: IntPredicate?): Boolean {
+        if (isEligibleLivingBody == null || nameplates.isEmpty()) return false
+        for (state in nameplates.values) {
+            if (state.mobClass == null) continue
+            if (state.cachedBodyId >= 0 && isEligibleLivingBody.test(state.cachedBodyId)) continue
+            if (state.bodyId >= 0 && isEligibleLivingBody.test(state.bodyId)) continue
+            return true
+        }
+        return false
+    }
+
     /** Returns resolved target IDs; unresolved associations remain queued until the body entity loads. */
     fun resolveLoadedBodies(isEligibleLivingBody: IntPredicate?): List<Association> =
-        resolveLoadedBodies(isEligibleLivingBody, IntFunction { null }, emptyList())
+        resolveLoadedBodies(isEligibleLivingBody, IntFunction { null }, emptyList(), null)
 
     /** Uses Devonian's entity-ID offset first and only falls back to a unique body below that label. */
     fun resolveLoadedBodies(
         isEligibleLivingBody: IntPredicate?,
         labelPosition: IntFunction<LabelPosition?>?,
         spatialBodies: List<BodyCandidate?>?,
+    ): List<Association> = resolveLoadedBodies(isEligibleLivingBody, labelPosition, spatialBodies, null)
+
+    /** Resolves loaded bodies, caching each confirmed pairing so spatial fallback does not flicker on passersby. */
+    fun resolveLoadedBodies(
+        isEligibleLivingBody: IntPredicate?,
+        labelPosition: IntFunction<LabelPosition?>?,
+        spatialBodies: List<BodyCandidate?>?,
+        bodyHeight: IntToDoubleFunction?,
     ): List<Association> {
         if (isEligibleLivingBody == null || nameplates.isEmpty()) return emptyList()
         val resolved = ArrayList<Association>()
         val seenBodies = LinkedHashSet<Int>()
-        for ((nameplateId, state) in nameplates) {
+        for (entry in nameplates.entries) {
+            val nameplateId = entry.key
+            val state = entry.value
             val mobClass = state.mobClass ?: continue
-            var bodyId = state.bodyId
-            var source = ResolutionSource.ENTITY_ID_OFFSET
-            if (bodyId < 0 || !isEligibleLivingBody.test(bodyId)) {
+            var bodyId: Int
+            var source: ResolutionSource
+            if (state.cachedBodyId >= 0 && isEligibleLivingBody.test(state.cachedBodyId)) {
+                bodyId = state.cachedBodyId
+                source = state.cachedSource
+            } else if (state.bodyId >= 0 && isEligibleLivingBody.test(state.bodyId)) {
+                bodyId = state.bodyId
+                source = ResolutionSource.ENTITY_ID_OFFSET
+                entry.setValue(state.copy(cachedBodyId = bodyId, cachedSource = source))
+            } else {
                 val label = labelPosition?.apply(nameplateId)
                 val fallback = if (label == null) SpatialResolution(-1, false)
-                    else resolveSpatialBodyId(label, spatialBodies)
+                    else resolveSpatialBodyId(label, spatialBodies, bodyHeight)
                 if (fallback.ambiguous) ambiguousSpatialFallbacks++
                 if (fallback.bodyId < 0 || !isEligibleLivingBody.test(fallback.bodyId)) {
                     pendingBodies++
@@ -243,6 +297,7 @@ class DungeonStarredMobTracker {
                 }
                 bodyId = fallback.bodyId
                 source = ResolutionSource.SPATIAL_FALLBACK
+                entry.setValue(state.copy(cachedBodyId = bodyId, cachedSource = source))
                 spatialFallbacks++
             }
             if (!seenBodies.add(bodyId)) {
@@ -255,22 +310,32 @@ class DungeonStarredMobTracker {
         return java.util.List.copyOf(resolved)
     }
 
+    /**
+     * Removes entries for a removed entity ID. Removing an ArmorStand nameplate forgets only the
+     * nameplate itself so a living latched mob body is never un-highlighted when its stand despawns.
+     */
     fun onEntityRemoved(entityId: Int): List<Int> {
         removedEntities++
         val affectedBodies = LinkedHashSet<Int>()
         val removedNameplate = nameplates.remove(entityId)
-        if (removedNameplate != null && removedNameplate.bodyId >= 0) affectedBodies.add(removedNameplate.bodyId)
         val iterator = nameplates.entries.iterator()
         while (iterator.hasNext()) {
             val entry = iterator.next()
-            if (entry.value.bodyId == entityId) {
-                affectedBodies.add(entry.value.bodyId)
+            if (entry.value.bodyId == entityId || entry.value.cachedBodyId == entityId) {
+                affectedBodies.add(entityId)
                 iterator.remove()
             }
         }
-        lastEvent = if (affectedBodies.isEmpty()) "untracked-entity-removed" else "tracked-entity-removed"
+        lastEvent = when {
+            affectedBodies.isNotEmpty() -> "tracked-entity-removed"
+            removedNameplate != null -> "nameplate-stand-removed"
+            else -> "untracked-entity-removed"
+        }
         return java.util.List.copyOf(affectedBodies)
     }
+
+    /** True when [entityId] is currently tracked as a nameplate stand. */
+    fun isTrackedNameplate(entityId: Int): Boolean = nameplates.containsKey(entityId)
 
     fun clear() {
         nameplates.clear()
@@ -330,7 +395,15 @@ class DungeonStarredMobTracker {
             }
             return
         }
-        val next = NameplateState(bodyEntityId(entityId, mobClass), mobClass, starred)
+        val expectedBodyId = bodyEntityId(entityId, mobClass)
+        val keepCached = previous != null && previous.mobClass == mobClass && previous.bodyId == expectedBodyId
+        val next = NameplateState(
+            expectedBodyId,
+            mobClass,
+            starred || (keepCached && previous!!.starred),
+            if (keepCached) previous!!.cachedBodyId else -1,
+            if (keepCached) previous!!.cachedSource else ResolutionSource.ENTITY_ID_OFFSET,
+        )
         if (!packetUpdate && next == previous) return
         nameplates[entityId] = next
         if (starred) starredLabels++ else if (mobClass.isShadowAssassin()) unstarredShadowAssassinLabels++

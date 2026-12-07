@@ -44,7 +44,10 @@ public abstract class GardenCropActionMixin {
 	private void geileraddons$recordCropBreak(BlockPos position, CallbackInfoReturnable<Boolean> cir) {
 		boolean wasCrop = geileraddons$breakingCrop;
 		geileraddons$breakingCrop = false;
-		if (wasCrop && cir.getReturnValueZ()) PestTrackerModule.INSTANCE.onCropAction();
+		if (wasCrop && cir.getReturnValueZ()) {
+			PestTrackerModule.INSTANCE.onCropAction();
+			geiler.addons.client.module.impl.PestTimerModule.INSTANCE.onCropAction();
+		}
 	}
 
 	@Inject(method = "useItemOn", at = @At("HEAD"))
@@ -60,7 +63,10 @@ public abstract class GardenCropActionMixin {
 		boolean cropAction = geileraddons$usingOnCrop;
 		geileraddons$usingOnCrop = false;
 		InteractionResult result = cir.getReturnValue();
-		if (cropAction && result != null && result.consumesAction()) PestTrackerModule.INSTANCE.onCropAction();
+		if (cropAction && result != null && result.consumesAction()) {
+			PestTrackerModule.INSTANCE.onCropAction();
+			geiler.addons.client.module.impl.PestTimerModule.INSTANCE.onCropAction();
+		}
 	}
 
 	@Unique

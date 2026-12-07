@@ -65,7 +65,7 @@ object SpotifyAuth {
 
     @JvmStatic
     fun challenge(verifier: String): String =
-        Base64.getUrlEncoder().withoutPadding().encodeToString(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(StandardCharsets.US_ASCII)))
+        Base64.getUrlEncoder().withoutPadding().encodeToString(geiler.addons.client.utility.Sha256.digest(verifier.toByteArray(StandardCharsets.US_ASCII)))
 
     @JvmStatic
     fun redirectUri(port: Int): String = "http://127.0.0.1:$port/callback"

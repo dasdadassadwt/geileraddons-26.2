@@ -486,6 +486,105 @@ object ModConfigMigrations {
     @JvmStatic
     fun takeLegacyWaypointShowNames(toggles: MutableMap<String, Boolean?>): Boolean? = toggles.remove("Waypoints.Show Names")
 
+    /**
+     * Secret Routes' own "Custom Secret Sound" moved into Secret Clicked's chime. Once: when it was on, its sound,
+     * volume and pitch become the chime's; the old keys are removed either way.
+     */
+    @JvmStatic
+    fun migrateSecretRouteSound(
+        toggles: MutableMap<String, Boolean?>,
+        choices: MutableMap<String, String?>,
+        numbers: MutableMap<String, Float?>,
+        texts: MutableMap<String, String?>,
+    ): Boolean {
+        val old = "Secret Routes."
+        val chime = SecretClickedModule.INSTANCE.configName() + "."
+        val enabled = toggles.remove(old + "Custom Secret Sound") ?: return false
+        val type = choices.remove(old + "Secret Sound")
+        val custom = texts.remove(old + "Custom Sound ID")
+        val volume = numbers.remove(old + "Secret Sound Volume")
+        val pitch = numbers.remove(old + "Secret Sound Pitch")
+        if (enabled) {
+            val id = if (type == null || type == "CUSTOM") custom else type
+            if (!id.isNullOrBlank()) texts[chime + "Chime Sound"] = id
+            if (volume != null) numbers[chime + "Chime Volume"] = volume
+            if (pitch != null) numbers[chime + "Chime Pitch"] = pitch
+            toggles[chime + "Play Chime"] = true
+        }
+        return true
+    }
+
+    private val SECRET_ROUTE_CATEGORIES = arrayOf("Etherwarp", "Mine", "Lever", "Superboom", "Bonzo Staff", "Ender Pearl")
+    private val SECRET_ROUTE_SECRETS = arrayOf("Interact", "Item", "Bat")
+
+    /** The most common present value; ties keep the first one seen. */
+    private fun <T> mostCommon(values: List<T?>): T? =
+        values.filterNotNull().groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+
+    /**
+     * Secret Routes settings were consolidated: one Filled / Box Line Width for every waypoint category, one
+     * Labels / Numbering / Label Size, one Tracers switch and width; color profiles were removed; recording
+     * settings moved to the Secret Route Recorder module. Each shared value takes the most common old value.
+     * Runs while any old key is present and removes every old key.
+     */
+    @JvmStatic
+    fun migrateSecretRouteConsolidation(
+        toggles: MutableMap<String, Boolean?>,
+        numbers: MutableMap<String, Float?>,
+        texts: MutableMap<String, String?>,
+        colors: MutableMap<String, IntArray?>,
+    ): Boolean {
+        val p = "Secret Routes."
+        val rec = "Secret Route Recorder."
+        val filledKeys = SECRET_ROUTE_CATEGORIES.map { "$p$it Filled" } + SECRET_ROUTE_SECRETS.map { "$p$it Secret Filled" }
+        val widthKeys = SECRET_ROUTE_CATEGORIES.map { "$p$it Line Width" } + SECRET_ROUTE_SECRETS.map { "$p$it Secret Width" }
+        val labelKeys = SECRET_ROUTE_CATEGORIES.map { "$p$it Label" } + SECRET_ROUTE_SECRETS.map { "$p$it Secret Label" } +
+            listOf("${p}Start Label", "${p}Exit Label")
+        val numberingKeys = SECRET_ROUTE_CATEGORIES.map { "$p$it Numbering" }
+        val scaleKeys = SECRET_ROUTE_CATEGORIES.map { "$p$it Label Scale" } + SECRET_ROUTE_SECRETS.map { "$p$it Label Scale" } +
+            listOf("${p}Start Label Scale", "${p}Exit Label Scale")
+        val colorKeys = SECRET_ROUTE_CATEGORIES.map { "$p$it Label Color" } + SECRET_ROUTE_SECRETS.map { "$p$it Label Color" } +
+            SECRET_ROUTE_CATEGORIES.map { "${p}Next $it Color" } + SECRET_ROUTE_SECRETS.map { "${p}Next $it Secret Color" } +
+            listOf("${p}Secret Tracer Color", "${p}Etherwarp Tracer Color")
+        val tracerToggles = listOf("${p}Tracer to Secret", "${p}Tracer to Etherwarp", "${p}Use Etherwarp Color")
+        val tracerWidths = listOf("${p}Secret Tracer Width", "${p}Etherwarp Tracer Width")
+        val moved = listOf("HUD Only When Recording" to toggles, "Recording Variant #" to numbers, "Export Route File" to texts)
+
+        val anyOld = (filledKeys + labelKeys + numberingKeys + tracerToggles).any { it in toggles } ||
+            (widthKeys + scaleKeys + tracerWidths).any { it in numbers } || colorKeys.any { it in colors } ||
+            "${p}Color Profile Name" in texts || moved.any { (name, map) -> "$p$name" in map }
+        if (!anyOld) return false
+
+        mostCommon(filledKeys.map { toggles.remove(it) })?.let { toggles["${p}Filled Boxes"] = it }
+        mostCommon(widthKeys.map { numbers.remove(it) })?.let { numbers["${p}Box Line Width"] = it }
+        mostCommon(labelKeys.map { toggles.remove(it) })?.let { toggles["${p}Labels"] = it }
+        mostCommon(numberingKeys.map { toggles.remove(it) })?.let { toggles["${p}Numbering"] = it }
+        mostCommon(scaleKeys.map { numbers.remove(it) })?.let { numbers["${p}Label Size"] = it }
+        colorKeys.forEach { colors.remove(it) }
+
+        val secretTracer = toggles.remove("${p}Tracer to Secret")
+        val etherwarpTracer = toggles.remove("${p}Tracer to Etherwarp")
+        toggles.remove("${p}Use Etherwarp Color")
+        val secretWidth = numbers.remove("${p}Secret Tracer Width")
+        val etherwarpWidth = numbers.remove("${p}Etherwarp Tracer Width")
+        if (secretTracer != null || etherwarpTracer != null) {
+            toggles["${p}Tracers"] = secretTracer == true || etherwarpTracer == true
+            val width = if (secretTracer == true) secretWidth else if (etherwarpTracer == true) etherwarpWidth else null
+            if (width != null) numbers["${p}Tracer Width"] = width
+        }
+
+        texts.remove("${p}Color Profile Name")
+        for ((name, map) in moved) {
+            @Suppress("UNCHECKED_CAST")
+            val values = map as MutableMap<String, Any?>
+            if ("$p$name" in values) {
+                val value = values.remove("$p$name")
+                if (value != null && "$rec$name" !in values) values["$rec$name"] = value
+            }
+        }
+        return true
+    }
+
     /** Renamed Secret Waypoint labels keep values under their original module keys. */
     @JvmStatic
     fun migrateSecretSettingNames(

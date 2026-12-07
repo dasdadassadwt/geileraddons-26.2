@@ -25,7 +25,14 @@ class RelicTimerModule private constructor() : Module(
     private var lastLevel: Any? = null
     private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 300)
 
-    private fun now(): Long = ServerTickClock.count()
+    private fun now(): Long = ServerTickClock.pingCount()
+
+    /** The shared clock and wall time at the Necron line, to compare against the ping count (diagnostics). */
+    private var startWorldTicks = 0L
+    private var startNanos = 0L
+
+    private fun clocks(): String =
+        "worldTicksSinceNecron=${ServerTickClock.count() - startWorldTicks} msSinceNecron=${(System.nanoTime() - startNanos) / 1_000_000L}"
 
     override fun onEnable() {
         logic.reset()
@@ -48,7 +55,9 @@ class RelicTimerModule private constructor() : Module(
         logic.setSpawnTicks(spawnTicks.intValue())
         logic.onChat(plain, now())
         if (logic.remaining(now()) != before) {
-            diagnostics.event("NECRON_DEATH serverTick=${now()} spawnTicks=${spawnTicks.intValue()} remaining=${logic.remaining(now())}")
+            startWorldTicks = ServerTickClock.count()
+            startNanos = System.nanoTime()
+            diagnostics.event("NECRON_DEATH pingTick=${now()} worldTick=$startWorldTicks spawnTicks=${spawnTicks.intValue()} remaining=${logic.remaining(now())}")
         }
     }
 
@@ -56,7 +65,7 @@ class RelicTimerModule private constructor() : Module(
     fun onRelicPickedUp() {
         if (!isEnabled()) return
         val since = logic.ticksSinceStart(now())
-        if (since >= 0L) diagnostics.event("RELIC_PICKUP ticksSinceNecron=$since remaining=${logic.remaining(now())}")
+        if (since >= 0L) diagnostics.event("RELIC_PICKUP pingTicksSinceNecron=$since ${clocks()} remaining=${logic.remaining(now())}")
     }
 
     fun tick() {
@@ -69,7 +78,7 @@ class RelicTimerModule private constructor() : Module(
             diagnostics.event("WORLD_CHANGED timerReset=true")
         }
         val now = now()
-        diagnostics.status { "m7=${isM7()} timerTicks=${logic.remaining(now)} serverTicks=$now suppressedEvents=$it" }
+        diagnostics.status { "m7=${isM7()} timerTicks=${logic.remaining(now)} pingTicks=$now worldTicks=${ServerTickClock.count()} suppressedEvents=$it" }
     }
 
     override fun hudIslands(): Set<Island> = setOf(Island.CATACOMBS)

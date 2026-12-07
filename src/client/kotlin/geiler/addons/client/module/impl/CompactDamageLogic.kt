@@ -1,19 +1,17 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.combat.DamageSplash
 import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.Component
 import net.minecraft.network.chat.MutableComponent
 import net.minecraft.network.chat.TextColor
 import java.util.Locale
-import java.util.regex.Pattern
 
 /**
  * Damage number shortening for Compact Damage. The rules, the precision handling and the damage-name pattern follow
  * Skyblocker's `CompactDamage` (LGPL-3.0) and its unit tests; the code is written independently.
  */
 object CompactDamageLogic {
-    /** Group 1: crit symbol. Group 2: trailing symbol (Ring of Love, Tara armor, End Stone Sword, Voodoo Doll, Guardian pet). */
-    private val DAMAGE = Pattern.compile("([✧✯]?)[\\d,]+[✧✯]?([❤+⚔☄♞]?)")
     private val POWERS = LongArray(19).also { p ->
         p[0] = 1L
         for (i in 1 until p.size) p[i] = p[i - 1] * 10L
@@ -63,11 +61,11 @@ object CompactDamageLogic {
     @JvmStatic
     fun compact(name: Component, maxPrecision: Int, normalColor: Int, gradientStart: Int, gradientEnd: Int): Component? {
         val text = name.string
-        val matcher = DAMAGE.matcher(text)
-        if (!matcher.matches()) return null
+        // The shared pattern; only whole numbers can be shortened (a trailing symbol is Ring of Love, Tara armor, End Stone Sword...).
+        val parts = DamageSplash.parse(text)?.takeIf { it.integer } ?: return null
         val siblings = name.siblings
         if (siblings.isEmpty()) return null
-        val crit = matcher.group(1).isNotEmpty()
+        val crit = parts.crit.isNotEmpty()
         val digits = text.filter { it in '0'..'9' }
         val damage = digits.toLongOrNull() ?: return null
         val sourceColor = siblings.first().style.color
@@ -75,7 +73,7 @@ object CompactDamageLogic {
         var result: MutableComponent = Component.empty()
         var pretty = prettifyDamageNumber(damage, maxPrecision)
         if (crit) {
-            val symbol = matcher.group(1)
+            val symbol = parts.crit
             pretty = symbol + pretty + symbol
             val length = pretty.length
             for (i in 0 until length) {
@@ -91,8 +89,8 @@ object CompactDamageLogic {
             } else sourceColor.value
             result = Component.literal(pretty).setStyle(name.style).withColor(color)
         }
-        if (matcher.group(2).isNotEmpty()) {
-            result.append(Component.literal(matcher.group(2)).setStyle(siblings.last().style))
+        if (parts.trailing.isNotEmpty()) {
+            result.append(Component.literal(parts.trailing).setStyle(siblings.last().style))
         }
         return result
     }

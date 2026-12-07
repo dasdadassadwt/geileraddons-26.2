@@ -12,7 +12,7 @@ import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 
 /**
- * The profit panel: no background, a big underlined activity header, amount-first rows in rarity colors and a
+ * The profit panel: no background, a big activity header, amount-first rows in rarity colors and a
  * footer, packed to its content. While chat or an inventory is open it adds the clickable price and view texts, pause
  * and reset below the footer, and rows can be scrolled, hidden (click) or removed (Ctrl+click). Its position is a
  * fraction of the whole screen, so it does not move as it grows until it meets an edge.
@@ -110,7 +110,6 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
         graphics.pose().scale(TITLE_SCALE, TITLE_SCALE)
         graphics.text(font, panel.title, 0, 1, GOLD)
         graphics.pose().popMatrix()
-        graphics.fill(x, y + 16, x + (font.width(panel.title) * TITLE_SCALE).toInt() + 4, y + 18, GOLD)
 
         var row = ROWS_Y
         for (item in panel.rows) {

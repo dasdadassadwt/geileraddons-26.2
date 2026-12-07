@@ -168,7 +168,7 @@ class DungeonMobEspModule private constructor(
     @Volatile internal var stationaryFelSkulls: List<LivingEntity> = emptyList()
     @Volatile internal var movingFelMatches: List<LivingEntity> = emptyList()
     @Volatile internal var rememberedTargets: List<DungeonMobTargetMemory.Target> = emptyList()
-    internal val knownFelBodies = HashMap<UUID, KnownFelBody>()
+    internal val mobHighlights = DungeonMobHighlightRegistry()
     internal val targetMemory = DungeonMobTargetMemory()
     internal val minibossProfileTracker = DungeonMinibossProfileTracker()
     internal val devonianMobTracker = DungeonStarredMobTracker()
@@ -179,6 +179,8 @@ class DungeonMobEspModule private constructor(
     internal var lastLevel: ClientLevel? = null
     internal var lastRoomKey: String? = null
     internal var lastClearedRoomKey: String? = null
+    internal var lastFelScanTick = Long.MIN_VALUE
+    internal var lastFelSkullCandidates: List<LivingEntity> = emptyList()
     internal var packetDungeonWasActive = false
     internal var lastDiagnostic = ""
     internal var lastDiagnosticTick = Long.MIN_VALUE
@@ -274,6 +276,7 @@ class DungeonMobEspModule private constructor(
         if (packetDungeonWasActive && !dungeonPresent) {
             minibossProfileTracker.clear()
             devonianMobTracker.clear()
+            mobHighlights.clear()
         }
         packetDungeonWasActive = dungeonPresent
         if (level == null || !dungeonPresent) {
@@ -283,7 +286,9 @@ class DungeonMobEspModule private constructor(
             stationaryFelSkulls = emptyList()
             movingFelMatches = emptyList()
             rememberedTargets = emptyList()
-            knownFelBodies.clear()
+            lastFelSkullCandidates = emptyList()
+            lastFelScanTick = Long.MIN_VALUE
+            mobHighlights.clear()
             targetMemory.clear()
             lastRoomKey = null
             lastClearedRoomKey = null
@@ -293,22 +298,24 @@ class DungeonMobEspModule private constructor(
                 devonianMobTracker.clear()
             }
             lastLevel = level
-            reportDebug(
+            reportDebug {
                 "inactive; enabled=" + isEnabled() + ", dungeon=" + DungeonContextTracker.inDungeon() +
-                    ", mobEspPhase=" + DungeonContextTracker.isMobEspPhase(),
-            )
+                    ", mobEspPhase=" + DungeonContextTracker.isMobEspPhase()
+            }
             return
         }
         if (lastLevel !== level) {
             lastLevel = level
             minibossProfileTracker.onWorld(level)
             devonianMobTracker.onWorld(level)
+            mobHighlights.clear()
             starredMatches = emptyList()
             minibossMatches = emptyList()
             shadowAssassinMatches = emptyList()
             stationaryFelSkulls = emptyList()
             movingFelMatches = emptyList()
-            knownFelBodies.clear()
+            lastFelSkullCandidates = emptyList()
+            lastFelScanTick = Long.MIN_VALUE
             targetMemory.clear()
             rememberedTargets = emptyList()
             lastRoomKey = null
@@ -327,7 +334,7 @@ class DungeonMobEspModule private constructor(
             shadowAssassinMatches = emptyList()
             stationaryFelSkulls = emptyList()
             movingFelMatches = emptyList()
-            reportDebug("inactive; enabled=" + isEnabled() + ", player=" + (player != null))
+            reportDebug { "inactive; enabled=" + isEnabled() + ", player=" + (player != null) }
             return
         }
         devonianMobTracker.reconcileLoadedNameplates(level)
@@ -337,68 +344,73 @@ class DungeonMobEspModule private constructor(
             shadowAssassinMatches = emptyList()
             stationaryFelSkulls = emptyList()
             movingFelMatches = emptyList()
-            knownFelBodies.clear()
-            val gameTick = level.getGameTime()
-            rememberedTargets = targetMemory.update(
-                emptyList<DungeonMobTargetMemory.Target?>(), gameTick,
-                { target -> rememberedPresence(level, target) },
-                { target -> refreshRememberedTarget(client, target, gameTick) },
-            )
-            reportDebug(
+            lastFelSkullCandidates = emptyList()
+            rememberedTargets = emptyList()
+            reportDebug {
                 "inactive; enabled=true, dungeon=true, mobEspPhase=false, trackedNameplates=" +
-                    devonianMobTracker.trackedNameplates(),
-            )
+                    devonianMobTracker.trackedNameplates() + ", latched{" + mobHighlights.diagnostics() + "}"
+            }
             return
         }
         val gameTick = level.getGameTime()
         activeRoomFootprint = updateRoomFootprint(client)
         val roomKey = currentRoomKey(client)
-        if (roomKey == null || roomKey != lastRoomKey) {
-            knownFelBodies.clear()
-            targetMemory.clearTransientGroups()
+        val roomChanged = roomKey != lastRoomKey
+        if (roomChanged) {
+            if (roomKey != null) lastFelScanTick = Long.MIN_VALUE
             lastRoomKey = roomKey
         }
         val roomCleared = DungeonMapRoomDetector.currentRoomCleared()
         if (roomCleared) {
             if (roomKey != null && roomKey != lastClearedRoomKey) {
-                knownFelBodies.clear()
-                targetMemory.clearGroup(DungeonMobTargetMemory.Group.FEL_SKULL)
-                targetMemory.clearGroup(DungeonMobTargetMemory.Group.FEL_MOVING)
+                lastFelSkullCandidates = emptyList()
                 lastClearedRoomKey = roomKey
             }
         } else {
             lastClearedRoomKey = null
         }
-        val scanForFelBodies = DungeonMobEspSupport.shouldClassifyFelsForStarFilter(
-            settings.starredEnabled.value(), settings.felsEnabled.value(),
-        )
-        val felSkullMarkers = if (!roomCleared && settings.felsEnabled.value() && settings.highlightFelSkulls.value()) {
-            DungeonMobEspSupport.findFelSkullMarkers(
-                client, settings.starredRange.intValue(), settings.felOnlyRoom.value(), activeRoomFootprint,
-            ).asSequence()
-                .filter { marker -> !settings.felOnlyRoom.value() || isInCurrentRoom(client, marker) }
-                .map { marker -> marker as LivingEntity }
-                .toList()
-        } else {
-            emptyList()
+
+        // O(latched) liveness check: keep every latched mob until the mob body itself dies or despawns.
+        mobHighlights.prune { entry ->
+            val loaded = level.getEntity(entry.entityId)
+            when {
+                loaded !is LivingEntity || loaded is ArmorStand || loaded === player ->
+                    DungeonMobHighlightRegistry.LiveStatus.MISSING_OR_MISMATCH
+                loaded.getUUID() != entry.uuid ->
+                    DungeonMobHighlightRegistry.LiveStatus.MISSING_OR_MISMATCH
+                loaded.isRemoved() || !loaded.isAlive() ->
+                    DungeonMobHighlightRegistry.LiveStatus.DEAD
+                else -> DungeonMobHighlightRegistry.LiveStatus.ALIVE
+            }
         }
-        val spatialBodyCandidates = ArrayList<DungeonStarredMobTracker.BodyCandidate>()
-        if (devonianMobTracker.trackedNameplates() > 0) {
+
+        val captureIdentities = currentMinibossIdentitySnapshot(client)
+        val isEligibleBody = java.util.function.IntPredicate { entityId ->
+            val entity = level.getEntity(entityId)
+            entity is LivingEntity && entity !is ArmorStand &&
+                entity !== player && !entity.isRemoved() && entity.isAlive()
+        }
+        // Only allocate spatial fallback candidates when an unlatched nameplate actually failed ID-offset.
+        val spatialBodyCandidates = if (devonianMobTracker.hasUnresolvedNameplates(isEligibleBody)) {
+            val candidates = ArrayList<DungeonStarredMobTracker.BodyCandidate>()
             for (entity in level.entitiesForRendering()) {
                 if (entity !is LivingEntity || entity is ArmorStand || entity === player ||
                     entity.isRemoved() || !entity.isAlive()
                 ) continue
-                spatialBodyCandidates.add(
+                if (entity is Player && captureIdentities.identifies(entity.getUUID(), entity.getGameProfile().name())) {
+                    continue
+                }
+                if (mobHighlights.isLatched(entity.getId())) continue
+                candidates.add(
                     DungeonStarredMobTracker.BodyCandidate(entity.getId(), entity.getX(), entity.getY(), entity.getZ()),
                 )
             }
+            candidates
+        } else {
+            emptyList()
         }
         val packetMobLabels = devonianMobTracker.resolveLoadedBodies(
-            { entityId ->
-                val entity = level.getEntity(entityId)
-                entity is LivingEntity && entity !is ArmorStand &&
-                    entity !== player && !entity.isRemoved() && entity.isAlive()
-            },
+            isEligibleBody,
             { entityId ->
                 val entity = level.getEntity(entityId)
                 if (entity is ArmorStand) {
@@ -408,171 +420,83 @@ class DungeonMobEspModule private constructor(
                 }
             },
             spatialBodyCandidates,
+            { entityId -> (level.getEntity(entityId) as? LivingEntity)?.getBbHeight()?.toDouble() ?: 0.0 },
         )
-        val packetStarred = ArrayList<LivingEntity>()
-        val packetLabelMinibosses = ArrayList<LivingEntity>()
-        val packetStarredFels = ArrayList<LivingEntity>()
-        val packetStarredIdentity = Collections.newSetFromMap(IdentityHashMap<LivingEntity, Boolean>())
-        val packetStarredGroupIdentity = Collections.newSetFromMap(IdentityHashMap<LivingEntity, Boolean>())
-        val packetMinibossIdentity = Collections.newSetFromMap(IdentityHashMap<LivingEntity, Boolean>())
-        val packetFelIdentity = Collections.newSetFromMap(IdentityHashMap<LivingEntity, Boolean>())
-        val packetLabelsByEntity = IdentityHashMap<LivingEntity, String>()
-        val shadowAssassinSet = Collections.newSetFromMap(IdentityHashMap<LivingEntity, Boolean>())
         var shadowAssassinNameplateCandidates = 0
+        var shadowAssassinIdentityRejected = 0
+        var packetResolvedMinibosses = 0
         for (association in packetMobLabels) {
-            val loaded = level.getEntity(association.bodyId())
-            if (loaded !is LivingEntity) continue
-            val body = loaded
+            val body = level.getEntity(association.bodyId()) as? LivingEntity ?: continue
             val mobClass = association.mobClass()
-            // Target identity and the star filter are independent evidence. In particular, a
-            // nameplate may identify an SA even when its star glyph is absent or formatted oddly.
-            if (association.starred()) packetStarredIdentity.add(body)
-            packetLabelsByEntity[body] = mobClass.label()
-            if (mobClass.isFel()) {
-                if (association.starred() && packetFelIdentity.add(body)) packetStarredFels.add(body)
+            if (body is Player && captureIdentities.identifies(body.getUUID(), body.getGameProfile().name())) {
+                if (mobClass.isShadowAssassin()) shadowAssassinIdentityRejected++
                 continue
             }
-            if (mobClass.isShadowAssassin()) {
-                shadowAssassinSet.add(body)
-                shadowAssassinNameplateCandidates++
+            val kind = when {
+                mobClass.isShadowAssassin() -> {
+                    shadowAssassinNameplateCandidates++
+                    packetResolvedMinibosses++
+                    DungeonMobHighlightRegistry.Kind.SHADOW_ASSASSIN
+                }
+                mobClass.isMinibossNameplate() -> {
+                    packetResolvedMinibosses++
+                    DungeonMobHighlightRegistry.Kind.MINIBOSS
+                }
+                mobClass.isFel() -> DungeonMobHighlightRegistry.Kind.FEL
+                else -> DungeonMobHighlightRegistry.Kind.STARRED
             }
-            if (mobClass.isMinibossNameplate() && packetMinibossIdentity.add(body)) packetLabelMinibosses.add(body)
-            if (association.starred() && mobClass.belongsToStarredGroup() && packetStarredGroupIdentity.add(body)) {
-                packetStarred.add(body)
+            mobHighlights.latch(body.getId(), body.getUUID(), kind, association.starred(), mobClass.label())
+        }
+
+        // Periodic nearby fallback for Fel skull markers and un-packet-matched Fels (every 5 ticks).
+        val felFallbackDue = lastFelScanTick == Long.MIN_VALUE ||
+            gameTick < lastFelScanTick || gameTick - lastFelScanTick >= 5L
+        if (felFallbackDue) {
+            lastFelScanTick = gameTick
+            val scanForFelBodies = DungeonMobEspSupport.shouldClassifyFelsForStarFilter(
+                settings.starredEnabled.value(), settings.felsEnabled.value(),
+            )
+            if (scanForFelBodies) {
+                val scannedFels = DungeonMobEspSupport.findFels(
+                    client, settings.starredRange.intValue(), false, activeRoomFootprint,
+                )
+                for (candidate in scannedFels) {
+                    val entity = candidate.entity()
+                    mobHighlights.latch(
+                        entity.getId(), entity.getUUID(),
+                        DungeonMobHighlightRegistry.Kind.FEL, candidate.starred(), "Fels",
+                    )
+                }
+            }
+            lastFelSkullCandidates = if (!roomCleared && settings.felsEnabled.value() && settings.highlightFelSkulls.value()) {
+                DungeonMobEspSupport.findFelSkullMarkers(
+                    client, settings.starredRange.intValue(), false, activeRoomFootprint,
+                ).map { marker -> marker as LivingEntity }
+            } else {
+                emptyList()
             }
         }
-        // Keep unstarred Fel tracking and the Fel skull feature, while starred packet matches bypass
-        // the old range-limited scan because the client has already received their entity and label.
-        val scannedFels = if (scanForFelBodies) {
-            DungeonMobEspSupport.findFels(
-                client, settings.starredRange.intValue(),
-                settings.felsEnabled.value() && settings.felOnlyRoom.value(), activeRoomFootprint,
-            )
+        stationaryFelSkulls = if (!roomCleared && settings.felsEnabled.value() && settings.highlightFelSkulls.value()) {
+            val felRangeSq = settings.starredRange.intValue().toDouble() * settings.starredRange.intValue()
+            lastFelSkullCandidates.filter { marker ->
+                marker is ArmorStand && !marker.isRemoved() && marker.isAlive() &&
+                    DungeonMobEspSupport.isFelSkullMarker(marker) &&
+                    marker.distanceToSqr(player) <= felRangeSq &&
+                    (!settings.felOnlyRoom.value() || isInCurrentRoom(client, marker))
+            }
         } else {
             emptyList()
         }
-        val classifiedFelStates = IdentityHashMap<LivingEntity, Boolean>()
-        for (candidate in scannedFels) {
-            val entity = candidate.entity()
-            classifiedFelStates[entity] = (classifiedFelStates[entity] == true) || candidate.starred()
-        }
-        for (body in packetStarredFels) classifiedFelStates[body] = true
-        val classifiedFels = classifiedFelStates.entries.map { entry ->
-            DungeonMobEspSupport.FelCandidate(entry.key, entry.value == true)
-        }
-        val felBodies = Collections.newSetFromMap(IdentityHashMap<LivingEntity, Boolean>())
-        classifiedFels.forEach { candidate -> felBodies.add(candidate.entity()) }
-        val fels = if (settings.felsEnabled.value() && !roomCleared) {
-            ArrayList(classifiedFels)
-        } else {
-            ArrayList()
-        }
-        val identifiedFels = HashSet<UUID>()
-        for (candidate in fels) {
-            val entity = candidate.entity()
-            identifiedFels.add(entity.getUUID())
-            if (!roomCleared && roomKey != null && isInCurrentRoom(client, entity)) {
-                val known = knownFelBodies.computeIfAbsent(entity.getUUID()) { KnownFelBody(entity) }
-                known.observe(entity, candidate.starred())
-            }
-        }
-        if (!roomCleared && settings.felsEnabled.value()) {
-            val knownIterator = knownFelBodies.entries.iterator()
-            while (knownIterator.hasNext()) {
-                val entry = knownIterator.next()
-                val known = entry.value
-                val loaded = level.getEntity(known.entityId)
-                if (loaded !is LivingEntity || known.uuid != loaded.getUUID() || !loaded.isAlive()) {
-                    knownIterator.remove()
-                    continue
-                }
-                val body = loaded
-                known.observe(body, known.starred)
-                if (identifiedFels.contains(known.uuid) ||
-                    body.distanceToSqr(player) >
-                    settings.starredRange.intValue().toDouble() * settings.starredRange.intValue() ||
-                    settings.felOnlyRoom.value() && !isInCurrentRoom(client, body)
-                ) continue
-                fels.add(DungeonMobEspSupport.FelCandidate(body, known.starred))
-                identifiedFels.add(known.uuid)
-            }
-        }
-        while (knownFelBodies.size > 512) {
-            val oldest = knownFelBodies.keys.iterator()
-            if (!oldest.hasNext()) break
-            oldest.next()
-            oldest.remove()
-        }
-        val starredFelBodies = ArrayList<LivingEntity>()
-        for (candidate in fels) {
-            val entity = candidate.entity()
-            felBodies.add(entity)
-            if (DungeonMobEspSupport.shouldHighlightFel(settings.highlightFels.value(), candidate.starred())) {
-                starredFelBodies.add(entity)
-            }
-        }
-        stationaryFelSkulls = felSkullMarkers.toList()
-        val minibossScan = if (settings.appearanceCapture.value()) {
-            DungeonMobEspSupport.scan(
-                client, settings.minibossRange.intValue(), false, { false }, false,
-                debug.value(), activeRoomFootprint, null, true,
-            )
-        } else {
-            DungeonMobEspSupport.ScanResult.empty("appearance capture disabled")
-        }
-        val captureIdentities = currentMinibossIdentitySnapshot(client)
-        val shadowAssassins = ArrayList<LivingEntity>()
-        val minibosses = ArrayList<LivingEntity>()
-        val minibossSet = Collections.newSetFromMap(IdentityHashMap<LivingEntity, Boolean>())
-        val earlyProfileLabels = IdentityHashMap<LivingEntity, String>()
-        var packetResolvedMinibosses = 0
-        var shadowAssassinIdentityRejected = 0
-        var shadowAssassinStarFilterBypassed = 0
-        var shadowAssassinRoomFilterRejected = 0
-        if (settings.minibossEnabled.value()) {
-            for (candidate in packetLabelMinibosses) {
-                if (shadowAssassinSet.contains(candidate) && candidate is Player &&
-                    captureIdentities.identifies(candidate.getUUID(), candidate.getGameProfile().name())
-                ) {
-                    shadowAssassinIdentityRejected++
-                    continue
-                }
-                val shadowAssassin = shadowAssassinSet.contains(candidate)
-                val hasStarredLabel = packetStarredIdentity.contains(candidate)
-                if (!DungeonMobEspSupport.shouldAcceptMinibossProfile(
-                        settings.minibossOnlyStarred.value(), hasStarredLabel, shadowAssassin,
-                    )
-                ) {
-                    continue
-                }
-                if (shadowAssassin && settings.minibossOnlyStarred.value() && !hasStarredLabel) {
-                    shadowAssassinStarFilterBypassed++
-                }
-                if (settings.minibossOnlyRoom.value() &&
-                    !DungeonMobEspSupport.isAllowedByRoomFilter(true, activeRoomFootprint, candidate.blockPosition())
-                ) {
-                    if (shadowAssassinSet.contains(candidate)) shadowAssassinRoomFilterRejected++
-                    continue
-                }
-                if (minibossSet.add(candidate)) {
-                    minibosses.add(candidate)
-                    packetResolvedMinibosses++
-                }
-                if (shadowAssassinSet.contains(candidate)) shadowAssassins.add(candidate)
-                earlyProfileLabels[candidate] = packetLabelsByEntity[candidate]!!
-            }
-        }
+
         if (settings.minibossEnabled.value() || settings.appearanceCapture.value()) {
             val profileRange = if (settings.appearanceCapture.value()) 128 else settings.minibossRange.intValue()
-            val profileRoomFilter = settings.minibossEnabled.value() && settings.minibossOnlyRoom.value()
             for (candidate in minibossProfileTracker.resolve(
-                client, profileRange, activeRoomFootprint, profileRoomFilter, captureIdentities,
+                client, profileRange, activeRoomFootprint, false, captureIdentities,
             )) {
                 val profileLabel = minibossProfileTracker.minibossLabel(candidate.getId()) ?: continue
                 if (profileLabel == "Shadow Assassin" && candidate is Player &&
                     captureIdentities.identifies(candidate.getUUID(), candidate.getGameProfile().name())
                 ) {
-                    shadowAssassinSet.add(candidate)
                     shadowAssassinIdentityRejected++
                     continue
                 }
@@ -582,143 +506,119 @@ class DungeonMobEspModule private constructor(
                     captureKnownAppearance(candidate, profileLabel, gameTick, captureIdentities)
                 }
                 if (!settings.minibossEnabled.value()) continue
-                val shadowAssassin = profileLabel == "Shadow Assassin"
-                val hasStarredLabel = packetStarredIdentity.contains(candidate)
-                // Shadow Assassin has a dedicated identity path and does not depend on normal star evidence.
-                if (!DungeonMobEspSupport.shouldAcceptMinibossProfile(
-                        settings.minibossOnlyStarred.value(), hasStarredLabel, shadowAssassin,
-                    )
-                ) {
-                    continue
+                val kind = if (profileLabel == "Shadow Assassin") {
+                    DungeonMobHighlightRegistry.Kind.SHADOW_ASSASSIN
+                } else {
+                    DungeonMobHighlightRegistry.Kind.MINIBOSS
                 }
-                if (shadowAssassin && settings.minibossOnlyStarred.value() && !hasStarredLabel) {
-                    shadowAssassinStarFilterBypassed++
-                }
-                earlyProfileLabels[candidate] = profileLabel
-                if (profileLabel == "Shadow Assassin" && shadowAssassinSet.add(candidate)) {
-                    shadowAssassins.add(candidate)
-                }
-                if (minibossSet.add(candidate)) {
-                    minibosses.add(candidate)
-                    packetResolvedMinibosses++
-                }
+                mobHighlights.latch(candidate.getId(), candidate.getUUID(), kind, false, profileLabel)
+                packetResolvedMinibosses++
             }
         }
+
         var equipmentShadowAssassinCandidates = 0
         var equipmentShadowAssassinAdded = 0
         if (settings.minibossEnabled.value()) {
-            for (entity in level.entitiesForRendering()) {
-                if (entity !is Player || entity === player || entity.isRemoved() || !entity.isAlive()) continue
-                val playerBody = entity
-                val playerId = playerBody.getUUID()
-                val profileName = playerBody.getGameProfile().name()
+            // Check level.players() (~5-15 entries) instead of scanning all world entities every tick.
+            for (playerBody in level.players()) {
+                if (playerBody === player || playerBody.isRemoved() || !playerBody.isAlive()) continue
+                if (mobHighlights.isLatchedWithKindAtLeast(
+                        playerBody.getId(), DungeonMobHighlightRegistry.Kind.SHADOW_ASSASSIN,
+                    )
+                ) continue
                 if (!DungeonMobEspSupport.hasShadowAssassinEquipment(playerBody)) continue
                 equipmentShadowAssassinCandidates++
                 if (!MinibossProfileMatchPolicy.allowsShadowAssassinEquipmentFallback(
-                        playerId, profileName, captureIdentities,
+                        playerBody.getUUID(), playerBody.getGameProfile().name(), captureIdentities,
                     )
                 ) {
                     shadowAssassinIdentityRejected++
                     continue
                 }
-                if (settings.minibossOnlyStarred.value() && !packetStarredIdentity.contains(playerBody)) {
-                    shadowAssassinStarFilterBypassed++
-                }
-                if (settings.minibossOnlyRoom.value() &&
-                    !DungeonMobEspSupport.isAllowedByRoomFilter(
-                        true, activeRoomFootprint, playerBody.blockPosition(),
-                    )
-                ) {
-                    shadowAssassinRoomFilterRejected++
-                    continue
-                }
-                if (minibossSet.add(playerBody)) minibosses.add(playerBody)
-                if (shadowAssassinSet.add(playerBody)) {
-                    shadowAssassins.add(playerBody)
-                    equipmentShadowAssassinAdded++
-                }
-                earlyProfileLabels[playerBody] = "Shadow Assassin"
+                mobHighlights.latch(
+                    playerBody.getId(), playerBody.getUUID(),
+                    DungeonMobHighlightRegistry.Kind.SHADOW_ASSASSIN, false, "Shadow Assassin",
+                )
+                equipmentShadowAssassinAdded++
             }
+        }
+
+        val minibossScan = if (settings.appearanceCapture.value()) {
+            DungeonMobEspSupport.scan(
+                client, settings.minibossRange.intValue(), false, { false }, false,
+                debug.value(), activeRoomFootprint, null, true,
+            )
+        } else {
+            DungeonMobEspSupport.ScanResult.empty("appearance capture disabled")
         }
         if (settings.appearanceCapture.value()) {
             captureConfirmedNameplateAppearances(
                 minibossScan.confirmedMinibossNameplates(), captureIdentities, gameTick,
             )
         }
+
+        // Single-pass view filtering over the latched registry: every mob enters at most one render group.
         val starred = ArrayList<LivingEntity>()
-        if (settings.starredEnabled.value()) {
-            for (entity in packetStarred) {
-                if (felBodies.contains(entity) || shadowAssassinSet.contains(entity)) continue
-                if (settings.starredOnlyRoom.value() &&
-                    !DungeonMobEspSupport.isAllowedByRoomFilter(true, activeRoomFootprint, entity.blockPosition())
-                ) continue
-                starred.add(entity)
+        val minibosses = ArrayList<LivingEntity>()
+        val shadowAssassins = ArrayList<LivingEntity>()
+        val movingFels = ArrayList<LivingEntity>()
+        val starredIdentityForCensus = Collections.newSetFromMap(IdentityHashMap<LivingEntity, Boolean>())
+        var shadowAssassinStarFilterBypassed = 0
+        var shadowAssassinRoomFilterRejected = 0
+        val felRangeSq = settings.starredRange.intValue().toDouble() * settings.starredRange.intValue()
+        val felsActive = !roomCleared && settings.felsEnabled.value()
+        for (entry in mobHighlights.entries()) {
+            val body = level.getEntity(entry.entityId) as? LivingEntity ?: continue
+            if (body.isRemoved() || !body.isAlive()) continue
+            if (entry.starred) starredIdentityForCensus.add(body)
+            val group = DungeonMobHighlightRegistry.resolveRenderGroup(
+                entry.kind,
+                entry.starred,
+                settings.starredEnabled.value(),
+                settings.minibossEnabled.value(),
+                settings.minibossOnlyStarred.value(),
+                felsActive,
+                settings.highlightFels.value(),
+            ) ?: continue
+            when (group) {
+                DungeonMobHighlightRegistry.RenderGroup.STARRED -> {
+                    if (settings.starredOnlyRoom.value() &&
+                        !DungeonMobEspSupport.isAllowedByRoomFilter(true, activeRoomFootprint, body.blockPosition())
+                    ) continue
+                    starred.add(body)
+                }
+                DungeonMobHighlightRegistry.RenderGroup.MINIBOSS -> {
+                    if (entry.fullShadowAssassin() && settings.minibossOnlyStarred.value() && !entry.starred) {
+                        shadowAssassinStarFilterBypassed++
+                    }
+                    if (settings.minibossOnlyRoom.value() &&
+                        !DungeonMobEspSupport.isAllowedByRoomFilter(true, activeRoomFootprint, body.blockPosition())
+                    ) {
+                        if (entry.fullShadowAssassin()) shadowAssassinRoomFilterRejected++
+                        continue
+                    }
+                    minibosses.add(body)
+                    if (entry.fullShadowAssassin()) shadowAssassins.add(body)
+                }
+                DungeonMobHighlightRegistry.RenderGroup.FEL -> {
+                    if (body.distanceToSqr(player) > felRangeSq) continue
+                    if (settings.felOnlyRoom.value() && !isInCurrentRoom(client, body)) continue
+                    movingFels.add(body)
+                }
             }
         }
         starredMatches = starred.toList()
         minibossMatches = minibosses.toList()
         shadowAssassinMatches = shadowAssassins.toList()
-        movingFelMatches = if (!roomCleared && settings.felsEnabled.value() && settings.highlightFels.value()) {
-            starredFelBodies.filter { entity -> !settings.felOnlyRoom.value() || isInCurrentRoom(client, entity) }
-        } else {
-            emptyList()
-        }
-        val liveTargets = ArrayList<DungeonMobTargetMemory.Target>()
-        if (roomKey != null && !roomCleared) {
-            for (entity in starredMatches) {
-                if (isInCurrentRoom(client, entity)) {
-                    liveTargets.add(
-                        memoryTarget(entity, DungeonMobTargetMemory.Group.STARRED, roomKey, gameTick, false),
-                    )
-                }
-            }
-            for (entity in minibossMatches) {
-                if (isInCurrentRoom(client, entity)) {
-                    liveTargets.add(
-                        memoryTarget(
-                            entity, DungeonMobTargetMemory.Group.MINIBOSS, roomKey, gameTick,
-                            shadowAssassinSet.contains(entity), earlyProfileLabels[entity],
-                        ),
-                    )
-                }
-            }
-            for (entity in stationaryFelSkulls) {
-                if (isInCurrentRoom(client, entity)) {
-                    liveTargets.add(
-                        memoryTarget(entity, DungeonMobTargetMemory.Group.FEL_SKULL, roomKey, gameTick, false),
-                    )
-                }
-            }
-            for (entity in movingFelMatches) {
-                if (isInCurrentRoom(client, entity)) {
-                    liveTargets.add(
-                        memoryTarget(entity, DungeonMobTargetMemory.Group.FEL_MOVING, roomKey, gameTick, false),
-                    )
-                }
-            }
-        }
-        if (!settings.starredEnabled.value()) targetMemory.clearGroup(DungeonMobTargetMemory.Group.STARRED)
-        if (!settings.minibossEnabled.value()) targetMemory.clearGroup(DungeonMobTargetMemory.Group.MINIBOSS)
-        if (!settings.felsEnabled.value() || !settings.highlightFelSkulls.value()) {
-            targetMemory.clearGroup(DungeonMobTargetMemory.Group.FEL_SKULL)
-        }
-        if (!settings.felsEnabled.value() || !settings.highlightFels.value()) {
-            targetMemory.clearGroup(DungeonMobTargetMemory.Group.FEL_MOVING)
-        }
-        if (roomCleared) {
-            targetMemory.clearGroup(DungeonMobTargetMemory.Group.FEL_SKULL)
-            targetMemory.clearGroup(DungeonMobTargetMemory.Group.FEL_MOVING)
-        }
-        rememberedTargets = targetMemory.update(
-            liveTargets, gameTick,
-            { target -> rememberedPresence(level, target) },
-            { target -> refreshRememberedTarget(client, target, gameTick) },
-        )
-        val entityCensus = entityCensusSummary(
-            client, packetMobLabels, shadowAssassinMatches, packetStarredIdentity, captureIdentities,
-        )
-        reportDebug(
-            "starredPacket{" + devonianMobTracker.packetDiagnostics() + "}; minibossPacket=" +
+        movingFelMatches = movingFels.toList()
+        rememberedTargets = emptyList()
+
+        reportDebug {
+            val entityCensus = entityCensusSummary(
+                client, packetMobLabels, shadowAssassinMatches, starredIdentityForCensus, captureIdentities,
+            )
+            "latched{" + mobHighlights.diagnostics() + "}" +
+                "; starredPacket{" + devonianMobTracker.packetDiagnostics() + "}; minibossPacket=" +
                 minibosses.size + "; appearanceScan{" + minibossScan.summary() + "}" +
                 "; fullShadowAssassins=" + shadowAssassinMatches.size +
                 " (nameplateCandidates=" + shadowAssassinNameplateCandidates +
@@ -727,10 +627,7 @@ class DungeonMobEspModule private constructor(
                 ", equipmentAdded=" + equipmentShadowAssassinAdded +
                 ", identityRejected=" + shadowAssassinIdentityRejected +
                 ", onlyStarredBypassed=" + shadowAssassinStarFilterBypassed +
-                ", roomRejected=" + shadowAssassinRoomFilterRejected +
-                ", remembered=" + rememberedTargets.count { target ->
-                    target.group() == DungeonMobTargetMemory.Group.MINIBOSS && target.fullShadowAssassin()
-                } + ")" +
+                ", roomRejected=" + shadowAssassinRoomFilterRejected + ")" +
                 "; minibossSettings{enabled=" + settings.minibossEnabled.value() +
                 ",onlyStarred=" + settings.minibossOnlyStarred.value() +
                 ",onlyRoom=" + settings.minibossOnlyRoom.value() +
@@ -740,11 +637,11 @@ class DungeonMobEspModule private constructor(
                 ",depth=" + settings.depthCheck.value() + "}" +
                 "; exact miniboss profiles{" + minibossProfileTracker.packetDiagnostics() + "}" +
                 "; profile resolve{" + minibossProfileTracker.resolveDiagnostics() + "}" +
-                "; starredFels=" + starredFelBodies.size + ", felHeadMarkers=" + stationaryFelSkulls.size +
+                "; starredFels=" + movingFels.size + ", felHeadMarkers=" + stationaryFelSkulls.size +
                 "; depth=" + settings.depthCheck.value() + ", minibossTracer=" +
                 settings.minibossTracer.value() + ", minibossStyle=" + settings.minibossStyle.value() +
-                "; " + entityCensus,
-        )
+                "; " + entityCensus
+        }
     }
 
     override fun onDisable() {
@@ -753,7 +650,9 @@ class DungeonMobEspModule private constructor(
         shadowAssassinMatches = emptyList()
         stationaryFelSkulls = emptyList()
         movingFelMatches = emptyList()
-        knownFelBodies.clear()
+        lastFelSkullCandidates = emptyList()
+        lastFelScanTick = Long.MIN_VALUE
+        mobHighlights.clear()
         targetMemory.clear()
         rememberedTargets = emptyList()
         minibossProfileTracker.clear()
@@ -800,6 +699,8 @@ class DungeonMobEspModule private constructor(
                     level, spawned.getId(), DungeonMobEspSupport.plainName(spawned),
                 )
             }
+        } else {
+            mobHighlights.onEntitySpawn(packet.getId(), packet.getUUID())
         }
         minibossProfileTracker.onPlayerSpawn(
             packet.getUUID(), packet.getId(), EntityTypes.PLAYER.equals(packet.getType()),
@@ -818,7 +719,7 @@ class DungeonMobEspModule private constructor(
         devonianMobTracker.onNameplateMetadata(level, entityId, DungeonMobEspSupport.plainName(entity))
     }
 
-    /** Despawn packets are authoritative; entity IDs may be reused later in the same level. */
+    /** Despawn packets are authoritative for bodies; removing a nameplate ArmorStand never evicts a living mob. */
     fun onEntitiesRemoved(packet: ClientboundRemoveEntitiesPacket?) {
         if (packet == null || !isEnabled()) return
         val client = Minecraft.getInstance()
@@ -828,13 +729,24 @@ class DungeonMobEspModule private constructor(
         val removedIds = HashSet<Int>()
         for (entityId in packet.getEntityIds()) {
             minibossProfileTracker.onEntityRemoved(entityId)
+            val wasTrackedNameplate = devonianMobTracker.isTrackedNameplate(entityId)
+            val affectedBodies = devonianMobTracker.onEntityRemoved(entityId)
+            if (wasTrackedNameplate && !mobHighlights.isLatched(entityId)) {
+                mobHighlights.recordNameplateRemovalIgnored()
+                continue
+            }
+            mobHighlights.onBodyRemoved(entityId, false)
             removedIds.add(entityId)
-            removedIds.addAll(devonianMobTracker.onEntityRemoved(entityId))
+            removedIds.addAll(affectedBodies)
         }
+        if (removedIds.isEmpty()) return
         for (entityId in removedIds) targetMemory.removeEntityId(entityId)
         starredMatches = starredMatches.filter { entity -> !removedIds.contains(entity.getId()) }
         minibossMatches = minibossMatches.filter { entity -> !removedIds.contains(entity.getId()) }
         shadowAssassinMatches = shadowAssassinMatches.filter { entity -> !removedIds.contains(entity.getId()) }
+        movingFelMatches = movingFelMatches.filter { entity -> !removedIds.contains(entity.getId()) }
+        stationaryFelSkulls = stationaryFelSkulls.filter { entity -> !removedIds.contains(entity.getId()) }
+        lastFelSkullCandidates = lastFelSkullCandidates.filter { entity -> !removedIds.contains(entity.getId()) }
         rememberedTargets = rememberedTargets.filter { target -> !removedIds.contains(target.entityId()) }
     }
 
@@ -1092,22 +1004,6 @@ class DungeonMobEspModule private constructor(
         val felSkullTracer = BooleanSetting("Fel Skull Tracer", true)
         val felTracerColor = ColorSetting("Fel Tracer Color", 255, 255, 255, 220)
         val felTracerWidth = NumberSetting("Fel Tracer Width", 0.5f, 5.0f, 1.5f)
-    }
-
-    /** Remembers a previously identified Fel body only while its actual client entity stays verifiable. */
-    internal class KnownFelBody(entity: LivingEntity) {
-        val uuid: UUID = entity.getUUID()
-        var entityId: Int = entity.getId()
-        var starred = false
-
-        init {
-            observe(entity, false)
-        }
-
-        fun observe(entity: LivingEntity, hasStar: Boolean) {
-            entityId = entity.getId()
-            starred = starred || hasStar
-        }
     }
 
     internal class TracerRenderDiagnostics(

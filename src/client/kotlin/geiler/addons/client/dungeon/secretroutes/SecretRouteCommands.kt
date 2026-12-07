@@ -6,7 +6,7 @@ import geiler.addons.client.module.impl.SecretRoutesModule
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource
 
-/** Subcommands under `/ga routes` (and alias `/ga sr`) for Secret Routes control, recording, PBs, and profiles. */
+/** Subcommands under `/ga routes` (and alias `/ga sr`) for Secret Routes control, recording and PBs. */
 object SecretRouteCommands {
     @JvmStatic
     fun appendTo(root: LiteralArgumentBuilder<FabricClientCommandSource>) {
@@ -110,35 +110,6 @@ object SecretRouteCommands {
                                 SecretRoutesModule.INSTANCE.commandShowPb(StringArgumentType.getString(ctx, "room"))
                                 1
                             },
-                    ),
-            )
-            .then(
-                ClientCommands.literal("profile")
-                    .then(ClientCommands.literal("list").executes { SecretRoutesModule.INSTANCE.commandListProfiles(); 1 })
-                    .then(ClientCommands.literal("reset").executes { SecretRoutesModule.INSTANCE.resetDefaultColors(); 1 })
-                    .then(
-                        ClientCommands.literal("save")
-                            .then(
-                                ClientCommands.argument("name", StringArgumentType.word())
-                                    .executes { ctx ->
-                                        SecretRoutesModule.INSTANCE.saveColorProfile(StringArgumentType.getString(ctx, "name"))
-                                        1
-                                    },
-                            ),
-                    )
-                    .then(
-                        ClientCommands.literal("load")
-                            .then(
-                                ClientCommands.argument("name", StringArgumentType.word())
-                                    .suggests { _, builder ->
-                                        SecretRoutePreferencesStore.listColorProfiles().forEach(builder::suggest)
-                                        builder.buildFuture()
-                                    }
-                                    .executes { ctx ->
-                                        SecretRoutesModule.INSTANCE.loadColorProfile(StringArgumentType.getString(ctx, "name"))
-                                        1
-                                    },
-                            ),
                     ),
             )
             .then(

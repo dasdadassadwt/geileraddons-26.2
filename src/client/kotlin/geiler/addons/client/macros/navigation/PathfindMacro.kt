@@ -8,6 +8,7 @@ import geiler.addons.client.macros.input.InputSwap
 import geiler.addons.client.macros.input.ItemSwitcher
 import geiler.addons.client.macros.input.WalkInput
 import geiler.addons.client.macros.killer.AreaKillerMacro
+import geiler.addons.client.macros.tiki.TikiMacro
 import geiler.addons.client.macros.pathing.Path
 import geiler.addons.client.macros.pathing.PathSearch
 import geiler.addons.client.macros.pathing.PathingSettings
@@ -435,6 +436,7 @@ class PathfindMacro private constructor(private val config: AreaKillerConfig) {
             val macro = instance ?: return
             AreaKillerMacro.stop("pathfind started")
             DojoMacro.stop("pathfind started")
+            TikiMacro.stop("pathfind started")
             macro.begin(destination)
         }
 

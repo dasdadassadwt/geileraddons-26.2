@@ -4,6 +4,8 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import geiler.addons.client.module.NumberSetting;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -33,7 +35,7 @@ public final class ItemAnimationScaleChecks {
 		checkRuntimeTransformAndScale();
 		checkSwingProgressParity(source);
 
-		int methodStart = source.indexOf("fun applyDeferredItemScale(pose: PoseStack?)");
+		int methodStart = source.indexOf("fun applyDeferredItemScale(pose: PoseStack.Pose?)");
 		check(methodStart >= 0, "deferred item scale hook must exist");
 		int methodEnd = source.indexOf("\n    }", methodStart);
 		check(methodEnd > methodStart, "deferred item scale hook must have a body");
@@ -46,6 +48,13 @@ public final class ItemAnimationScaleChecks {
 		check(!method.contains("xOffset") && !method.contains("yOffset") && !method.contains("zOffset")
 				&& !method.contains("yawOffset") && !method.contains("pitchOffset") && !method.contains("rollOffset"),
 			"the scale hook must not modify position or rotation settings");
+
+		String mixinSource = Files.readString(Path.of(
+			"src", "client", "java", "geiler", "addons", "client", "mixin", "ItemAnimationScaleMixin.java"));
+		check(mixinSource.contains("method = \"applyTransform\"")
+				&& mixinSource.contains("Lnet/minecraft/client/resources/model/cuboid/ItemTransform;apply(ZLcom/mojang/blaze3d/vertex/PoseStack$Pose;)V")
+				&& mixinSource.contains("shift = At.Shift.AFTER"),
+			"scale mixin must inject inside applyTransform right after ItemTransform.apply and before localTransform");
 
 		for (double multiplier : new double[] { 0.25, 0.5, 1.0, 2.0 }) {
 			double center = scaleCoordinateAroundCenter(0.5, multiplier);
@@ -89,7 +98,7 @@ public final class ItemAnimationScaleChecks {
 			PoseStack firstPersonItem = new PoseStack();
 			module.beginItemScale(ItemStack.EMPTY, ItemDisplayContext.FIRST_PERSON_RIGHT_HAND);
 			try {
-				module.applyDeferredItemScale(firstPersonItem);
+				module.applyDeferredItemScale(firstPersonItem.last());
 			} finally {
 				module.endItemScale();
 			}
@@ -101,10 +110,12 @@ public final class ItemAnimationScaleChecks {
 					&& close(firstPersonItem.last().pose().m32(), -0.5),
 				"first-person scale changes all three axes around the item model center");
 
+			checkPlayerHeadLocalTransformScaling(module, scale);
+
 			PoseStack thirdPersonItem = new PoseStack();
 			module.beginItemScale(ItemStack.EMPTY, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND);
 			try {
-				module.applyDeferredItemScale(thirdPersonItem);
+				module.applyDeferredItemScale(thirdPersonItem.last());
 			} finally {
 				module.endItemScale();
 			}
@@ -130,6 +141,30 @@ public final class ItemAnimationScaleChecks {
 			for (int index = 0; index < settings.length; index++) settings[index].setValue(originalValues[index]);
 			module.setEnabled(originalEnabled);
 		}
+	}
+
+	private static void checkPlayerHeadLocalTransformScaling(ItemAnimationsModule module, NumberSetting scale) {
+		scale.setValue(-1.53f);
+		float multiplier = (float) Math.pow(2.0, -1.53);
+		PoseStack headPose = new PoseStack();
+		// Vanilla right-hand origin + ItemTransform.NO_TRANSFORM (-0.5, -0.5, -0.5).
+		headPose.translate(0.56f, -0.52f, -0.72f);
+		headPose.translate(-0.5f, -0.5f, -0.5f);
+		module.beginItemScale(ItemStack.EMPTY, ItemDisplayContext.FIRST_PERSON_RIGHT_HAND);
+		try {
+			module.applyDeferredItemScale(headPose.last());
+		} finally {
+			module.endItemScale();
+		}
+		// Vanilla player_head.json localTransform: translate(0.5, 0, 0.5) * rotateX(180 deg).
+		Matrix4f localTransform = new Matrix4f().translate(0.5f, 0.0f, 0.5f).rotateX((float) Math.PI);
+		headPose.last().mulPose(localTransform);
+		// SkullModel cube center is (0, -0.25, 0) in local skull space.
+		Vector3f center = headPose.last().pose().transformPosition(new Vector3f(0.0f, -0.25f, 0.0f));
+		check(Math.abs(center.x - 0.56f) < 1.0e-5f
+				&& Math.abs(center.y - (-0.52f - 0.25f * multiplier)) < 1.0e-5f
+				&& Math.abs(center.z - (-0.72f)) < 1.0e-5f,
+			"scaling before localTransform keeps a held player head centered in the hand");
 	}
 
 	private static NumberSetting numberSetting(ItemAnimationsModule module, String name) {

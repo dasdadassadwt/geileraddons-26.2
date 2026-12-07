@@ -136,6 +136,18 @@ object DungeonStatsService {
         },
         ThreadPoolExecutor.AbortPolicy(),
     )
+    /** `/pv` has its own lane, so queued Party Finder lookups never hold it up; requests are still paced together. */
+    private val PROFILE_EXECUTOR: ExecutorService = ThreadPoolExecutor(
+        1,
+        1,
+        0L,
+        TimeUnit.MILLISECONDS,
+        ArrayBlockingQueue<Runnable>(4),
+        ThreadFactory { runnable ->
+            Thread(runnable, "GeilerAddons profile lookup").apply { isDaemon = true }
+        },
+        ThreadPoolExecutor.AbortPolicy(),
+    )
     private val HTTP: HttpClient = HttpClient.newBuilder()
         .connectTimeout(TIMEOUT)
         .followRedirects(HttpClient.Redirect.NEVER)
@@ -192,6 +204,7 @@ object DungeonStatsService {
         IN_FLIGHT.clear()
         CACHE.clear()
         EXECUTOR.shutdownNow()
+        PROFILE_EXECUTOR.shutdownNow()
     }
 
     @JvmStatic
@@ -265,23 +278,42 @@ object DungeonStatsService {
         }
     }
 
-    class ProfilesLookup(val name: String, val uuid: String?, val root: JsonObject?, val error: String?)
+    /** [timing] says where the lookup's time went (counts and milliseconds only), for diagnostics. */
+    class ProfilesLookup(val name: String, val uuid: String?, val root: JsonObject?, val error: String?, val timing: String = "")
 
-    /** Raw profiles answer for the Profile Viewer; same queue, pacing and endpoint rules. Callback on the client thread. */
+    /** Raw profiles answer for the Profile Viewer; its own queue, shared pacing and endpoint rules. Callback on the client thread. */
     fun fetchProfiles(name: String, callback: Consumer<ProfilesLookup>) = fetchProfiles(name, null, callback)
 
     /** As [fetchProfiles]; a known [uuid] (your own) skips the Mojang name lookup. */
     fun fetchProfiles(name: String, uuid: String?, callback: Consumer<ProfilesLookup>) {
         val finish = { result: ProfilesLookup -> Minecraft.getInstance().execute { callback.accept(result) } }
-        val fail = { reason: String -> finish(ProfilesLookup(name, null, null, reason)) }
-        submit(onQueueFull = { fail("Stats request queue is full") }, onError = fail) {
-            val identity = if (uuid == null) getJson(UUID_BASE + encodePath(name)) else null
-            val id = uuid ?: string(identity, "id")
-            if (id == null) {
-                finish(ProfilesLookup(name, null, null, "Mojang did not return a UUID"))
-            } else {
-                finish(ProfilesLookup(identity?.let { string(it, "name") } ?: name, id, profileJson(API_BASE + "get/" + id), null))
+        val queued = System.nanoTime()
+        try {
+            PROFILE_EXECUTOR.execute {
+                val started = System.nanoTime()
+                var identified = started
+                var attempts = 0
+                fun timing() = "queueMs=${(started - queued) / 1_000_000} identityMs=${(identified - started) / 1_000_000} " +
+                    "profileMs=${(System.nanoTime() - identified) / 1_000_000} attempts=$attempts"
+                try {
+                    val identity = if (uuid == null) getJson(UUID_BASE + encodePath(name)) else null
+                    identified = System.nanoTime()
+                    val id = uuid ?: string(identity, "id")
+                    if (id == null) {
+                        finish(ProfilesLookup(name, null, null, "Mojang did not return a UUID", timing()))
+                    } else {
+                        val root = profileJson(API_BASE + "get/" + id) { attempts++ }
+                        finish(ProfilesLookup(identity?.let { string(it, "name") } ?: name, id, root, null, timing()))
+                    }
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    finish(ProfilesLookup(name, null, null, "Profile request was interrupted", timing()))
+                } catch (exception: Throwable) {
+                    finish(ProfilesLookup(name, null, null, errorText(exception), timing()))
+                }
             }
+        } catch (_: RejectedExecutionException) {
+            finish(ProfilesLookup(name, null, null, "Stats request queue is full"))
         }
     }
 
@@ -524,16 +556,17 @@ object DungeonStatsService {
 
     /** A profile answer can be slow for a big profile; a request that times out is tried again up to the attempt limit. */
     @Throws(IOException::class, InterruptedException::class)
-    private fun profileJson(url: String): JsonObject {
-        val timeout = Duration.ofSeconds(HttpTimeoutRules.PROFILE_TIMEOUT_SECONDS)
-        repeat(HttpTimeoutRules.PROFILE_ATTEMPTS - 1) {
+    private fun profileJson(url: String, onAttempt: () -> Unit = {}): JsonObject {
+        for (attempt in 1 until HttpTimeoutRules.PROFILE_ATTEMPTS) {
+            onAttempt()
             try {
-                return getJson(url, timeout)
+                return getJson(url, Duration.ofSeconds(HttpTimeoutRules.attemptSeconds(attempt)))
             } catch (failure: IOException) {
                 if (!HttpTimeoutRules.isTimeout(failure)) throw failure
             }
         }
-        return getJson(url, timeout)
+        onAttempt()
+        return getJson(url, Duration.ofSeconds(HttpTimeoutRules.attemptSeconds(HttpTimeoutRules.PROFILE_ATTEMPTS)))
     }
 
     @Throws(IOException::class, InterruptedException::class)
@@ -543,13 +576,19 @@ object DungeonStatsService {
         var response: HttpResponse<ByteArray>
         var redirects = 0
         var rateLimitRetries = 0
+        var paced = true
         while (true) {
-            val requestDelay = HTTP_REQUEST_PACER.reserveStartDelayNanos(System.nanoTime())
-            if (requestDelay > 0) TimeUnit.NANOSECONDS.sleep(requestDelay)
+            // A redirect is the same request moving on: the provider's profile address always redirects once.
+            if (paced) {
+                val requestDelay = HTTP_REQUEST_PACER.reserveStartDelayNanos(System.nanoTime())
+                if (requestDelay > 0) TimeUnit.NANOSECONDS.sleep(requestDelay)
+            }
+            paced = true
             val request = HttpRequest.newBuilder(current)
                 .timeout(timeout)
                 .header("User-Agent", "GeilerAddons")
                 .header("Accept", "application/json")
+                .header("Accept-Encoding", "gzip")
                 .GET()
                 .build()
             response = BoundedHttpBodyReader.send(HTTP, request, MAX_RESPONSE_BYTES, timeout)
@@ -569,6 +608,7 @@ object DungeonStatsService {
             val next = current.resolve(location)
             if (!allowedUri(next)) throw IOException("Refusing redirected endpoint")
             current = next
+            paced = false
         }
         if (!allowedUri(response.uri())) throw IOException("Refusing redirected endpoint")
         GeilerAddons.LOGGER.debug(
@@ -582,7 +622,8 @@ object DungeonStatsService {
             } else ""
             throw IOException("HTTP ${response.statusCode()}$retryAfter")
         }
-        val body = String(response.body(), StandardCharsets.UTF_8)
+        val encoding = response.headers().firstValue("Content-Encoding").orElse(null)
+        val body = String(BoundedHttpBodyReader.decode(response.body(), encoding, MAX_RESPONSE_BYTES), StandardCharsets.UTF_8)
         return BoundedDungeonJsonParser.parse(body, MAX_JSON_DEPTH, MAX_JSON_NODES)
     }
 

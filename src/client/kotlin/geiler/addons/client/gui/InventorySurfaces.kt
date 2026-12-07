@@ -33,7 +33,7 @@ object InventorySurfaces {
 
     @JvmStatic
     @JvmOverloads
-    fun panel(g: GuiGraphicsExtractor, x: Int, y: Int, w: Int, h: Int, mc: Boolean, opacity: Float = 1f, highlight: Boolean = true) {
+    fun panel(g: GuiGraphicsExtractor, x: Int, y: Int, w: Int, h: Int, mc: Boolean, opacity: Float = 1f) {
         if (mc) {
             bevel(g, x, y, w, h, fade(0xFFC6C6C6.toInt(), opacity), 3, opacity)
             g.outline(x - 1, y - 1, w + 2, h + 2, fade(0xFF000000.toInt(), opacity))
@@ -41,7 +41,6 @@ object InventorySurfaces {
             GuiTheme.roundedRectBordered(
                 g, x, y, w, h, GuiTheme.RADIUS, fade(GuiTheme.PANEL_TOP, opacity), fade(GuiTheme.PANEL_BOTTOM, opacity), fade(GuiTheme.BORDER, opacity),
             )
-            if (highlight) g.fill(x + GuiTheme.RADIUS, y + 1, x + w - GuiTheme.RADIUS, y + 2, fade(GuiTheme.PANEL_HIGHLIGHT, opacity))
         }
     }
 

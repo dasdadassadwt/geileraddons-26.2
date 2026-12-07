@@ -502,7 +502,7 @@ class ItemListPanel(private val host: Host) {
             g.item(TAB_ICONS[type] ?: ItemStack(Items.PAPER), tx + 3, ty + 3)
             hits.add(Hit(tx, ty, 22, 24, null, Component.literal(typeTitle(type))) { p.tab = type; p.page = 0 })
         }
-        InventorySurfaces.panel(g, x, y, w, h, mc, 1f, false)
+        InventorySurfaces.panel(g, x, y, w, h, mc)
         val label = if (mc) InventorySurfaces.labelColor(true) else GuiTheme.TEXT_PRIMARY
         val sub = if (mc) 0xFF555555.toInt() else GuiTheme.TEXT_SECONDARY
         // Header: back, title, close.

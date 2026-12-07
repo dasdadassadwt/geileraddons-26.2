@@ -9,12 +9,14 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Right-click hook of the Etherwarp module: a sneaking right click with an etherwarp item is taken and the game's own use
- * of the item is cancelled. It returns at once when the module is off.
+ * of the item is cancelled. It returns at once when the module is off. Hunting Axe Blocker cancels an armed Huntaxe use
+ * here too, before any packet is built.
  */
 @Mixin(Minecraft.class)
 public abstract class MinecraftEtherwarpUseMixin {
 	@Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
 	private void geileraddons$etherwarpUse(CallbackInfo info) {
-		if (geiler.addons.client.macros.area.PaintBrush.onUse() || EtherwarpModule.INSTANCE.onUse()) info.cancel();
+		if (geiler.addons.client.macros.area.PaintBrush.onUse() || EtherwarpModule.INSTANCE.onUse()
+			|| geiler.addons.client.module.impl.HuntingAxeBlockerModule.INSTANCE.blocksUse()) info.cancel();
 	}
 }

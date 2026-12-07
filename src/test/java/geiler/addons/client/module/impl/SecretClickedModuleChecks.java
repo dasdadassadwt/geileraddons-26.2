@@ -120,7 +120,7 @@ public final class SecretClickedModuleChecks {
                 && groups.get(1).toggle() == SecretClickedModule.chime
                 && !groups.get(1).collapsedByDefault()
                 && groups.get(1).settings().equals(List.of(SecretClickedModule.chimeInBoss, sound,
-                    SecretClickedModule.volume, SecretClickedModule.pitch))
+                    SecretClickedModule.volume, SecretClickedModule.pitch, SecretClickedModule.previewChime))
                 && groups.get(2).toggle() == null
                 && !groups.get(2).collapsedByDefault()
                 && groups.get(2).settings().equals(List.of(SecretClickedModule.feedbackWindowMillis,

@@ -570,8 +570,8 @@ public final class DungeonMobEspAcceptanceChecks {
 		tracker.onEntityRemoved(42);
 		check(tracker.trackedNameplates() == 1,
 			"removing a nameplate clears its association without clearing unrelated labels");
-		check(tracker.onEntityRemoved(52).equals(List.of(49)) && tracker.trackedNameplates() == 0,
-			"removing a nameplate reports its body ID so remembered ESP state can be cleared too");
+		check(tracker.onEntityRemoved(52).isEmpty() && tracker.trackedNameplates() == 0,
+			"removing a nameplate clears only the stand entry without evicting its living mob body");
 		tracker.onWorld(new Object());
 		check(tracker.trackedNameplates() == 0 && tracker.resolveLoadedBodies(entityId -> true).isEmpty(),
 			"a world change clears packet associations and queued targets");

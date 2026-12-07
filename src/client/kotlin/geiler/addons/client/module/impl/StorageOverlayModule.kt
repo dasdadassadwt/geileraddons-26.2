@@ -2,6 +2,7 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.gui.GuiTheme
+import geiler.addons.client.hud.HudManager
 import geiler.addons.client.gui.InventorySurfaces
 import geiler.addons.client.gui.TextFieldInput
 import geiler.addons.client.gui.TextFieldModel
@@ -24,6 +25,7 @@ import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.core.HolderLookup
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.nbt.ListTag
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.ChestMenu
@@ -40,8 +42,8 @@ import java.util.UUID
  * version keeps the vanilla container screen alive underneath (as the terminal and experiment solvers do) and draws its
  * own surface, so no menu type or slot is replaced. Two looks: the Click GUI theme, or a vanilla chest look.
  *
- * Page contents are cached while a page is open; a page that was never opened is not shown, except that the `/storage`
- * home menu creates empty placeholders for the pages it lists.
+ * Page contents are cached on every change while a page is open, also in the vanilla view (Hide, Home); a page that was
+ * never opened is not shown, except that the `/storage` home menu creates empty placeholders for the pages it lists.
  */
 class StorageOverlayModule private constructor(private val s: Settings) : Module(
     "Storage Overlay",
@@ -51,7 +53,7 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
     s.style, s.pagesPerRow, s.rememberSearch,
 ) {
     /** The item slots of one page (navigation row excluded) plus the search match for the last filter asked. */
-    private class Page(val items: List<ItemStack>) {
+    private class Page(val items: List<ItemStack>, var encoded: ListTag? = null) {
         // Built on the first search, not when the page is created: reading names and lore of every stored stack is slow.
         private val names by lazy { items.map { if (it.isEmpty) "" else it.hoverName.string } }
         private val lore by lazy { items.map { stack -> lore(stack) } }
@@ -95,14 +97,18 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         val cards: List<Card>, val contentHeight: Int, val inv: Rect, val invCells: List<Cell>,
     )
 
+    /** The open storage screen the overlay draws over, or null. */
     private var current: AbstractContainerScreen<*>? = null
+    /** The open storage screen whose slots are cached, whether the overlay draws over it or not. */
+    private var tracked: AbstractContainerScreen<*>? = null
     private var hidden: AbstractContainerScreen<*>? = null
     private var loadedMenu: AbstractContainerMenu? = null
     private var skipNext = false
     private val pages = arrayOfNulls<Page>(StorageOverlayRules.PAGE_COUNT)
     private val searchField = TextFieldModel(MAX_SEARCH)
     private val search: String get() = searchField.text
-    private var searchFocused = false
+    var searchFocused = false
+        private set
     private var searchDragging = false
     private var scroll = 0.0
     private var closedAtMs = 0L
@@ -118,7 +124,8 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
     private var saves = 0
     private var lastSaveMs = 0L
     private var lastCommandMs = 0L
-    private var screenTicks = 0
+    private var captures = 0
+    private var encodeFallbacks = 0
     private var slotClicks = 0
     private var switches = 0
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 320)
@@ -139,6 +146,7 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         loadingFor = null
         loadResult = null
         current = null
+        tracked = null
         hidden = null
         loadedMenu = null
         diagnostics.disable()
@@ -159,11 +167,13 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
     // ----- screen lifecycle ----------------------------------------------------------------------------------------
 
     fun onScreenOpened(screen: AbstractContainerScreen<*>) {
-        if (!isEnabled() || screen === current || screen === hidden) return
+        if (!isEnabled() || screen === tracked) return
         val title = screen.title.string
         val home = StorageOverlayRules.isHomeTitle(title)
         val index = StorageOverlayRules.indexFromTitle(title)
         if ((!home && index < 0) || screen.menu !is ChestMenu) return
+        tracked = screen
+        startLoad()
         if (skipNext) {
             // Placing or removing a backpack needs the vanilla menu, so the overlay steps aside once.
             skipNext = false
@@ -171,32 +181,32 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
             diagnostics.event("SKIP vanilla menu for backpack change title=${title.take(40)}")
             return
         }
-        startLoad()
         if (System.currentTimeMillis() - closedAtMs > REOPEN_WINDOW_MS) {
             scroll = 0.0
             if (!s.rememberSearch.value()) searchField.reset("")
         }
         current = screen
         searchFocused = false
-        screenTicks = 0
         diagnostics.event("OPEN title=${title.take(40)} home=$home index=$index cached=${pages.count { it != null }}")
     }
 
     fun onScreenClosed(screen: AbstractContainerScreen<*>) {
         if (screen === hidden) hidden = null
-        if (screen !== current) return
+        if (screen !== tracked) return
         capture(screen)
+        tracked = null
+        if (screen !== current) return
         closedAtMs = System.currentTimeMillis()
         diagnostics.event("CLOSE cached=${pages.count { it != null }} slotClicks=$slotClicks switches=$switches")
         current = null
-        loadedMenu = null
     }
 
     /** The server filled [menu]; until then its slots are empty and must not overwrite the cache. */
     fun onContentsSet(menu: AbstractContainerMenu) {
-        if (!isEnabled() || menu !== current?.menu) return
+        val screen = tracked ?: return
+        if (!isEnabled() || menu !== screen.menu) return
         loadedMenu = menu
-        capture(current ?: return)
+        capture(screen)
     }
 
     fun onChatMessage(plain: String) {
@@ -209,12 +219,13 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         diagnostics.advance()
         startLoad()
         applyLoad()
-        val screen = current
-        if (screen != null && ++screenTicks % CAPTURE_INTERVAL_TICKS == 0) capture(screen)
+        // Every tick: an unchanged page costs one stack comparison, and no change can be lost by closing quickly.
+        tracked?.let { capture(it) }
         // Saved live (throttled) as soon as a page is captured, so the file always matches what was last seen.
         if (StorageOverlayRules.liveSaveDue(dirty, System.currentTimeMillis(), lastSaveMs)) save("live")
         diagnostics.status {
-            "screen=${screen?.title?.string?.take(24)} cached=${pages.count { it != null }} search=${search.length}ch " +
+            "screen=${tracked?.title?.string?.take(24)} overlay=${current != null} cached=${pages.count { it != null }} search=${search.length}ch " +
+                "captures=$captures encodeFallbacks=$encodeFallbacks " +
                 "scroll=${scroll.toInt()} slotClicks=$slotClicks switches=$switches saves=$saves dirty=$dirty suppressedEvents=$it"
         }
     }
@@ -230,6 +241,7 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         loadFailed = false
         dirty = false
         current = null
+        tracked = null
         hidden = null
         loadedMenu = null
     }
@@ -285,9 +297,9 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         }
         loadFailed = false
         var filled = 0
-        for ((index, items) in loaded.pages) {
+        for ((index, page) in loaded.pages) {
             if (pages[index] == null) {
-                pages[index] = Page(items)
+                pages[index] = Page(page.items, page.tag)
                 filled++
             }
         }
@@ -298,14 +310,32 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         if (loadFailed) return
         val id = loadedFor ?: return
         if (!dirty || registries == null) return
-        val snapshot = (0 until StorageOverlayRules.PAGE_COUNT).mapNotNull { index -> pages[index]?.let { index to it.items } }
-        val encoded = StorageOverlayStore.encode(snapshot, registries)
-        StorageOverlayStore.saveAsync(id, encoded.root)
+        val snapshot = (0 until StorageOverlayRules.PAGE_COUNT).mapNotNull { index ->
+            pages[index]?.let { index to (it.encoded ?: encode(index, it, registries)) }
+        }
+        StorageOverlayStore.saveAsync(id, StorageOverlayStore.root(snapshot))
         dirty = false
         lastSaveMs = System.currentTimeMillis()
         saves++
-        val fallback = if (encoded.fallbacks > 0) " fallbacks=${encoded.fallbacks} first=${encoded.firstFailure}" else ""
-        diagnostics.event("SAVE reason=$reason pages=${snapshot.size}$fallback")
+        diagnostics.event("SAVE reason=$reason pages=${snapshot.size}")
+    }
+
+    private fun encode(index: Int, page: Page, registries: HolderLookup.Provider): ListTag {
+        val encoded = StorageOverlayStore.encodePage(index, page.items, registries)
+        if (encoded.fallbacks > 0) {
+            encodeFallbacks += encoded.fallbacks
+            diagnostics.event("ENCODE_FALLBACK count=${encoded.fallbacks} first=${encoded.firstFailure}")
+        }
+        page.encoded = encoded.tag
+        return encoded.tag
+    }
+
+    /** Replaces a cached page and encodes it at once, while the registries its stacks belong to are current. */
+    private fun store(index: Int, items: List<ItemStack>) {
+        val page = Page(items)
+        registries()?.let { encode(index, page, it) }
+        pages[index] = page
+        dirty = true
     }
 
     /** True while the overlay replaces [screen]. */
@@ -320,13 +350,12 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         val title = screen.title.string
         val index = StorageOverlayRules.indexFromTitle(title)
         if (index >= 0) {
-            val size = menu.slots.count { it.container !is Inventory }
-            val items = (StorageOverlayRules.NAV_SLOTS until size).map { menu.slots[it].item.copy() }
-            // The periodic capture runs while a page is open; only a real change replaces the page and marks it for saving.
-            if (pages[index]?.items?.let { ItemStack.listMatches(it, items) } == true) return
-            pages[index] = Page(items)
-            dirty = true
-            diagnostics.event("CAPTURE page=$index items=${items.count { !it.isEmpty }}/${items.size}")
+            val live = liveItems(menu)
+            // Runs every tick while a page is open; only a real change replaces the page and marks it for saving.
+            if (pages[index]?.items?.let { ItemStack.listMatches(it, live) } == true) return
+            store(index, live.map { it.copy() })
+            captures++
+            diagnostics.event("CAPTURE page=$index items=${live.count { !it.isEmpty }}/${live.size} view=${if (screen === current) "overlay" else "vanilla"}")
         } else if (StorageOverlayRules.isHomeTitle(title)) {
             captureHome(menu)
         }
@@ -342,7 +371,7 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
             val pane = BuiltInRegistries.ITEM.getKey(stack.item).path
             if (index < StorageOverlayRules.ECHEST_PAGES) {
                 if (pane == "red_stained_glass_pane" || pages[index] != null) continue
-                pages[index] = Page(List(ECHEST_ITEM_SLOTS) { ItemStack.EMPTY })
+                store(index, List(ECHEST_ITEM_SLOTS) { ItemStack.EMPTY })
                 created++
             } else {
                 if (pane == "brown_stained_glass_pane") {
@@ -352,14 +381,11 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
                 }
                 if (pages[index] != null) continue
                 val size = lore(stack).firstNotNullOfOrNull { line -> StorageOverlayRules.backpackSlots(line).takeIf { it > 0 } } ?: continue
-                pages[index] = Page(List(size) { ItemStack.EMPTY })
+                store(index, List(size) { ItemStack.EMPTY })
                 created++
             }
         }
-        if (created > 0) {
-            dirty = true
-            diagnostics.event("HOME placeholders=$created")
-        }
+        if (created > 0) diagnostics.event("HOME placeholders=$created")
     }
 
     private fun liveItems(menu: AbstractContainerMenu): List<ItemStack> {
@@ -370,8 +396,10 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
     // ----- layout ----------------------------------------------------------------------------------------------------
 
     private fun layout(screen: AbstractContainerScreen<*>): Layout {
-        val perRow = s.pagesPerRow.intValue().coerceIn(1, 6)
-        val availableWidth = ((screen.width - 24 - 2 * PAD - SCROLLBAR) - (perRow - 1) * GAP) / perRow
+        val usable = screen.width - 2 * SCREEN_MARGIN - 2 * PAD - SCROLLBAR
+        // Fewer pages per row when even one-column cards would not fit, so the panel never runs off the left edge.
+        val perRow = StorageOverlayRules.fittingPerRow(s.pagesPerRow.intValue().coerceIn(1, 6), usable, GAP)
+        val availableWidth = (usable - (perRow - 1) * GAP) / perRow
         val cols = StorageOverlayRules.fittingColumns(9, availableWidth)
         val cardW = cols * StorageOverlayRules.SLOT + 2 * StorageOverlayRules.EDGE
         val gridW = perRow * cardW + (perRow - 1) * GAP
@@ -379,7 +407,7 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         val invH = StorageOverlayRules.HEADER + 4 * StorageOverlayRules.SLOT + 4 + StorageOverlayRules.FOOTER
         val panelH = maxOf(130, screen.height - 12 - SECTION_GAP - invH)
         val top = maxOf(4, (screen.height - panelH - SECTION_GAP - invH) / 2)
-        val panelX = (screen.width - panelW) / 2
+        val panelX = maxOf(SCREEN_MARGIN, (screen.width - panelW) / 2)
         val panel = Rect(panelX, top, panelW, panelH)
 
         val buttonW = 38
@@ -399,7 +427,8 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
             val isOpen = index == openIndex
             if (page == null && !isOpen) continue
             if (filter.isNotEmpty() && !isOpen && (page == null || page.matches(filter).isEmpty)) continue
-            entries.add(Entry(index, if (isOpen) liveItems(menu) else page!!.items, page))
+            // Until the server fills the open page its slots are empty, so the cached page stays up.
+            entries.add(Entry(index, if (isOpen && (menu === loadedMenu || page == null)) liveItems(menu) else page!!.items, page))
         }
         val heights = entries.map { StorageOverlayRules.cardHeight(StorageOverlayRules.pageRows(it.stacks.size + StorageOverlayRules.NAV_SLOTS, cols)) }
         val offsets = StorageOverlayRules.rowOffsets(heights, perRow, GAP)
@@ -448,7 +477,8 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         button(graphics, font, lay.hide, "Hide", lay.hide.contains(mouseX.toDouble(), mouseY.toDouble()), mc)
 
         var tooltip: ItemStack? = null
-        graphics.enableScissor(lay.view.x, lay.view.y, lay.view.x + lay.view.w, lay.view.y + lay.view.h)
+        // One pixel of slack: the open page's outline sits just outside its card and would lose its left and top edge.
+        graphics.enableScissor(lay.view.x - 1, lay.view.y - 1, lay.view.x + lay.view.w + 1, lay.view.y + lay.view.h + 1)
         // Backgrounds first, items second: a background drawn between two items would push every later item up a layer.
         val rarity = ItemRarityBackgroundsModule.INSTANCE
         for (card in lay.cards) {
@@ -497,6 +527,8 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
             graphics.itemDecorations(font, stack, cell.x, cell.y)
             if (tooltip == null && mouseX >= cell.x - 1 && mouseX < cell.x + 17 && mouseY >= cell.y - 1 && mouseY < cell.y + 17) tooltip = stack
         }
+
+        HudManager.drawOverScreen(graphics)
 
         val carried = screen.menu.carried
         if (!carried.isEmpty) {
@@ -606,6 +638,7 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
             }
             return true
         }
+        if (screen.menu !== loadedMenu) return true
         val j = card.stacks.indices.firstOrNull { x >= cellX(card, it) - 1 && x < cellX(card, it) + 17 && y >= cellY(card, it) - 1 && y < cellY(card, it) + 17 }
         val slot = j?.let { screen.menu.slots.getOrNull(StorageOverlayRules.NAV_SLOTS + it) }
         if (slot != null) click(slot, event.button(), input, dispatcher, "page ${card.index}")
@@ -687,6 +720,8 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         const val STYLE_CLICK_GUI = InventorySurfaces.STYLE_CLICK_GUI
         const val STYLE_MINECRAFT = InventorySurfaces.STYLE_MINECRAFT
         private const val PAD = 8
+        /** Free space kept between the panel and the screen edge. */
+        private const val SCREEN_MARGIN = 4
         private const val GAP = 4
         private const val SECTION_GAP = 6
         private const val SCROLLBAR = 6
@@ -694,7 +729,6 @@ class StorageOverlayModule private constructor(private val s: Settings) : Module
         private const val SCROLL_STEP = 15.0
         private const val MAX_SEARCH = 32
         private const val ECHEST_ITEM_SLOTS = 45
-        private const val CAPTURE_INTERVAL_TICKS = 10
         private const val COMMAND_GUARD_MS = 350L
         private const val REOPEN_WINDOW_MS = 1_500L
         private val LOADER = java.util.concurrent.Executors.newSingleThreadExecutor { task ->

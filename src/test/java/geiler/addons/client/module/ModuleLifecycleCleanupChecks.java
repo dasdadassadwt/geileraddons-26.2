@@ -157,7 +157,7 @@ public final class ModuleLifecycleCleanupChecks {
 		require(mobEsp.contains("override fun onDisable()"),
 			"DungeonMobEspModule overrides onDisable() (S24-03)");
 		String mobDisable = between(mobEsp, "override fun onDisable()", "\n    }");
-		require(mobDisable.contains("knownFelBodies.clear()") && mobDisable.contains("targetMemory.clear()")
+		require(mobDisable.contains("mobHighlights.clear()") && mobDisable.contains("targetMemory.clear()")
 			&& mobDisable.contains("minibossProfileTracker.clear()") && mobDisable.contains("devonianMobTracker.clear()"),
 			"DungeonMobEspModule.onDisable() clears caches and trackers (S24-03)");
 		require(between(mobEsp, "fun onPlayerInfoUpdate(", "\n    }").contains("if (packet == null || !isEnabled()) return"),

@@ -152,6 +152,7 @@ public final class OfflineChecks {
 		step("PlayerNamesModuleChecks.run", () -> PlayerNamesModuleChecks.run());
 		step("PlayerPresentationModuleChecks.run", () -> PlayerPresentationModuleChecks.run());
 		step("CosmeticsChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsChecks.run());
+		step("WardrobePresetChecks.run", () -> geiler.addons.client.cosmetics.WardrobePresetChecks.run());
 		step("CosmeticsAChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsAChecks.run());
 		step("CosmeticsBChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsBChecks.run());
 		step("PizzaRodChecks.run", () -> geiler.addons.client.cosmetics.PizzaRodChecks.run());
@@ -159,6 +160,7 @@ public final class OfflineChecks {
 		step("CosmeticsDChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsDChecks.run());
 		step("CosmeticsEChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsEChecks.run());
 		step("CosmeticsFChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsFChecks.run());
+		step("HaloChecks.run", () -> geiler.addons.client.cosmetics.HaloChecks.run());
 		step("TexturedCosmeticsChecks.run", () -> geiler.addons.client.cosmetics.TexturedCosmeticsChecks.run());
 		step("CustomCapeChecks.run", () -> geiler.addons.client.cosmetics.CustomCapeChecks.run());
 		step("DungeonRoomAlertModuleChecks.run", () -> DungeonRoomAlertModuleChecks.run());
@@ -202,6 +204,14 @@ public final class OfflineChecks {
 		step("FishingParticleChecks.run", () -> geiler.addons.client.fishing.FishingParticleChecks.run());
 		step("SlayerRulesChecks.run", () -> geiler.addons.client.slayer.SlayerRulesChecks.run());
 		step("SlayerHudChecks.run", () -> geiler.addons.client.slayer.SlayerHudChecks.run());
+		step("SlayerPairingChecks.run", () -> geiler.addons.client.slayer.SlayerPairingChecks.run());
+		step("InventoryThemeChecks.run", () -> geiler.addons.client.gui.InventoryThemeChecks.run());
+		step("DamageIndicatorChecks.run", () -> geiler.addons.client.combat.DamageIndicatorChecks.run());
+		step("PetExpTooltipChecks.run", () -> geiler.addons.client.pets.PetExpTooltipChecks.run());
+		step("WormholeChecks.run", () -> geiler.addons.client.fishing.WormholeChecks.run());
+		step("GardenDisplaysChecks.run", () -> geiler.addons.client.farming.GardenDisplaysChecks.run());
+		step("PestApiChecks.run", () -> geiler.addons.client.farming.PestApiChecks.run());
+		step("CompactTabListChecks.run", () -> geiler.addons.client.tablist.CompactTabListChecks.run());
 		step("SlayerProfitChecks.run", () -> geiler.addons.client.slayer.SlayerProfitChecks.run());
 		step("ProfitChecks.run", () -> geiler.addons.client.profit.ProfitChecks.run());
 		step("LavaReplacementChecks.run", () -> geiler.addons.client.fishing.LavaReplacementChecks.run());
@@ -241,6 +251,8 @@ public final class OfflineChecks {
 		step("DiscordEmojiChecks.run", () -> geiler.addons.client.discord.DiscordEmojiChecks.run());
 		step("DojoChecks.run", () -> geiler.addons.client.dojo.DojoChecks.run());
 		step("DojoMacroChecks.run", () -> geiler.addons.client.macros.dojo.DojoMacroChecks.run());
+		step("FailsafeEngineChecks.run", () -> geiler.addons.client.macros.failsafe.FailsafeEngineChecks.run());
+		step("TikiMacroChecks.run", () -> geiler.addons.client.macros.tiki.TikiMacroChecks.run());
 		step("checkFreshModuleEnableDefaults", () -> checkFreshModuleEnableDefaults());
 		step("SpiritLeapModuleEnabledMigrationChecks.run", () -> SpiritLeapModuleEnabledMigrationChecks.run());
 		step("PuzzleSolversMigrationChecks.run", () -> PuzzleSolversMigrationChecks.run());
@@ -263,6 +275,7 @@ public final class OfflineChecks {
 		step("DragonAimerChecks.run", () -> geiler.addons.client.dungeon.f7.DragonAimerChecks.run());
 		step("CompactDamageChecks.run", () -> CompactDamageChecks.run());
 		step("StorageOverlayRulesChecks.run", () -> geiler.addons.client.storage.StorageOverlayRulesChecks.run());
+		step("ContainerValueRulesChecks.run", () -> geiler.addons.client.inventory.ContainerValueRulesChecks.run());
 		step("TerminalChecks.run", () -> geiler.addons.client.dungeon.terminal.TerminalChecks.run());
 		step("TerminalAnalysisChecks.run", () -> geiler.addons.client.dungeon.terminal.TerminalAnalysisChecks.run());
 		step("AutoTermsChecks.run", () -> geiler.addons.client.dungeon.terminal.AutoTermsChecks.run());
@@ -308,6 +321,7 @@ public final class OfflineChecks {
 		step("DungeonRoomFootprintChecks.run", () -> DungeonRoomFootprintChecks.run());
 		step("DungeonFeatureContextChecks.run", () -> DungeonFeatureContextChecks.run());
 		step("DungeonMobEspAcceptanceChecks.run", () -> DungeonMobEspAcceptanceChecks.run());
+		step("DungeonMobHighlightRegistryChecks.run", () -> DungeonMobHighlightRegistryChecks.run());
 		step("ShadowAssassinAcceptanceChecks.run", () -> ShadowAssassinAcceptanceChecks.run());
 		step("PestChecks.run", () -> PestChecks.run());
 		step("GardenPlotChecks.run", () -> GardenPlotChecks.run());
@@ -422,7 +436,10 @@ public final class OfflineChecks {
 		step("ReputationRulesChecks.run", () -> geiler.addons.client.crimson.ReputationRulesChecks.run());
 		step("VideoPanelRulesChecks.run", () -> geiler.addons.client.video.VideoPanelRulesChecks.run());
 		step("VoiceRulesChecks.run", () -> geiler.addons.client.voice.VoiceRulesChecks.run());
+		step("WhisperSetupChecks.run", () -> geiler.addons.client.voice.WhisperSetupChecks.run());
 		step("LauncherAccountsChecks.run", () -> geiler.addons.client.account.LauncherAccountsChecks.run());
+		step("AccountDropdownChecks.run", () -> geiler.addons.client.gui.AccountDropdownChecks.run());
+		step("TokenLoginChecks.run", () -> geiler.addons.client.account.TokenLoginChecks.run());
 		step("ForagingWhispersChecks.run", () -> geiler.addons.client.foraging.ForagingWhispersChecks.run());
 		step("AutoUpdateRulesChecks.run", () -> geiler.addons.client.update.AutoUpdateRulesChecks.run());
 		step("MacroWorkspaceConfigChecks.run", () -> geiler.addons.client.macros.config.MacroWorkspaceConfigChecks.run());
@@ -465,6 +482,13 @@ public final class OfflineChecks {
 		step("PathingChecks.run", () -> geiler.addons.client.macros.pathing.PathingChecks.run());
 		step("GateAreaChecks.run", () -> geiler.addons.client.macros.area.GateAreaChecks.run());
 		step("MuteEndermanSoundsChecks.run", () -> MuteEndermanSoundsChecks.run());
+		step("SoundHiderChecks.run", () -> SoundHiderChecks.run());
+		step("DamageSplashChecks.run", () -> geiler.addons.client.combat.DamageSplashChecks.run());
+		step("HeldToolsChecks.run", () -> geiler.addons.client.farming.HeldToolsChecks.run());
+		step("GardenPlotMenuChecks.run", () -> geiler.addons.client.farming.GardenPlotMenuChecks.run());
+		step("Sha256Checks.run", () -> geiler.addons.client.utility.Sha256Checks.run());
+		step("SoundHooksChecks.run", () -> geiler.addons.client.utility.SoundHooksChecks.run());
+		step("SearchPickerChecks.run", () -> geiler.addons.client.gui.SearchPickerChecks.run());
 		step("HuntingMethodsChecks.run", () -> geiler.addons.client.hunting.HuntingMethodsChecks.run());
 		step("ItemPullOutChecks.run", () -> ItemPullOutChecks.run());
 		step("DungeonAutoSplitChecks.run", () -> geiler.addons.client.dungeon.DungeonAutoSplitChecks.run());
@@ -476,6 +500,7 @@ public final class OfflineChecks {
 		step("RareMobHighlighterChecks.run", () -> RareMobHighlighterChecks.run());
 		step("LegionLootshareChecks.run", () -> LegionLootshareChecks.run());
 		step("CataCalculatorChecks.run", () -> geiler.addons.client.dungeon.CataCalculatorChecks.run());
+		step("IslandLodChecks.run", () -> geiler.addons.client.lod.IslandLodChecks.run());
 		step("ProfileViewerParserChecks.run", () -> geiler.addons.client.profileviewer.ProfileViewerParserChecks.run());
 		step("CustomPartyFinderChecks.run", () -> geiler.addons.client.dungeon.CustomPartyFinderChecks.run());
 		step("FancyAuctionChecks.run", () -> geiler.addons.client.bazaar.FancyAuctionChecks.run());
@@ -491,11 +516,17 @@ public final class OfflineChecks {
 		step("BazaarOrderChecks.run", () -> geiler.addons.client.bazaar.BazaarOrderChecks.run());
 		step("ShardFusionChecks.run", () -> geiler.addons.client.fusion.ShardFusionChecks.run());
 		step("ClickTimingChecks.run", () -> ClickTimingChecks.run());
+		step("HuntingAxeBlockerChecks.run", () -> HuntingAxeBlockerChecks.run());
 		step("HttpTimeoutRulesChecks.run", () -> geiler.addons.client.net.HttpTimeoutRulesChecks.run());
 		step("MainMenuScenesChecks.run", () -> geiler.addons.client.visual.MainMenuScenesChecks.run());
 		step("DungeonWaterBoardRecoveryChecks.run", () -> geiler.addons.client.dungeon.helpers.DungeonWaterBoardRecoveryChecks.run());
 		step("FavoritesCategoryChecks.run", () -> geiler.addons.client.gui.FavoritesCategoryChecks.run());
 		step("KillerChecks.run", () -> geiler.addons.client.macros.killer.KillerChecks.run());
+		step("EntityLatchWorldChecks.run", () -> EntityLatchWorldChecks.run());
+		step("EntityLatchSafariDojoChecks.run", () -> EntityLatchSafariDojoChecks.run());
+		step("SlayerLatchChecks.run", () -> geiler.addons.client.slayer.SlayerLatchChecks.run());
+		step("PerFrameCacheAndLatchChecks.run", () -> geiler.addons.client.combat.PerFrameCacheAndLatchChecks.run());
+		step("DungeonLatchCleanupChecks.run", () -> geiler.addons.client.dungeon.DungeonLatchCleanupChecks.run());
 		if (!FAILURES.isEmpty()) {
 			System.err.println(FAILURES.size() + " offline check(s) failed:");
 			FAILURES.forEach((name, error) -> {

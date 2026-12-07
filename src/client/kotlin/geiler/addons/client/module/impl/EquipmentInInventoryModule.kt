@@ -4,6 +4,8 @@ import geiler.addons.client.access.AbstractContainerScreenAccess
 import geiler.addons.client.mixin.SlotPositionAccessor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.renderer.RenderPipelines
+import geiler.addons.client.gui.InventorySurfaces
+import geiler.addons.client.gui.InventoryTheme
 import geiler.addons.client.inventory.EquipmentRules
 import geiler.addons.client.inventory.EquipmentStore
 import geiler.addons.client.location.HypixelModApi
@@ -174,14 +176,22 @@ class EquipmentInInventoryModule private constructor() : Module(
     fun beforeSlots(screen: Any, graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
         if (screen !is InventoryScreen) return
         val shown = visible()
-        moveOffhand(shown)
+        // A hidden offhand (theme toggle) has no place to move to.
+        moveOffhand(shown && !InventoryTheme.offhandHidden(screen))
         if (!shown) return
-        // The offhand's frame art follows it. A blank piece of the same texture hides the old one.
-        frame(graphics, EquipmentRules.OFFHAND_HOME_X - 1, EquipmentRules.OFFHAND_Y - 1, BLANK_U, BLANK_V)
-        frame(graphics, EquipmentRules.OFFHAND_MOVED_X - 1, EquipmentRules.OFFHAND_Y - 1,
-            EquipmentRules.OFFHAND_HOME_X - 1, EquipmentRules.OFFHAND_Y - 1)
-        val saved = current()
         val x = EquipmentRules.slotX(0)
+        if (InventoryTheme.applies(screen)) {
+            // The theme panel has no vanilla art: grey texture pieces here showed 1 px beside the gloves slot.
+            for (index in 0 until EquipmentRules.SLOTS) {
+                InventorySurfaces.card(graphics, x, EquipmentRules.slotY(0, index), 16, 16, false, false)
+            }
+        } else {
+            // The offhand's frame art follows it. A blank piece of the same texture hides the old one.
+            frame(graphics, EquipmentRules.OFFHAND_HOME_X - 1, EquipmentRules.OFFHAND_Y - 1, BLANK_U, BLANK_V)
+            frame(graphics, EquipmentRules.OFFHAND_MOVED_X - 1, EquipmentRules.OFFHAND_Y - 1,
+                EquipmentRules.OFFHAND_HOME_X - 1, EquipmentRules.OFFHAND_Y - 1)
+        }
+        val saved = current()
         val rarity = ItemRarityBackgroundsModule.INSTANCE
         // All backgrounds first, then all items: a fill between two items would stack a layer per slot.
         for (index in 0 until EquipmentRules.SLOTS) {

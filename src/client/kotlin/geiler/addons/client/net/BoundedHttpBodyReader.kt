@@ -1,5 +1,6 @@
 package geiler.addons.client.net
 
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.http.HttpClient
@@ -14,6 +15,7 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.Flow
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.zip.GZIPInputStream
 
 /** Reads an HTTP response body with both a strict byte cap and an end-to-end deadline. */
 object BoundedHttpBodyReader {
@@ -46,6 +48,16 @@ object BoundedHttpBodyReader {
             response.cancel(true)
             throw interrupted
         }
+    }
+
+    /** [body] unpacked when [encoding] is gzip, with the same byte cap applied to the unpacked size. */
+    @JvmStatic
+    @Throws(IOException::class)
+    fun decode(body: ByteArray, encoding: String?, maximumBytes: Int): ByteArray {
+        if (!"gzip".equals(encoding?.trim(), ignoreCase = true)) return body
+        val unpacked = GZIPInputStream(ByteArrayInputStream(body)).use { it.readNBytes(maximumBytes + 1) }
+        if (unpacked.size > maximumBytes) throw IOException("HTTP response exceeded $maximumBytes bytes")
+        return unpacked
     }
 
     private class LimitedSubscriber(private val maximumBytes: Int) : HttpResponse.BodySubscriber<ByteArray> {

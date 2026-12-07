@@ -56,9 +56,9 @@ class ProfileViewerModule private constructor(
         diagnostics.event("LOOKUP n=$lookups")
     }
 
-    fun onResult(ok: Boolean, profiles: Int, error: String?, millis: Long) {
+    fun onResult(ok: Boolean, profiles: Int, error: String?, millis: Long, timing: String) {
         if (!ok) failures++
-        diagnostics.event("RESULT ok=$ok profiles=$profiles ms=$millis error=${error ?: "-"}")
+        diagnostics.event("RESULT ok=$ok profiles=$profiles ms=$millis $timing error=${error ?: "-"}")
     }
 
     /** A lookup served from the 30 s cache. */

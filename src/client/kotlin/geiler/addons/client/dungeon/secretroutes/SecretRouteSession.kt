@@ -7,9 +7,11 @@ import geiler.addons.client.tree.ChatText
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.level.ClipContext
+import net.minecraft.world.level.block.AbstractSkullBlock
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
@@ -78,6 +80,71 @@ class ItemSecretProximityTracker(private val delayNanos: Long = DEFAULT_DELAY_NA
 }
 
 /**
+ * Tracks the last clicked chest separately from generic block interactions so right-clicking a wall,
+ * lever, or AOTV target before Hypixel's "That chest is locked!" reply arrives cannot drop the locked
+ * chest position or block the one-shot optimistic-step rewind.
+ */
+class LockedChestRewindTracker(private val windowMillis: Long = DEFAULT_WINDOW_MILLIS) {
+    data class Outcome(val chestPos: BlockPos?, val rewindToStep: Int)
+
+    private var lastChestPos: BlockPos? = null
+    private var lastChestMillis = 0L
+    private var pendingRewindPos: BlockPos? = null
+    private var pendingRewindFromStep = -1
+    private var pendingRewindMillis = 0L
+
+    /** Records a chest click; pass [advancedFromStep] >= 0 when this click optimistically advanced the route. */
+    fun recordChestClick(pos: BlockPos, nowMillis: Long, advancedFromStep: Int) {
+        val immutable = pos.immutable()
+        lastChestPos = immutable
+        lastChestMillis = nowMillis
+        if (advancedFromStep >= 0) {
+            pendingRewindPos = immutable
+            pendingRewindFromStep = advancedFromStep
+            pendingRewindMillis = nowMillis
+        }
+    }
+
+    /** Resolves an incoming "That chest is locked!" chat line at [nowMillis] against [currentStepIndex]. */
+    fun onLockedChestMessage(currentStepIndex: Int, nowMillis: Long): Outcome {
+        val chest = lastChestPos ?: return Outcome(null, -1)
+        if (nowMillis - lastChestMillis > windowMillis) {
+            clearPendingRewind()
+            return Outcome(null, -1)
+        }
+        val rewindTo = if (
+            pendingRewindPos == chest &&
+            pendingRewindFromStep >= 0 &&
+            currentStepIndex == pendingRewindFromStep + 1 &&
+            nowMillis - pendingRewindMillis <= windowMillis
+        ) {
+            val target = pendingRewindFromStep
+            clearPendingRewind()
+            target
+        } else {
+            -1
+        }
+        return Outcome(chest, rewindTo)
+    }
+
+    fun clearPendingRewind() {
+        pendingRewindPos = null
+        pendingRewindFromStep = -1
+        pendingRewindMillis = 0L
+    }
+
+    fun reset() {
+        lastChestPos = null
+        lastChestMillis = 0L
+        clearPendingRewind()
+    }
+
+    companion object {
+        const val DEFAULT_WINDOW_MILLIS = 2_500L
+    }
+}
+
+/**
  * Runtime state and step-progression controller for the active dungeon room's secret route.
  * All methods run on the client thread.
  */
@@ -105,14 +172,12 @@ class SecretRouteSession(
         val etherwarpAimSoundVolume: Float,
         val etherwarpAimSoundPitch: Float,
         val etherwarpAimRearmMs: Int,
-        val customSecretSound: Boolean,
-        val customSecretSoundId: String,
-        val customSecretSoundVolume: Float,
-        val customSecretSoundPitch: Float,
     )
 
     val roomResolver = SecretRouteRoomResolver()
     private val itemProximity = ItemSecretProximityTracker()
+    private val lockedChestTracker = LockedChestRewindTracker()
+    private var lastEnteredRoomName: String? = null
 
     var variants: List<SecretRouteCatalog.RouteVariant> = emptyList()
         private set
@@ -157,7 +222,6 @@ class SecretRouteSession(
     private var invTickCounter = 0
     private val previousInventory = HashMap<String, Int>()
     private var inventorySeeded = false
-    private var lastChimeMillis = 0L
 
     fun activeRoom(): SecretRouteRoomResolver.ResolvedRoom? = roomResolver.currentRoom()
 
@@ -186,6 +250,7 @@ class SecretRouteSession(
     fun shouldRender(config: Config): Boolean {
         if (!DungeonContextTracker.inDungeon()) return false
         val room = activeRoom() ?: return false
+        if (SecretRouteRoomResolver.hiddenInBoss(bossPhase(), room.isBossPredev)) return false
         if (room.isBossPredev && !roomResolver.shouldShowPredev(config.pdRoutesEnabled, config.pdHideAfterPhase2)) {
             return false
         }
@@ -193,6 +258,11 @@ class SecretRouteSession(
         if (!room.isBossPredev && allSecretsFound && !config.renderComplete) return false
         return true
     }
+
+    private var hiddenForBoss = false
+
+    /** Boss dialogue seen: the run left the clear rooms (same cue Secret Clicked and the boss timers use). */
+    private fun bossPhase(): Boolean = DungeonContextTracker.inDungeon() && !DungeonContextTracker.isMobEspPhase()
 
     fun reset() {
         roomResolver.reset()
@@ -204,6 +274,7 @@ class SecretRouteSession(
         lastActionbarSecrets = ""
         lastInteractPos = null
         lastInteractMillis = 0L
+        lastEnteredRoomName = null
     }
 
     private fun clearRouteState() {
@@ -218,6 +289,7 @@ class SecretRouteSession(
         collectedAllSecrets.clear()
         brokenBlocks.clear()
         clearLockedLever()
+        lockedChestTracker.reset()
         clearEtherwarpTracking()
         itemProximity.reset()
     }
@@ -271,7 +343,13 @@ class SecretRouteSession(
 
         if (!config.trackPersonalBests) attempt?.invalidate()
 
-        if (!update.playerInRoom) {
+        // In a boss room only the boss (predev) routes stay; the last clear room's route, tracers and aim sound go.
+        val bossHidden = SecretRouteRoomResolver.hiddenInBoss(bossPhase(), room.isBossPredev)
+        if (bossHidden != hiddenForBoss) {
+            hiddenForBoss = bossHidden
+            onEvent("BOSS_HIDE hidden=$bossHidden room=${room.srmName}")
+        }
+        if (!update.playerInRoom || bossHidden) {
             resetEtherwarpAim()
             itemProximity.reset()
             return
@@ -316,13 +394,15 @@ class SecretRouteSession(
         config: Config,
         nowNanos: Long,
     ) {
+        val prevRoom = lastEnteredRoomName
+        lastEnteredRoomName = room.srmName
         clearRouteState()
         allSecretsFound = false
         if (!room.isBossPredev && config.trackPersonalBests) {
             attempt = SecretRouteAttempt()
         }
         loadRouteForRoom(room, player.blockPosition(), config, notifyMissing = room.isBossPredev)
-        onEvent("ROOM_ENTER odin=${room.odinName} srm=${room.srmName} rot=${room.orientation?.rotation ?: -1} variants=${variants.size}")
+        onEvent("ROOM_ENTER prev=${prevRoom ?: "none"} odin=${room.odinName} srm=${room.srmName} rot=${room.orientation?.rotation ?: -1} variants=${variants.size}")
     }
 
     private fun reloadIfSettingsChanged(
@@ -386,6 +466,7 @@ class SecretRouteSession(
         if (index !in variants.indices) return false
         selectedVariantIndex = index
         currentStepIndex = 0
+        lockedChestTracker.clearPendingRewind()
         clearEtherwarpTracking()
         itemProximity.reset()
         attempt?.bindRoute(variants[index].steps)
@@ -405,6 +486,7 @@ class SecretRouteSession(
         val steps = currentSteps()
         if (steps.isEmpty() || currentStepIndex >= steps.size - 1) return false
         currentStepIndex++
+        lockedChestTracker.clearPendingRewind()
         clearEtherwarpTracking()
         itemProximity.reset()
         onEvent("STEP_MANUAL_NEXT step=${currentStepIndex + 1}/${steps.size}")
@@ -415,16 +497,25 @@ class SecretRouteSession(
         attempt?.invalidate()
         if (currentStepIndex <= 0) return false
         currentStepIndex--
+        lockedChestTracker.clearPendingRewind()
         clearEtherwarpTracking()
         itemProximity.reset()
         onEvent("STEP_MANUAL_PREV step=${currentStepIndex + 1}/${currentSteps().size}")
         return true
     }
 
+    private fun rewindLockedStep(targetStep: Int) {
+        if (targetStep < 0 || targetStep >= currentStepIndex) return
+        currentStepIndex = targetStep
+        attempt?.uncompleteStep(targetStep)
+        clearEtherwarpTracking()
+        itemProximity.reset()
+        onEvent("STEP_REWIND reason=locked_chest step=${currentStepIndex + 1}/${currentSteps().size}")
+    }
+
     private fun advanceSecret(config: Config, reason: String) {
         val stepIndex = currentStepIndex
         val room = activeRoom()
-        playSecretChime(config, bypass = false)
         if (room != null && !room.isBossPredev && config.trackPersonalBests) {
             val completedMs = attempt?.completeStep(stepIndex)
             if (completedMs != null) {
@@ -449,6 +540,7 @@ class SecretRouteSession(
             }
         }
         currentStepIndex++
+        lockedChestTracker.clearPendingRewind()
         clearEtherwarpTracking()
         itemProximity.reset()
         onEvent("STEP_ADVANCE reason=$reason nextStep=${currentStepIndex + 1}/${currentSteps().size}")
@@ -468,24 +560,27 @@ class SecretRouteSession(
 
         roomResolver.onChatMessage(plainTrimmed)
 
-        if (plainTrimmed.equals("That chest is locked!", ignoreCase = true) && isPlayerInCurrentRoom()) {
+        if (plainTrimmed.equals("That chest is locked!", ignoreCase = true) && activeRoom() != null) {
             handleLockedChest(config)
         }
     }
 
     private fun handleLockedChest(config: Config) {
         val room = activeRoom() ?: return
-        val lastPos = lastInteractPos ?: return
+        val now = System.currentTimeMillis()
+        val outcome = lockedChestTracker.onLockedChestMessage(currentStepIndex, now)
+        val lastPos = outcome.chestPos
+        if (lastPos == null) {
+            onEvent("LOCKED_CHEST_IGNORED reason=no_recent_chest room=${room.srmName} step=${currentStepIndex + 1}/${currentSteps().size}")
+            return
+        }
         val relPos = room.toRelative(lastPos)
         collectedAllSecrets.remove(relPos)
 
-        // Step back if we just optimistically advanced past this locked interact secret
-        val steps = currentSteps()
-        if (currentStepIndex > 0 && currentStepIndex - 1 < steps.size) {
-            val prevStep = steps[currentStepIndex - 1]
-            if (prevStep.secretType == SecretRouteCatalog.SecretType.INTERACT && prevStep.secretLocation == relPos) {
-                previousSecretManual()
-            }
+        // Step back once if we just optimistically advanced past this locked chest secret.
+        val rewound = outcome.rewindToStep >= 0
+        if (rewound) {
+            rewindLockedStep(outcome.rewindToStep)
         }
 
         val lever = SecretRouteCatalog.findLockedChestLever(room.srmName, relPos)
@@ -494,25 +589,45 @@ class SecretRouteSession(
             lockedLeverWorldPos = room.toWorld(lever.pos)
             lockedLeverLabel = "Locked chest lever"
             TitleAlertStack.submit("secret_routes_lever", "Locked Chest Lever!", 100, 0xFFFFAA00.toInt())
-            onEvent("LOCKED_CHEST_LEVER room=${room.srmName} lever=${lever.secretName}")
-        } else if (config.sendChatMessages) {
-            sendChat("§c[Secret Routes] Locked chest lever not found for this chest.")
+            onEvent("LOCKED_CHEST_LEVER room=${room.srmName} lever=${lever.secretName} rewound=$rewound")
+        } else {
+            onEvent("LOCKED_CHEST_LEVER room=${room.srmName} lever=none rewound=$rewound")
+            if (config.sendChatMessages) {
+                sendChat("§c[Secret Routes] Locked chest lever not found for this chest.")
+            }
         }
     }
 
     fun onBlockInteract(pos: BlockPos, state: BlockState, config: Config) {
-        if (!DungeonContextTracker.inDungeon() || !isPlayerInCurrentRoom()) return
+        if (!DungeonContextTracker.inDungeon()) return
+        val block = state.block
+        val isChest = block == Blocks.CHEST || block == Blocks.TRAPPED_CHEST
+        val isLever = block == Blocks.LEVER
+        val isSkull = block is AbstractSkullBlock
+
+        if (!isPlayerInCurrentRoom()) {
+            if (isChest || isSkull) {
+                onEvent(
+                    "INTERACT_MISS reason=not_in_room block=${BuiltInRegistries.BLOCK.getKey(block).path} " +
+                        "room=${activeRoom()?.srmName ?: "none"} step=${currentStepIndex + 1}/${currentSteps().size}",
+                )
+            }
+            return
+        }
         val now = System.currentTimeMillis()
         if (lastInteractPos == pos && now - lastInteractMillis < INTERACT_DEBOUNCE_MS) return
         lastInteractPos = pos.immutable()
         lastInteractMillis = now
 
-        val block = state.block
-        if (block != Blocks.CHEST && block != Blocks.TRAPPED_CHEST && block != Blocks.LEVER &&
-            block != Blocks.PLAYER_HEAD && block != Blocks.SKELETON_SKULL && block != Blocks.PLAYER_WALL_HEAD
-        ) return
-
         val room = activeRoom() ?: return
+        val step = currentStep()
+        val expectedSecretWorldPos = if (step?.secretType == SecretRouteCatalog.SecretType.INTERACT && step.secretLocation != null) {
+            room.toWorld(step.secretLocation)
+        } else null
+        val matchesCurrentSecret = expectedSecretWorldPos == pos
+
+        if (!isChest && !isLever && !isSkull && !matchesCurrentSecret) return
+
         val relPos = room.toRelative(pos)
 
         if (lockedLeverRelativePos != null && lockedLeverRelativePos == relPos) {
@@ -527,11 +642,32 @@ class SecretRouteSession(
             }
         }
 
-        val step = currentStep()
-        if (step?.secretType == SecretRouteCatalog.SecretType.INTERACT && step.secretLocation != null) {
-            val expected = room.toWorld(step.secretLocation)
-            if (expected == pos) {
-                advanceSecret(config, "interact")
+        if (matchesCurrentSecret) {
+            val advancedFrom = currentStepIndex
+            advanceSecret(config, "interact")
+            if (isChest) {
+                lockedChestTracker.recordChestClick(pos, now, advancedFrom)
+            } else {
+                lockedChestTracker.clearPendingRewind()
+            }
+        } else {
+            if (isChest) {
+                lockedChestTracker.recordChestClick(pos, now, -1)
+            }
+            if (isChest || isSkull) {
+                val reason = when {
+                    step == null -> "no_step"
+                    step.secretType != SecretRouteCatalog.SecretType.INTERACT -> "wrong_type"
+                    expectedSecretWorldPos == null -> "no_location"
+                    else -> "pos_mismatch"
+                }
+                val delta = if (expectedSecretWorldPos != null) {
+                    " delta=${pos.x - expectedSecretWorldPos.x},${pos.y - expectedSecretWorldPos.y},${pos.z - expectedSecretWorldPos.z}"
+                } else ""
+                onEvent(
+                    "INTERACT_MISS reason=$reason block=${BuiltInRegistries.BLOCK.getKey(block).path} " +
+                        "stepType=${step?.secretType?.jsonName ?: "none"} step=${currentStepIndex + 1}/${currentSteps().size}$delta",
+                )
             }
         }
     }
@@ -702,14 +838,6 @@ class SecretRouteSession(
         if (box.clip(eye, rayEnd).isEmpty) return false
         val hit = level.clip(ClipContext(eye, rayEnd, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player))
         return hit.type == HitResult.Type.BLOCK && hit.blockPos == target
-    }
-
-    fun playSecretChime(config: Config, bypass: Boolean) {
-        if (!bypass && !config.customSecretSound) return
-        val now = System.currentTimeMillis()
-        if (!bypass && now - lastChimeMillis <= 20L) return
-        lastChimeMillis = now
-        playSound(config.customSecretSoundId, config.customSecretSoundVolume, config.customSecretSoundPitch)
     }
 
     companion object {

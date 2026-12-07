@@ -35,6 +35,9 @@ public final class ChestRollChecks {
 		List<String> lines = List.of("Bedrock Chest", "Contents", "Necron's Handle", "Wither Essence x10", "", "Cost", "2,000,000 Coins");
 		kotlin.ranges.IntRange range = ChestRollRules.lootLineRange(lines);
 		require(range != null && range.getFirst() == 2 && range.getLast() == 3, "loot lines are 2..3: " + range);
+		require(Integer.valueOf(6).equals(ChestRollRules.costLine(lines)), "the price is the line under Cost: " + ChestRollRules.costLine(lines));
+		require(ChestRollRules.costLine(List.of("Contents", "A", "")) == null, "no Cost block has no price line");
+		require(ChestRollRules.costLine(List.of("Contents", "A", "", "Cost")) == null, "a Cost header without a value has no price line");
 		require(ChestRollRules.lootLineRange(List.of("Bedrock Chest", "Cost")) == null, "no Contents line has no loot");
 		require(ChestRollRules.lootLineRange(List.of("Contents", "A")) == null, "an unfinished lore has no loot");
 		require(ChestRollRules.lootLineRange(List.of("Contents", "")) == null, "an empty Contents block has no loot");
@@ -172,6 +175,9 @@ public final class ChestRollChecks {
 			require(under == 44, "the line stays over the winner at jitter " + jitter + " (got " + under + ")");
 		}
 		require(ChestRollRules.cardUnder(center - 0.0, center, pitch) == 0, "card 0 at the start");
+		// The band shows cards before index 0 and past the strip end, so it never runs out at either edge.
+		var visible = ChestRollRules.visibleCards(100.0, 48.0, 44.0, 0.0, 500.0);
+		require(visible.getFirst() == -3 && visible.getLast() == 8, "visible cards reach past both strip ends: " + visible);
 		require(ChestRollRules.cardUnder(center - pitch * 3 - 1, center, pitch) == 3, "card index advances with the track");
 		require(ChestRollRules.cardUnder(center + 50, center, pitch) == -1, "before the strip is index -1");
 	}

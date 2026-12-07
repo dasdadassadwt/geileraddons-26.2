@@ -1,6 +1,6 @@
 package geiler.addons.client.mixin;
 
-import geiler.addons.client.module.impl.MuteEndermanSoundsModule;
+import geiler.addons.client.utility.SoundHooks;
 import net.minecraft.client.resources.sounds.SoundInstance;
 import net.minecraft.client.sounds.SoundEngine;
 import org.spongepowered.asm.mixin.Mixin;
@@ -13,8 +13,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class SoundEngineMuteMixin {
 	@Inject(method = "play", at = @At("HEAD"), cancellable = true)
 	private void geileraddons$mute(SoundInstance sound, CallbackInfoReturnable<SoundEngine.PlayResult> result) {
-		if (MuteEndermanSoundsModule.INSTANCE.isEnabled() && MuteEndermanSoundsModule.INSTANCE.onPlay(sound.getIdentifier().toString())) {
-			result.setReturnValue(SoundEngine.PlayResult.NOT_STARTED);
-		}
+		if (SoundHooks.cancelsPlay(sound.getIdentifier().toString())) result.setReturnValue(SoundEngine.PlayResult.NOT_STARTED);
+	}
+
+	/** Sound Hider's per-sound volume; also re-applied when tickable sounds update their volume. */
+	@Inject(method = "calculateVolume(Lnet/minecraft/client/resources/sounds/SoundInstance;)F", at = @At("RETURN"), cancellable = true)
+	private void geileraddons$scale(SoundInstance sound, CallbackInfoReturnable<Float> result) {
+		result.setReturnValue(SoundHooks.scaledVolume(sound.getIdentifier().toString(), result.getReturnValueF()));
 	}
 }

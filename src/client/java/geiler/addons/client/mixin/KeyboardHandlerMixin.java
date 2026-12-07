@@ -36,6 +36,11 @@ public abstract class KeyboardHandlerMixin {
 			ci.cancel();
 			return;
 		}
+		// Typing into a text box keeps its letters: no menu keybind fires while one has focus.
+		if (action == InputConstants.PRESS && client.gui.screen() instanceof AbstractContainerScreen<?>
+			&& geiler.addons.client.gui.TextInputFocus.active(client.gui.screen())) {
+			return;
+		}
 		if (action == InputConstants.PRESS && client.gui.screen() instanceof AbstractContainerScreen<?> menu) {
 			String keyName = InputConstants.getKey(event).getName();
 			if (WardrobeKeybindsModule.INSTANCE.onKey(menu, keyName) || LoadoutKeybindsModule.INSTANCE.onKey(menu, keyName)

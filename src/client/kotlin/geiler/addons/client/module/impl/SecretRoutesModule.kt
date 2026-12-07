@@ -16,14 +16,12 @@ import geiler.addons.client.hud.TextLinesPanel
 import geiler.addons.client.location.Island
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
-import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.ClientKeyMappingRegistrar
 import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.KeyMappingMirror
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.ModuleSettingsSpec
-import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
@@ -42,7 +40,8 @@ import net.minecraft.world.level.block.state.BlockState
 
 /**
  * Step-by-step dungeon secret routes (FlameOfWar, 3ppopka, custom local packs, F7/M7 boss predev),
- * etherwarp aim assist, locked-chest lever lookup, personal bests/splits, color profiles, and route recording.
+ * etherwarp aim assist, locked-chest lever lookup and personal bests/splits. Route recording is driven by
+ * [SecretRouteRecorderModule] (Dev); its hooks run here because they share this module's room session.
  */
 class SecretRoutesModule private constructor(
     spec: ModuleSettingsSpec.Spec,
@@ -50,7 +49,7 @@ class SecretRoutesModule private constructor(
     actions: Actions,
 ) : Module(
     "Secret Routes",
-    "Dungeon secret routes, F7/M7 predev paths, etherwarp aim assist, PBs, color profiles, and route recording.",
+    "Dungeon secret routes, F7/M7 predev paths, etherwarp aim assist and PBs.",
     Category.F7,
     false,
     *allSettings(spec, keys, actions),
@@ -83,9 +82,6 @@ class SecretRoutesModule private constructor(
     }
 
     private class Actions {
-        val previewSound = ModuleAction("Preview Secret Sound", "Plays the configured secret completion sound.") {
-            INSTANCE.previewSecretSound()
-        }
         val toggleCurrentRoom = ModuleAction("Toggle Current Room", "Enable or disable routes in the current dungeon room.") {
             INSTANCE.commandToggleRoom(null)
         }
@@ -94,27 +90,6 @@ class SecretRoutesModule private constructor(
         }
         val cycleVariant = ModuleAction("Cycle Route Variant", "Switch to the next route variant in the current room.") {
             INSTANCE.commandCycle()
-        }
-        val saveProfile = ModuleAction("Save Color Profile", "Save current route colors and widths under Color Profile Name.") {
-            INSTANCE.saveColorProfile(INSTANCE.colorProfileName.value())
-        }
-        val loadProfile = ModuleAction("Load Color Profile", "Load route colors and widths from Color Profile Name.") {
-            INSTANCE.loadColorProfile(INSTANCE.colorProfileName.value())
-        }
-        val resetColors = ModuleAction("Reset Default Colors", "Restore Secret Routes colors and widths to defaults.") {
-            INSTANCE.resetDefaultColors()
-        }
-        val toggleRecording = ModuleAction("Start / Stop Recording", "Start recording a route in the current room, or stop and buffer it.") {
-            if (INSTANCE.recorder.recording) INSTANCE.stopRecording() else INSTANCE.startRecording()
-        }
-        val markBat = ModuleAction("Mark Bat Secret", "Record a bat secret above your current position while recording.") {
-            INSTANCE.markBatSecret()
-        }
-        val markExit = ModuleAction("Mark Exit & Stop", "Record an exit waypoint at your position and stop recording.") {
-            INSTANCE.markExitAndStop()
-        }
-        val exportRoutes = ModuleAction("Export Recorded Routes", "Write buffered recorded routes to config/geileraddons/secretroutes/routes/.") {
-            INSTANCE.exportRecordedRoutes(null)
         }
         val reloadCustom = ModuleAction("Reload Custom Route", "Reload the configured Custom Route File for the current room.") {
             INSTANCE.commandReload()
@@ -134,7 +109,6 @@ class SecretRoutesModule private constructor(
     private val sendChatMessages = spec.toggle("sendChatMessages")
     private val showHud = spec.toggle("showHud")
     private val hudBackground = spec.toggle("background")
-    private val hudOnlyWhenRecording = spec.toggle("hudOnlyWhenRecording")
 
     // F7 / M7 Boss Predev
     private val pdRoutesEnabled = spec.toggle("pdRoutesEnabled")
@@ -150,13 +124,8 @@ class SecretRoutesModule private constructor(
     private val particleDensity = spec.slider("particleDensity")
     private val particleTickInterval = spec.slider("particleTickInterval")
     private val filledBoxAlpha = spec.slider("filledBoxAlpha")
-    private val playerWaypointLine = spec.toggle("playerWaypointLine")
-    private val playerToSecretLineWidth = spec.slider("playerToSecretLineWidth")
-    private val playerToSecretLineColor = spec.color("playerToSecretLineColor")
-    private val playerToEtherwarp = spec.toggle("playerToEtherwarp")
-    private val playerToEtherwarpLineWidth = spec.slider("playerToEtherwarpLineWidth")
-    private val useEtherwarpColorForLine = spec.toggle("useEtherwarpColorForLine")
-    private val playerToEtherwarpLineColor = spec.color("playerToEtherwarpLineColor")
+    private val tracers = spec.toggle("tracers")
+    private val tracerWidth = spec.slider("tracerWidth")
 
     // Etherwarp Assist
     private val autoSkipEtherwarps = spec.toggle("autoSkipEtherwarps")
@@ -167,115 +136,38 @@ class SecretRoutesModule private constructor(
     private val etherwarpAimSoundPitch = spec.slider("etherwarpAimSoundPitch")
     private val etherwarpAimSoundRearmDelay = spec.slider("etherwarpAimSoundRearmDelay")
 
-    // Secret Sound
-    private val customSecretSound = spec.toggle("customSecretSound")
-    private val customSecretSoundType = spec.choice("customSecretSoundType")
-    private val customSecretSoundId = spec.text("customSecretSoundId")
-    private val customSecretSoundVolume = spec.slider("customSecretSoundVolume")
-    private val customSecretSoundPitch = spec.slider("customSecretSoundPitch")
+    // The secret sound lives in Secret Clicked (its chime), which plays when a secret is clicked.
 
-    // Waypoint Visuals
+    // Waypoint Visuals: one Filled and one Line Width for every category; later steps use a dimmed color.
+    private val boxFilled = spec.toggle("boxFilled")
+    private val boxLineWidth = spec.slider("boxLineWidth")
     private val renderEtherwarps = spec.toggle("renderEtherwarps")
-    private val etherwarpFullBlock = spec.toggle("etherwarpFullBlock")
-    private val etherwarpBoxLineWidth = spec.slider("etherwarpBoxLineWidth")
     private val etherwarpColor = spec.color("etherwarpColor")
-    private val secondStepEtherwarpColor = spec.color("secondStepEtherwarpColor")
-
     private val renderMines = spec.toggle("renderMines")
-    private val mineFullBlock = spec.toggle("mineFullBlock")
-    private val mineBoxLineWidth = spec.slider("mineBoxLineWidth")
     private val mineColor = spec.color("mineColor")
-    private val secondStepMineColor = spec.color("secondStepMineColor")
-
     private val renderInteracts = spec.toggle("renderInteracts")
-    private val interactsFullBlock = spec.toggle("interactsFullBlock")
-    private val leverBoxLineWidth = spec.slider("leverBoxLineWidth")
     private val interactsColor = spec.color("interactsColor")
-    private val secondStepInteractsColor = spec.color("secondStepInteractsColor")
-
     private val renderSuperboom = spec.toggle("renderSuperboom")
-    private val superboomsFullBlock = spec.toggle("superboomsFullBlock")
-    private val superboomBoxLineWidth = spec.slider("superboomBoxLineWidth")
     private val superboomsColor = spec.color("superboomsColor")
-    private val secondStepSuperboomsColor = spec.color("secondStepSuperboomsColor")
-
     private val renderBonzoStaff = spec.toggle("renderBonzoStaff")
-    private val bonzoStaffFullBlock = spec.toggle("bonzoStaffFullBlock")
-    private val bonzoStaffBoxLineWidth = spec.slider("bonzoStaffBoxLineWidth")
     private val bonzoStaffColor = spec.color("bonzoStaffColor")
-    private val secondStepBonzoStaffColor = spec.color("secondStepBonzoStaffColor")
-
     private val renderEnderpearls = spec.toggle("renderEnderpearls")
-    private val enderpearlFullBlock = spec.toggle("enderpearlFullBlock")
-    private val enderpearlBoxLineWidth = spec.slider("enderpearlBoxLineWidth")
     private val enderpearlsColor = spec.color("enderpearlsColor")
-    private val secondStepEnderpearlsColor = spec.color("secondStepEnderpearlsColor")
     private val pearlLineWidth = spec.slider("pearlLineWidth")
     private val pearlLineColor = spec.color("pearlLineColor")
-
     private val renderSecretInteract = spec.toggle("renderSecretInteract")
-    private val secretsInteractFullBlock = spec.toggle("secretsInteractFullBlock")
-    private val interactBoxLineWidth = spec.slider("interactBoxLineWidth")
     private val secretsInteractColor = spec.color("secretsInteractColor")
-    private val secondStepSecretsInteractColor = spec.color("secondStepSecretsInteractColor")
-
     private val renderSecretsItem = spec.toggle("renderSecretsItem")
-    private val secretsItemFullBlock = spec.toggle("secretsItemFullBlock")
-    private val itemBoxLineWidth = spec.slider("itemBoxLineWidth")
     private val secretsItemColor = spec.color("secretsItemColor")
-    private val secondStepSecretsItemColor = spec.color("secondStepSecretsItemColor")
-
     private val renderSecretBat = spec.toggle("renderSecretBat")
-    private val secretsBatFullBlock = spec.toggle("secretsBatFullBlock")
-    private val batBoxLineWidth = spec.slider("batBoxLineWidth")
     private val secretsBatColor = spec.color("secretsBatColor")
-    private val secondStepSecretsBatColor = spec.color("secondStepSecretsBatColor")
 
-    // World Labels
-    private val startTextToggle = spec.toggle("startTextToggle")
+    // World Labels: one switch, numbering and size; each label takes its category color.
+    private val labels = spec.toggle("labels")
+    private val labelNumbering = spec.toggle("labelNumbering")
+    private val labelSize = spec.slider("labelSize")
     private val startTextColor = spec.color("startTextColor")
-    private val startTextSize = spec.slider("startTextSize")
-    private val exitTextToggle = spec.toggle("exitTextToggle")
     private val exitTextColor = spec.color("exitTextColor")
-    private val exitTextSize = spec.slider("exitTextSize")
-    private val etherwarpsTextToggle = spec.toggle("etherwarpsTextToggle")
-    private val etherwarpNumberingToggle = spec.toggle("etherwarpNumberingToggle")
-    private val etherwarpsTextColor = spec.color("etherwarpsTextColor")
-    private val etherwarpsTextSize = spec.slider("etherwarpsTextSize")
-    private val minesTextToggle = spec.toggle("minesTextToggle")
-    private val minesNumberingToggle = spec.toggle("minesNumberingToggle")
-    private val minesTextColor = spec.color("minesTextColor")
-    private val minesTextSize = spec.slider("minesTextSize")
-    private val interactsTextToggle = spec.toggle("interactsTextToggle")
-    private val interactsNumberingToggle = spec.toggle("interactsNumberingToggle")
-    private val interactsTextColor = spec.color("interactsTextColor")
-    private val interactsTextSize = spec.slider("interactsTextSize")
-    private val superboomsTextToggle = spec.toggle("superboomsTextToggle")
-    private val superboomsNumberingToggle = spec.toggle("superboomsNumberingToggle")
-    private val superboomsTextColor = spec.color("superboomsTextColor")
-    private val superboomsTextSize = spec.slider("superboomsTextSize")
-    private val bonzoStaffTextToggle = spec.toggle("bonzoStaffTextToggle")
-    private val bonzoStaffNumberingToggle = spec.toggle("bonzoStaffNumberingToggle")
-    private val bonzoStaffTextColor = spec.color("bonzoStaffTextColor")
-    private val bonzoStaffTextSize = spec.slider("bonzoStaffTextSize")
-    private val enderpearlTextToggle = spec.toggle("enderpearlTextToggle")
-    private val enderpearlNumberingToggle = spec.toggle("enderpearlNumberingToggle")
-    private val enderpearlTextColor = spec.color("enderpearlTextColor")
-    private val enderpearlTextSize = spec.slider("enderpearlTextSize")
-    private val interactSecretTextToggle = spec.toggle("interactSecretTextToggle")
-    private val interactSecretTextColor = spec.color("interactSecretTextColor")
-    private val interactSecretTextSize = spec.slider("interactSecretTextSize")
-    private val itemSecretTextToggle = spec.toggle("itemSecretTextToggle")
-    private val itemSecretTextColor = spec.color("itemSecretTextColor")
-    private val itemSecretTextSize = spec.slider("itemSecretTextSize")
-    private val batSecretTextToggle = spec.toggle("batSecretTextToggle")
-    private val batSecretTextColor = spec.color("batSecretTextColor")
-    private val batSecretTextSize = spec.slider("batSecretTextSize")
-
-    // Profile & Recording controls
-    private val colorProfileName = spec.text("colorProfileName")
-    private val recordingVariantNumber = spec.slider("recordingVariantNumber")
-    private val recordingExportFile = spec.text("recordingExportFile")
 
     val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 384)
     val session = SecretRouteSession(diagnostics::event, ::chat)
@@ -288,7 +180,7 @@ class SecretRoutesModule private constructor(
         title = "Secret Routes",
         owner = this,
         wanted = {
-            showHud.value() && (recorder.recording || (!hudOnlyWhenRecording.value() && DungeonContextTracker.inDungeon()))
+            showHud.value() && (recorder.recording || (!SecretRouteRecorderModule.hudOnlyWhenRecording() && DungeonContextTracker.inDungeon()))
         },
         content = ::buildHudLines,
         sample = listOf(
@@ -299,25 +191,6 @@ class SecretRoutesModule private constructor(
         ),
         islands = setOf(Island.CATACOMBS),
         background = { hudBackground.value() },
-    )
-
-    private val profileSettings: List<Setting> = listOf(
-        lineType, lineColor, lineWidth, renderThroughWalls, filledBoxAlpha,
-        playerWaypointLine, playerToSecretLineWidth, playerToSecretLineColor,
-        playerToEtherwarp, playerToEtherwarpLineWidth, useEtherwarpColorForLine, playerToEtherwarpLineColor,
-        renderEtherwarps, etherwarpFullBlock, etherwarpBoxLineWidth, etherwarpColor, secondStepEtherwarpColor,
-        renderMines, mineFullBlock, mineBoxLineWidth, mineColor, secondStepMineColor,
-        renderInteracts, interactsFullBlock, leverBoxLineWidth, interactsColor, secondStepInteractsColor,
-        renderSuperboom, superboomsFullBlock, superboomBoxLineWidth, superboomsColor, secondStepSuperboomsColor,
-        renderBonzoStaff, bonzoStaffFullBlock, bonzoStaffBoxLineWidth, bonzoStaffColor, secondStepBonzoStaffColor,
-        renderEnderpearls, enderpearlFullBlock, enderpearlBoxLineWidth, enderpearlsColor, secondStepEnderpearlsColor,
-        pearlLineWidth, pearlLineColor,
-        renderSecretInteract, secretsInteractFullBlock, interactBoxLineWidth, secretsInteractColor, secondStepSecretsInteractColor,
-        renderSecretsItem, secretsItemFullBlock, itemBoxLineWidth, secretsItemColor, secondStepSecretsItemColor,
-        renderSecretBat, secretsBatFullBlock, batBoxLineWidth, secretsBatColor, secondStepSecretsBatColor,
-        startTextColor, exitTextColor, etherwarpsTextColor, minesTextColor, interactsTextColor,
-        superboomsTextColor, bonzoStaffTextColor, enderpearlTextColor,
-        interactSecretTextColor, itemSecretTextColor, batSecretTextColor,
     )
 
     init {
@@ -333,26 +206,10 @@ class SecretRoutesModule private constructor(
         )
         groups.add(
             SettingGroup.folded(
-                "Room & Profiles",
-                actions.previewSound,
+                "Room",
                 actions.toggleCurrentRoom,
                 actions.cycleCurrentRoomPack,
                 actions.cycleVariant,
-                colorProfileName,
-                actions.saveProfile,
-                actions.loadProfile,
-                actions.resetColors,
-            ),
-        )
-        groups.add(
-            SettingGroup.folded(
-                "Route Recording",
-                recordingVariantNumber,
-                recordingExportFile,
-                actions.toggleRecording,
-                actions.markBat,
-                actions.markExit,
-                actions.exportRoutes,
                 actions.reloadCustom,
             ),
         )
@@ -536,7 +393,7 @@ class SecretRoutesModule private constructor(
         val verInfo = "v${sync.localVersion?.routesVersion ?: "-"}/wp:${sync.localVersion?.waypointsVersion ?: "-"}"
         val room = session.activeRoom()
         if (room == null) {
-            chat("§b[Secret Routes] Pack: §f${routePack.displayValue()} §7($verInfo) | Not in a detected dungeon room. Use §f/ga routes pack|list|load|sync|reload|room|pb|profile|record")
+            chat("§b[Secret Routes] Pack: §f${routePack.displayValue()} §7($verInfo) | Not in a detected dungeon room. Use §f/ga routes pack|list|load|sync|reload|room|pb|record")
             return
         }
         val pb = SecretRoutePersonalBestStore.get(room.srmName)
@@ -663,73 +520,26 @@ class SecretRoutesModule private constructor(
         else chat("§e[Secret Routes] No PB existed for §f$target§e.")
     }
 
-    fun previewSecretSound() {
-        session.playSecretChime(currentConfig(), bypass = true)
-    }
-
-    fun commandListProfiles() {
-        val list = SecretRoutePreferencesStore.listColorProfiles()
-        if (list.isEmpty()) chat("§7[Secret Routes] No saved color profiles yet.")
-        else chat("§b[Secret Routes] Color profiles: §f${list.joinToString(", ")}")
-    }
-
-    fun saveColorProfile(name: String?) {
-        val values = LinkedHashMap<String, Any>()
-        for (setting in profileSettings) {
-            when (setting) {
-                is ColorSetting -> values[setting.name()] = intArrayOf(setting.red(), setting.green(), setting.blue(), setting.alpha())
-                is NumberSetting -> values[setting.name()] = setting.value()
-                is BooleanSetting -> values[setting.name()] = setting.value()
-                is ChoiceSetting -> values[setting.name()] = setting.value()
-                else -> Unit
-            }
+    /** Recording needs the Dev recorder module on, and this module on because its hooks feed the recorder. */
+    private fun recorderReady(): Boolean {
+        if (!SecretRouteRecorderModule.INSTANCE.isEnabled()) {
+            chat("§e[Secret Routes] Enable the Secret Route Recorder module (Dev) to record routes.")
+            return false
         }
-        if (SecretRoutePreferencesStore.saveColorProfile(name, values)) {
-            chat("§a[Secret Routes] Saved color profile §f$name§a.")
-        } else {
-            chat("§c[Secret Routes] Invalid color profile name: $name")
+        if (!isEnabled()) {
+            chat("§e[Secret Routes] Enable Secret Routes to record routes.")
+            return false
         }
-    }
-
-    fun loadColorProfile(name: String?) {
-        val data = SecretRoutePreferencesStore.loadColorProfile(name) ?: run {
-            chat("§c[Secret Routes] Color profile not found or invalid: $name")
-            return
-        }
-        for (setting in profileSettings) {
-            when (setting) {
-                is ColorSetting -> data.colors[setting.name()]?.let { c -> setting.set(c[0], c[1], c[2], c[3]) }
-                is NumberSetting -> data.numbers[setting.name()]?.let { v -> setting.setValue(v) }
-                is BooleanSetting -> data.toggles[setting.name()]?.let { v -> setting.setValue(v) }
-                is ChoiceSetting -> data.choices[setting.name()]?.let { v -> setting.setValue(v) }
-                else -> Unit
-            }
-        }
-        chat("§a[Secret Routes] Loaded color profile §f$name§a.")
-    }
-
-    fun resetDefaultColors() {
-        val fresh = ModuleSettingsSpec.of("Secret Routes")
-        val byName = fresh.settings.associateBy { it.name() }
-        for (setting in profileSettings) {
-            val defaultSetting = byName[setting.name()] ?: continue
-            when {
-                setting is ColorSetting && defaultSetting is ColorSetting ->
-                    setting.set(defaultSetting.red(), defaultSetting.green(), defaultSetting.blue(), defaultSetting.alpha())
-                setting is NumberSetting && defaultSetting is NumberSetting -> setting.setValue(defaultSetting.value())
-                setting is BooleanSetting && defaultSetting is BooleanSetting -> setting.setValue(defaultSetting.value())
-                setting is ChoiceSetting && defaultSetting is ChoiceSetting -> setting.setValue(defaultSetting.value())
-            }
-        }
-        chat("§a[Secret Routes] Restored default colors and widths.")
+        return true
     }
 
     fun startRecording() {
+        if (!recorderReady()) return
         recorder.start(session.activeRoom())
     }
 
     fun stopRecording() {
-        if (!recorder.stop(recordingVariantNumber.intValue())) {
+        if (!recorder.stop(SecretRouteRecorderModule.variantNumber())) {
             chat("§e[Secret Routes] Recording is not active.")
         }
     }
@@ -739,6 +549,7 @@ class SecretRoutesModule private constructor(
     }
 
     fun markBatSecret() {
+        if (!recorderReady()) return
         val player = Minecraft.getInstance().player ?: return
         if (!recorder.markBat(player, session.activeRoom())) {
             chat("§c[Secret Routes] Start recording in a detected room first.")
@@ -746,14 +557,15 @@ class SecretRoutesModule private constructor(
     }
 
     fun markExitAndStop() {
+        if (!recorderReady()) return
         val player = Minecraft.getInstance().player ?: return
-        if (!recorder.markExitAndStop(player, session.activeRoom(), recordingVariantNumber.intValue())) {
+        if (!recorder.markExitAndStop(player, session.activeRoom(), SecretRouteRecorderModule.variantNumber())) {
             chat("§c[Secret Routes] Start recording in a detected room first.")
         }
     }
 
     fun exportRecordedRoutes(fileNameArg: String?) {
-        val fileName = fileNameArg?.takeIf { it.isNotBlank() } ?: recordingExportFile.value()
+        val fileName = fileNameArg?.takeIf { it.isNotBlank() } ?: SecretRouteRecorderModule.exportFile()
         val written = recorder.exportFile(fileName)
         if (written != null) chat("§a[Secret Routes] Exported recorded routes to §f${written.fileName}§a.")
         else chat("§c[Secret Routes] Invalid export filename: $fileName")
@@ -803,8 +615,6 @@ class SecretRoutesModule private constructor(
     }
 
     private fun currentConfig(): SecretRouteSession.Config {
-        val secretSoundChoice = customSecretSoundType.value()
-        val resolvedSecretSound = if (secretSoundChoice == "CUSTOM") customSecretSoundId.value() else secretSoundChoice
         return SecretRouteSession.Config(
             routePack = SecretRouteCatalog.RoutePack.parse(routePack.value()),
             customRouteFile = customRouteFile.value(),
@@ -819,16 +629,12 @@ class SecretRoutesModule private constructor(
             sendChatMessages = sendChatMessages.value(),
             autoSkipEtherwarps = autoSkipEtherwarps.value(),
             etherwarpReach = etherwarpDetectionDistance.value(),
-            playerToEtherwarp = playerToEtherwarp.value(),
+            playerToEtherwarp = tracers.value(),
             etherwarpAimSound = etherwarpAimSound.value(),
             etherwarpAimSoundId = etherwarpAimSoundType.value(),
             etherwarpAimSoundVolume = etherwarpAimSoundVolume.value(),
             etherwarpAimSoundPitch = etherwarpAimSoundPitch.value(),
             etherwarpAimRearmMs = etherwarpAimSoundRearmDelay.intValue(),
-            customSecretSound = customSecretSound.value(),
-            customSecretSoundId = resolvedSecretSound,
-            customSecretSoundVolume = customSecretSoundVolume.value(),
-            customSecretSoundPitch = customSecretSoundPitch.value(),
         )
     }
 
@@ -845,67 +651,36 @@ class SecretRoutesModule private constructor(
         particleDensity = particleDensity.value().toDouble(),
         particleTickInterval = particleTickInterval.intValue(),
         filledBoxAlpha = filledBoxAlpha.value(),
-        playerToSecret = playerWaypointLine.value(),
-        playerToSecretArgb = playerToSecretLineColor.argb(),
-        playerToSecretWidth = playerToSecretLineWidth.value(),
-        playerToEtherwarp = playerToEtherwarp.value(),
-        useEtherwarpColorForTracer = useEtherwarpColorForLine.value(),
-        playerToEtherwarpArgb = playerToEtherwarpLineColor.argb(),
-        playerToEtherwarpWidth = playerToEtherwarpLineWidth.value(),
-        etherwarps = SecretRouteRenderer.CategoryStyle(
-            renderEtherwarps.value(), etherwarpFullBlock.value(), etherwarpBoxLineWidth.value(),
-            etherwarpColor.argb(), secondStepEtherwarpColor.argb(),
-            etherwarpsTextToggle.value(), etherwarpNumberingToggle.value(), etherwarpsTextColor.argb(), etherwarpsTextSize.value(),
-        ),
-        mines = SecretRouteRenderer.CategoryStyle(
-            renderMines.value(), mineFullBlock.value(), mineBoxLineWidth.value(),
-            mineColor.argb(), secondStepMineColor.argb(),
-            minesTextToggle.value(), minesNumberingToggle.value(), minesTextColor.argb(), minesTextSize.value(),
-        ),
-        levers = SecretRouteRenderer.CategoryStyle(
-            renderInteracts.value(), interactsFullBlock.value(), leverBoxLineWidth.value(),
-            interactsColor.argb(), secondStepInteractsColor.argb(),
-            interactsTextToggle.value(), interactsNumberingToggle.value(), interactsTextColor.argb(), interactsTextSize.value(),
-        ),
-        superbooms = SecretRouteRenderer.CategoryStyle(
-            renderSuperboom.value(), superboomsFullBlock.value(), superboomBoxLineWidth.value(),
-            superboomsColor.argb(), secondStepSuperboomsColor.argb(),
-            superboomsTextToggle.value(), superboomsNumberingToggle.value(), superboomsTextColor.argb(), superboomsTextSize.value(),
-        ),
-        bonzoStaffs = SecretRouteRenderer.CategoryStyle(
-            renderBonzoStaff.value(), bonzoStaffFullBlock.value(), bonzoStaffBoxLineWidth.value(),
-            bonzoStaffColor.argb(), secondStepBonzoStaffColor.argb(),
-            bonzoStaffTextToggle.value(), bonzoStaffNumberingToggle.value(), bonzoStaffTextColor.argb(), bonzoStaffTextSize.value(),
-        ),
-        pearls = SecretRouteRenderer.CategoryStyle(
-            renderEnderpearls.value(), enderpearlFullBlock.value(), enderpearlBoxLineWidth.value(),
-            enderpearlsColor.argb(), secondStepEnderpearlsColor.argb(),
-            enderpearlTextToggle.value(), enderpearlNumberingToggle.value(), enderpearlTextColor.argb(), enderpearlTextSize.value(),
-        ),
+        tracers = tracers.value(),
+        tracerWidth = tracerWidth.value(),
+        etherwarps = category(renderEtherwarps, etherwarpColor, numbered = true),
+        mines = category(renderMines, mineColor, numbered = true),
+        levers = category(renderInteracts, interactsColor, numbered = true),
+        superbooms = category(renderSuperboom, superboomsColor, numbered = true),
+        bonzoStaffs = category(renderBonzoStaff, bonzoStaffColor, numbered = true),
+        pearls = category(renderEnderpearls, enderpearlsColor, numbered = true),
         pearlLineArgb = pearlLineColor.argb(),
         pearlLineWidth = pearlLineWidth.value(),
-        secretInteract = SecretRouteRenderer.CategoryStyle(
-            renderSecretInteract.value(), secretsInteractFullBlock.value(), interactBoxLineWidth.value(),
-            secretsInteractColor.argb(), secondStepSecretsInteractColor.argb(),
-            interactSecretTextToggle.value(), false, interactSecretTextColor.argb(), interactSecretTextSize.value(),
-        ),
-        secretItem = SecretRouteRenderer.CategoryStyle(
-            renderSecretsItem.value(), secretsItemFullBlock.value(), itemBoxLineWidth.value(),
-            secretsItemColor.argb(), secondStepSecretsItemColor.argb(),
-            itemSecretTextToggle.value(), false, itemSecretTextColor.argb(), itemSecretTextSize.value(),
-        ),
-        secretBat = SecretRouteRenderer.CategoryStyle(
-            renderSecretBat.value(), secretsBatFullBlock.value(), batBoxLineWidth.value(),
-            secretsBatColor.argb(), secondStepSecretsBatColor.argb(),
-            batSecretTextToggle.value(), false, batSecretTextColor.argb(), batSecretTextSize.value(),
-        ),
-        startTextEnabled = startTextToggle.value(),
+        secretInteract = category(renderSecretInteract, secretsInteractColor, numbered = false),
+        secretItem = category(renderSecretsItem, secretsItemColor, numbered = false),
+        secretBat = category(renderSecretBat, secretsBatColor, numbered = false),
+        startTextEnabled = labels.value(),
         startTextArgb = startTextColor.argb(),
-        startTextScale = startTextSize.value(),
-        exitTextEnabled = exitTextToggle.value(),
+        startTextScale = labelSize.value(),
+        exitTextEnabled = labels.value(),
         exitTextArgb = exitTextColor.argb(),
-        exitTextScale = exitTextSize.value(),
+        exitTextScale = labelSize.value(),
     )
+
+    /** Category style from its toggle and color plus the shared box and label settings. */
+    private fun category(enabled: BooleanSetting, color: ColorSetting, numbered: Boolean): SecretRouteRenderer.CategoryStyle {
+        val argb = color.argb()
+        return SecretRouteRenderer.CategoryStyle(
+            enabled.value(), boxFilled.value(), boxLineWidth.value(),
+            argb, SecretRouteRenderer.nextStepArgb(argb),
+            labels.value(), numbered && labelNumbering.value(), argb, labelSize.value(),
+        )
+    }
 
     private fun chat(message: String) {
         val client = Minecraft.getInstance() ?: return
@@ -925,17 +700,9 @@ class SecretRoutesModule private constructor(
                     keys.prevSecret.setting,
                     keys.cycleRoute.setting,
                     keys.toggle.setting,
-                    actions.previewSound,
                     actions.toggleCurrentRoom,
                     actions.cycleCurrentRoomPack,
                     actions.cycleVariant,
-                    actions.saveProfile,
-                    actions.loadProfile,
-                    actions.resetColors,
-                    actions.toggleRecording,
-                    actions.markBat,
-                    actions.markExit,
-                    actions.exportRoutes,
                     actions.reloadCustom,
                 )
             ).toTypedArray()

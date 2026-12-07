@@ -73,9 +73,7 @@ class MinibossAppearanceCapture {
                         && path != null && path.matches(TEXTURE_PATH))
                 ) return null
                 val canonicalIdentity = "textures.minecraft.net" + path!!.lowercase(Locale.ROOT)
-                val signature = "sha256:" + HexFormat.of().formatHex(
-                    MessageDigest.getInstance("SHA-256").digest(canonicalIdentity.toByteArray(StandardCharsets.UTF_8)),
-                )
+                val signature = "sha256:" + geiler.addons.client.utility.Sha256.hex(canonicalIdentity)
                 return AppearanceIdentity(signature, skinModel(skin))
             } catch (_: NoSuchAlgorithmException) {
                 return null

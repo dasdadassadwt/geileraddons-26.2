@@ -25,6 +25,13 @@ object HypixelModApi {
         return state.hasLocation()
     }
 
+    /** The latest server/lobby name reported by Hypixel (e.g. `mini14DB`), or empty when unknown. */
+    @JvmStatic
+    fun serverName(): String {
+        if (!ModConfig.hypixelModApi()) return ""
+        return state.serverName()
+    }
+
     /** Whether the player is on the Garden right now. */
     @JvmStatic
     fun onGarden(): Boolean = currentIsland() == Island.GARDEN
@@ -57,9 +64,10 @@ object HypixelModApi {
         val eventEpoch = state.epoch()
         val serverTypeName = packet.serverType.orElse(null)?.name
         val mode = packet.mode.orElse(null)
+        val serverName = packet.serverName
         // The API may call handlers away from the render thread; publish Minecraft-facing state there.
         Minecraft.getInstance().execute {
-            state.applyLocation(eventEpoch, ModConfig.hypixelModApi(), serverTypeName, mode)
+            state.applyLocation(eventEpoch, ModConfig.hypixelModApi(), serverTypeName, mode, serverName)
         }
     }
 }
@@ -73,11 +81,16 @@ internal class HypixelIslandState {
     private var located = false
 
     @Volatile
+    private var server = ""
+
+    @Volatile
     private var connectionEpoch = 0L
 
     fun currentIsland(): Island = island
 
     fun hasLocation(): Boolean = located
+
+    fun serverName(): String = server
 
     fun epoch(): Long = connectionEpoch
 
@@ -85,12 +98,15 @@ internal class HypixelIslandState {
         connectionEpoch++
         island = Island.NONE
         located = false
+        server = ""
     }
 
     /** Applies only the event captured for the active connection while island detection is enabled. */
-    fun applyLocation(eventEpoch: Long, enabled: Boolean, serverTypeName: String?, mode: String?) {
+    @JvmOverloads
+    fun applyLocation(eventEpoch: Long, enabled: Boolean, serverTypeName: String?, mode: String?, serverName: String? = null) {
         if (eventEpoch != connectionEpoch || !enabled) return
         located = true
+        server = serverName.orEmpty().trim()
         island = if (serverTypeName.equals("SKYBLOCK", ignoreCase = true)) {
             Island.fromMode(mode)
         } else {

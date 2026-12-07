@@ -36,7 +36,7 @@ internal fun MacroRunner.contextAllowed(context: MacroTriggerContext, screen: Sc
 
 internal fun MacroRunner.isTextOrEditorScreen(screen: Screen?): Boolean = screen is ChatScreen || screen is ClickGuiScreen || screen is geiler.addons.client.gui.ClickGuiClassicScreen ||
     screen is ScratchMacroEditorScreen || screen is InventoryButtonPickerScreen ||
-    screen is InventoryButtonTextScreen
+    screen is InventoryButtonTextScreen || geiler.addons.client.gui.TextInputFocus.active(screen)
 
 internal fun MacroRunner.message(minecraft: Minecraft?, text: String?) {
     if (minecraft != null && minecraft.gui != null && text != null) {

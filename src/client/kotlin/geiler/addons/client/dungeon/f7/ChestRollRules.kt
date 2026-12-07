@@ -95,10 +95,23 @@ object ChestRollRules {
         return pool.last()
     }
 
+    /** How much stacked case bands shrink so [totalHeight] fits the screen. */
+    @JvmStatic
+    fun laneScale(lanes: Int, totalHeight: Int, screenHeight: Int): Double =
+        if (lanes <= 1 || totalHeight <= screenHeight) 1.0 else screenHeight.toDouble() / totalHeight
+
     /** Track x so the line at [center] ends on the winner card; [jitter] in -1..1 moves the line inside the card. */
     @JvmStatic
     fun landingTrackX(winnerIndex: Int, pitch: Double, width: Double, center: Double, jitter: Double): Double =
         center - (winnerIndex * pitch + width / 2) + jitter.coerceIn(-1.0, 1.0) * (width / 2 - EDGE_MARGIN)
+
+    /**
+     * Every card index, negative and past the strip included, whose card ([width] wide, [pitch] apart, card 0 at [trackX])
+     * touches the span [left]..[right].
+     */
+    @JvmStatic
+    fun visibleCards(trackX: Double, pitch: Double, width: Double, left: Double, right: Double): IntRange =
+        Math.ceil((left - width - trackX) / pitch).toInt()..Math.floor((right - trackX) / pitch).toInt()
 
     /** Index of the card under the line at [center] for a track whose first card starts at [trackX]. */
     @JvmStatic
@@ -244,6 +257,14 @@ object ChestRollRules {
         if (start == 0) return null
         val end = (start until lines.size).firstOrNull { lines[it].isBlank() } ?: return null
         return if (end > start) start until end else null
+    }
+
+    /** Index of a preview chest's price line: under the "Cost" header that follows the loot; null when there is none. */
+    @JvmStatic
+    fun costLine(lines: List<String>): Int? {
+        val loot = lootLineRange(lines) ?: return null
+        val header = loot.last + 2
+        return if (lines.getOrNull(header)?.trim() == "Cost" && header + 1 < lines.size) header + 1 else null
     }
 
     private val COUNT_SUFFIX = Regex("""\s+x\d+$""")

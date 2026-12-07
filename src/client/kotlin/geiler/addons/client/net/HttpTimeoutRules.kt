@@ -13,6 +13,13 @@ object HttpTimeoutRules {
     /** Tries for a profile request that times out in a row. Rate limits and refusals are not retried here. */
     const val PROFILE_ATTEMPTS = 2
 
+    /** The first try's wait: a stalled request is usually answered at once when asked again. */
+    private const val FIRST_ATTEMPT_SECONDS = 7L
+
+    /** Seconds try number [attempt] (from 1) of a profile request may wait; the last one gets the full time. */
+    @JvmStatic
+    fun attemptSeconds(attempt: Int): Long = if (attempt < PROFILE_ATTEMPTS) FIRST_ATTEMPT_SECONDS else PROFILE_TIMEOUT_SECONDS
+
     /** True when the failure, or a cause of it, is an HTTP timeout (the JDK says `request timed out`). */
     @JvmStatic
     fun isTimeout(failure: Throwable): Boolean {

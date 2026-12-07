@@ -218,6 +218,14 @@ public final class PestChecks {
 		assertFalse(PestSpawnChatParser.isPestKill("You received XP for killing a Bat!"),
 			"unrecognized mob kill lines are rejected");
 
+		String repeated = "GROSS! A Pest has appeared in Plot - East Plot!";
+		assertSame(PestSpawnChatParser.parseSpawn(repeated), PestSpawnChatParser.parseSpawn(new String(repeated)),
+			"one chat line is parsed once however many modules ask");
+		assertFalse(PestSpawnChatParser.isPestKill(repeated) || PestSpawnChatParser.parseKill(repeated).isPresent(),
+			"a spawn line is no kill line");
+		assertEquals(7L, PestSpawnChatParser.parseKill("You received 7x Enchanted Potato for killing a Locust!").orElseThrow().getAmount(),
+			"a kill line is parsed after a different last line");
+
 		java.util.ArrayList<String> sourceNames = new java.util.ArrayList<>(List.of("East Plot"));
 		PestSpawnChatParser.Spawn copied = PestSpawnChatParser.Spawn.of(1, sourceNames, false);
 		sourceNames.add("West Plot");

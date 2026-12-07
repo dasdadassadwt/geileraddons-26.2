@@ -257,7 +257,8 @@ object ModConfig {
         val migratedHideonwallEsp = ModConfigMigrations.migrateLegacyHideonwallEsp(data.enabled, data.toggles, data.colors)
         val migratedSecretSettings = ModConfigMigrations.migrateSecretSettingNames(
             data.toggles, data.colors, data.numbers, data.texts,
-        )
+        ) or ModConfigMigrations.migrateSecretRouteSound(data.toggles, data.choices, data.numbers, data.texts) or
+            ModConfigMigrations.migrateSecretRouteConsolidation(data.toggles, data.numbers, data.texts, data.colors)
         val migratedDungeonSplitTiming = migrateLegacyDungeonSplitTiming(data)
         val migratedRoomAlertSounds = ModConfigMigrations.migrateDungeonRoomAlertSoundSettings(data.texts) or
             ModConfigMigrations.migrateDungeonRoomAlertSharedSettings(data.toggles, data.numbers)

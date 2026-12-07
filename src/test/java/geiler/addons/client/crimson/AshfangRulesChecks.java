@@ -26,11 +26,11 @@ public final class AshfangRulesChecks {
 	private static void checkLines() {
 		require(AshfangRules.INSTANCE.isFreeze("Ashfang Follower's Cryogenic Blast hit you for 1,234 damage!"), "freeze");
 		require(!AshfangRules.INSTANCE.isFreeze("Party > x: Ashfang Follower's Cryogenic Blast hit you for 1 damage!"), "quoted");
-		require(AshfangRules.INSTANCE.isDamageSplash("12,345"), "plain damage");
-		require(AshfangRules.INSTANCE.isDamageSplash("✧1,234✧❤"), "crit damage");
-		require(AshfangRules.INSTANCE.isDamageSplash("1.2M"), "compacted damage");
-		require(!AshfangRules.INSTANCE.isDamageSplash("Ashfang Follower 1/2❤"), "name tag is not damage");
-		require(!AshfangRules.INSTANCE.isDamageSplash(""), "empty");
+		require(geiler.addons.client.combat.DamageSplash.matches("12,345"), "plain damage");
+		require(geiler.addons.client.combat.DamageSplash.matches("✧1,234✧❤"), "crit damage");
+		require(geiler.addons.client.combat.DamageSplash.matches("1.2M"), "compacted damage");
+		require(!geiler.addons.client.combat.DamageSplash.matches("Ashfang Follower 1/2❤"), "name tag is not damage");
+		require(!geiler.addons.client.combat.DamageSplash.matches(""), "empty");
 	}
 
 	private static void checkResetClock() {

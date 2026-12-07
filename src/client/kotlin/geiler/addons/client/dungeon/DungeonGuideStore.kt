@@ -865,12 +865,7 @@ class DungeonGuideStore private constructor() {
         }
 
         private fun sha256(bytes: ByteArray): String {
-            try {
-                val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-                return digest.joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xff) }
-            } catch (impossible: NoSuchAlgorithmException) {
-                throw IllegalStateException("SHA-256 is unavailable", impossible)
-            }
+            return geiler.addons.client.utility.Sha256.hex(bytes)
         }
 
         private fun writeForced(path: Path, bytes: ByteArray?, createNew: Boolean) {

@@ -110,6 +110,9 @@ public final class SlayerHudChecks {
 		require(SlayerHudText.parseHealth("Revenant Horror") == null, "no health token");
 		require(SlayerHudText.parseHealth(null) == null, "null label");
 		require(SlayerHudText.parseHealth("A 5M❤ B 3M❤") == 3_000_000L, "the last token wins");
+		require(SlayerHudText.currentHealth("☠ Inferno Demonlord 12M/150M❤") == 12_000_000L, "current of current/max, not the max");
+		require(SlayerHudText.currentHealth("☠ Voidgloom Seraph 12M❤") == 12_000_000L, "single token is current");
+		require(SlayerHudText.currentHealth(null) == null, "null label has no current");
 
 		require("12M".equals(SlayerHudText.formatHealth(12_000_000L)), "whole millions");
 		require("3.5M".equals(SlayerHudText.formatHealth(3_500_000L)), "one decimal");

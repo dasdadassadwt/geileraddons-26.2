@@ -35,13 +35,14 @@ public final class DungeonServerTickChecks {
 		require(counter.count() == 90L, "elapsed server ticks follow the world-time delta, not ping IDs");
 		for (int i = 1; i <= 500; i++) counter.observePingId(-i);
 		require(counter.count() == 90L, "extra ping packets no longer inflate the count once anchored");
+		require(counter.pingCount() == 550L, "the raw ping count stays available for the Relic Timer");
 		counter.observeGameTime(900L);
 		require(counter.count() >= 90L, "a backwards world-time packet never lowers the count");
 		long beforeLeap = counter.count();
 		counter.observeGameTime(2_000_000_000L);
 		require(counter.count() - beforeLeap < 100L, "a world swap into a clock billions of ticks ahead does not add them to the count");
 		counter.reset();
-		require(counter.count() == 0L, "reset returns to the unanchored ping fallback");
+		require(counter.count() == 0L && counter.pingCount() == 0L, "reset returns to the unanchored ping fallback");
 	}
 
 	private static void checkPacketIdsAndSplitBoundaries() {

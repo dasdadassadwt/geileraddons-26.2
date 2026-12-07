@@ -84,6 +84,15 @@ class PestSpawnAverage {
 
     fun hasSpawn(): Boolean = hasLastSpawn
 
+    /** Forgets the last spawn (a new world) but keeps the samples. */
+    fun dropAnchor() {
+        lastSpawnNanos = 0L
+        hasLastSpawn = false
+        lastCropActionNanos = 0L
+        hasCropAction = false
+        maximumCropActionGapNanos = 0L
+    }
+
     fun reset() {
         lastSpawnNanos = 0L
         lastCropActionNanos = 0L

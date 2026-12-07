@@ -27,9 +27,11 @@ class SecretClickedModule private constructor() : Module(
     sound,
     volume,
     pitch,
+    previewChime,
 ) {
     init {
-        group(*spec.groups.toTypedArray())
+        // The chime group gains the preview button (it took over Secret Routes' secret sound).
+        group(*spec.groups.map { g -> if (g.name == "Secret Chime") g.copy(settings = g.settings + previewChime) else g }.toTypedArray())
     }
 
     override fun isActive(): Boolean = activeInContext(isEnabled(), DungeonContextTracker.inDungeon())
@@ -125,6 +127,11 @@ class SecretClickedModule private constructor() : Module(
 
         @JvmField
         val pitch = spec.slider("pitch")
+
+        @JvmField
+        val previewChime = geiler.addons.client.module.ModuleAction("Preview Chime", "Plays the chime sound once.") {
+            SecretClickedFeedback.previewChime()
+        }
 
         @JvmField
         val INSTANCE = SecretClickedModule()

@@ -7,7 +7,10 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Player
+import java.lang.ref.WeakReference
 import java.util.Locale
+import java.util.UUID
+import java.util.function.Supplier
 import java.util.regex.Pattern
 
 /**
@@ -32,6 +35,11 @@ object MobNames {
     private const val TAG_RADIUS = 1.0
     private const val TAG_BELOW = 0.6
     private const val TAG_ABOVE = 3.2
+    private const val MAX_CACHE_ENTRIES = 512
+    private const val UNNAMED_TTL_TICKS = 10L
+    private const val NAMED_TTL_TICKS = 200L
+
+    private val paddedCache = PaddedNameCache(MAX_CACHE_ENTRIES, UNNAMED_TTL_TICKS, NAMED_TTL_TICKS)
 
     private val BRACKETS = Pattern.compile("\\[[^\\]]*\\]")
     private const val AMOUNT = "\\d[\\d.,]*\\s*[kKmMbB]?"
@@ -129,11 +137,95 @@ object MobNames {
 
     /**
      * The entity's [rawNames], each normalized once and padded with spaces, so several kill-list entries can be tested
-     * against one entity without a tag lookup and a re-normalize per entry (S19-11).
+     * against one entity without a tag lookup and a re-normalize per entry (S19-11). Cached per level by entity id and
+     * UUID with a short refresh TTL for unnamed mobs awaiting floating stands and longer retention once named.
      */
     @JvmStatic
-    fun paddedNames(level: ClientLevel, entity: Entity): List<String> =
-        rawNames(level, entity).map { " ${normalize(it)} " }
+    fun paddedNames(level: ClientLevel, entity: Entity): List<String> {
+        val custom = entity.customName
+        return paddedCache.getOrCompute(level, entity.id, entity.uuid, custom, level.gameTime) {
+            val tags = tagsOf(level, entity)
+            val padded = ArrayList<String>(tags.size + 2)
+            var named = false
+            for (tag in tags) {
+                val normalized = normalize(tag.customName!!.string)
+                if (normalized.isNotEmpty()) named = true
+                padded.add(" $normalized ")
+            }
+            if (custom != null) {
+                val normalized = normalize(custom.string)
+                if (normalized.isNotEmpty()) named = true
+                padded.add(" $normalized ")
+            }
+            padded.add(" ${normalize(entity.displayName.string)} ")
+            CacheResult(named, padded)
+        }
+    }
+
+    /** Clears the per-level [paddedNames] cache. */
+    @JvmStatic
+    fun clearCache() = paddedCache.clear()
+
+    class CacheResult(val named: Boolean, val padded: List<String>)
+
+    class PaddedNameCache(
+        private val maxEntries: Int = MAX_CACHE_ENTRIES,
+        private val unnamedTtlTicks: Long = UNNAMED_TTL_TICKS,
+        private val namedTtlTicks: Long = NAMED_TTL_TICKS,
+    ) {
+        private class Entry(
+            val uuid: UUID,
+            val customNameRef: Any?,
+            val createdAtTick: Long,
+            val expiresAtTick: Long,
+            val padded: List<String>,
+        )
+
+        private var lastLevel: WeakReference<Any>? = null
+        private var hasLevel = false
+        private val entries = object : LinkedHashMap<Int, Entry>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Entry>): Boolean =
+                size > maxEntries
+        }
+
+        fun getOrCompute(
+            level: Any?,
+            entityId: Int,
+            uuid: UUID,
+            customNameRef: Any?,
+            currentTick: Long,
+            loader: Supplier<CacheResult>,
+        ): List<String> {
+            val prevLevel = lastLevel?.get()
+            if ((hasLevel && prevLevel == null) || level !== prevLevel) {
+                entries.clear()
+                lastLevel = if (level != null) WeakReference(level) else null
+                hasLevel = level != null
+            }
+            val cached = entries[entityId]
+            if (cached != null &&
+                cached.uuid == uuid &&
+                cached.customNameRef === customNameRef &&
+                currentTick >= cached.createdAtTick &&
+                currentTick < cached.expiresAtTick
+            ) {
+                return cached.padded
+            }
+            val loaded = loader.get()
+            val ttl = if (loaded.named) namedTtlTicks else unnamedTtlTicks
+            val copy = java.util.List.copyOf(loaded.padded)
+            entries[entityId] = Entry(uuid, customNameRef, currentTick, currentTick + ttl, copy)
+            return copy
+        }
+
+        fun clear() {
+            entries.clear()
+            lastLevel = null
+            hasLevel = false
+        }
+
+        fun size(): Int = entries.size
+    }
 
     /** [matches] against names from [paddedNames]. */
     @JvmStatic

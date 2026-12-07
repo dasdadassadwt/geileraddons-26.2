@@ -40,6 +40,7 @@ class SlayerHudModule private constructor(private val s: Settings) : Module(
     private val phases = SlayerPhaseTimes()
     private var phaseRows: List<SlayerPhaseTimes.Row> = emptyList()
     private var lastPhase: String? = null
+    private var lastLabel: String? = null
     private var family: SlayerRules.Family? = null
     private var tier: SlayerBossPhases.Tier? = null
     private var tierResolved = false
@@ -112,6 +113,11 @@ class SlayerHudModule private constructor(private val s: Settings) : Module(
         val label = snapshot.ownBoss?.label?.customName?.string?.let { ChatText.plain(it) }
         val was = fight.inBoss()
         val now = System.currentTimeMillis()
+        // The raw health label, so the current/max reading can be checked against live labels.
+        if (label != null && label != lastLabel) {
+            lastLabel = label
+            diagnostics.event("LABEL text=${label.take(80)} current=${SlayerHudText.currentHealth(label)}")
+        }
         val ownBoss = snapshot.ownBoss
         if (ownBoss != null) family = ownBoss.family
         if (s.phases.value() && ownBoss != null && snapshot.bossActive && !snapshot.bossSlain) {
@@ -125,7 +131,7 @@ class SlayerHudModule private constructor(private val s: Settings) : Module(
         val finishedPhases = phases.rows(now)
         phaseRows = finishedPhases
         val result = fight.update(
-            snapshot.questActive, snapshot.bossActive, snapshot.bossSlain, label?.let { SlayerHudText.parseHealth(it) },
+            snapshot.questActive, snapshot.bossActive, snapshot.bossSlain, SlayerHudText.currentHealth(label),
             now,
         )
         if (!fight.inBoss()) {

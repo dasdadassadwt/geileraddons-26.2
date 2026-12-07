@@ -46,22 +46,26 @@ public final class ClickTimingChecks {
 			if (kind != TriggerBotRules.Kind.MOB) check(!TriggerBotRules.isTarget(kind), "never a target: " + kind);
 		}
 
-		// classify(self, realPlayer, armorStand, living, dead, invisible)
+		// classify(self, realPlayer, armorStand, living, dead)
 		// A Skyblock creature is a player entity that is not a real account: classify sees it as a living, non-real one.
-		check(TriggerBotRules.classify(false, false, false, true, false, false) == TriggerBotRules.Kind.MOB,
+		check(TriggerBotRules.classify(false, false, false, true, false) == TriggerBotRules.Kind.MOB,
 			"a Skyblock creature built from a player entity is a mob, not a player");
-		check(TriggerBotRules.classify(false, true, false, true, false, false) == TriggerBotRules.Kind.PLAYER,
+		check(TriggerBotRules.classify(false, true, false, true, false) == TriggerBotRules.Kind.PLAYER,
 			"a real player is never a target");
-		check(TriggerBotRules.classify(true, false, false, true, false, false) == TriggerBotRules.Kind.SELF,
+		check(TriggerBotRules.classify(true, false, false, true, false) == TriggerBotRules.Kind.SELF,
 			"yourself is never a target");
-		check(TriggerBotRules.classify(false, false, true, true, false, false) == TriggerBotRules.Kind.ARMOR_STAND,
+		check(TriggerBotRules.classify(false, false, true, true, false) == TriggerBotRules.Kind.ARMOR_STAND,
 			"an armor stand is never a target");
-		check(TriggerBotRules.classify(false, false, false, false, false, false) == TriggerBotRules.Kind.OTHER,
+		check(TriggerBotRules.classify(false, false, false, false, false) == TriggerBotRules.Kind.OTHER,
 			"a non-living entity is never a target");
-		check(TriggerBotRules.classify(false, false, false, true, true, false) == TriggerBotRules.Kind.DEAD,
+		check(TriggerBotRules.classify(false, false, false, true, true) == TriggerBotRules.Kind.DEAD,
 			"a dead mob is never a target");
-		check(TriggerBotRules.classify(false, false, false, true, false, true) == TriggerBotRules.Kind.INVISIBLE,
-			"an invisible mob is never a target");
+		// Skyblock mobs are often an invisible base entity under a visible model; invisibility must not block them.
+		check(TriggerBotRules.allowedType(java.util.List.of(), "minecraft:zombie"), "an empty mob list allows every mob");
+		check(TriggerBotRules.allowedType(java.util.List.of("minecraft:zombie"), "minecraft:zombie"), "a listed mob is allowed");
+		check(!TriggerBotRules.allowedType(java.util.List.of("minecraft:zombie"), "minecraft:skeleton"), "an unlisted mob is skipped");
+		check(TriggerBotRules.parseMobs(" zombie, minecraft:Blaze ,,").equals(java.util.List.of("minecraft:zombie", "minecraft:blaze")),
+			"the stored mob list is trimmed, namespaced and lower case");
 	}
 
 	private static void check(boolean condition, String message) {

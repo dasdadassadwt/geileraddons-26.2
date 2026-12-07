@@ -213,7 +213,6 @@ internal fun ScratchMacroEditorScreen.rowRect(viewport: GuiRect, y: Int, h: Int)
 internal fun ScratchMacroEditorScreen.drawPanel(graphics: GuiGraphicsExtractor, pane: GuiRect, title: String, subtitle: String) {
     roundedRectBordered(graphics, pane.x, pane.y, pane.w, pane.h, RADIUS_SMALL,
         MODULE_PANEL_TOP, MODULE_PANEL_BOTTOM, BORDER)
-    graphics.fill(pane.x + 1, pane.y + 1, pane.x + pane.w - 1, pane.y + 3, PANEL_HIGHLIGHT)
     graphics.text(font, trim(title, pane.w - 16), pane.x + 8, pane.y + 8, TEXT_PRIMARY)
     graphics.text(font, trim(subtitle, pane.w - 16), pane.x + 8, pane.y + 21, TEXT_MUTED)
 }

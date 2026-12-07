@@ -14,7 +14,6 @@ import geiler.addons.client.slayer.SlayerRules
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.world.entity.EntityType
-import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.phys.Vec3
 
@@ -31,7 +30,7 @@ class BlazeSlayerModule private constructor(private val s: Settings) : Module(
     false,
     *s.spec.settings.toTypedArray(),
 ) {
-    private class Target(val body: LivingEntity, val attunement: SlayerRules.Attunement)
+    private class Target(val body: LivingEntity, val attunement: SlayerRules.Attunement, val seenTick: Long)
 
     private val diagnostics = moduleDiagnostics(Category.SLAYER, 8, 100L, 300)
 
@@ -110,12 +109,16 @@ class BlazeSlayerModule private constructor(private val s: Settings) : Module(
         if (s.attunement.value() && inFight && snapshot.scanTick != lastScanTick) {
             lastScanTick = snapshot.scanTick
             val next = ArrayList<Target>()
-            for (body in snapshot.bodies) {
-                if (!isDemonBody(body.type) || body.distanceToSqr(player) > DEMON_RADIUS * DEMON_RADIUS) continue
-                val attunement = snapshot.labelTextsNear(body, LABEL_RADIUS).firstNotNullOfOrNull(SlayerRules::attunement)
-                    ?: continue
-                next.add(Target(body, attunement))
+            // Each attunement label is paired to one body by the tracker; a nearby demon never borrows the boss's label.
+            for (attuned in snapshot.attunements) {
+                if (attuned.body.distanceToSqr(player) > DEMON_RADIUS * DEMON_RADIUS) continue
+                next.add(Target(attuned.body, attuned.attunement, now))
                 if (next.size >= MAX_TARGETS) break
+            }
+            // A scan that misses the label keeps the last attunement briefly, so the colour does not flicker.
+            for (old in targets) {
+                if (next.size >= MAX_TARGETS) break
+                if (old.body.isAlive && now - old.seenTick <= ATTUNEMENT_GRACE_TICKS && next.none { it.body === old.body }) next.add(old)
             }
             targets = java.util.List.copyOf(next)
         } else if (!s.attunement.value() || !inFight) {
@@ -211,8 +214,7 @@ class BlazeSlayerModule private constructor(private val s: Settings) : Module(
     fun attunementFor(body: net.minecraft.world.entity.Entity): SlayerRules.Attunement? =
         if (s.attunement.value()) targets.firstOrNull { it.body === body }?.attunement else null
 
-    private fun isDemonBody(type: EntityType<*>): Boolean =
-        type === EntityTypes.BLAZE || type === EntityTypes.WITHER_SKELETON || type === EntityTypes.ZOMBIFIED_PIGLIN
+    private fun isDemonBody(type: EntityType<*>): Boolean = SlayerBossTracker.isDemonType(type)
 
     fun render(context: LevelRenderContext) {
         if (!isActive()) return
@@ -261,7 +263,7 @@ class BlazeSlayerModule private constructor(private val s: Settings) : Module(
     }
 
     companion object {
-        private const val LABEL_RADIUS = 2.5
+        private const val ATTUNEMENT_GRACE_TICKS = 20L
         private const val PILLAR_RADIUS = 22.0
         private const val PILLAR_DEPTH = 3.0
         private const val DEMON_RADIUS = 40.0

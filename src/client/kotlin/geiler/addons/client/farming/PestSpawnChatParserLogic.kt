@@ -20,9 +20,36 @@ object PestSpawnChatParser {
     private val plotSeparator = Pattern.compile("(?i)\\s*,\\s*|\\s+and\\s+")
     private val pestKill = Pattern.compile(killPattern(), Pattern.CASE_INSENSITIVE)
 
+    /**
+     * One chat line parsed at most once per kind: the pest core and five modules each ask about every chat line, so the
+     * last line's results are kept (single entry; the chat handlers all run on the client thread).
+     */
+    private class Parsed(val raw: String) {
+        val line: String by lazy(LazyThreadSafetyMode.NONE) { ChatText.stripForMatch(raw) }
+        val spawn: Optional<Spawn> by lazy(LazyThreadSafetyMode.NONE) { computeSpawn(line) }
+        val cleanPlot: Optional<String> by lazy(LazyThreadSafetyMode.NONE) { computeCleanPlot(line) }
+        val kill: Optional<Kill> by lazy(LazyThreadSafetyMode.NONE) { computeKill(line) }
+    }
+
+    @Volatile
+    private var last: Parsed? = null
+
+    private fun parsed(raw: String): Parsed {
+        val cached = last
+        if (cached != null && (cached.raw === raw || cached.raw == raw)) return cached
+        return Parsed(raw).also { last = it }
+    }
+
     @JvmStatic
-    fun parseSpawn(rawMessage: String): Optional<Spawn> {
-        val line = ChatText.stripForMatch(rawMessage)
+    fun parseSpawn(rawMessage: String): Optional<Spawn> = parsed(rawMessage).spawn
+
+    @JvmStatic
+    fun parseCleanPlot(rawMessage: String): Optional<String> = parsed(rawMessage).cleanPlot
+
+    @JvmStatic
+    fun isPestKill(rawMessage: String): Boolean = parsed(rawMessage).line.let { pestKill.matcher(it).matches() }
+
+    private fun computeSpawn(line: String): Optional<Spawn> {
         val single = singleSpawn.matcher(line)
         if (single.matches()) return spawn(1, listOf(single.group("plot")), false)
 
@@ -41,14 +68,10 @@ object PestSpawnChatParser {
         return spawn(0, splitPlotNames(offline.group("plots")), true)
     }
 
-    @JvmStatic
-    fun parseCleanPlot(rawMessage: String): Optional<String> {
-        val matcher = cleanPlot.matcher(ChatText.stripForMatch(rawMessage))
+    private fun computeCleanPlot(line: String): Optional<String> {
+        val matcher = cleanPlot.matcher(line)
         return if (matcher.matches()) GardenPlotNames.normalize(matcher.group("plot")) else Optional.empty()
     }
-
-    @JvmStatic
-    fun isPestKill(rawMessage: String): Boolean = pestKill.matcher(ChatText.stripForMatch(rawMessage)).matches()
 
     /** One pest death line with loot: `You received 7x Enchanted Potato for killing a Locust!`. */
     class Kill(val pest: PestKind, val item: String, val amount: Long)
@@ -56,8 +79,10 @@ object PestSpawnChatParser {
     private val loot = Regex("^(\\d+)x (.+)$")
 
     @JvmStatic
-    fun parseKill(rawMessage: String): Optional<Kill> {
-        val matcher = pestKill.matcher(ChatText.stripForMatch(rawMessage))
+    fun parseKill(rawMessage: String): Optional<Kill> = parsed(rawMessage).kill
+
+    private fun computeKill(line: String): Optional<Kill> {
+        val matcher = pestKill.matcher(line)
         if (!matcher.matches()) return Optional.empty()
         val found = loot.matchEntire(matcher.group("loot")) ?: return Optional.empty()
         val amount = found.groupValues[1].toLongOrNull() ?: return Optional.empty()

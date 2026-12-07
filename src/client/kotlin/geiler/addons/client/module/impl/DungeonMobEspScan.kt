@@ -269,7 +269,7 @@ internal fun DungeonMobEspModule.showCaptureMessage(message: String) {
     }
 }
 
-internal fun DungeonMobEspModule.reportDebug(state: String) {
+internal fun DungeonMobEspModule.reportDebug(stateSupplier: () -> String) {
     if (!isEnabled()) {
         lastDiagnostic = ""
         lastDiagnosticTick = Long.MIN_VALUE
@@ -278,8 +278,9 @@ internal fun DungeonMobEspModule.reportDebug(state: String) {
     val client = Minecraft.getInstance()
     val tick = client.level?.getGameTime() ?: 0L
     // Packet-stage counters can change during entity-spawn bursts. Keep diagnostics useful without
-    // writing a new log line for every packet in the same short interval.
+    // building or writing a new log line on ticks before the 20-tick throttle window opens.
     if (lastDiagnosticTick != Long.MIN_VALUE && tick - lastDiagnosticTick < 20) return
+    val state = stateSupplier()
     if (state == lastDiagnostic && tick - lastDiagnosticTick < 100) return
     lastDiagnostic = state
     lastDiagnosticTick = tick
@@ -313,8 +314,10 @@ internal fun DungeonMobEspModule.updateRoomFootprint(client: Minecraft?): Dungeo
     val observed = DungeonMobEspSupport.currentConfirmedRoomFootprint()
     if (observed != null) return observed
     val sameLevel = level === lastLevel
-    val playerInside = activeRoomFootprint != null &&
-        activeRoomFootprint!!.contains(player.blockPosition())
+    val playerInside = activeRoomFootprint != null && (
+        activeRoomFootprint!!.contains(player.blockPosition()) ||
+            DungeonRoomTracker.isOnAdjacentDoorway(activeRoomFootprint, player.blockPosition())
+    )
     return if (DungeonMobEspSupport.shouldRetainRoomFootprint(sameLevel, playerInside)) {
         activeRoomFootprint
     } else {

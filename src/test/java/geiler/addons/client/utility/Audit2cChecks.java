@@ -159,7 +159,9 @@ public final class Audit2cChecks {
 		require(scratch.contains("if (owner === macro?.detachedBlocks()) return") && scratch.contains("requiredStepWidth(step, 0)\n            if (intersectsViewport(x, y, extent,"),
 			"stored blocks get no drop slots and cull by their full width");
 		// M-19
-		require(read(KT + "inventory/PlayerInventoryControlsRuntime.kt").contains("screen?.focused is EditBox || geiler.addons.client.module.impl.ItemListModule.INSTANCE.panel.searchFocused"),
+		require(read(KT + "inventory/PlayerInventoryControlsRuntime.kt").contains("if (geiler.addons.client.gui.TextInputFocus.active(screen)) return false")
+				&& read(KT + "gui/TextInputFocus.kt").contains("screen?.focused is EditBox ||")
+				&& read(KT + "gui/TextInputFocus.kt").contains("ItemListModule.INSTANCE.panel.searchFocused"),
 			"the slot-binding key yields to focused text input");
 		// M-20..M-23
 		String runner = read(KT + "macro/MacroRunner.kt") + read(KT + "macro/MacroRunnerConditions.kt") + read(KT + "macro/MacroRunnerRuns.kt");

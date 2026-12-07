@@ -54,7 +54,7 @@ object GuiTheme {
     @JvmField var BUTTON_BG = 0
     @JvmField var BUTTON_HOVER = 0
     @JvmField var SCROLLBAR = 0
-    /** A quiet accent line used to give the two panels a deliberate top edge. */
+    /** The accent used for hover pulses and the selected profile tab. */
     @JvmField var PANEL_HIGHLIGHT = 0
 
     private const val MIN_OUTLINE_CONTRAST = 0.35f

@@ -18,6 +18,7 @@ import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.render.GardenPlotBorderRenderer
+import geiler.addons.client.tree.ChatText
 import geiler.addons.client.utility.ClientThread
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
@@ -274,7 +275,10 @@ class GardenPlotBordersModule private constructor(private val settings: Settings
         val found = widgetReader.read()
         if (found.isEmpty()) {
             if (widgetReadState != "unavailable") {
-                diagnostics.event("WIDGET_SNAPSHOT unavailable=incomplete-or-absent")
+                // The rows that look like the widget, so a layout change on the server shows up in the log.
+                val rows = PestWidgetReader.currentTabList().map { ChatText.stripForMatch(it) }
+                    .filter { it.contains("pest", true) || it.contains("plot", true) }.take(8).map { it.take(60) }
+                diagnostics.event("WIDGET_SNAPSHOT unavailable=incomplete-or-absent rows=$rows")
             }
             widgetReadState = "unavailable"
             return
@@ -526,7 +530,8 @@ class GardenPlotBordersModule private constructor(private val settings: Settings
 
     private fun publishSnapshot(now: Long) {
         val maxAge = staleAfterSeconds.intValue().toLong() * MILLIS_PER_SECOND
-        val next = state.snapshot(now, maxAge)
+        // Plot status comes from the shared pest core (plot names, totals and kills reconciled); the evidence above stays for diagnostics.
+        val next = geiler.addons.client.farming.PestApi.plotStatuses(now)
         val previous = renderSnapshot
         for (status in next) {
             val before = statusFor(previous, status.plotId)

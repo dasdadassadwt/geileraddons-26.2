@@ -20,6 +20,21 @@ object Nameplates {
     @JvmStatic
     fun hasBody(entity: Entity): Boolean = entity.getBoundingBox().getYsize() >= MIN_BOX_SIZE
 
+    /**
+     * Squared distance from a label to a body's vertical span (feet to top). Measured from the feet alone, the tag of a
+     * tall mob such as the Vanquisher (a Wither) is out of reach and a nearer entity wins.
+     */
+    @JvmStatic
+    fun labelDistanceSqr(
+        bodyX: Double, bodyY: Double, bodyZ: Double, bodyHeight: Double,
+        labelX: Double, labelY: Double, labelZ: Double,
+    ): Double {
+        val dx = labelX - bodyX
+        val dy = labelY - labelY.coerceIn(bodyY, bodyY + bodyHeight)
+        val dz = labelZ - bodyZ
+        return dx * dx + dy * dy + dz * dz
+    }
+
     /** Returns [matched] if it has a body, otherwise the nearest eligible mob body. */
     @JvmStatic
     fun resolveBody(level: ClientLevel, matched: Entity): Entity? = resolveBody(level, matched, false)

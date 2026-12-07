@@ -1,11 +1,14 @@
 package geiler.addons.client.dojo
 
 import geiler.addons.client.dojo.DojoRules.Test
+import geiler.addons.client.entity.ClientEntitySnapshot
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
 import geiler.addons.client.performance.PingTracker
 import geiler.addons.client.tree.ChatText
 import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
@@ -17,7 +20,9 @@ import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
+import java.util.LinkedHashMap
 import java.util.Locale
+import java.util.function.IntPredicate
 
 /**
  * The one tracker of a running Dojo test, shared by the Dojo Helper (draws it) and the Dojo Macro (plays it): which test runs,
@@ -46,6 +51,9 @@ object DojoSession {
     private var tickCount = 0L
 
     val forceZombies = HashMap<Zombie, Long>()
+    private const val MAX_LATCHED_ZOMBIES = 256
+    private val zombieLatch = ZombieTagLatch(MAX_LATCHED_ZOMBIES)
+    private var lastLatchGameTime = Long.MIN_VALUE
     val masteryOrder = ArrayList<BlockPos>()
     val masteryEnd = HashMap<BlockPos, Long>()
     var swiftnessBlock: BlockPos? = null
@@ -87,6 +95,8 @@ object DojoSession {
     private fun reset() {
         test = Test.NONE
         forceZombies.clear()
+        zombieLatch.clear()
+        lastLatchGameTime = Long.MIN_VALUE
         masteryOrder.clear()
         masteryEnd.clear()
         swiftnessBlock = null
@@ -105,6 +115,8 @@ object DojoSession {
     }
 
     fun onWorldChanged() {
+        zombieLatch.clear()
+        lastLatchGameTime = Long.MIN_VALUE
         if (!inArena && test == Test.NONE) return
         inArena = false
         reset()
@@ -141,10 +153,17 @@ object DojoSession {
     }
 
     fun tick() {
-        if (!wanted()) return
+        if (!wanted()) {
+            if (zombieLatch.size() > 0) zombieLatch.clear()
+            lastLatchGameTime = Long.MIN_VALUE
+            return
+        }
         PingTracker.request(Minecraft.getInstance().connection, System.nanoTime())
         tickCount++
         if (!live()) return
+        if (test == Test.FORCE || test == Test.DISCIPLINE) {
+            updateZombieLatch()
+        }
         // Skyblocker updates Stamina and Control every 3 ticks.
         if (tickCount % 3L == 0L) when (test) {
             Test.STAMINA -> updateStamina()
@@ -152,14 +171,14 @@ object DojoSession {
             else -> {}
         }
         if (tickCount % 20L == 0L) {
-            forceZombies.keys.removeIf { it.isRemoved }
+            forceZombies.keys.removeIf { it.isRemoved || !it.isAlive }
             fireballs.keys.removeIf { it.isRemoved }
             fireballOffsets.keys.removeIf { it !in fireballs }
             if (controlTarget?.isRemoved == true) controlTarget = null
         }
     }
 
-    fun status(): String = "inArena=$inArena test=$test forceZombies=${forceZombies.size} mastery=${masteryOrder.size} " +
+    fun status(): String = "inArena=$inArena test=$test forceZombies=${forceZombies.size} latchedZombies=${zombieLatch.size()} mastery=${masteryOrder.size} " +
         "swiftness=${swiftnessBlock != null} control=${controlTarget != null} fireballs=${fireballs.size} " +
         "staminaBase=${staminaBase != null} holes=${staminaHoles.size} wallTicksPerBlock=${"%.1f".format(Locale.ROOT, staminaTicksPerBlock)}"
 
@@ -177,6 +196,7 @@ object DojoSession {
     }
 
     fun onEntityUnload(entity: Entity) {
+        if (entity is Zombie) zombieLatch.remove(entity.id)
         if (!live()) return
         if (entity == controlTarget) controlTarget = null
         if (entity is Zombie) forceZombies.remove(entity)
@@ -273,9 +293,83 @@ object DojoSession {
         staminaHoles = holes
     }
 
+    /** Prunes dead/removed Force & Discipline zombies and latches newly tagged ones in a single nearby pass. */
+    private fun updateZombieLatch() {
+        val mc = Minecraft.getInstance()
+        val level = mc.level
+        if (level == null) {
+            zombieLatch.clear()
+            lastLatchGameTime = Long.MIN_VALUE
+            return
+        }
+        val player = mc.player ?: return
+        lastLatchGameTime = level.gameTime
+        zombieLatch.pruneDead { id ->
+            val entity = level.getEntity(id)
+            entity !is Zombie || entity.isRemoved || !entity.isAlive
+        }
+        latchZombiesFromSnapshot(level, player)
+    }
+
+    private fun latchZombiesFromSnapshot(level: ClientLevel, player: LocalPlayer) {
+        val searchBox = player.boundingBox.inflate(50.0, 5.0, 50.0)
+        var unlatched: ArrayList<Zombie>? = null
+        var stands: ArrayList<Pair<ArmorStand, String>>? = null
+        for (entity in ClientEntitySnapshot.nearby(level, player, 50.0)) {
+            if (entity is Zombie) {
+                if (!zombieLatch.contains(entity.id) && entity.boundingBox.intersects(searchBox)) {
+                    if (unlatched == null) unlatched = ArrayList()
+                    unlatched.add(entity)
+                }
+            } else if (entity is ArmorStand) {
+                val raw = entity.customName?.string ?: continue
+                val plain = ChatText.plain(raw).trim()
+                if (plain.isEmpty()) continue
+                if (stands == null) stands = ArrayList()
+                stands.add(entity to plain)
+            }
+        }
+        if (unlatched == null) return
+        for (zombie in unlatched) {
+            val tagBox = zombie.boundingBox.inflate(0.3, 1.5, 0.3).move(0.0, 0.5, 0.0)
+            var tag: String? = null
+            if (stands != null) {
+                for ((stand, plain) in stands) {
+                    if (stand.boundingBox.intersects(tagBox)) {
+                        tag = plain
+                        break
+                    }
+                }
+            }
+            if (tag == null) {
+                val raw = zombie.customName?.string
+                if (raw != null) {
+                    val plain = ChatText.plain(raw).trim()
+                    if (plain.isNotEmpty()) tag = plain
+                }
+            }
+            if (tag != null) zombieLatch.latch(zombie.id, tag)
+        }
+    }
+
+    /** Iterates only the latched Force/Discipline zombies without running world entity queries. */
+    fun forEachLatchedZombie(action: (Zombie, String) -> Unit) {
+        val level = Minecraft.getInstance().level ?: return
+        for ((id, tag) in zombieLatch.entries()) {
+            val zombie = level.getEntity(id) as? Zombie ?: continue
+            if (zombie.isRemoved || !zombie.isAlive) continue
+            action(zombie, tag)
+        }
+    }
+
     /** Each mob of [type] within 50 blocks with the plain name of the tag armor stand floating over it. */
     fun <T : Entity> forEachTagged(type: Class<T>, action: (T, String) -> Unit) {
         val level = Minecraft.getInstance().level ?: return
+        if (type == Zombie::class.java && (test == Test.FORCE || test == Test.DISCIPLINE)) {
+            if (level.gameTime != lastLatchGameTime) updateZombieLatch()
+            forEachLatchedZombie { zombie, tag -> action(type.cast(zombie), tag) }
+            return
+        }
         val player = Minecraft.getInstance().player ?: return
         for (mob in level.getEntitiesOfClass(type, player.boundingBox.inflate(50.0, 5.0, 50.0))) {
             val tag = level.getEntitiesOfClass(ArmorStand::class.java, mob.boundingBox.inflate(0.3, 1.5, 0.3).move(0.0, 0.5, 0.0))
@@ -283,6 +377,45 @@ object DojoSession {
                 ?: mob.customName?.string?.let { ChatText.plain(it).trim() } ?: continue
             action(mob, tag)
         }
+    }
+
+    /** Bounded FIFO latch of Dojo Force/Discipline zombie entity IDs to their resolved nameplate tag. */
+    class ZombieTagLatch @JvmOverloads constructor(capacity: Int = MAX_LATCHED_ZOMBIES) {
+        private val cap = maxOf(1, capacity)
+        private val tags = LinkedHashMap<Int, String>()
+
+        fun size(): Int = tags.size
+
+        fun contains(entityId: Int): Boolean = tags.containsKey(entityId)
+
+        fun tag(entityId: Int): String? = tags[entityId]
+
+        fun latch(entityId: Int, rawTag: String?): Boolean {
+            val clean = rawTag?.trim()
+            if (clean.isNullOrEmpty() || tags.containsKey(entityId)) return false
+            if (tags.size >= cap) {
+                val oldest = tags.keys.iterator()
+                if (oldest.hasNext()) {
+                    oldest.next()
+                    oldest.remove()
+                }
+            }
+            tags[entityId] = clean
+            return true
+        }
+
+        fun remove(entityId: Int): Boolean = tags.remove(entityId) != null
+
+        fun pruneDead(isDeadOrMissing: IntPredicate) {
+            val it = tags.keys.iterator()
+            while (it.hasNext()) {
+                if (isDeadOrMissing.test(it.next())) it.remove()
+            }
+        }
+
+        fun entries(): Map<Int, String> = tags
+
+        fun clear() = tags.clear()
     }
 
     /**

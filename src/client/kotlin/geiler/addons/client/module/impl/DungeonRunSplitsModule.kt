@@ -1,6 +1,7 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.location.Island
+import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.DungeonFloor
 import geiler.addons.client.dungeon.DungeonGuideSegments
 import geiler.addons.client.dungeon.DungeonSplitPersonalBestStore
@@ -84,6 +85,11 @@ class DungeonRunSplitsModule private constructor() : Module(
                 " source=" + safeSource +
                 " priorState=" + safePriorState,
         )
+    }
+
+    /** A running tracker was cleared; the context line shows what the dungeon detection saw. */
+    fun recordReset(reason: String) {
+        diagnostics.event("SPLITS_RESET reason=$reason " + DungeonContextTracker.sidebarDiagnostics())
     }
 
     /** Boss timers can be appended without flattening the colored split rows into one string style. */

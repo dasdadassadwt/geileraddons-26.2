@@ -21,6 +21,10 @@ object SlayerHudText {
         return Math.round(number * scale)
     }
 
+    /** The boss's current health: the first number of a `12M/150M❤` label (the last token there is the maximum). */
+    @JvmStatic
+    fun currentHealth(label: String?): Long? = MobHealthText.read(label)?.current
+
     /** `12M`, `3.5M`, `850k`, `999`: one decimal at most, no trailing `.0`. */
     @JvmStatic
     fun formatHealth(health: Long): String {

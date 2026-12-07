@@ -5,7 +5,6 @@ import geiler.addons.client.gui.GuiTheme.CARD_BORDER_ENABLED
 import geiler.addons.client.gui.GuiTheme.MODULE_PANEL_BOTTOM
 import geiler.addons.client.gui.GuiTheme.MODULE_PANEL_TOP
 import geiler.addons.client.gui.GuiTheme.PANEL_BOTTOM
-import geiler.addons.client.gui.GuiTheme.PANEL_HIGHLIGHT
 import geiler.addons.client.gui.GuiTheme.PANEL_TOP
 import geiler.addons.client.gui.GuiTheme.RADIUS
 import geiler.addons.client.gui.GuiTheme.RADIUS_SMALL
@@ -215,7 +214,6 @@ internal fun ScratchMacroEditorScreen.renderGlobalManager(graphics: GuiGraphicsE
     graphics.fill(0, 0, width, height, withOpacity(0xFF000000.toInt(), 0.68f))
     roundedRectBordered(graphics, modal.x, modal.y, modal.w, modal.h, RADIUS,
         PANEL_TOP, PANEL_BOTTOM, BORDER)
-    graphics.fill(modal.x + 1, modal.y + 1, modal.x + modal.w - 1, modal.y + 3, PANEL_HIGHLIGHT)
     graphics.text(font, "Global variables", modal.x + 12, modal.y + 10, TEXT_PRIMARY)
     graphics.text(font, trim("Shared across macros and function calls · values stay local to this client", modal.w - 24),
         modal.x + 12, modal.y + 25, TEXT_MUTED)

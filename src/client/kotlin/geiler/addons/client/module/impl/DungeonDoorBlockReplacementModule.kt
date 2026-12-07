@@ -837,17 +837,7 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
                     return version + " origin=unknown artifact=" + artifact +
                         " sha256=unavailable(not a regular file)"
                 }
-                val digest = MessageDigest.getInstance("SHA-256")
-                Files.newInputStream(path).use { input ->
-                    val buffer = ByteArray(8192)
-                    var count = input.read(buffer)
-                    while (count >= 0) {
-                        digest.update(buffer, 0, count)
-                        count = input.read(buffer)
-                    }
-                }
-                version + " origin=jar artifact=" + artifact + " sha256=" +
-                    java.util.HexFormat.of().formatHex(digest.digest())
+                version + " origin=jar artifact=" + artifact + " sha256=" + geiler.addons.client.utility.Sha256.ofFile(path)
             } catch (error: Exception) {
                 version + " origin=unknown artifact=unavailable sha256=unavailable(" +
                     error.javaClass.simpleName + ")"

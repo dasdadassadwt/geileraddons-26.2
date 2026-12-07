@@ -113,7 +113,7 @@ public final class VisualModuleChecks {
 		check(names(groups.get(1).settings()).equals(Arrays.asList(PRESET_NAMES)),
 			"the Presets group lists Onyx first, then the nine older presets");
 		check(names(groups.get(2).settings()).equals(List.of("Style", "Motion", "Lock GUI Scale"))
-			&& names(groups.get(3).settings()).equals(List.of("Theme Macro + Inventory Colors")),
+			&& names(groups.get(3).settings()).equals(List.of("Theme Macro + Inventory Colors", "Click GUI Inventories", "Hide Offhand Slot", "Hide Crafting Grid")),
 			"Click GUI and Surfaces retain their setting rows");
 		check(names(theme.actions()).equals(Arrays.asList(PRESET_NAMES)),
 			"preset action names and order remain stable");

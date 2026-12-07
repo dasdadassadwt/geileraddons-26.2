@@ -92,6 +92,12 @@ object FriendsAutofill {
         return if (server.isEmpty) own else Suggestions.merge(beforeCursor, listOf(server, own))
     }
 
+    /** Whether [name] is on the saved friend list (any spelling case); used by the Compact Tab List marks. */
+    fun isFriend(name: String): Boolean {
+        load()
+        return names.any { it.equals(name, ignoreCase = true) }
+    }
+
     /** "Clear Friends" action in General settings. */
     fun clear() {
         load()

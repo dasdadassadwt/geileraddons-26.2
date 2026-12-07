@@ -19,7 +19,6 @@ import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.core.BlockPos
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
 import net.minecraft.world.entity.Entity
-import net.minecraft.world.entity.monster.zombie.Zombie
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
@@ -102,13 +101,13 @@ class DojoHelperModule private constructor(private val s: Settings) : Module(
         fun line(a: Vec3, b: Vec3, color: Int, width: Float) = EspRenderer.renderLine(pose, buffers,
             a.x - camera.x, a.y - camera.y, a.z - camera.z, b.x - camera.x, b.y - camera.y, b.z - camera.z, color, width)
         when (test) {
-            Test.FORCE -> DojoSession.forEachTagged(Zombie::class.java) { zombie, tag ->
+            Test.FORCE -> DojoSession.forEachLatchedZombie { zombie, tag ->
                 if (DojoRules.forceNegative(tag)) box(ProjectedLabelRenderer.entityBox(zombie), 0x30FF0000, 0xFFFF0000.toInt(), 2f, false)
             }
             Test.DISCIPLINE -> {
                 val held = SkyblockItems.readTag(player.mainHandItem)?.let { SkyblockItemIds.id(it) } ?: ""
                 val color = DojoRules.disciplineColor(held)
-                if (color != 0) DojoSession.forEachTagged(Zombie::class.java) { zombie, tag ->
+                if (color != 0) DojoSession.forEachLatchedZombie { zombie, tag ->
                     if (DojoRules.disciplineMatches(held, tag)) box(ProjectedLabelRenderer.entityBox(zombie), color and 0x30FFFFFF, color, 2f, false)
                 }
             }

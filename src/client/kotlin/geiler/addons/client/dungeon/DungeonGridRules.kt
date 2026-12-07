@@ -36,6 +36,66 @@ class DungeonGridRules private constructor() {
             )
         }
 
+        /**
+         * Returns true when `(blockX, blockZ)` lies inside any cell accepted by [hasCell] OR on an
+         * internal 1-block grid seam (`localX == 31` / `localZ == 31`) connecting adjacent cells of
+         * the same multi-cell room (including a 2x2 center or L-shape inner corner). Exterior seams
+         * and doorways between different rooms return false.
+         */
+        @JvmStatic
+        fun containsRoomBlock(hasCell: (Int, Int) -> Boolean, blockX: Int, blockZ: Int): Boolean {
+            if (blockX < GRID_MIN || blockX > GRID_MAX || blockZ < GRID_MIN || blockZ > GRID_MAX) return false
+            val cx = Math.floorDiv(blockX - GRID_MIN, CELL_STRIDE)
+            val cz = Math.floorDiv(blockZ - GRID_MIN, CELL_STRIDE)
+            if (cx !in 0 until GRID_COMPONENTS || cz !in 0 until GRID_COMPONENTS) return false
+            val localX = blockX - (GRID_MIN + cx * CELL_STRIDE)
+            val localZ = blockZ - (GRID_MIN + cz * CELL_STRIDE)
+            val onXSeam = localX >= ROOM_SIZE
+            val onZSeam = localZ >= ROOM_SIZE
+            return when {
+                !onXSeam && !onZSeam -> hasCell(cx, cz)
+                onXSeam && !onZSeam -> hasCell(cx, cz) && hasCell(cx + 1, cz)
+                !onXSeam && onZSeam -> hasCell(cx, cz) && hasCell(cx, cz + 1)
+                else -> {
+                    var count = 0
+                    if (hasCell(cx, cz)) count++
+                    if (hasCell(cx + 1, cz)) count++
+                    if (hasCell(cx, cz + 1)) count++
+                    if (hasCell(cx + 1, cz + 1)) count++
+                    count >= 3
+                }
+            }
+        }
+
+        /**
+         * Returns true when `(blockX, blockZ)` sits on an exterior 1-block doorway/border seam
+         * immediately touching a cell of the room (so the player has not entered another room's cell).
+         */
+        @JvmStatic
+        fun isOnRoomDoorwaySeam(hasCell: (Int, Int) -> Boolean, blockX: Int, blockZ: Int): Boolean {
+            if (blockX < GRID_MIN || blockX > GRID_MAX || blockZ < GRID_MIN || blockZ > GRID_MAX) return false
+            val cx = Math.floorDiv(blockX - GRID_MIN, CELL_STRIDE)
+            val cz = Math.floorDiv(blockZ - GRID_MIN, CELL_STRIDE)
+            if (cx !in 0 until GRID_COMPONENTS || cz !in 0 until GRID_COMPONENTS) return false
+            val localX = blockX - (GRID_MIN + cx * CELL_STRIDE)
+            val localZ = blockZ - (GRID_MIN + cz * CELL_STRIDE)
+            val onXSeam = localX >= ROOM_SIZE
+            val onZSeam = localZ >= ROOM_SIZE
+            return when {
+                !onXSeam && !onZSeam -> false
+                onXSeam && !onZSeam -> hasCell(cx, cz) != hasCell(cx + 1, cz)
+                !onXSeam && onZSeam -> hasCell(cx, cz) != hasCell(cx, cz + 1)
+                else -> {
+                    var count = 0
+                    if (hasCell(cx, cz)) count++
+                    if (hasCell(cx + 1, cz)) count++
+                    if (hasCell(cx, cz + 1)) count++
+                    if (hasCell(cx + 1, cz + 1)) count++
+                    count in 1..2
+                }
+            }
+        }
+
         @JvmStatic
         fun cellAtOrigin(baseX: Int, baseZ: Int): DungeonGridRules.Cell? {
             val componentX = Math.floorDiv(baseX - DungeonGridRules.GRID_MIN, DungeonGridRules.CELL_STRIDE)

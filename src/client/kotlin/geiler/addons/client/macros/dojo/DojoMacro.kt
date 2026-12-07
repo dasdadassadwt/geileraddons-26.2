@@ -14,6 +14,7 @@ import geiler.addons.client.macros.input.WalkInput
 import geiler.addons.client.macros.killer.AreaKillerMacro
 import geiler.addons.client.macros.navigation.EdgeGuard
 import geiler.addons.client.macros.navigation.PathfindMacro
+import geiler.addons.client.macros.tiki.TikiMacro
 import geiler.addons.client.macros.rotation.LookControl
 import geiler.addons.client.macros.rotation.RotationConfig
 import geiler.addons.client.pricing.SkyblockItemIds
@@ -185,6 +186,7 @@ object DojoMacro {
     private fun begin(test: Test, player: LocalPlayer) {
         AreaKillerMacro.stop("dojo started")
         PathfindMacro.stop("dojo started")
+        TikiMacro.stop("dojo started")
         running = test
         floorY = player.blockPosition().y - 1
         grid = scan(player)

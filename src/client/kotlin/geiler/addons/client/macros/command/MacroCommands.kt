@@ -219,6 +219,7 @@ object MacroCommands {
         parent.then(root)
         parent.then(AreaCommands.build())
         parent.then(AreaCommands.buildBrush())
+        parent.then(TikiCommands.build())
 
         // The short forms.
         parent.then(

@@ -705,9 +705,9 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
     }
 
     /** The terminal-complete pling is replaced by the click sound while a terminal is open. */
-    fun shouldCancelPling(packet: ClientboundSoundPacket): Boolean =
+    fun shouldCancelPling(packet: ClientboundSoundPacket, soundId: String): Boolean =
         isEnabled() && shouldReplaceSounds() && packet.volume == 8f && packet.pitch == 4.047619f &&
-            packet.sound.value().location().path == "block.note_block.pling"
+            soundId == "minecraft:block.note_block.pling"
 
     fun onChatMessage(plain: String) {
         if (!isEnabled()) return

@@ -28,9 +28,11 @@ internal class DungeonMobTargetMemoryState {
         presenceOf: Function<Target, Presence?>?,
         refreshLoaded: Function<Target, Target?>?,
     ): List<Target> {
+        val matchedKeys = HashSet<Key>(currentlyMatched?.size ?: 0)
         if (currentlyMatched != null) for (seen in currentlyMatched) {
             if (seen == null) continue
             val key = Key(seen.uuid(), seen.group())
+            matchedKeys.add(key)
             targets.remove(key)
             targets[key] = seen
         }
@@ -41,9 +43,7 @@ internal class DungeonMobTargetMemoryState {
         while (iterator.hasNext()) {
             val entry = iterator.next()
             val target = entry.value
-            if (currentlyMatched?.any { seen -> seen != null
-                    && seen.uuid() == target.uuid() && seen.group() == target.group() } == true
-            ) continue
+            if (matchedKeys.contains(entry.key)) continue
             val presence = presenceOf?.apply(target) ?: Presence.LOADED_GONE
             if (presence == Presence.UNLOADED) {
                 if (DungeonMobTargetMemoryRules.isPersistent(target.group())) retained.add(target) else iterator.remove()

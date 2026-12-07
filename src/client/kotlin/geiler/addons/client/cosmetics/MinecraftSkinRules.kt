@@ -7,6 +7,7 @@ import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.HexFormat
+import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
 
 /** Pure rules of the skin changer: skin PNGs, Mojang's profile answers and the upload body. */
@@ -17,8 +18,14 @@ object MinecraftSkinRules {
     private val NAME = Regex("[A-Za-z0-9_]{1,16}")
     private val UUID = Regex("[0-9a-fA-F]{32}")
 
-    /** [face] is the 8x8 front of the head with its hat layer, as ARGB. */
-    class Skin(val slim: Boolean, val face: IntArray)
+    /**
+     * [face] is the 8x8 front of the head with its hat layer, as ARGB; [front] is the whole player seen from the front,
+     * [FRONT_W] x [FRONT_H], with the outer layer where it covers and 0 where nothing is.
+     */
+    class Skin(val slim: Boolean, val face: IntArray, val front: IntArray)
+
+    const val FRONT_W = 16
+    const val FRONT_H = 32
 
     class RemoteSkin(val url: String, val slim: Boolean)
 
@@ -43,8 +50,33 @@ object MinecraftSkinRules {
             face[y * 8 + x] = if (height == 64 && hat ushr 24 > 127) hat else image.getRGB(8 + x, 8 + y)
         }
         val slim = height == 64 && image.getRGB(54, 20) ushr 24 == 0
-        return Skin(slim, face)
+        return Skin(slim, face, front(image, height == 64, slim))
     }
+
+    /** The front view: head, body, arms and legs from their front faces; a 64x32 skin mirrors its right arm and leg. */
+    private fun front(image: BufferedImage, tall: Boolean, slim: Boolean): IntArray {
+        val out = IntArray(FRONT_W * FRONT_H)
+        val arm = if (slim) 3 else 4
+        // Copies a w x h front face from (bx, by) to (dx, dy); [ox] < 0 means no outer layer.
+        fun part(dx: Int, dy: Int, w: Int, h: Int, bx: Int, by: Int, ox: Int, oy: Int, mirror: Boolean = false) {
+            for (y in 0 until h) for (x in 0 until w) {
+                val sx = if (mirror) w - 1 - x else x
+                val over = if (ox >= 0) image.getRGB(ox + sx, oy + y) else 0
+                out[(dy + y) * FRONT_W + dx + x] = if (over ushr 24 > 127) over else image.getRGB(bx + sx, by + y) or OPAQUE
+            }
+        }
+        // A 64x32 skin has no outer layer below the head (and its hat area is only trusted on 64x64, as for [Skin.face]).
+        fun outer(x: Int) = if (tall) x else -1
+        part(4, 0, 8, 8, 8, 8, outer(40), 8)
+        part(4, 8, 8, 12, 20, 20, outer(20), 36)
+        part(4 - arm, 8, arm, 12, 44, 20, outer(44), 36)
+        if (tall) part(12, 8, arm, 12, 36, 52, 52, 52) else part(12, 8, arm, 12, 44, 20, -1, 0, true)
+        part(4, 20, 4, 12, 4, 20, outer(4), 36)
+        if (tall) part(8, 20, 4, 12, 20, 52, 4, 52) else part(8, 20, 4, 12, 4, 20, -1, 0, true)
+        return out
+    }
+
+    private const val OPAQUE = 0xFF000000.toInt()
 
     private fun int(b: ByteArray, at: Int): Int =
         (b[at].toInt() and 255 shl 24) or (b[at + 1].toInt() and 255 shl 16) or (b[at + 2].toInt() and 255 shl 8) or (b[at + 3].toInt() and 255)
@@ -97,7 +129,7 @@ object MinecraftSkinRules {
     }
 
     @JvmStatic
-    fun id(png: ByteArray): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(png), 0, 8)
+    fun id(png: ByteArray): String = geiler.addons.client.utility.Sha256.hex(png, 8)
 
     @JvmStatic
     fun cleanName(raw: String): String =

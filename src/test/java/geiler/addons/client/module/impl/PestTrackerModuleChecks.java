@@ -38,11 +38,9 @@ public final class PestTrackerModuleChecks {
 		checkIdentityAndInterop();
 		checkWidgetAndStoreAbi();
 		checkCooldownValueAbi();
-		checkSpawnTitleText();
 		checkSettingsAndGroups();
-		checkWarpKeyAndActions();
+		checkActions();
 		checkInfestedPlotTrackerParity();
-		checkDisconnectClearsSessionPlots();
 	}
 
 	private static void checkCurrentPlotParserParity() {
@@ -112,23 +110,12 @@ public final class PestTrackerModuleChecks {
 				&& !module.isEnabled(),
 			"module identity, default state, category, and work-in-progress status remain stable");
 
-		check(PestTrackerModule.INSTANCE == module
-				&& module.spawnAverage() != null && module.infestedPlots() != null,
-			"singleton and state accessors remain available to Java callers");
+		check(PestTrackerModule.INSTANCE == module, "singleton remains available to Java callers");
 		module.onChatMessage(null); // A null callback remains an ignored message and needs no game state.
 		checkPublicMethod("tick");
 		checkPublicMethod("onChatMessage", String.class);
 		checkPublicMethod("onCropAction");
 		checkPublicMethod("onDisconnect");
-		checkPublicMethod("warpToLatestInfestedPlot");
-		try {
-			Method keybind = PestTrackerModule.class.getMethod("warpToInfestedPlotKeybind");
-			check(keybind.getReturnType() == net.minecraft.client.KeyMapping.class
-					&& java.lang.reflect.Modifier.isStatic(keybind.getModifiers()),
-				"configurable warp key keeps its static Java ABI");
-		} catch (NoSuchMethodException missing) {
-			throw new AssertionError("Missing Java-visible warp key method", missing);
-		}
 	}
 
 	private static void checkWidgetAndStoreAbi() {
@@ -237,30 +224,6 @@ public final class PestTrackerModuleChecks {
 			"Observation normalizes a null state and clamps seconds, with value equality (L-30)");
 	}
 
-	private static void checkSpawnTitleText() {
-		try {
-			Method formatter = PestTrackerModule.class.getDeclaredMethod(
-				"formatSpawnAlert", PestSpawnChatParser.Spawn.class);
-			formatter.setAccessible(true);
-			PestTrackerModule module = PestTrackerModule.INSTANCE;
-			String single = (String) formatter.invoke(module, PestSpawnChatParser.parseSpawn(
-				"GROSS! A Pest has appeared in Plot - 4!").orElseThrow());
-			check("1 pest spawned in Plot 4.".equals(single),
-				"spawn-title text names a single pest and resolves its numbered plot");
-			String multiple = (String) formatter.invoke(module, PestSpawnChatParser.parseSpawn(
-				"YUCK! 4 Pests have spawned in Plot - West Plot!").orElseThrow());
-			check("4 pests spawned in West Plot.".equals(multiple),
-				"spawn-title text uses plural wording and preserves named plots");
-			String offline = (String) formatter.invoke(module, PestSpawnChatParser.parseSpawn(
-				"GROSS! While you were offline, Pests spawned in Plots Plot - 4, Plot - 8 and The Barn!")
-				.orElseThrow());
-			check("Pests spawned while you were offline in Plot 4, Plot 8, and The Barn.".equals(offline),
-				"offline spawn-title text lists readable locations without implying an exact count");
-		} catch (ReflectiveOperationException exception) {
-			throw new AssertionError("Pest spawn title formatter changed", exception);
-		}
-	}
-
 	private static void checkPublicStaticMethod(String name, Class<?> returnType, Class<?>... parameterTypes) {
 		try {
 			Method method = PersistentHourlyStatsStore.class.getMethod(name, parameterTypes);
@@ -276,21 +239,16 @@ public final class PestTrackerModuleChecks {
 	private static void checkSettingsAndGroups() {
 		PestTrackerModule module = PestTrackerModule.INSTANCE;
 		check(names(module.booleanSettings()).equals(List.of(
-				"Separate Pests", "Show Spray Timer", "Show Pest Fortune Timer", "Pest Fortune End Alert", "Filter HUD by Held Tool", "Farming Tools", "Pest Vacuum",
-				"Pest Lasso", "Exclude AFK Gaps", "Use Custom Cooldown", "Finnegan Perk", "Pest Spawn Alert",
-				"Cooldown Warning Alert", "Cooldown Ready Alert", "Chat Alert", "Title Alert", "Sound Alert"))
+				"Separate Pests", "Show Pest Fortune Timer", "Pest Fortune End Alert", "Filter HUD by Held Tool", "Farming Tools",
+				"Pest Vacuum", "Pest Lasso", "Finnegan Perk"))
 				&& module.booleanSettings().stream().map(BooleanSetting::rawValue).toList().equals(List.of(
-					false, true, true, true, true, true, true, false, true, false, false, false, false, false, true, false, false)),
+					false, true, true, true, true, true, false, false)),
 			"boolean setting IDs, order, and fresh-install defaults remain stable");
 
 		List<NumberSetting> numbers = module.numberSettings();
 		check(names(numbers).equals(List.of(
-					"Item Rows", "Pause After (s)", "Hide After Idle (s)",
-					"AFK Gap Limit (s)", "Custom Cooldown (s)", "Cooldown Warning Lead (s)"))
-				&& numbers.stream().map(NumberSetting::value).toList().equals(List.of(8.0f, 60.0f, 120.0f, 30.0f, 135.0f, 5.0f))
-				&& numbers.get(3).min() == 5.0f && numbers.get(3).max() == 3600.0f
-				&& numbers.get(4).min() == 30.0f && numbers.get(4).max() == 600.0f
-				&& numbers.get(5).min() == 1.0f && numbers.get(5).max() == 30.0f
+					"Item Rows", "Pause After (s)", "Hide After Idle (s)"))
+				&& numbers.stream().map(NumberSetting::value).toList().equals(List.of(8.0f, 60.0f, 120.0f))
 				&& numbers.stream().allMatch(NumberSetting::isInteger),
 			"number setting IDs, ranges, integer behavior, and defaults remain stable");
 		check(module.colorSettings().isEmpty() && names(module.choiceSettings()).equals(List.of("Price", "View"))
@@ -298,42 +256,18 @@ public final class PestTrackerModuleChecks {
 			"only the shared price and view choices were added");
 
 		List<SettingGroup> groups = module.groups();
-		check(groups.stream().map(SettingGroup::name).toList().equals(List.of(
-					"Tracker", "Rates", "Pest Timer", "HUD Filter", "Pest Fortune", "Alerts", "Infested Plots"))
+		check(groups.stream().map(SettingGroup::name).toList().equals(List.of("Tracker", "Rates", "HUD Filter", "Pest Fortune"))
 				&& names(groups.get(0).settings()).equals(List.of(
 					"Price", "View", "Item Rows", "Pause After (s)", "Hide After Idle (s)", "Separate Pests"))
 				&& names(groups.get(1).settings()).equals(List.of("Reset Session Stats"))
-				&& names(groups.get(2).settings()).equals(List.of(
-					"Use Custom Cooldown", "Custom Cooldown (s)", "Cooldown Warning Lead (s)",
-					"Finnegan Perk", "Exclude AFK Gaps", "AFK Gap Limit (s)"))
-				&& names(groups.get(3).settings()).equals(List.of(
-					"Filter HUD by Held Tool", "Farming Tools", "Pest Vacuum", "Pest Lasso", "Show Spray Timer"))
-				&& names(groups.get(4).settings()).equals(List.of("Show Pest Fortune Timer", "Pest Fortune End Alert"))
-				&& names(groups.get(5).settings()).equals(List.of(
-					"Pest Spawn Alert", "Cooldown Warning Alert", "Cooldown Ready Alert",
-					"Chat Alert", "Title Alert", "Sound Alert"))
-				&& names(groups.get(6).settings()).equals(List.of(
-					"Warp to Latest Infested Plot", "Warp Key")),
+				&& names(groups.get(2).settings()).equals(List.of("Filter HUD by Held Tool", "Farming Tools", "Pest Vacuum", "Pest Lasso"))
+				&& names(groups.get(3).settings()).equals(List.of("Show Pest Fortune Timer", "Pest Fortune End Alert", "Finnegan Perk")),
 			"setting group labels and row order remain stable");
 	}
 
-	private static void checkWarpKeyAndActions() {
-		PestTrackerModule module = PestTrackerModule.INSTANCE;
-		check("key.keyboard.g".equals(PestTrackerModule.warpToInfestedPlotKeybind().getDefaultKey().getName()),
-			"warp key remains registered as G by default");
-		check(module.actions().stream().map(ModuleAction::label).toList().equals(List.of(
-					"Reset Session Stats", "Warp to Latest Infested Plot")),
-			"reset and warp actions keep their labels; the warp key is an inline key row");
-	}
-
-	private static void checkDisconnectClearsSessionPlots() {
-		PestTrackerModule module = PestTrackerModule.INSTANCE;
-		check(module.infestedPlots().observeSpawn(
-				PestSpawnChatParser.Spawn.of(2, List.of("Plot 1"), false), 1L),
-			"a Pest spawn adds a session infested plot before disconnect");
-		module.onDisconnect();
-		check(module.infestedPlots().snapshot().isEmpty() && module.infestedPlots().latest().isEmpty(),
-			"disconnect clears all session infested-plot warp targets");
+	private static void checkActions() {
+		check(PestTrackerModule.INSTANCE.actions().stream().map(ModuleAction::label).toList().equals(List.of("Reset Session Stats")),
+			"only the reset action remains; pest timer, alerts and plot teleport moved to the Pest modules");
 	}
 
 	private static void checkInfestedPlotTrackerParity() {

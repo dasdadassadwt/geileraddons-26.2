@@ -54,12 +54,15 @@ public abstract class MinecraftMixin {
 	@Inject(method = "startAttack", at = @At("HEAD"))
 	private void geileraddons$onStartAttack(CallbackInfoReturnable<Boolean> cir) {
 		TikiHelperModule.INSTANCE.onClick(false);
+		geiler.addons.client.macros.tiki.TikiRouteRecorder.onClick(false);
 		SafariFloorDropsModule.INSTANCE.onClick();
+		geiler.addons.client.module.impl.PestWaypointModule.INSTANCE.onAttack();
 	}
 
 	@Inject(method = "startUseItem", at = @At("HEAD"))
 	private void geileraddons$onStartUseItem(CallbackInfo ci) {
 		TikiHelperModule.INSTANCE.onClick(true);
+		geiler.addons.client.macros.tiki.TikiRouteRecorder.onClick(true);
 		SafariFloorDropsModule.INSTANCE.onClick();
 	}
 }

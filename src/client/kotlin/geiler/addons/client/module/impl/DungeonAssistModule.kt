@@ -1125,6 +1125,7 @@ class DungeonAssistModule private constructor() : Module(
         puzzleTimingLevel = null
         lastPuzzleTimingRoomIdentity = null
         blazeOverlay.reset()
+        if (splitTracker.running()) DungeonRunSplitsModule.INSTANCE.recordReset("session_reset")
         splitTracker.reset()
         splitEntryBuffer.clear()
         lividTracker.reset()

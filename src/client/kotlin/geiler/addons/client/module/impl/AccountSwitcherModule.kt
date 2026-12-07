@@ -3,10 +3,12 @@ package geiler.addons.client.module.impl
 import geiler.addons.client.account.LauncherAccounts
 import geiler.addons.client.account.SessionSwitcher
 import geiler.addons.client.gui.AccountDropdown
+import geiler.addons.client.gui.AccountDropdownState
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.loader.api.FabricLoader
+import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.TitleScreen
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen
 import java.io.IOException
@@ -23,6 +25,7 @@ class AccountSwitcherModule private constructor() : Module(
     false,
 ) {
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 200)
+    private val attachments = AccountDropdownState.AttachmentTracker<Screen, AccountDropdown>()
 
     /** What the list shows: the file read (null when none was found), its accounts and why there are none. */
     class Loaded(val file: Path?, val accounts: List<LauncherAccounts.Account>, val problem: String?)
@@ -65,9 +68,19 @@ class AccountSwitcherModule private constructor() : Module(
     }
 
     fun registerScreenEvents() {
+        // Screens that keep widgets across repositionElements() (JoinMultiplayerScreen) lose per-screen Fabric events
+        // in beforeInit; detaching first prevents stale header buttons from stacking and eating clicks.
+        ScreenEvents.BEFORE_INIT.register { _, screen, _, _ ->
+            attachments.beforeInit(screen) { it.detach() }
+        }
         ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
-            if (!isEnabled() || (screen !is TitleScreen && screen !is JoinMultiplayerScreen) || SessionSwitcher.inWorld()) return@register
-            AccountDropdown(screen).attach()
+            val shouldAttach = isEnabled() && (screen is TitleScreen || screen is JoinMultiplayerScreen) && !SessionSwitcher.inWorld()
+            val outcome = attachments.afterInit(screen, shouldAttach, { it.detach() }) {
+                AccountDropdown(screen).also { it.attach() }
+            }
+            if (outcome.attached) {
+                diagnostics.event("ATTACH screen=${screen.javaClass.simpleName} replaced=${outcome.replaced}")
+            }
         }
     }
 

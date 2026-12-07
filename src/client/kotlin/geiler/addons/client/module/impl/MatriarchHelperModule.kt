@@ -22,6 +22,7 @@ import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.monster.cubemob.Slime
 import net.minecraft.world.level.entity.EntityTypeTest
 import net.minecraft.world.phys.AABB
+import java.util.UUID
 
 /** Marks the Heavy Pearls in the Belly of the Beast and draws the way through them and back out. */
 class MatriarchHelperModule private constructor(private val spec: ModuleSettingsSpec.Spec) : Module(
@@ -38,8 +39,94 @@ class MatriarchHelperModule private constructor(private val spec: ModuleSettings
     private val shortestDistance = spec.toggle("shortestDistance")
     private val lineColor = spec.color("lineColor")
 
+    /** Bounded Heavy Pearl slime latch + negative-cached non-pearl stand head cache. */
+    class PearlLatchCache(maxEntries: Int = MAX_CACHE) {
+        private class CachedStand(val uuid: UUID, val headRef: Any?, val pearlHead: Boolean, var slimeId: Int = -1)
+
+        private val latchedPearls = BoundedIntMap<UUID>(maxEntries)
+        private val standCache = BoundedIntMap<CachedStand>(maxEntries)
+
+        fun pearlCount(): Int = latchedPearls.size
+
+        fun standCacheCount(): Int = standCache.size
+
+        fun clear() {
+            latchedPearls.clear()
+            standCache.clear()
+        }
+
+        fun clearPearls() = latchedPearls.clear()
+
+        fun prunePearls(keep: (Int, UUID) -> Boolean) = latchedPearls.prune(keep)
+
+        fun pruneStands(keep: (Int, UUID) -> Boolean) = standCache.prune { id, s -> keep(id, s.uuid) }
+
+        fun pearlEntries(): Set<Map.Entry<Int, UUID>> = latchedPearls.entries()
+
+        /** Returns true only when [standId] has a Heavy Pearl head and is not already linked to a live latched pearl. */
+        fun needsSlimeCheck(standId: Int, standUuid: UUID, headRef: Any?, isPearlHead: () -> Boolean): Boolean {
+            var cached = standCache[standId]
+            if (cached == null || cached.uuid != standUuid || cached.headRef !== headRef) {
+                cached = CachedStand(standUuid, headRef, isPearlHead())
+                standCache.put(standId, cached)
+            }
+            if (!cached.pearlHead) return false
+            return !(cached.slimeId >= 0 && cached.slimeId in latchedPearls)
+        }
+
+        fun linkSlime(standId: Int, slimeId: Int, slimeUuid: UUID) {
+            standCache[standId]?.slimeId = slimeId
+            latchedPearls.put(slimeId, slimeUuid)
+        }
+
+        fun unlinkStand(standId: Int) {
+            standCache[standId]?.slimeId = -1
+        }
+    }
+
+    /** Recomputes the CrimsonGraph route only when the latched pearl set changes, flags/graph change, or player moves > 1.5 blocks. */
+    class RouteGate {
+        private var lastPearls: Map<Int, UUID> = emptyMap()
+        private var lastX = Double.NaN
+        private var lastY = Double.NaN
+        private var lastZ = Double.NaN
+        private var lastFlags = -1
+        private var lastGraph: Any? = null
+        private var valid = false
+
+        fun clear() {
+            lastPearls = emptyMap()
+            lastX = Double.NaN
+            lastY = Double.NaN
+            lastZ = Double.NaN
+            lastFlags = -1
+            lastGraph = null
+            valid = false
+        }
+
+        fun needsRecompute(pearls: Map<Int, UUID>, x: Double, y: Double, z: Double, flags: Int, graph: Any?): Boolean {
+            if (!valid || flags != lastFlags || graph !== lastGraph || pearls != lastPearls) return true
+            val dx = x - lastX
+            val dy = y - lastY
+            val dz = z - lastZ
+            return dx * dx + dy * dy + dz * dz > REPLAN_DISTANCE_SQ
+        }
+
+        fun record(pearls: Map<Int, UUID>, x: Double, y: Double, z: Double, flags: Int, graph: Any?) {
+            lastPearls = HashMap(pearls)
+            lastX = x
+            lastY = y
+            lastZ = z
+            lastFlags = flags
+            lastGraph = graph
+            valid = true
+        }
+    }
+
     private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
     private val pearls = ArrayList<Slime>()
+    private val pearlCache = PearlLatchCache(MAX_CACHE)
+    private val routeGate = RouteGate()
     private var route = emptyList<MatriarchRules.Point>()
     private var lastLevel: ClientLevel? = null
     private var inCave = false
@@ -74,6 +161,8 @@ class MatriarchHelperModule private constructor(private val spec: ModuleSettings
 
     private fun reset() {
         pearls.clear()
+        pearlCache.clear()
+        routeGate.clear()
         route = emptyList()
         inCave = false
         ticks = 0
@@ -90,7 +179,7 @@ class MatriarchHelperModule private constructor(private val spec: ModuleSettings
             reset()
         }
         if (level == null || player == null || !isActive()) {
-            if (inCave) reset()
+            if (inCave || pearlCache.standCacheCount() > 0 || pearlCache.pearlCount() > 0) reset()
             return
         }
         if (++ticks < SCAN_TICKS) return
@@ -111,21 +200,56 @@ class MatriarchHelperModule private constructor(private val spec: ModuleSettings
 
     private fun scan(level: ClientLevel, player: LocalPlayer) {
         val before = pearls.size
-        pearls.clear()
+        pearlCache.prunePearls { slimeId, uuid ->
+            val entity = level.getEntity(slimeId)
+            entity is Slime && !entity.isRemoved && entity.isAlive && entity.uuid == uuid
+        }
+        pearlCache.pruneStands { standId, uuid ->
+            val entity = level.getEntity(standId)
+            entity is ArmorStand && !entity.isRemoved && entity.isAlive && entity.uuid == uuid
+        }
         val area = AABB.ofSize(player.position(), SCAN_RANGE, SCAN_RANGE, SCAN_RANGE)
         for (stand in level.getEntities(EntityTypeTest.forClass(ArmorStand::class.java), area) { true }) {
-            if (SkullTextures.textureHash(stand.getItemBySlot(EquipmentSlot.HEAD)) != PEARL_TEXTURE) continue
+            val head = stand.getItemBySlot(EquipmentSlot.HEAD)
+            if (!pearlCache.needsSlimeCheck(stand.id, stand.uuid, head) {
+                    SkullTextures.textureHash(head) == PEARL_TEXTURE
+                }
+            ) {
+                continue
+            }
             // Several stacked stands share one slime; a decoration pearl in mid air has none.
             val slime = level.getEntities(EntityTypeTest.forClass(Slime::class.java), stand.boundingBox) { true }
-                .firstOrNull() ?: continue
-            if (slime !in pearls) pearls.add(slime)
+                .firstOrNull()
+            if (slime != null) {
+                pearlCache.linkSlime(stand.id, slime.id, slime.uuid)
+            } else {
+                pearlCache.unlinkStand(stand.id)
+            }
+        }
+        pearls.clear()
+        for ((slimeId, _) in pearlCache.pearlEntries()) {
+            val slime = level.getEntity(slimeId) as? Slime ?: continue
+            pearls.add(slime)
         }
         if (pearls.size > MatriarchRules.MAX_PEARLS) {
             diagnostics.event("TOO_MANY pearls=${pearls.size}")
             pearls.clear()
+            pearlCache.clearPearls()
         }
         if (pearls.size != before) diagnostics.event("PEARLS count=${pearls.size}")
-        route = if (line.value()) plan(player) else emptyList()
+        if (!line.value()) {
+            route = emptyList()
+            routeGate.clear()
+            return
+        }
+        val pearlSnapshot = HashMap<Int, UUID>(pearlCache.pearlCount())
+        for ((slimeId, uuid) in pearlCache.pearlEntries()) pearlSnapshot[slimeId] = uuid
+        val flags = (if (simpleLine.value()) 1 else 0) or (if (shortestDistance.value()) 2 else 0)
+        val graph = CrimsonGraph.get()
+        if (routeGate.needsRecompute(pearlSnapshot, player.x, player.y, player.z, flags, graph)) {
+            route = plan(player)
+            routeGate.record(pearlSnapshot, player.x, player.y, player.z, flags, graph)
+        }
     }
 
     private fun plan(player: LocalPlayer): List<MatriarchRules.Point> {
@@ -158,7 +282,7 @@ class MatriarchHelperModule private constructor(private val spec: ModuleSettings
         val buffer = WorldRenderBuffer.current()
         if (highlight.value()) {
             for (pearl in pearls) {
-                if (pearl.isRemoved) continue
+                if (pearl.isRemoved || !pearl.isAlive) continue
                 val box = ProjectedLabelRenderer.entityBox(pearl).inflate(BOX_GROW)
                 EspRenderer.renderBox(
                     pose, buffer, box.minX - cam.x, box.minY - cam.y, box.minZ - cam.z, box.xsize, box.ysize, box.zsize,
@@ -183,6 +307,8 @@ class MatriarchHelperModule private constructor(private val spec: ModuleSettings
     companion object {
         private const val SCAN_TICKS = 5
         private const val SCAN_RANGE = 128.0
+        const val MAX_CACHE = 512
+        const val REPLAN_DISTANCE_SQ = 1.5 * 1.5
         private const val PEARL_LIFT = 1.2
         private const val LINE_DROP = 0.2
         private const val LINE_WIDTH = 2.0f

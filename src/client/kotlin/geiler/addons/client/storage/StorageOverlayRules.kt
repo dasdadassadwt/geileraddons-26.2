@@ -103,6 +103,14 @@ object StorageOverlayRules {
         return name.lowercase(Locale.ROOT).contains(needle) || lore.any { it.lowercase(Locale.ROOT).contains(needle) }
     }
 
+    /** The most pages per row, up to [requested], whose one-column cards with [gap] between fit in [availableWidth]. */
+    @JvmStatic
+    fun fittingPerRow(requested: Int, availableWidth: Int, gap: Int): Int {
+        var perRow = requested.coerceAtLeast(1)
+        while (perRow > 1 && perRow * (SLOT + EDGE * 2) + (perRow - 1) * gap > availableWidth) perRow--
+        return perRow
+    }
+
     /** The widest column count at most [requested] whose card fits [availableWidth]; never below one. */
     @JvmStatic
     fun fittingColumns(requested: Int, availableWidth: Int): Int {

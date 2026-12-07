@@ -41,7 +41,7 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
 
     private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 400)
 
-    /** One tab entry as vanilla draws it: the styled name and, while the server shows faces, the skin. */
+    /** One tab entry as vanilla draws it: the styled name and, on player rows while the server shows faces, the skin. */
     private class Row(val name: Component, val skin: Identifier?, val hat: Boolean)
 
     @Volatile
@@ -95,10 +95,11 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
             tabRows = infos.size
             val overlay = mc.gui.hud.getTabList()
             val faces = mc.connection?.onlineMode() == true
-            val parsed = TabWidgetRules.parseIndices(infos.map { PlayerTabNameSource.rawLine(it) }).mapValues { (_, indices) ->
-                indices.map { index ->
+            val parsed = TabWidgetRules.parseIndices(infos.map { PlayerTabNameSource.rawLine(it) }).mapValues { (id, indices) ->
+                indices.mapIndexed { row, index ->
                     val info = infos[index]
-                    Row(overlay.getNameForDisplay(info), if (faces) info.skin.body().texturePath() else null, info.showHat())
+                    val face = faces && TabWidgetRules.showsFace(id, row)
+                    Row(overlay.getNameForDisplay(info), if (face) info.skin.body().texturePath() else null, info.showHat())
                 }
             }
             val before = blocks
@@ -154,10 +155,8 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
         /** Extra margin around the text, only while the background is on. */
         private fun pad(): Int = if (s.appearance.background.value()) BACKGROUND_PAD else 0
 
-        private fun faces(rows: List<Row>): Boolean = rows.any { it.skin != null }
-
         private fun cellWidth(font: Font, rows: List<Row>): Int =
-            (rows.maxOfOrNull { font.width(it.name) } ?: 1) + if (faces(rows)) FACE_STEP else 0
+            rows.maxOfOrNull { font.width(it.name) + if (it.skin != null) FACE_STEP else 0 } ?: 1
 
         /** Vanilla's tab column: a 1 px dark frame around 8 px cells spaced 9 px apart. */
         private fun innerWidth(font: Font, rows: List<Row>): Int = cellWidth(font, rows) + 2
@@ -166,7 +165,6 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
 
         private fun draw(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, rows: List<Row>) {
             if (rows.isEmpty()) return
-            val faces = faces(rows)
             graphics.pose().pushMatrix()
             graphics.pose().translate(x.toFloat(), y.toFloat())
             graphics.pose().scale(scale(), scale())
@@ -181,8 +179,8 @@ class TabWidgetModule private constructor(private val s: Settings) : Module(
             for ((index, row) in rows.withIndex()) {
                 val top = 1 + index * ROW_STEP
                 var textX = 1
-                if (faces) {
-                    row.skin?.let { PlayerFaceExtractor.extractRenderState(graphics, it, 1, top, CELL_HEIGHT, row.hat, false, -1) }
+                row.skin?.let {
+                    PlayerFaceExtractor.extractRenderState(graphics, it, 1, top, CELL_HEIGHT, row.hat, false, -1)
                     textX += FACE_STEP
                 }
                 graphics.text(font, row.name, textX, top, -1)

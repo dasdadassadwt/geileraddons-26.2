@@ -191,6 +191,11 @@ class MobHighlightModule private constructor(
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.COMBAT, name(), false)
     }
 
+    override fun onWorldChanged() {
+        lastLevel = null
+        clearMatches()
+    }
+
     fun tick() {
         if (!isEnabled()) return
 
@@ -221,11 +226,14 @@ class MobHighlightModule private constructor(
         var dueHighlights = 0
         var blankNeedles = 0
         for (highlight in highlights) {
+            val edited = highlight.syncRuleConfig()
             // Switching a rule off or walking off its island takes its boxes down immediately.
             if (!highlight.enabled().value() || !highlight.appliesOn(currentIsland)) {
                 highlight.clearMatches()
                 continue
             }
+            highlight.pruneLatched(level)
+            if (edited) highlight.forceDueNextScan()
             if (!highlight.dueForScan()) continue
             dueHighlights++
             val needle = normalizeNeedle(highlight.matchText().value())
@@ -247,7 +255,7 @@ class MobHighlightModule private constructor(
         // normalized once and body resolution is shared so extra highlights do not repeat it.
         val nearby = ClientEntitySnapshot.nearby(level, player, range)
         val nearbyBodies = nearby.filterIsInstance<LivingEntity>()
-        val matchesByHighlight = IdentityHashMap<MobHighlight, MutableList<Entity>>()
+        val matchesByHighlight = IdentityHashMap<MobHighlight, MutableList<Pair<Entity, Int>>>()
         for (highlight in active) matchesByHighlight[highlight] = ArrayList()
         val resolvedBodies = IdentityHashMap<Entity, Entity>()
         val unresolvedBodies: MutableSet<Entity> = Collections.newSetFromMap(IdentityHashMap<Entity, Boolean>())
@@ -255,6 +263,7 @@ class MobHighlightModule private constructor(
         for (entity in nearby) {
             if (entity === player || !entity.isAlive()) continue
             for (highlight in active) {
+                if (highlight.isLatchedBody(entity.id, entity.uuid) || highlight.isLatchedLabel(entity.id)) continue
                 if (!matches(entity, needles.getValue(highlight), highlight.matchName().value())) continue
                 matchingEntities++
                 if (unresolvedBodies.contains(entity)) continue
@@ -263,17 +272,20 @@ class MobHighlightModule private constructor(
                     target = Nameplates.resolveBody(entity, nearbyBodies, false)
                     if (target == null) unresolvedBodies += entity else resolvedBodies[entity] = target
                 }
-                if (target != null) {
+                if (target != null && !highlight.isLatchedBody(target.id, target.uuid)) {
                     val targets = matchesByHighlight.getValue(highlight)
-                    if (!targets.contains(target)) targets += target
+                    if (targets.none { it.first === target }) {
+                        val labelId = if (entity !== target) entity.id else -1
+                        targets += target to labelId
+                    }
                 }
             }
         }
         var matchedTargets = 0
         for (highlight in active) {
             val found = matchesByHighlight.getValue(highlight)
-            highlight.setMatches(found)
-            matchedTargets += found.size
+            highlight.latchFound(level, found)
+            matchedTargets += highlight.matches().size
         }
         lastScan = "due=$dueHighlights,active=${active.size},blankNeedles=$blankNeedles," +
             "nearby=${nearby.size},living=${nearbyBodies.size},matchingEntities=$matchingEntities," +

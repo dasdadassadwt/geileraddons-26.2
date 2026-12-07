@@ -6,9 +6,13 @@ import geiler.addons.client.location.Island
 import geiler.addons.client.module.Module
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.world.item.ItemStack
 
-/** One colored row of a [TextLinesPanel]. */
-class HudLine(val text: String, val argb: Int)
+/**
+ * One colored row of a [TextLinesPanel]. With [icon] the row is tall enough for the item as the game draws it (model, skull
+ * skin, glint), and [label], when set, is drawn in place of [text] with its own styling.
+ */
+class HudLine(val text: String, val argb: Int, val icon: ItemStack? = null, val label: Component? = null)
 
 /**
  * A movable panel of colored text rows owned by a module. It shows only while [wanted] holds and there is content,
@@ -30,7 +34,10 @@ class TextLinesPanel(
     private val onClick: ((localX: Double, localY: Double, button: Int) -> Boolean)? = null,
     /** The islands when they depend on a setting that can change; overrides [islands] when set. */
     private val islandsProvider: (() -> Set<Island>)? = null,
+    /** Draws over an open container screen instead of under it, see [HudElement.drawsOverScreens]. */
+    private val overScreens: Boolean = false,
 ) : HudElement {
+    override fun drawsOverScreens(): Boolean = overScreens
     override fun mouseClicked(localX: Double, localY: Double, button: Int): Boolean = onClick?.invoke(localX, localY, button) ?: false
 
     /** The inner margin and line height rows are drawn with, so a click handler can find a line. */
@@ -54,21 +61,36 @@ class TextLinesPanel(
 
     private fun pad(): Int = if (background()) 4 else 0
 
-    private fun widthOf(font: Font, lines: List<HudLine>): Int = (lines.maxOfOrNull { font.width(it.text) } ?: 0) + pad() * 2
+    private fun widthOf(font: Font, lines: List<HudLine>): Int =
+        (lines.maxOfOrNull { labelWidth(font, it) + if (it.icon != null) ICON_STEP else 0 } ?: 0) + pad() * 2
 
-    private fun heightOf(font: Font, lines: List<HudLine>): Int = lines.size * (font.lineHeight + 1) + pad() * 2
+    private fun labelWidth(font: Font, line: HudLine): Int = line.label?.let { font.width(it) } ?: font.width(line.text)
+
+    private fun step(font: Font, line: HudLine): Int = if (line.icon != null) ICON_STEP else font.lineHeight + 1
+
+    private fun heightOf(font: Font, lines: List<HudLine>): Int = lines.sumOf { step(font, it) } + pad() * 2
 
     private fun draw(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, lines: List<HudLine>) {
         if (lines.isEmpty()) return
         if (background()) GuiTheme.roundedRect(graphics, x, y, widthOf(font, lines), heightOf(font, lines), 3, GuiTheme.PANEL_TOP)
         var row = y + pad()
         for (line in lines) {
-            graphics.text(font, line.text, x + pad(), row, line.argb)
-            row += font.lineHeight + 1
+            var textX = x + pad()
+            var textY = row
+            line.icon?.let {
+                graphics.item(it, textX, row)
+                textX += ICON_STEP
+                textY += (ICON_STEP - font.lineHeight) / 2
+            }
+            if (line.label != null) graphics.text(font, line.label, textX, textY, line.argb) else graphics.text(font, line.text, textX, textY, line.argb)
+            row += step(font, line)
         }
     }
 
     companion object {
+        /** An item icon is 16 px; one more keeps neighbouring icons apart. */
+        private const val ICON_STEP = 17
+
         /**
          * The tracker panel look shared by modules that draw their own [HudElement]: optional rounded background, a
          * dimmed header line, then primary text. [width] and [height] are the panel size the module reports.

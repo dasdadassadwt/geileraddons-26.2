@@ -19,10 +19,13 @@ enum class Paint(val code: Char, val label: String) {
 
     /** Walkable and preferred, and where the macro waits when there is nothing to hit: it walks to one of these cells and loiters. */
     REST('R', "rest"),
+
+    /** Walkable landing pad where Etherwarp may vary its target block across the painted surface. */
+    ETHERWARP_PAD('E', "etherpad"),
     ;
 
-    /** Ground the macro may stand on and that limits it to painted ground: allowed, preferred and rest. */
-    fun walkable(): Boolean = this == ALLOWED || this == PREFERRED || this == REST
+    /** Ground the macro may stand on and that limits it to painted ground: allowed, preferred, rest and etherpad. */
+    fun walkable(): Boolean = this == ALLOWED || this == PREFERRED || this == REST || this == ETHERWARP_PAD
 
     /** Ground that is cheaper to walk: preferred and rest. */
     fun cheap(): Boolean = this == PREFERRED || this == REST
@@ -47,6 +50,7 @@ class PaintedArea(val name: String) {
     private val walls = LongOpenHashSet()
     private var walkable = 0
     private var rests = 0
+    private var etherPads = 0
     private var preferred = 0
     private var revision = 0
 
@@ -63,6 +67,29 @@ class PaintedArea(val name: String) {
 
     /** How many cells are painted as places to rest. */
     fun restCount(): Int = rests
+
+    /** How many cells are painted as Etherwarp landing pads. */
+    fun etherPadCount(): Int = etherPads
+
+    /** Every Etherwarp pad feet cell within [radius] blocks of ([px], [py], [pz]). */
+    fun etherPadsNear(px: Double, py: Double, pz: Double, radius: Double): List<IntArray> {
+        if (etherPads == 0) return emptyList()
+        val limitSq = radius * radius
+        val out = ArrayList<IntArray>()
+        val iterator = cells.long2ByteEntrySet().fastIterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (decode(entry.byteValue) != Paint.ETHERWARP_PAD) continue
+            val x = unpackX(entry.longKey)
+            val y = unpackY(entry.longKey)
+            val z = unpackZ(entry.longKey)
+            val dx = x + 0.5 - px
+            val dy = y - py
+            val dz = z + 0.5 - pz
+            if (dx * dx + dy * dy + dz * dz <= limitSq) out.add(intArrayOf(x, y, z))
+        }
+        return out
+    }
 
     /** The [index]th rest cell (x, y, z of the feet cell), in no particular order, or null past the last. */
     fun restCell(index: Int): IntArray? {
@@ -86,7 +113,7 @@ class PaintedArea(val name: String) {
     fun allows(x: Int, y: Int, z: Int): Boolean {
         if (walls.contains(column(x, z))) return false
         return when (typeAt(x, y, z)) {
-            Paint.ALLOWED, Paint.PREFERRED, Paint.REST -> true
+            Paint.ALLOWED, Paint.PREFERRED, Paint.REST, Paint.ETHERWARP_PAD -> true
             Paint.FORBIDDEN, Paint.WALL -> false
             null -> walkable == 0
         }
@@ -114,6 +141,7 @@ class PaintedArea(val name: String) {
         cells.put(key, value)
         if (type.walkable()) walkable++
         if (type == Paint.REST) rests++
+        if (type == Paint.ETHERWARP_PAD) etherPads++
         if (type.cheap()) preferred++
         if (type == Paint.WALL) walls.add(column(x, z))
         revision++
@@ -133,6 +161,7 @@ class PaintedArea(val name: String) {
         walls.clear()
         walkable = 0
         rests = 0
+        etherPads = 0
         preferred = 0
         revision++
     }
@@ -140,6 +169,7 @@ class PaintedArea(val name: String) {
     private fun forget(key: Long, type: Paint) {
         if (type.walkable()) walkable--
         if (type == Paint.REST) rests--
+        if (type == Paint.ETHERWARP_PAD) etherPads--
         if (type.cheap()) preferred--
         if (type == Paint.WALL) {
             val x = unpackX(key)

@@ -264,7 +264,7 @@ object PlayerInventoryControlsRuntime {
         if (!isEnabled() || minecraft.player == null || event == null) return false
         if (!bindInventorySlotsKeyMapping.matches(event)) return false
         // Typing into a search or text box must keep its letters.
-        if (screen?.focused is EditBox || geiler.addons.client.module.impl.ItemListModule.INSTANCE.panel.searchFocused) return false
+        if (geiler.addons.client.gui.TextInputFocus.active(screen)) return false
         if (pendingGesture != null) return true
         val source = playerInventorySlot(minecraft, hoveredSlot)
         if (source < 0) return false

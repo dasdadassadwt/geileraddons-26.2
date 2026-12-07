@@ -41,6 +41,7 @@ import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
 import net.minecraft.network.protocol.game.ClientboundSetPlayerTeamPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityEventPacket;
 import net.minecraft.network.protocol.game.ClientboundSoundPacket;
@@ -130,11 +131,20 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleMovePlayer", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
 	private void geileraddons$dojoMacroBeforeServerMove(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
 		geiler.addons.client.macros.dojo.DojoMacro.beforeServerMove();
+		geiler.addons.client.macros.failsafe.MacroFailsafeHub.beforeServerMove();
+		geiler.addons.client.macros.tiki.TikiRouteRecorder.beforeServerMove();
 	}
 
 	@Inject(method = "handleMovePlayer", at = @At("TAIL"))
 	private void geileraddons$dojoMacroAfterServerMove(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
 		geiler.addons.client.macros.dojo.DojoMacro.afterServerMove();
+		geiler.addons.client.macros.failsafe.MacroFailsafeHub.afterServerMove();
+		geiler.addons.client.macros.tiki.TikiRouteRecorder.afterServerMove();
+	}
+
+	@Inject(method = "handleSetHeldSlot", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
+	private void geileraddons$failsafeOnServerHeldSlot(ClientboundSetHeldSlotPacket packet, CallbackInfo ci) {
+		geiler.addons.client.macros.failsafe.MacroFailsafeHub.onServerHeldSlot(packet.slot());
 	}
 
 	@Inject(method = "handleMovePlayer", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
@@ -253,7 +263,10 @@ public abstract class ClientPacketListenerMixin {
 			geiler.addons.client.module.impl.WitherDragonsModule.INSTANCE.onEntityData(packet);
 		if (client.isSameThread() && packet != null && client.level != null
 			&& client.level.getEntity(packet.id()) instanceof net.minecraft.world.entity.decoration.ArmorStand stand)
+		{
 			geiler.addons.client.module.impl.CompactDamageModule.INSTANCE.onArmorStand(stand);
+			geiler.addons.client.module.impl.SlayerAlertsModule.INSTANCE.onArmorStandName(stand);
+		}
 	}
 
 	/** Track Devonian-style starred ArmorStand labels after Vanilla applies their metadata. */
@@ -325,8 +338,10 @@ public abstract class ClientPacketListenerMixin {
 	private void geileraddons$seedDoorOverlayFromInstalledChunk(ClientboundLevelChunkWithLightPacket packet,
 		CallbackInfo ci) {
 		Minecraft client = Minecraft.getInstance();
-		if (client.isSameThread() && client.level != null)
+		if (client.isSameThread() && client.level != null) {
 			DungeonDoorBlockOverlayController.onChunkInstalled(client.level, packet.getX(), packet.getZ());
+			geiler.addons.client.lod.IslandCapture.onChunkInstalled(packet.getX(), packet.getZ());
+		}
 	}
 
 	/** Forget the evicted chunk's source cache and mask; never restore into dropped storage. */
@@ -336,6 +351,7 @@ public abstract class ClientPacketListenerMixin {
 		if (!client.isSameThread() || client.level == null) return;
 		var pos = packet.pos();
 		DungeonDoorBlockOverlayController.onChunkUnloaded(client.level, pos.x(), pos.z());
+		geiler.addons.client.lod.IslandCapture.onChunkForgotten(pos.x(), pos.z());
 	}
 
 	/** Round-trip samples for the shared ping tracker; the response echoes the nanosecond time we sent. */
@@ -353,17 +369,10 @@ public abstract class ClientPacketListenerMixin {
 		geiler.addons.client.module.impl.DojoHelperModule.INSTANCE.onParticle(packet);
 	}
 
-	/** Terminal Solver replaces the terminal-complete pling while a terminal is open. */
+	/** The one cancel path for server sounds (terminal pling, F7 boss, heat, pest spawn, vacuum); see SoundHooks. */
 	@Inject(method = "handleSoundEvent", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER), cancellable = true)
-	private void geileraddons$cancelTerminalPling(ClientboundSoundPacket packet, CallbackInfo ci) {
-		if (geiler.addons.client.module.impl.TerminalSolverModule.INSTANCE.shouldCancelPling(packet)) ci.cancel();
-	}
-
-	/** Hide F7 Boss Sounds: drops (or caps) the loud boss-room sounds before they are played. */
-	@Inject(method = "handleSoundEvent", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER), cancellable = true)
-	private void geileraddons$hideF7BossSounds(ClientboundSoundPacket packet, CallbackInfo ci) {
-		if (geiler.addons.client.module.impl.HideF7BossSoundsModule.INSTANCE.onSound(packet)
-			|| geiler.addons.client.module.impl.HeatAndColdModule.INSTANCE.onSound(packet)) ci.cancel();
+	private void geileraddons$cancelSound(ClientboundSoundPacket packet, CallbackInfo ci) {
+		if (geiler.addons.client.utility.SoundHooks.cancelsPacket(packet)) ci.cancel();
 	}
 
 	@Inject(method = "handleSoundEvent", at = @At("TAIL"))
@@ -371,8 +380,7 @@ public abstract class ClientPacketListenerMixin {
 		geiler.addons.client.module.impl.TunerSolverModule.INSTANCE.onSound(packet.getSound(), packet.getPitch());
 		TikiHelperModule.INSTANCE.onSound(packet.getSound(), packet.getX(), packet.getY(), packet.getZ(),
 			packet.getVolume(), packet.getPitch());
-		String soundId = packet.getSound().unwrapKey().map(key -> key.identifier().toString())
-			.orElseGet(() -> packet.getSound().value().location().toString());
+		String soundId = geiler.addons.client.utility.SoundHooks.id(packet);
 		SecretRoutesModule.INSTANCE.onSoundPacket(soundId, packet.getX(), packet.getY(), packet.getZ());
 		geiler.addons.client.module.impl.FishingProfitModule.INSTANCE.onSound(soundId, packet.getVolume(), packet.getPitch(),
 			packet.getX(), packet.getY(), packet.getZ());
@@ -381,6 +389,8 @@ public abstract class ClientPacketListenerMixin {
 		SpringBootsModule.INSTANCE.onSound("minecraft:block.note_block.pling".equals(soundId),
 			"minecraft:entity.firework_rocket.launch".equals(soundId), packet.getPitch());
 		RagnarockModule.INSTANCE.onSound(packet.getPitch(), packet.getSound().value().location());
+		geiler.addons.client.module.impl.WormholeFinderModule.INSTANCE.onSound(soundId, packet.getPitch());
+		geiler.addons.client.module.impl.GreenhouseHelperModule.INSTANCE.onSound(soundId, packet.getVolume(), packet.getPitch());
 	}
 
 	/** An entity status event, after the entity handled it; a baby zombie's death event is the Mimic dying. */

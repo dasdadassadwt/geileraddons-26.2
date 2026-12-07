@@ -337,14 +337,16 @@ public final class DungeonContextDoorChecks {
 
 	/** Hypixel's sidebar can drop the Catacombs line mid boss (seen at M7 P5); only a world change ends the run there. */
 	private static void checkBossSidebarLossKeepsContext() {
-		assertTrue(!DungeonContextLifecycleRules.shouldExitOnSidebarLoss(true, true, true),
+		assertTrue(!DungeonContextLifecycleRules.shouldExitOnSidebarLoss(true, true, true, false),
 			"boss phase on the same level must survive sidebar loss");
-		assertTrue(DungeonContextLifecycleRules.shouldExitOnSidebarLoss(true, false, true),
+		assertTrue(DungeonContextLifecycleRules.shouldExitOnSidebarLoss(true, false, true, false),
 			"boss phase after a world change must exit once the grace expires");
-		assertTrue(DungeonContextLifecycleRules.shouldExitOnSidebarLoss(false, true, true),
-			"outside boss phase sidebar loss must still exit after the grace");
-		assertTrue(!DungeonContextLifecycleRules.shouldExitOnSidebarLoss(false, false, false),
+		assertTrue(DungeonContextLifecycleRules.shouldExitOnSidebarLoss(false, true, true, false),
+			"before the run starts sidebar loss must still exit after the grace");
+		assertTrue(!DungeonContextLifecycleRules.shouldExitOnSidebarLoss(false, false, false, false),
 			"sidebar loss inside the grace must not exit");
+		assertTrue(!DungeonContextLifecycleRules.shouldExitOnSidebarLoss(false, false, true, true),
+			"a started run (reset by every world change) survives sidebar loss even without the boss latch");
 	}
 
 	private static void assertTrue(boolean value, String message) {

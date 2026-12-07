@@ -8,12 +8,14 @@ import geiler.addons.client.module.ModuleSettingsSpec
 
 /**
  * Drops repetitive feedback lines from chat: ability cooldown, blocks in the way, ability damage, heal and Dungeon
- * Breaker, kill combo, teleport pad, mimic, autopet, Lottery, Sky Mall and dungeon blessing announcements. Wording follows Skyblocker's chat filters
- * (LGPL-3.0, behavior only, regexes written independently). Chat only: action bar text is never touched.
+ * Breaker, kill combo, teleport pad, mimic, autopet, Lottery, Sky Mall and dungeon blessing announcements, dagger attunement
+ * strikes, GEXP, Sacks, Slayer kill healing and true damage. Wording follows Skyblocker's chat filters
+ * (LGPL-3.0, behavior only, regexes written independently). Chat display only: the message events still deliver every
+ * line to the features that read it, and action bar text is never touched.
  */
 class HideSpamModule private constructor(private val s: Settings) : Module(
     "Hide Spam",
-    "Hides repetitive ability, combo, teleport pad, mimic, autopet, Lottery, Sky Mall and blessing chat lines.",
+    "Hides repetitive ability, combo, teleport pad, mimic, autopet, Lottery, Sky Mall, blessing, Sacks, GEXP and other chat lines.",
     Category.MISCELLANEOUS,
     false,
     *s.all,
@@ -31,6 +33,11 @@ class HideSpamModule private constructor(private val s: Settings) : Module(
         LOTTERY("lottery"),
         SKY_MALL("skyMall"),
         BLESSING("blessing"),
+        ATTUNEMENT_STRIKE("attunementStrike"),
+        GEXP("gexp"),
+        SACKS("sacks"),
+        SLAYER_HEAL("slayerHeal"),
+        TRUE_DAMAGE("trueDamage"),
     }
 
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 240)
@@ -52,7 +59,7 @@ class HideSpamModule private constructor(private val s: Settings) : Module(
         diagnostics.status { "${flags()} ${counters()} suppressedEvents=$it" }
     }
 
-    /** True when [plain] is a spam line whose toggle is on; the chat listener then drops the message. */
+    /** True when [plain] is a spam line whose toggle is on; the chat display then leaves it out (listeners still see it). */
     fun shouldHide(plain: String): Boolean {
         if (!isEnabled()) return false
         val line = match(plain) ?: return false
@@ -81,6 +88,8 @@ class HideSpamModule private constructor(private val s: Settings) : Module(
 
         private const val NUM = "[0-9][0-9,]*(?:\\.[0-9]+)?"
         private const val COMBAT_WISDOM = "☯"
+        /** Chat Stacking's repeat counter, e.g. " (x2)". */
+        private const val STACK = "(?: \\(x[0-9]+\\))?"
         private val RULES: List<Pair<Line, Regex>> = listOf(
             Line.COOLDOWN to Regex("^(?:This ability is on cooldown for ${NUM}s\\.|No more charges, next one in ${NUM}s!)$"),
             Line.BLOCKS to Regex("^There are blocks in the way!$"),
@@ -117,6 +126,12 @@ class HideSpamModule private constructor(private val s: Settings) : Module(
                     "|(?:Also g|G)ranted you [^:]+ (?:and|&) [^:]+\\." +
                     "|[^:]*Blessing of (?:Power|Time|Stone|Life|Wisdom)\\b[^:]*)$",
             ),
+            // Read by other features (Sacks, GEXP), so these are hidden from the chat display only, never cancelled.
+            Line.ATTUNEMENT_STRIKE to Regex("^Strike using the (?:ASHEN|AURIC|SPIRIT|CRYSTAL) attunement on your dagger!$STACK$"),
+            Line.GEXP to Regex("^You earned $NUM GEXP(?: \\+ $NUM Event EXP)? from playing SkyBlock!$STACK$"),
+            Line.SACKS to Regex("^\\[Sacks] [+-]$NUM items?(?:, -$NUM items?)?\\. \\(Last [0-9]+s\\.\\)$STACK$"),
+            Line.SLAYER_HEAL to Regex("^Your Slayer Kill gave you $NUM HP healing for $NUM seconds!$STACK$"),
+            Line.TRUE_DAMAGE to Regex("^You took $NUM true damage from [^:]+!$STACK$"),
         )
 
         /** Pure rule: which spam line [plain] (trimmed, formatting stripped) is, or null for anything else. */

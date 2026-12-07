@@ -8,6 +8,7 @@ import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
+import geiler.addons.client.utility.SkullTextures
 import net.minecraft.client.renderer.fog.FogData
 import net.minecraft.core.particles.DustParticleOptions
 import net.minecraft.core.particles.ParticleTypes
@@ -51,6 +52,8 @@ class NoRenderModule private constructor(private val settings: Settings) : Modul
 
     private val hits = LongArray(Flag.values().size)
     private var lastFogType: FogType? = null
+    private val soulWeaverCache = EntityRefCache<Boolean>(MAX_ENTITY_CACHE)
+    private val bonePlatingCache = EntityRefCache<Boolean>(MAX_ENTITY_CACHE)
     private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 400)
 
     init {
@@ -60,12 +63,23 @@ class NoRenderModule private constructor(private val settings: Settings) : Modul
     override fun onEnable() {
         hits.fill(0L)
         lastFogType = null
+        clearEntityCaches()
         diagnostics.enable(enabledFlags())
     }
 
     override fun onDisable() {
+        clearEntityCaches()
         diagnostics.event("DISABLE ${hitSummary()}")
         diagnostics.disable()
+    }
+
+    override fun onWorldChanged() {
+        clearEntityCaches()
+    }
+
+    private fun clearEntityCaches() {
+        soulWeaverCache.clear()
+        bonePlatingCache.clear()
     }
 
     /** Called by the shared client tick registration for the bounded status heartbeat. */
@@ -133,14 +147,20 @@ class NoRenderModule private constructor(private val settings: Settings) : Modul
         if (on(Flag.EXP_ORBS) && entity is ExperienceOrb) return hit(Flag.EXP_ORBS)
         if (on(Flag.SOULWEAVER_SKULLS) && entity is ArmorStand && DungeonContextTracker.inDungeon()) {
             val head = entity.getItemBySlot(EquipmentSlot.HEAD)
-            if (head.`is`(Items.PLAYER_HEAD) && NoRenderRules.isSoulWeaverTexture(geiler.addons.client.utility.SkullTextures.headTexture(head))) return hit(Flag.SOULWEAVER_SKULLS)
+            if (head.`is`(Items.PLAYER_HEAD) && soulWeaverCache.getOrCompute(entity.level(), entity.id, head) {
+                    NoRenderRules.isSoulWeaverTexture(SkullTextures.headTexture(head))
+                }
+            ) return hit(Flag.SOULWEAVER_SKULLS)
         }
         if (on(Flag.GUIDED_SHEEP) && entity is Sheep && NoRenderRules.isGuidedSheepHealth(entity.health) &&
             DungeonContextTracker.inDungeon()
         ) return hit(Flag.GUIDED_SHEEP)
         if (on(Flag.BONE_PLATING) && entity is ItemEntity && DungeonContextTracker.inDungeon()) {
             val stack = entity.item
-            if (NoRenderRules.isBonePlatingDrop(stack.`is`(Items.BONE_MEAL), stack.hoverName.string)) return hit(Flag.BONE_PLATING)
+            if (stack.`is`(Items.BONE_MEAL) && bonePlatingCache.getOrCompute(entity.level(), entity.id, stack) {
+                    NoRenderRules.isBonePlatingDrop(true, stack.hoverName.string)
+                }
+            ) return hit(Flag.BONE_PLATING)
         }
         return false
     }
@@ -228,6 +248,8 @@ class NoRenderModule private constructor(private val settings: Settings) : Modul
             FogType.LAVA -> Flag.LAVA_FOG
             else -> Flag.AIR_FOG
         }
+
+        private const val MAX_ENTITY_CACHE = 1024
 
         /** Start and end far past any render distance, so the fog is out of sight. */
         const val FAR_START = 1.0E6f
