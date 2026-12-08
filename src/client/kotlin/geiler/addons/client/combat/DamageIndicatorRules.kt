@@ -66,6 +66,7 @@ object DamageIndicatorRules {
         SLAYER_WOLF_2("§eSven Packmaster 2", Category.SVEN_PACKMASTER, "§eSven 2", true),
         SLAYER_WOLF_3("§cSven Packmaster 3", Category.SVEN_PACKMASTER, "§cSven 3", true),
         SLAYER_WOLF_4("§4Sven Packmaster 4", Category.SVEN_PACKMASTER, "§4Sven 4", true),
+        SLAYER_WOLF_5("§5Packmaster Soul", Category.SVEN_PACKMASTER, "§5Sven 5", true),
 
         SLAYER_ENDERMAN_1("§aVoidgloom Seraph 1", Category.VOIDGLOOM_SERAPH, "§aVoid 1", true),
         SLAYER_ENDERMAN_2("§eVoidgloom Seraph 2", Category.VOIDGLOOM_SERAPH, "§eVoid 2", true),
@@ -153,7 +154,7 @@ object DamageIndicatorRules {
     /** A mob's name and level or tier as Hypixel prints them on its name tag. */
     data class Label(val name: String, val levelOrTier: Int)
 
-    private val SLAYER = Regex("^(?:\\[Lv(\\d+)\\] )?(?:[^\\w\\s✯\\-]+ )?. (.*?)(?: ([IV]+)|(?<=Atoned Horror|Conjoined Brood)) \\d+.*")
+    private val SLAYER = Regex("^(?:\\[Lv(\\d+)\\] )?(?:[^\\w\\s✯\\-]+ )?. (.*?)(?: ([IV]+)|(?<=Atoned Horror|Conjoined Brood|Packmaster Soul)) \\d+.*")
     private val BASIC = Regex("^(?:\\[Lv(\\d+)\\] )?(?:[^\\w\\s✯\\-]+ )?(?:.Corrupted )?([^ᛤ]*?)(?: ᛤ)? [\\dBMk.,/❤]+$")
     private val HITS = Regex("(\\d+) Hits?\\b")
 
@@ -293,8 +294,11 @@ object DamageIndicatorRules {
                 BossType.SLAYER_BLAZE_4)
             else -> null
         }
-        Kind.WOLF -> if (name == "Sven Packmaster") tiered(tier, BossType.SLAYER_WOLF_1, BossType.SLAYER_WOLF_2,
-            BossType.SLAYER_WOLF_3, BossType.SLAYER_WOLF_4) else null
+        Kind.WOLF -> when (name) {
+            "Sven Packmaster" -> tiered(tier, BossType.SLAYER_WOLF_1, BossType.SLAYER_WOLF_2, BossType.SLAYER_WOLF_3, BossType.SLAYER_WOLF_4)
+            "Packmaster Soul" -> BossType.SLAYER_WOLF_5
+            else -> null
+        }
         Kind.PEST_BODY, Kind.GHAST, Kind.GIANT, Kind.OTHER -> null
     }
 

@@ -38,6 +38,7 @@ public final class SlayerProfitChecks {
 		require(SlayerProfitRules.areaType(" Early Winter 1st\n \u23e3 Graveyard\n Purse: 5") == SlayerProfitRules.Type.REVENANT, "graveyard");
 		require(SlayerProfitRules.areaType(" \u23e3 Arachne's \ud83c\udf83Burrow") == SlayerProfitRules.Type.TARANTULA, "junk inside the row");
 		require(SlayerProfitRules.areaType(" \u23e3 The End") == SlayerProfitRules.Type.VOIDGLOOM, "no named area in The End");
+		require(SlayerProfitRules.areaType(" \u23e3 Restless Cave") == SlayerProfitRules.Type.SVEN, "Tier V wolf fights in the Restless Cave");
 		require(SlayerProfitRules.areaType(" \u0444 Stillgore Ch\u00e2teau") == SlayerProfitRules.Type.VAMPIRE, "rift marker");
 		require(SlayerProfitRules.areaType(" \u23e3 Dragon's Nest") == null, "the nest is not Voidgloom");
 		require(SlayerProfitRules.areaType(" \u23e3 Ruins of Ashfang") == null, "only the whole area name");

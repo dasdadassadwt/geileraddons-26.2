@@ -26,6 +26,12 @@ public final class DamageIndicatorChecks {
 	private static void checkLabels() {
 		var eman = DamageIndicatorRules.parseLabel("☠ Voidgloom Seraph IV 50M❤");
 		require(eman != null && "Voidgloom Seraph".equals(eman.getName()) && eman.getLevelOrTier() == 4, "slayer tag with tier");
+		var soul = DamageIndicatorRules.parseLabel("[Lv512]  ☠ Packmaster Soul 39.6M/60M❤");
+		require(soul != null && soul.getName().equals("Packmaster Soul") && soul.getLevelOrTier() == 5, "the Tier V wolf label parses");
+		require(DamageIndicatorRules.findBoss(Kind.WOLF, soul, "", 1024, Area.OTHER) == DamageIndicatorRules.BossType.SLAYER_WOLF_5,
+			"Packmaster Soul is the Tier V wolf boss");
+		require(DamageIndicatorRules.findBoss(Kind.WOLF, DamageIndicatorRules.parseLabel("[Lv356]  ☠ Warrior Wolf 8M/8M❤"), "", 1024, Area.OTHER) == null,
+			"an Alpha Chief is not a boss");
 		var atoned = DamageIndicatorRules.parseLabel("☠ Atoned Horror 10M❤");
 		require(atoned != null && "Atoned Horror".equals(atoned.getName()) && atoned.getLevelOrTier() == 5, "Atoned Horror without tier is 5");
 		var arachne = DamageIndicatorRules.parseLabel("[Lv300] Arachne 20,000❤");

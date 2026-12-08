@@ -306,8 +306,11 @@ class DamageIndicatorModule private constructor(private val s: Settings) : Modul
     private fun update(level: ClientLevel, d: Data, now: Long) {
         val body = d.body
         if (body.isRemoved && !d.dead) return
-        val health = health(body)
-        val max = maxHealth.getOrPut(body.id) { maxOf(baseMax(body), health) }
+        // Packmaster Soul's own health is a placeholder (1024); the real health is only in its name tag.
+        val tier5 = if (d.type == BossType.SLAYER_WOLF_5) packmasterHealth(body) else null
+        if (d.type == BossType.SLAYER_WOLF_5 && tier5 == null) return
+        val health = tier5?.first ?: health(body)
+        val max = if (tier5 != null) maxHealth.getOrPut(body.id) { tier5.second } else maxHealth.getOrPut(body.id) { maxOf(baseMax(body), health) }
         d.prefix = ""
         d.suffix = ""
         d.above = ""
@@ -329,6 +332,15 @@ class DamageIndicatorModule private constructor(private val s: Settings) : Modul
         d.lastHealth = health
         d.healthText = custom.ifEmpty { DamageIndicatorRules.healthText(health, max) }
         d.lastTickAt = now
+    }
+
+    /** Current and maximum health read from the Tier V boss's name tag (`39.6M/60M`), via the shared Slayer tracker's pairing. */
+    private fun packmasterHealth(body: LivingEntity): Pair<Long, Long>? {
+        val text = geiler.addons.client.slayer.SlayerBossTracker.snapshot.bosses.firstOrNull { it.body === body }
+            ?.label?.customName?.string?.let { ChatText.plain(it) } ?: return null
+        val current = geiler.addons.client.slayer.WolfFightRules.bossHealth(text) ?: return null
+        val top = geiler.addons.client.slayer.WolfFightRules.bossMaxHealth(text) ?: return null
+        return current.toLong() to top.toLong()
     }
 
     /** SkyHanni's `getCustomHealth`: "" means the plain health, null skips this tick. */

@@ -37,6 +37,8 @@ public final class WolfFightRulesChecks {
 		require(WolfFightRules.bossHealth("☠ Packmaster Soul 39.6M/60M❤") == 39_600_000.0, "health millions");
 		require(WolfFightRules.bossHealth("Follower Soul 882.8k/3M❤") == 882_800.0, "health thousands");
 		require(WolfFightRules.bossHealth("Warrior Wolf 0/8M❤") == 0.0, "health zero");
+		require(WolfFightRules.bossMaxHealth("☠ Packmaster Soul 39.6M/60M❤") == 60_000_000.0, "max health");
+		require(WolfFightRules.bossMaxHealth("no health here") == null, "no max");
 
 		require(WolfFightRules.phase(true, 4, 0, null, 50e6) == WolfFightRules.Phase.POSSESSING, "invisible boss possesses");
 		require(WolfFightRules.phase(false, 4, 0, vuln, 50e6) == WolfFightRules.Phase.VULNERABLE, "timer vulnerable");

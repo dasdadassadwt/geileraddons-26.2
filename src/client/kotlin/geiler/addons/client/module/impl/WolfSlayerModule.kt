@@ -52,6 +52,10 @@ class WolfSlayerModule private constructor(private val s: Settings) : Module(
     @Volatile private var hiddenIds: Set<Int> = emptySet()
     private var hiddenFrames = 0L
 
+    /** True from the end of the hidden selection until the boss goes invisible or the flight window passes: the only time the heading guess is allowed. */
+    private var flightArmed = false
+    private var flightExpire = 0L
+
     private var source = ""
     private var lastScanTick = -1L
     private var wasInvisible = false
@@ -103,23 +107,58 @@ class WolfSlayerModule private constructor(private val s: Settings) : Module(
      * Drawing only: the server still has the entity, so its hitbox is still there to hit and to block hits.
      */
     fun hides(entityId: Int): Boolean {
-        val ids = hiddenIds
-        if (ids.isEmpty() || entityId !in ids) return false
-        if (hiddenFrames < Long.MAX_VALUE) hiddenFrames++
-        return true
+        if (entityId in hiddenIds) {
+            if (hiddenFrames < Long.MAX_VALUE) hiddenFrames++
+            return true
+        }
+        // Per frame, from the newest packet data: while the boss is invisible every chief it is not on is hidden at once,
+        // without waiting for the next client tick to make the pick.
+        val b = boss ?: return false
+        if (!b.isInvisible || !s.hideOthers.value()) return false
+        val list = chiefs
+        val owner = list.firstOrNull { entityId == it.body.id || entityId == it.labelId } ?: return false
+        var nearest: ChiefRef? = null
+        var nearestD = Double.MAX_VALUE
+        for (c in list) {
+            val dx = c.body.x - b.x
+            val dy = c.body.y - b.y
+            val dz = c.body.z - b.z
+            val d = dx * dx + dy * dy + dz * dz
+            if (d < nearestD) {
+                nearestD = d
+                nearest = c
+            }
+        }
+        val hide = nearest != null && nearestD <= WolfFightRules.POSSESS_RADIUS * WolfFightRules.POSSESS_RADIUS && nearest.body.id != owner.body.id
+        if (hide && hiddenFrames < Long.MAX_VALUE) hiddenFrames++
+        return hide
     }
 
-    /** Only a firm pick hides anything: a flight-heading guess could hide the right chief. */
+    /** The boss can be hit: visible and vulnerable, or in the last phase (Polterage). No chief is a target then. */
+    private fun bossHittable(): Boolean =
+        boss?.isInvisible == false && (phase == WolfFightRules.Phase.VULNERABLE || phase == WolfFightRules.Phase.POLTERAGE)
+
+    /** Hidden: the wrong chiefs once a pick exists (heading included), every chief while the boss itself is the target. */
     private fun updateHidden(list: List<ChiefRef>) {
-        val next: Set<Int> = if (s.hideOthers.value() && possessedId >= 0 && source != "heading" && list.any { it.body.id == possessedId }) {
-            val ids = HashSet<Int>()
-            for (c in list) if (c.body.id != possessedId) {
-                ids.add(c.body.id)
-                ids.add(c.labelId)
+        val next: Set<Int> = when {
+            !s.hideOthers.value() -> emptySet()
+            bossHittable() -> {
+                val ids = HashSet<Int>()
+                for (c in list) {
+                    ids.add(c.body.id)
+                    ids.add(c.labelId)
+                }
+                ids
             }
-            ids
-        } else {
-            emptySet()
+            possessedId >= 0 && list.any { it.body.id == possessedId } -> {
+                val ids = HashSet<Int>()
+                for (c in list) if (c.body.id != possessedId) {
+                    ids.add(c.body.id)
+                    ids.add(c.labelId)
+                }
+                ids
+            }
+            else -> emptySet()
         }
         if (next.isEmpty() != hiddenIds.isEmpty()) diagnostics.event("HIDE ${if (next.isEmpty()) "off" else "on"} hiddenIds=${next.size} frames=$hiddenFrames")
         hiddenIds = next
@@ -127,6 +166,7 @@ class WolfSlayerModule private constructor(private val s: Settings) : Module(
 
     private fun clearFight() {
         hiddenIds = emptySet()
+        flightArmed = false
         boss = null
         chiefs = emptyList()
         possessedId = -1
@@ -216,6 +256,10 @@ class WolfSlayerModule private constructor(private val s: Settings) : Module(
         if (newPhase != phase) {
             diagnostics.event("PHASE ${phase.name}->${newPhase.name} chiefs=${list.size} hidden=${list.count { it.body.isInvisible }} health=${health?.toLong()}")
             if (newPhase == WolfFightRules.Phase.CHOOSING) hiddenSinceTick = now
+            if (phase == WolfFightRules.Phase.CHOOSING && !invisible) {
+                flightArmed = true
+                flightExpire = now + FLIGHT_TICKS
+            }
             phase = newPhase
         }
 
@@ -223,6 +267,7 @@ class WolfSlayerModule private constructor(private val s: Settings) : Module(
         while (bossTrail.size > TRAIL_TICKS) bossTrail.removeFirst()
 
         if (invisible) {
+            flightArmed = false
             invisibleTicks++
             var pick = tracker.update(body.x, body.y, body.z, positions)
             var how = "position"
@@ -250,7 +295,9 @@ class WolfSlayerModule private constructor(private val s: Settings) : Module(
                 fastTicks.clear()
             }
             invisibleTicks = 0
-            if (s.early.value() && phase != WolfFightRules.Phase.VULNERABLE && bossTrail.size >= TRAIL_TICKS) {
+            val bossOut = phase == WolfFightRules.Phase.VULNERABLE || phase == WolfFightRules.Phase.POLTERAGE
+            if (flightArmed && (now > flightExpire || bossOut || phase == WolfFightRules.Phase.CHOOSING)) flightArmed = false
+            if (s.early.value() && flightArmed && bossTrail.size >= TRAIL_TICKS) {
                 val from = bossTrail.first()
                 val pick = WolfFightRules.pickByHeading(from[0], from[1], body.x, body.z, positions)
                 if (pick >= 0) {
@@ -265,6 +312,12 @@ class WolfSlayerModule private constructor(private val s: Settings) : Module(
                         announcedId = -1
                     }
                 }
+            } else if (possessedId >= 0) {
+                // Boss visible and no flight under way: nothing is possessed, so nothing is marked or alerted.
+                possessedId = -1
+                source = ""
+                announcedId = -1
+                headingId = -1
             }
         }
         wasInvisible = invisible
@@ -404,7 +457,13 @@ class WolfSlayerModule private constructor(private val s: Settings) : Module(
         if (target != null && s.avoid.value()) {
             for (c in list) if (c.body.id != possessedId && c.body.id !in hiddenIds && !c.body.isRemoved) box(c.body, s.avoidColor.argb())
         }
-        if (phase == WolfFightRules.Phase.VULNERABLE && !bossBody.isInvisible) box(bossBody, s.bossColor.argb())
+        if (bossHittable()) {
+            box(bossBody, s.bossColor.argb())
+            if (s.tracer.value()) {
+                val at = bossBody.getPosition(partialTick)
+                SlayerRender.tracer(context.poseStack(), buffers, Vec3(at.x, at.y + bossBody.bbHeight / 2.0, at.z), s.bossColor.argb(), false)
+            }
+        }
         if (drew) GeilerAddonsRenderTypes.endBatches(buffers)
     }
 
@@ -460,6 +519,7 @@ class WolfSlayerModule private constructor(private val s: Settings) : Module(
     companion object {
         private const val TRAIL_TICKS = 5
         private const val HEADING_HOLD_TICKS = 40L
+        private const val FLIGHT_TICKS = 60L
         private const val PARTICLE_TICKS = 20L
         private const val SPEED_WARMUP_TICKS = 5
         private const val SPEED_THRESHOLD = 0.22

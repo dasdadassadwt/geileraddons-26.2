@@ -40,6 +40,7 @@ object WolfFightRules {
     private val PROTECTED = Regex("Protected \\((\\d+)%\\)")
     private val STACKS = Regex("\\s*(\\d+)")
     private val DEAD = Regex("\\s0(?:/\\S+)?❤\\s*$")
+    private val MAX_HEALTH = Regex("/(\\d+(?:\\.\\d+)?)([kKmM]?)")
     private val HEALTH = Regex("(\\d+(?:\\.\\d+)?)([kKmM]?)/")
 
     /** A live Packmaster Soul name label (the Tier V boss); dead ones keep `0❤` for a moment, minibosses are not it. */
@@ -70,6 +71,19 @@ object WolfFightRules {
     fun bossHealth(plain: String?): Double? {
         if (plain == null) return null
         val m = HEALTH.find(plain) ?: return null
+        val value = m.groupValues[1].toDoubleOrNull() ?: return null
+        return when (m.groupValues[2].lowercase(Locale.ROOT)) {
+            "k" -> value * 1_000.0
+            "m" -> value * 1_000_000.0
+            else -> value
+        }
+    }
+
+    /** The maximum health in a boss label such as `39.6M/60M❤` (60M), or null. */
+    @JvmStatic
+    fun bossMaxHealth(plain: String?): Double? {
+        if (plain == null) return null
+        val m = MAX_HEALTH.find(plain) ?: return null
         val value = m.groupValues[1].toDoubleOrNull() ?: return null
         return when (m.groupValues[2].lowercase(Locale.ROOT)) {
             "k" -> value * 1_000.0

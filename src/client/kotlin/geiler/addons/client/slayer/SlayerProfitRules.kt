@@ -53,7 +53,7 @@ object SlayerProfitRules {
     private val AREAS = mapOf(
         Type.REVENANT to listOf("Graveyard", "Revenant Cave", "Crypts"),
         Type.TARANTULA to listOf("Spider Mound", "Arachne's Burrow", "Arachne's Sanctuary", "Burning Desert"),
-        Type.SVEN to listOf("Ruins", "Howling Cave", "Soul Cave", "Spirit Cave"),
+        Type.SVEN to listOf("Ruins", "Howling Cave", "Soul Cave", "Spirit Cave", "Restless Cave"),
         Type.VOIDGLOOM to listOf("Void Sepulture", "Zealot Bruiser Hideout", "The End"),
         Type.BLAZE to listOf("Stronghold", "The Wasteland", "Smoldering Tomb"),
         Type.VAMPIRE to listOf("Stillgore Château", "Oubliette"),
