@@ -74,8 +74,6 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
     private val witherTraceGrace = DungeonDoorTraceGrace()
     private val bloodTraceGrace = DungeonDoorTraceGrace()
     private var fairyRouteMap: DungeonMapGrid.ScanResult? = null
-    private var fairyRouteMapLevel: ClientLevel? = null
-    private var fairyRouteMapTick = Long.MIN_VALUE
     private var fairyRouteSelection: BoxDoorsFairyRouteRules.Selection? = null
     private var fairyRouteSelectionLevel: ClientLevel? = null
     private var fairyRoutePromptScan = "not-requested"
@@ -173,8 +171,6 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
     private fun updateFairyRouteState(client: Minecraft?, enabled: Boolean) {
         if (!enabled || client == null || client.player == null || client.level == null) {
             fairyRouteMap = null
-            fairyRouteMapLevel = null
-            fairyRouteMapTick = Long.MIN_VALUE
             fairyRouteSelection = null
             fairyRouteSelectionLevel = null
             fairyRoutePromptScan = "not-requested"
@@ -182,13 +178,8 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
             return
         }
         val level = client.level!!
-        val tick = level.gameTime
-        if (fairyRouteMapLevel !== level || tick < fairyRouteMapTick || tick - fairyRouteMapTick >= 5) {
-            val colors = DungeonMapRoomDetector.savedMapColors(client)
-            fairyRouteMap = if (colors == null) null else DungeonMapGrid.scan(colors)
-            fairyRouteMapLevel = level
-            fairyRouteMapTick = tick
-        }
+        // Shared with the Dungeon Map: reuses its decode when it is at most 4 ticks old.
+        fairyRouteMap = DungeonMapRoomDetector.sharedMapScan(client, 4).grid
         val reading = DungeonMapRoomDetector.current()
         val playerMapPosition = reading?.playerMapPosition
         val mapCell = BoxDoorsFairyRouteRules.mapCellAtMarker(fairyRouteMap, playerMapPosition)
@@ -291,8 +282,6 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
         traceFromCell = -1
         traceToCell = -1
         fairyRouteMap = null
-        fairyRouteMapLevel = null
-        fairyRouteMapTick = Long.MIN_VALUE
         fairyRouteSelection = null
         fairyRouteSelectionLevel = null
         fairyRoutePromptScan = "not-requested"

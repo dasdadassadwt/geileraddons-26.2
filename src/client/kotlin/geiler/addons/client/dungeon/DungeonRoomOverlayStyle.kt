@@ -21,8 +21,6 @@ class DungeonRoomOverlayStyle private constructor() {
         @JvmStatic fun predictionsVisible(disabled: Boolean): Boolean = StyleCore.predictionsVisible(disabled)
         @JvmStatic fun predictionTargetAllowed(cell: DungeonRoomOverlayGeometry.Cell?): Boolean =
             StyleCore.predictionTargetAllowed(cell)
-        @JvmStatic fun predictionsVisible(revealUnopenedRooms: Boolean, disabled: Boolean): Boolean =
-            StyleCore.predictionsVisible(revealUnopenedRooms, disabled)
         @JvmStatic fun roomDecoration(showCheckmarks: Boolean, checkmark: String?, label: String?): RoomDecoration =
             StyleCore.roomDecoration(showCheckmarks, checkmark, label)
         /** Yellow (miniboss) rooms have no secret count, so a cleared map tile is always shown as a green check. */
@@ -176,8 +174,6 @@ private object StyleCore {
             roomId != null && !roomId.startsWith("partial-core:") &&
             cell.visibility() == DungeonRoomOverlayGeometry.RoomVisibility.VERIFIED_UNOPENED
     }
-
-    fun predictionsVisible(revealUnopenedRooms: Boolean, disabled: Boolean): Boolean = predictionsVisible(disabled)
 
     fun roomDecoration(
         showCheckmarks: Boolean,

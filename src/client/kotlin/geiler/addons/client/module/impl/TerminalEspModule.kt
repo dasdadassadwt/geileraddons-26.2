@@ -9,18 +9,14 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
-import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.decoration.ArmorStand
-import net.minecraft.world.phys.Vec3
 
 /**
- * Outlines the clickable hitbox of every inactive F7 Phase 3 terminal (NoammAddons' Terminal ESP, CC0) and writes
- * "Terminal" over the ones Hypixel's own tag cannot reach (the idea of Odin's Inactive Waypoints text).
+ * Outlines the clickable hitbox of every inactive F7 Phase 3 terminal (NoammAddons' Terminal ESP, CC0). Draws no text.
  */
 class TerminalEspModule private constructor() : Module(
     "Terminal ESP",
@@ -39,9 +35,6 @@ class TerminalEspModule private constructor() : Module(
     private val showAll = spec.toggle("showAll")
     private val farFillColor = spec.color("farFillColor")
     private val farOutlineColor = spec.color("farOutlineColor")
-    private val showText = spec.toggle("showText")
-    private val textColor = spec.color("textColor")
-    private val textScale = spec.slider("textScale")
 
     private class Tracked(val section: Int, val anchor: Int, var lastHitMillis: Long = 0L)
 
@@ -49,7 +42,6 @@ class TerminalEspModule private constructor() : Module(
     private val board = TerminalMarkerBoard()
     private val sections = DungeonTerminalSectionTracker()
     private val otherNames = HashSet<String>()
-    private var labels = 0
     private var phaseThree = false
     private var lastLevel: Any? = null
     private var section = -1
@@ -63,7 +55,7 @@ class TerminalEspModule private constructor() : Module(
 
     override fun onEnable() {
         resetRuntimeState()
-        diagnostics.enable("style=${style.value()} phase=${phase.value()} flash=${flashOnHit.value()} showAll=${showAll.value()} text=${showText.value()}")
+        diagnostics.enable("style=${style.value()} phase=${phase.value()} flash=${flashOnHit.value()} showAll=${showAll.value()}")
     }
 
     override fun onDisable() {
@@ -113,7 +105,7 @@ class TerminalEspModule private constructor() : Module(
             section = -1
             diagnostics.status {
                 "enabled=true phase=clear loaded=0 remaining=${remaining()} phase3=$phaseThree " +
-                    "drawn=$drawn labels=$labels style=${style.value()} showAll=${showAll.value()} suppressedEvents=$it"
+                    "drawn=$drawn style=${style.value()} showAll=${showAll.value()} suppressedEvents=$it"
             }
             return
         }
@@ -176,7 +168,7 @@ class TerminalEspModule private constructor() : Module(
         terminals.values.forEach { board.markers[it.anchor].loaded = true }
         diagnostics.status {
             "enabled=true section=${section + 1} loaded=${terminals.size} remaining=${remaining()} phase3=$phaseThree " +
-                "drawn=$drawn labels=$labels style=${style.value()} showAll=${showAll.value()} suppressedEvents=$it"
+                "drawn=$drawn style=${style.value()} showAll=${showAll.value()} suppressedEvents=$it"
         }
     }
 
@@ -279,27 +271,6 @@ class TerminalEspModule private constructor() : Module(
         if (drawn > 0) GeilerAddonsRenderTypes.endBatches(buffers)
     }
 
-    /** "Terminal" over every unfinished terminal Hypixel's own tag does not cover, through walls at any distance. */
-    fun renderHud(graphics: GuiGraphicsExtractor) {
-        labels = 0
-        if (!isEnabled() || !showText.value() || !phaseThree || !active()) return
-        val client = Minecraft.getInstance()
-        val player = client.player ?: return
-        val loaded = HashSet<Int>()
-        terminals.values.forEach { loaded.add(it.anchor) }
-        for ((index, marker) in board.markers.withIndex()) {
-            if (marker.done || (!showAll.value() && marker.section != section)) continue
-            val x = marker.x + 0.5
-            val y = marker.y + LABEL_HEIGHT
-            val z = marker.z + 0.5
-            if (!TerminalEspRules.showLabel(index in loaded, player.distanceToSqr(x, y, z))) continue
-            if (ProjectedLabelRenderer.drawFloatingText(
-                    graphics, client.gameRenderer.mainCamera(), client.font, Vec3(x, y, z), "Terminal", textColor.argb(), textScale.value(),
-                )
-            ) labels++
-        }
-    }
-
     /** [rgbSource]'s colour with [alphaSource]'s alpha. */
     private fun withAlphaOf(rgbSource: Int, alphaSource: Int): Int = (rgbSource and 0xFFFFFF) or (alphaSource and (0xFF shl 24))
 
@@ -312,7 +283,6 @@ class TerminalEspModule private constructor() : Module(
         private const val INACTIVE = "Inactive Terminal"
         private const val ACTIVE = "Terminal Active"
         private const val MAX_OTHER_NAMES = 8
-        private const val LABEL_HEIGHT = 2.0
         private const val STATIC_HALF = 0.3
         private const val STATIC_HEIGHT = 2.0
         private val GOLDOR = Regex("^\\[BOSS] Goldor: Who dares trespass into my domain\\?$")

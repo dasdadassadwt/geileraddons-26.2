@@ -191,11 +191,15 @@ public final class GeilerAddonsCommandTreeChecks {
 		require(children(tikiRecord).equals(Set.of("start", "stop", "status", "undo", "clear")),
 			"/ga tiki record has start, stop, status, undo and clear");
 		CommandNode<FabricClientCommandSource> tikiRoute = child(tiki, "route");
-		require(children(tikiRoute).equals(Set.of("show", "hide", "info", "list", "use", "delete-node", "delete-edge", "clear")),
+		require(children(tikiRoute).equals(Set.of("show", "hide", "info", "list", "use", "delete-node", "delete-edge", "pairs", "clear")),
 			"/ga tiki route has route management subcommands");
 		CommandNode<FabricClientCommandSource> tikiTrain = child(tiki, "train");
-		require(children(tikiTrain).equals(Set.of("start", "skip", "stop")),
-			"/ga tiki train has start, skip and stop");
+		require(children(tikiTrain).equals(Set.of("start", "skip", "stop", "restart", "all", "spawn", "fix")),
+			"/ga tiki train has start, skip, stop, restart, all, spawn and fix");
+		require(command(child(tikiTrain, "fix")) && children(child(tikiTrain, "fix")).equals(Set.of("list", "status", "name")),
+			"/ga tiki train fix runs and has list, status and a route name");
+		require(command(child(tikiTrain, "all")) && children(child(tikiTrain, "all")).equals(Set.of("start", "status", "reset")),
+			"/ga tiki train all runs and has start, status and reset");
 	}
 
 	private static void assertIntRange(CommandNode<FabricClientCommandSource> node, int min, int max, String message) {

@@ -476,7 +476,9 @@ private object GeometryCore {
         }
         val currentId = currentRoomId(snapshot)
         val visibleCells = snapshot.cells().filter { cell ->
-            currentId != null && currentId == cell.roomId() || visible(cell.visibility(), revealUnopenedRooms)
+            currentId != null && currentId == cell.roomId() || visible(cell.visibility(), revealUnopenedRooms) ||
+                // Floor-footprint placeholders carry no room data, so they show with Reveal off too.
+                geiler.addons.client.dungeon.helpers.DungeonFloorGrid.isPlaceholderId(cell.roomId())
         }
         val visiblePositions = LinkedHashSet<GridPosition>()
         for (cell in visibleCells) visiblePositions.add(position(cell))

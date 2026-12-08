@@ -7,6 +7,7 @@ import geiler.addons.client.hud.HudFrameMemo
 import geiler.addons.client.hud.TextLinesPanel
 import geiler.addons.client.macros.config.MacroWorkspaceConfig
 import geiler.addons.client.macros.killer.AreaKillerMacro
+import geiler.addons.client.macros.tiki.TikiDecideLogic
 import geiler.addons.client.macros.tiki.TikiLobbyHopperRules
 import geiler.addons.client.macros.tiki.TikiMacro
 import geiler.addons.client.macros.tiki.TikiPuzzleExecutor
@@ -22,6 +23,7 @@ import geiler.addons.client.module.TextSetting
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
+import net.minecraft.network.chat.Component
 import java.util.Locale
 
 /**
@@ -40,10 +42,11 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
     private var totalShards: Long = 0L
     private var totalRunMillis: Long = 0L
     private var lastCountedMs: Long = 0L
+    private var lastChatEchoMs: Long = 0L
 
     init {
         group(
-            SettingGroup("Route", c.routeName, c.paintArea, c.ungrabMouse),
+            SettingGroup("Route", c.routeName, c.paintArea, c.ungrabMouse, c.allowCameraModules),
             SettingGroup("Items", c.autoDetectItems, c.huntaxeSlot, c.blackHoleSlot, c.teleportSlot, c.emptySlot),
             SettingGroup("Travel", c.instantReach, c.etherReach, c.spamGap, c.curveAimTolerance, c.etherGapTicks, c.varyEtherPad),
             SettingGroup("Puzzle", c.rightClickMode, c.puzzleSpam, c.hypixelRule),
@@ -53,10 +56,13 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
                 c.exploreUnloaded, c.respawnRecheckSec, c.playerAvoidRadius, c.playerContestCooldownSec, c.contentionHopCount, c.contentionWindowSec,
             ),
             SettingGroup("Lobby Hop", c.lobbyHopEnabled, c.hopMinTikis, c.hopIsland, c.hopCustomCommand, c.hopWait),
-            SettingGroup("Display", c.showOverlay, c.showHud, c.showBackground),
+            SettingGroup("Display", c.showOverlay, c.simpleRouteGraph, c.showHud, c.showBackground, c.debugInChat),
         )
 
-        TikiMacro.diagnostics = { diagnostics.event(it) }
+        TikiMacro.diagnostics = {
+            diagnostics.event(it)
+            echoToChat(it)
+        }
         TikiMacro.onStopped = {
             if (isEnabled()) setEnabled(false)
         }
@@ -69,6 +75,7 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
             override fun routeName(): String = c.routeName.value().trim().ifEmpty { "torrhus" }
             override fun paintArea(): String = c.paintArea.value().trim()
             override fun ungrabMouse(): Boolean = c.ungrabMouse.rawValue()
+            override fun allowCameraModules(): Boolean = c.allowCameraModules.rawValue()
             override fun autoDetectItems(): Boolean = c.autoDetectItems.rawValue()
             override fun huntaxeSlot(): Int = c.huntaxeSlot.value().toInt()
             override fun blackHoleSlot(): Int = c.blackHoleSlot.value().toInt()
@@ -110,9 +117,20 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
             override fun hopWaitMaxMs(): Int = c.hopWait.high().toInt()
             override fun showOverlay(): Boolean = c.showOverlay.rawValue()
             override fun showHud(): Boolean = c.showHud.rawValue()
+            override fun simpleRouteGraph(): Boolean = c.simpleRouteGraph.rawValue()
         })
 
         MacroWorkspaceConfig.registerSection(StatsSection())
+    }
+
+    /** Debug in chat: decisions only, at most one line per 150 ms, always on the client thread. */
+    private fun echoToChat(line: String) {
+        if (!c.debugInChat.rawValue()) return
+        val now = net.minecraft.util.Util.getMillis()
+        if (!TikiDecideLogic.shouldEchoToChat(line, lastChatEchoMs, now)) return
+        lastChatEchoMs = now
+        val mc = Minecraft.getInstance()
+        mc.execute { mc.player?.sendSystemMessage(Component.literal("§b[Tiki] §7$line")) }
     }
 
     fun routeName(): String = c.routeName.value().trim().ifEmpty { "torrhus" }
@@ -273,6 +291,7 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
         val routeName = TextSetting("Route name", "torrhus", 32)
         val paintArea = TextSetting("Painted area (optional)", "", 32)
         val ungrabMouse = BooleanSetting("Ungrab mouse while running", true)
+        val allowCameraModules = BooleanSetting("Allow Freecam/Freelook", true)
 
         val autoDetectItems = BooleanSetting("Auto detect hotbar items", true)
         val huntaxeSlot = NumberSetting("Huntaxe slot", 1.0f, 9.0f, 1.0f, true)
@@ -282,9 +301,9 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
 
         val instantReach = NumberSetting("Instant Transmission reach", 8.0f, 16.0f, 12.0f)
         val etherReach = NumberSetting("Etherwarp reach", 50.0f, 65.0f, 61.0f)
-        val spamGap = RangeSetting("AOTV spam gap (ms)", "AOTV spam min (ms)", "AOTV spam max (ms)", 60.0f, 400.0f, 80.0f, 125.0f, true)
+        val spamGap = RangeSetting("AOTV spam gap (ms)", "AOTV spam min (ms)", "AOTV spam max (ms)", 45.0f, 400.0f, 85.0f, 115.0f, true)
         val curveAimTolerance = NumberSetting("Curve aim cone (deg)", 4.0f, 30.0f, 8.0f, true)
-        val etherGapTicks = NumberSetting("Etherwarp gap (ticks)", 0.0f, 30.0f, 6.0f, true)
+        val etherGapTicks = NumberSetting("Etherwarp gap (ticks)", 0.0f, 30.0f, 1.0f, true)
         val varyEtherPad = BooleanSetting("Vary Etherwarp pads", true)
 
         val rightClickMode = ChoiceSetting(
@@ -319,33 +338,39 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
             *TikiLobbyHopperRules.IslandOption.entries.map { it.id }.toTypedArray(),
         )
         val hopCustomCommand = TextSetting("Custom warp command", "", 48)
-        val hopWait = RangeSetting("Warp pause (ms)", "Warp pause min (ms)", "Warp pause max (ms)", 500.0f, 6000.0f, 1200.0f, 2500.0f, true)
+        val hopWait = RangeSetting("Warp pause (ms)", "Warp pause min (ms)", "Warp pause max (ms)", 4000.0f, 10000.0f, 4000.0f, 4600.0f, true)
 
         val showOverlay = BooleanSetting("World route overlay", true)
         val showHud = BooleanSetting("Stats card", true)
         val showBackground = BooleanSetting("Card background", true)
+        val simpleRouteGraph = BooleanSetting("Simple route graph", false)
+        val debugInChat = BooleanSetting("Debug in chat", false)
 
         fun all(): Array<Setting> = arrayOf(
-            routeName, paintArea, ungrabMouse,
+            routeName, paintArea, ungrabMouse, allowCameraModules,
             autoDetectItems, huntaxeSlot, blackHoleSlot, teleportSlot, emptySlot,
             instantReach, etherReach, spamGap, curveAimTolerance, etherGapTicks, varyEtherPad,
             rightClickMode, puzzleSpam, hypixelRule,
             deployBlackHoleOnWake, maxDamageTwoTap, deployHpPercent, fastSwap, leftCps, cpsRandomness,
             exploreUnloaded, respawnRecheckSec, playerAvoidRadius, playerContestCooldownSec, contentionHopCount, contentionWindowSec,
             lobbyHopEnabled, hopMinTikis, hopIsland, hopCustomCommand, hopWait,
-            showOverlay, showHud, showBackground,
+            showOverlay, simpleRouteGraph, showHud, showBackground, debugInChat,
         )
     }
 
     companion object {
         private val TOOLTIPS: Map<String, String> = mapOf(
             "Route name" to "Recorded Tiki transit graph name under config/geileraddons/tiki/routes/<name>.json. Record with /ga tiki record start.",
+            "Allow Freecam/Freelook" to "Freecam and Freelook may be used while the macro runs: their W/A/S/D, jump and sneak keys no longer count as taking over manually. Attack, use and hotbar keys still do.",
             "Painted area (optional)" to "Optional painted area (/ga area paint <name> <radius> etherpad|forbidden|wall) for Etherwarp landing variation and keep-out boundaries.",
             "Auto detect hotbar items" to "Automatically detects Huntaxe, Pocket Black Hole, Aspect of the Void/End (with tuners), and an empty/safe hotbar slot.",
-            "AOTV spam gap (ms)" to "Humanized delay between mid-air Instant Transmission clicks while sweeping along a recorded 3D curve.",
+            "AOTV spam gap (ms)" to "Humanized interval between pipelined 8-10 CPS mid-air Instant Transmission clicks along a planned or recorded 3D curve.",
             "Curve aim cone (deg)" to "How closely the live camera sweep must align with the curve lookahead before firing the next mid-air AOTV click.",
+            "World route overlay" to "Draws committed routes, pre-planned next Tiki paths while solving/fighting, and predicted-vs-actual teleport debug markers.",
+            "Simple route graph" to "Draws every recorded route edge as one clean simplified line (single colour, no node boxes), culled beyond 96 blocks. Off keeps the detailed overlay.",
+            "Debug in chat" to "Echoes the macro's decisions (hunt, explore, commit, recover, back-off, off-route) to chat, at most one line per 150 ms. Status and per-tick lines stay in the log only.",
             "Vary Etherwarp pads" to "When an Etherwarp landing lies on a painted etherpad region, pick a varied visible landing block on each pass.",
-            "Skull right-click mode" to "Huntaxe (Sneak) holds Shift while right-clicking skulls so the Huntaxe menu never opens; Empty Hand switches to a safe slot.",
+            "Skull right-click mode" to "Huntaxe (Sneak) holds Shift while right-clicking skulls; Huntaxe (Block Only) clicks skulls without sneaking and blocks only the Huntaxe item menu; Empty Hand switches to a safe slot.",
             "Deploy Black Hole on wake" to "Places the Pocket Black Hole onto a clear solid floor block the moment the final puzzle click wakes the Tiki, then swaps to Huntaxe to finish it.",
             "Max Damage (2-tap)" to "For max-damage Huntaxes (50% cap) when 'Deploy Black Hole on wake' is off: hits once, fast-swaps to floor Black Hole, swaps back and finishes on the 2nd hit.",
             "Explore unloaded Tikis" to "Separates hunting known live Tikis from exploring unloaded map zones; yields to Hunt mode as soon as chunks load a live Tiki.",

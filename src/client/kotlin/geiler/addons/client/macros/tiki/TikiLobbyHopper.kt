@@ -19,6 +19,16 @@ object TikiLobbyHopperRules {
     @JvmField
     val TORRHUS_WARP_TARGET = "torrhus"
 
+    const val MIN_RETURN_WARP_WAIT_MS = 4_000
+
+    /** Enforces at least [MIN_RETURN_WARP_WAIT_MS] wait before sending `/warp torrhus`, even with older saved configs. */
+    @JvmStatic
+    fun effectiveReturnWaitBounds(minMs: Int, maxMs: Int): IntArray {
+        val lo = maxOf(MIN_RETURN_WARP_WAIT_MS, minMs)
+        val hi = maxOf(lo, maxMs)
+        return intArrayOf(lo, hi)
+    }
+
     enum class IslandOption(val id: String, val label: String, val command: String) {
         HUB("HUB", "Hub (/hub)", "hub"),
         PRIVATE_ISLAND("PRIVATE_ISLAND", "Private Island (/warp home)", "warp home"),
@@ -237,8 +247,9 @@ class TikiLobbyHopper(private val log: (String) -> Unit) {
     }
 
     private fun drawRange(low: Int, high: Int): Long {
-        val lo = maxOf(500, low)
-        val hi = maxOf(lo, high)
+        val bounds = TikiLobbyHopperRules.effectiveReturnWaitBounds(low, high)
+        val lo = bounds[0]
+        val hi = bounds[1]
         return lo.toLong() + (ThreadLocalRandom.current().nextDouble() * (hi - lo)).toLong()
     }
 

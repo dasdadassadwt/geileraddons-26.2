@@ -21,6 +21,7 @@ public abstract class MinecraftDoubleUseFixMixin {
 		"Lnet/minecraft/client/multiplayer/MultiPlayerGameMode;useItem(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/InteractionHand;)Lnet/minecraft/world/InteractionResult;"),
 		cancellable = true)
 	private void geileraddons$daggerOnBlock(CallbackInfo ci) {
-		if (DoubleUseFixModule.INSTANCE.shouldCancelItemUse()) ci.cancel();
+		if (DoubleUseFixModule.INSTANCE.shouldCancelItemUse()
+			|| geiler.addons.client.macros.tiki.TikiMacro.shouldCancelSkullItemUse()) ci.cancel();
 	}
 }

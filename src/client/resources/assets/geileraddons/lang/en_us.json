@@ -3,6 +3,7 @@
   "key.geileraddons.item_list.recipe": "Show Recipe (hovered item)",
   "key.geileraddons.item_list.uses": "Show Uses (hovered item)",
   "key.geileraddons.item_list.favorite": "Toggle Favorite (hovered item)",
+  "key.geileraddons.tiki_train_restart": "Tiki Train All: Restart Current Pair",
   "key.geileraddons.pest_finder_teleport": "Pest Finder: Teleport to Nearest Infested Plot",
   "key.geileraddons.pest_trap_release_all": "Pest Trap: Release All",
   "key.geileraddons.lock_hovered_inventory_slot": "Lock Hovered Inventory Slot",

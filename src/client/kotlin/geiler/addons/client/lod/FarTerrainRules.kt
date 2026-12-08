@@ -57,7 +57,40 @@ object FarTerrainRules {
 
     /** `ChunkVisibility` for a region whose mesh appeared [ageMs] ago: vanilla's fade-in, over [FADE_MS]. */
     @JvmStatic
-    fun fadeVisibility(ageMs: Long): Float = (ageMs.toFloat() / FADE_MS).coerceIn(0f, 1f)
+    @JvmOverloads
+    fun fadeVisibility(ageMs: Long, fadeIn: Boolean = true): Float =
+        if (!fadeIn) 1f else (ageMs.toFloat() / FADE_MS).coerceIn(0f, 1f)
+
+    /** How long vanilla must show a chunk without a break before its far terrain hides. */
+    const val HANDOFF_HOLD_MS = 750L
+    /** [handoff] state of a chunk whose far terrain is hidden until it leaves the render distance or unloads. */
+    const val HANDED_OFF = -1L
+
+    /**
+     * Per-chunk handoff from far terrain to vanilla. [since] is 0 (vanilla not showing), the time vanilla started
+     * showing it ([shownNow] from [chunkShown]), or [HANDED_OFF]. A chunk's sections compile over several frames when
+     * you move fast, so one shown frame must not hide the far terrain (gap); once handed off it stays hidden, so
+     * recompiles and fades do not flip it back and forth (flicker). Out of range or unloaded resets it at once.
+     */
+    @JvmStatic
+    fun handoff(since: Long, inRange: Boolean, shownNow: Boolean, now: Long): Long = when {
+        !inRange -> 0L
+        since == HANDED_OFF -> HANDED_OFF
+        !shownNow -> 0L
+        since == 0L -> now
+        now - since >= HANDOFF_HOLD_MS -> HANDED_OFF
+        else -> since
+    }
+
+    @JvmStatic
+    fun handedOff(state: Long): Boolean = state == HANDED_OFF
+
+    /** Max Distance setting: a region is drawn when its squared horizontal distance is within [maxChunks] chunks. */
+    @JvmStatic
+    fun withinRange(distanceSq: Double, maxChunks: Int): Boolean {
+        val blocks = maxChunks * 16.0
+        return distanceSq <= blocks * blocks
+    }
 
     /**
      * Whether vanilla covers a chunk's far terrain, from its compiled non-empty sections ([drawn]) and how many of

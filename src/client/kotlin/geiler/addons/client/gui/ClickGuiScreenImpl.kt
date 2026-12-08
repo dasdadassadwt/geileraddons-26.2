@@ -127,6 +127,9 @@ class ClickGuiScreen @JvmOverloads constructor(
     internal var selectingField: SelectingField? = null
     internal var settingsScroll = ClickGuiState.settingsScroll()
     internal var gridScroll = ClickGuiState.gridScroll(selectedCategory)
+    /** This frame's mouse in design pixels, for [fitLabel]'s full-text tooltip on a cut label. */
+    internal var frameMouseX = -1
+    internal var frameMouseY = -1
     internal var categoryScroll = ClickGuiState.categoryScroll()
     internal var settingsScrollVisual = settingsScroll.toDouble()
     internal var gridScrollVisual = gridScroll.toDouble()
@@ -384,6 +387,8 @@ class ClickGuiScreen @JvmOverloads constructor(
         graphics.fill(rightX, panelY + headerHeight() - 1, panelX + panelWidth, panelY + headerHeight(), line)
 
         graphics.enableScissor(panelX, panelY, panelX + panelWidth, panelY + panelHeight)
+        frameMouseX = mouseX
+        frameMouseY = mouseY
         renderHeader(graphics, font, mouseX, mouseY, panelX, panelY, rightX, now, motion)
         renderCategories(graphics, font, mouseX, mouseY, panelX, panelY, now, motion)
         renderView(graphics, font, mouseX, mouseY, rightX, panelY, now, motion, lifecycle)
@@ -597,7 +602,7 @@ class ClickGuiScreen @JvmOverloads constructor(
     internal data class NavigationRequest(val view: ViewState, val direction: Int)
     internal data class TogglePulse(val from: Boolean, val to: Boolean, val startedNanos: Long)
     internal data class RowTransition(val identity: Any, val from: Row?, val to: Row?, val order: Int)
-    internal data class CardSummaryLayout(val font: Font, val source: String, val width: Int, val lines: List<FormattedCharSequence>)
+    internal data class CardSummaryLayout(val font: Font, val source: String, val width: Int, val lines: List<String>)
     internal data class SettingsLayoutCache(
         val module: Module,
         val rowX: Int,
@@ -686,7 +691,7 @@ class ClickGuiScreen @JvmOverloads constructor(
         internal const val CHANNEL_ROW_HEIGHT = 14
         internal const val SCROLLBAR_WIDTH = 2
         internal const val SCROLLBAR_GUTTER = 9
-        internal const val CATEGORY_NOTICE_HEIGHT = 14
+        internal const val CATEGORY_NOTICE_HEIGHT = 24
         internal const val FAVORITE_COLOR = 0xFFFF4B5C.toInt()
         internal const val GUI_DIAGNOSTIC_MODULE = "Click GUI"
         internal const val GUI_DIAGNOSTIC_EVENT_LIMIT = 32

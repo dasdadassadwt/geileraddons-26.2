@@ -4,13 +4,16 @@ import geiler.addons.client.config.TikiCoords
 import geiler.addons.client.macros.area.GateArea
 import geiler.addons.client.macros.config.AreaKillerConfig
 import geiler.addons.client.macros.pathing.Terrain
+import geiler.addons.client.macros.rotation.SmoothRotation
 import geiler.addons.client.macros.sim.EtherwarpMath
 import geiler.addons.client.macros.sim.EtherwarpSim
 import geiler.addons.client.macros.sim.InstantTransmission
 import geiler.addons.client.tiki.TikiStacks
+import geiler.addons.client.tiki.TikiTargetRules
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import net.minecraft.util.Util
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.HitResult
@@ -22,446 +25,6 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
-
-/**
- * Pure geometry, Minecraft fall physics, curve simulation, landing verification, failsafe screen-grace, and
- * plan-selection logic for [TikiLivePlanner], free of Minecraft world types so offline checks run it directly.
- */
-object TikiLivePlannerLogic {
-    private const val GRAVITY = 0.08
-    private const val VERTICAL_DRAG = 0.98
-    private const val HOP_GRAVITY_TICKS = 3
-    private const val MID_AIR_ETHER_HOLD_TICKS = 5
-
-    enum class PlanMode {
-        ALREADY_IN_REACH,
-        CLOSE_NATURAL,
-        DIRECT_ETHERWARP_1,
-        DIRECT_ETHERWARP_2,
-        MULTI_MODAL_GROUND,
-        LIVE_CURVE_AOTV,
-        GUIDELINE_CORRIDOR,
-    }
-
-    data class ArcCandidate(
-        val label: String,
-        val samples: List<TikiTransitGraph.CurveSample>,
-    )
-
-    data class PlanOption @JvmOverloads constructor(
-        val mode: PlanMode,
-        val costSeconds: Double,
-        val edges: List<TikiTransitGraph.Edge>,
-        val targetPos: TikiTransitGraph.Point3 = TikiTransitGraph.Point3(0.0, 0.0, 0.0),
-        val label: String = mode.name,
-        val distanceBlocks: Double = 0.0,
-    )
-
-    data class CurveSimResult(
-        val label: String,
-        val hops: List<TikiTransitGraph.CurveSample>,
-        val finalPoint: TikiTransitGraph.Point3,
-        val landsOnGround: Boolean,
-        val groundFloor: IntArray? = null,
-        val finishEtherFloor: IntArray? = null,
-    )
-
-    /**
-     * Suppresses menu-open failsafes during the macro's own lobby hop (which opens `LevelLoadingScreen` on `/hub`
-     * and `/warp torrhus`), the initial 500 ms ClickGUI close window, and the 2.5 s post-world-change load settle.
-     */
-    @JvmStatic
-    fun shouldIgnoreScreenOpen(
-        inLobbyHop: Boolean,
-        nowMs: Long,
-        sessionStartMs: Long,
-        lastWorldChangeMs: Long,
-    ): Boolean = inLobbyHop || (nowMs - sessionStartMs < 500L) || (nowMs - lastWorldChangeMs < 2_500L)
-
-    /**
-     * Simulates Minecraft vertical fall physics (`vy' = (vy - 0.08) * 0.98`) for [ticks] ticks starting at vertical
-     * velocity [initVy], returning the positive downward drop in blocks.
-     */
-    @JvmStatic
-    fun simulateGravityDrop(initVy: Double, ticks: Int): Double {
-        if (ticks <= 0) return 0.0
-        var y = 0.0
-        var vy = initVy
-        for (i in 0 until ticks) {
-            y += vy
-            vy = (vy - GRAVITY) * VERTICAL_DRAG
-        }
-        return max(0.0, -y)
-    }
-
-    /** True when standing position ([x], [y], [z]) is within skull interaction reach and compatible elevation of the target Tiki. */
-    @JvmStatic
-    fun isArrivalNearTiki(x: Double, y: Double, z: Double, tikiX: Int, tikiY: Int, tikiZ: Int): Boolean {
-        if (y > tikiY + 3.2 || y < tikiY - 2.6) return false
-        val flat = hypot(x - (tikiX + 0.5), z - (tikiZ + 0.5))
-        return flat <= 4.4
-    }
-
-    /**
-     * Generates 7 canonical quadratic 3D Bezier arcs from [start] to [end] spaced roughly every [stepBlocks] blocks:
-     * direct line, low arch (+10), high arch (+22), left bend (-16, +6), right bend (+16, +6),
-     * wide left (-28, +14), and wide right (+28, +14).
-     */
-    @JvmStatic
-    fun buildCurveArcs(
-        start: TikiTransitGraph.Point3,
-        end: TikiTransitGraph.Point3,
-        stepBlocks: Double = 12.0,
-    ): List<ArcCandidate> = buildArcsForSpecs(start, end, stepBlocks, CANONICAL_ARC_SPECS)
-
-    /** Generates an extended set of 11 Tiki-to-Tiki 3D arcs including steep ridge-clearing arches and tighter side bends. */
-    @JvmStatic
-    fun buildExtendedCurveArcs(
-        start: TikiTransitGraph.Point3,
-        end: TikiTransitGraph.Point3,
-        stepBlocks: Double = 12.0,
-    ): List<ArcCandidate> = buildArcsForSpecs(start, end, stepBlocks, EXTENDED_ARC_SPECS)
-
-    private fun buildArcsForSpecs(
-        start: TikiTransitGraph.Point3,
-        end: TikiTransitGraph.Point3,
-        stepBlocks: Double,
-        specs: List<Triple<String, Double, Double>>,
-    ): List<ArcCandidate> {
-        val dx = end.x - start.x
-        val dy = end.y - start.y
-        val dz = end.z - start.z
-        val totalDist = sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(1.0)
-        val flat = hypot(dx, dz).coerceAtLeast(0.001)
-        val rightX = -dz / flat
-        val rightZ = dx / flat
-
-        val midX = (start.x + end.x) * 0.5
-        val midY = max(start.y, end.y)
-        val midZ = (start.z + end.z) * 0.5
-        val scale = (totalDist / 45.0).coerceIn(0.45, 1.45)
-
-        val steps = (totalDist / stepBlocks.coerceAtLeast(6.0)).toInt().coerceIn(2, 12)
-        val out = ArrayList<ArcCandidate>(specs.size)
-        for ((name, upOffset, latOffset) in specs) {
-            val ctrlX = midX + rightX * latOffset * scale
-            val ctrlY = midY + upOffset * scale
-            val ctrlZ = midZ + rightZ * latOffset * scale
-            val pts = ArrayList<TikiTransitGraph.CurveSample>(steps)
-            for (i in 1..steps) {
-                val t = i.toDouble() / steps.toDouble()
-                val inv = 1.0 - t
-                val bx = inv * inv * start.x + 2.0 * inv * t * ctrlX + t * t * end.x
-                val by = inv * inv * start.y + 2.0 * inv * t * ctrlY + t * t * end.y
-                val bz = inv * inv * start.z + 2.0 * inv * t * ctrlZ + t * t * end.z
-                pts.add(TikiTransitGraph.CurveSample(bx, by, bz, 0f, 0f, 120L))
-            }
-            out.add(ArcCandidate(name, pts))
-        }
-        return out
-    }
-
-    /**
-     * Pure physics simulation of Tiki-to-Tiki curved Instant Transmission arcs over an [EtherwarpMath.Probe]:
-     * accounts for Minecraft gravity drop between consecutive airborne hops AND rejects every arc that does not end
-     * either over a verified solid landing floor near [end] OR at a gravity-safe mid-air Etherwarp vantage onto [end].
-     */
-    @JvmStatic
-    fun simulateCurveOverProbe(
-        probe: EtherwarpMath.Probe,
-        start: TikiTransitGraph.Point3,
-        end: TikiTransitGraph.Point3,
-        instantReach: Double,
-        canEther: Boolean,
-        etherReach: Double,
-    ): CurveSimResult? {
-        val arcs = buildExtendedCurveArcs(start, end, instantReach)
-        val destFloorX = floor(end.x).toInt()
-        val destFloorY = floor(end.y - 0.1).toInt()
-        val destFloorZ = floor(end.z).toInt()
-        val hopDrop = simulateGravityDrop(0.0, HOP_GRAVITY_TICKS)
-        val ewDrop = simulateGravityDrop(0.0, MID_AIR_ETHER_HOLD_TICKS)
-
-        var best: CurveSimResult? = null
-        var bestScore = Double.POSITIVE_INFINITY
-
-        for (arc in arcs) {
-            var curX = start.x
-            var curY = start.y
-            var curZ = start.z
-            var airborne = false
-            val hops = ArrayList<TikiTransitGraph.CurveSample>(arc.samples.size)
-            var failed = false
-            var landedGroundFloor: IntArray? = null
-            var finishEther: IntArray? = null
-
-            for (wp in arc.samples) {
-                // Model realistic downward drift while turning/clicking between airborne Instant Transmission hops.
-                val launchY = if (airborne) curY - hopDrop else curY
-                if (airborne && hasSolidBetweenY(probe, curX, curY, launchY, curZ)) {
-                    failed = true
-                    break
-                }
-                val dx = wp.x - curX
-                val dy = (wp.y + if (airborne) hopDrop else 0.0) - launchY
-                val dz = wp.z - curZ
-                val len = sqrt(dx * dx + dy * dy + dz * dz)
-                if (len < 3.0) continue
-
-                val trace = InstantTransmission.trace(probe, curX, launchY, curZ, dx / len, dy / len, dz / len, instantReach, 0.25)
-                if (!trace.moved || trace.distance < 4.0) {
-                    failed = true
-                    break
-                }
-                curX = trace.x
-                curY = trace.y
-                curZ = trace.z
-                airborne = true
-                hops.add(TikiTransitGraph.CurveSample(curX, curY, curZ, 0f, 0f, 120L))
-
-                // Exit A: direct clean vertical drop onto solid ground right next to `end`.
-                val flatToEnd = hypot(curX - end.x, curZ - end.z)
-                if (flatToEnd <= 5.5) {
-                    val floorY = findProbeGroundBelow(probe, curX, curY, curZ, 12)
-                    if (floorY != null && abs(floorY + 1.0 - end.y) <= 3.0) {
-                        landedGroundFloor = intArrayOf(floor(curX).toInt(), floorY, floor(curZ).toInt())
-                        break
-                    }
-                }
-
-                // Exit B: gravity-safe mid-air Etherwarp onto `end`'s floor verified at both `curY` and `curY - ewDrop`.
-                if (canEther) {
-                    val distToEnd = sqrt((curX - end.x) * (curX - end.x) + (curY - end.y) * (curY - end.y) + (curZ - end.z) * (curZ - end.z))
-                    if (distToEnd in 5.0..(etherReach - 1.5) && !hasSolidBetweenY(probe, curX, curY, curY - ewDrop, curZ)) {
-                        val aimX = destFloorX + 0.5
-                        val aimY = destFloorY + 0.72
-                        val aimZ = destFloorZ + 0.5
-                        val r0 = EtherwarpMath.trace(
-                            probe, curX, curY + EtherwarpMath.SNEAK_EYE_HEIGHT, curZ,
-                            aimX - curX, aimY - (curY + EtherwarpMath.SNEAK_EYE_HEIGHT), aimZ - curZ, etherReach,
-                        )
-                        val r1 = EtherwarpMath.trace(
-                            probe, curX, curY - ewDrop + EtherwarpMath.SNEAK_EYE_HEIGHT, curZ,
-                            aimX - curX, aimY - (curY - ewDrop + EtherwarpMath.SNEAK_EYE_HEIGHT), aimZ - curZ, etherReach,
-                        )
-                        if (r0.valid && r0.blockX == destFloorX && r0.blockY == destFloorY && r0.blockZ == destFloorZ &&
-                            r1.valid && r1.blockX == destFloorX && r1.blockY == destFloorY && r1.blockZ == destFloorZ
-                        ) {
-                            finishEther = intArrayOf(destFloorX, destFloorY, destFloorZ)
-                            break
-                        }
-                    }
-                }
-            }
-
-            if (failed || hops.isEmpty()) continue
-            if (landedGroundFloor == null && finishEther == null) continue
-            val score = hops.size * 0.16 + if (finishEther != null) 0.70 else 0.35
-            if (score < bestScore) {
-                bestScore = score
-                best = CurveSimResult(
-                    label = arc.label,
-                    hops = hops,
-                    finalPoint = TikiTransitGraph.Point3(curX, curY, curZ),
-                    landsOnGround = landedGroundFloor != null,
-                    groundFloor = landedGroundFloor,
-                    finishEtherFloor = finishEther,
-                )
-            }
-        }
-        return best
-    }
-
-    private fun hasSolidBetweenY(probe: EtherwarpMath.Probe, x: Double, topY: Double, botY: Double, z: Double): Boolean {
-        val bx = floor(x).toInt()
-        val bz = floor(z).toInt()
-        val y0 = floor(min(topY, botY)).toInt()
-        val y1 = floor(max(topY, botY) + 1.8).toInt()
-        for (cy in y0..y1) {
-            if (probe.flags(bx, cy, bz) and EtherwarpMath.OBSTRUCTS != 0) return true
-        }
-        return false
-    }
-
-    private fun findProbeGroundBelow(probe: EtherwarpMath.Probe, x: Double, y: Double, z: Double, maxDrop: Int): Int? {
-        val bx = floor(x).toInt()
-        val bz = floor(z).toInt()
-        val startY = floor(y + 0.2).toInt()
-        for (drop in 0..maxDrop) {
-            val feetY = startY - drop
-            val floorY = feetY - 1
-            val solid = probe.flags(bx, floorY, bz) and EtherwarpMath.OBSTRUCTS != 0
-            val free1 = probe.flags(bx, feetY, bz) and EtherwarpMath.OBSTRUCTS == 0
-            val free2 = probe.flags(bx, feetY + 1, bz) and EtherwarpMath.OBSTRUCTS == 0
-            if (solid && free1 && free2) return floorY
-            if (!free1) return null
-        }
-        return null
-    }
-
-    /**
-     * Scores a standable landing floor beside a Tiki relative to the approach origin (`approachX`, `approachZ`):
-     * strongly prefers landing IN FRONT of the Tiki (aligned with approach vector -> ~0 deg post-landing turn)
-     * rather than overshooting BEHIND the Tiki (which forces a 180 deg turn-around).
-     */
-    @JvmStatic
-    fun scoreTikiLanding(
-        approachX: Double,
-        approachZ: Double,
-        tikiX: Double,
-        tikiZ: Double,
-        floorX: Double,
-        floorZ: Double,
-        dy: Int,
-        visibleSkulls: Int,
-    ): Double {
-        val flatToTiki = hypot(floorX - tikiX, floorZ - tikiZ)
-        val sightPenalty = (TikiStacks.STACK_HEIGHT - visibleSkulls.coerceIn(0, TikiStacks.STACK_HEIGHT)) * 4.5
-        val standoffPenalty = abs(flatToTiki - 2.4) + abs(dy) * 0.9
-
-        val appDx = tikiX - approachX
-        val appDz = tikiZ - approachZ
-        val appLen = hypot(appDx, appDz)
-        val lookDx = tikiX - floorX
-        val lookDz = tikiZ - floorZ
-        val lookLen = hypot(lookDx, lookDz)
-        val turnPenalty = if (appLen > 1.0 && lookLen > 0.25) {
-            val dot = ((appDx * lookDx + appDz * lookDz) / (appLen * lookLen)).coerceIn(-1.0, 1.0)
-            // +1.0 (in front of Tiki) -> 0.0 penalty; 0.0 (side) -> 3.2; -1.0 (behind Tiki, 180 deg spin) -> 6.4!
-            (1.0 - dot) * 3.2
-        } else {
-            0.0
-        }
-        return sightPenalty + turnPenalty + standoffPenalty
-    }
-
-    /**
-     * Applies sneak/setup overhead to tiny close-range Etherwarps (< 10-13.5 blocks) so walking, dropping off a ledge,
-     * or a quick standing AOTV hop naturally beats crouching for a 7-block Etherwarp!
-     */
-    @JvmStatic
-    @JvmOverloads
-    fun etherwarpEffectiveCost(distBlocks: Double, baseCost: Double = 0.55): Double = when {
-        distBlocks < 10.0 -> baseCost + 0.65
-        distBlocks < 13.5 -> baseCost + 0.30
-        else -> baseCost
-    }
-
-    /**
-     * Picks the best travel plan balancing travel time, proximity (preferring genuinely closer Tikis over distant ones
-     * of similar hop count), and reliability (close natural walk/fall/AOTV beat tiny Etherwarps; grounded 1-hop &
-     * multi-modal plans beat equal-cost mid-air curves).
-     */
-    @JvmStatic
-    fun pickBest(options: List<PlanOption>): PlanOption? {
-        if (options.isEmpty()) return null
-        options.firstOrNull { it.mode == PlanMode.ALREADY_IN_REACH }?.let { return it }
-        return options.minByOrNull { opt ->
-            val modeBonus = when (opt.mode) {
-                PlanMode.ALREADY_IN_REACH -> -10.0
-                PlanMode.CLOSE_NATURAL -> -0.45
-                PlanMode.DIRECT_ETHERWARP_1 -> -0.35
-                PlanMode.MULTI_MODAL_GROUND -> -0.22
-                PlanMode.DIRECT_ETHERWARP_2 -> -0.18
-                PlanMode.LIVE_CURVE_AOTV -> 0.0
-                PlanMode.GUIDELINE_CORRIDOR -> 0.10
-            }
-            opt.costSeconds + opt.distanceBlocks * 0.02 + modeBonus
-        }
-    }
-
-    /**
-     * Verifies whether an Etherwarp actually landed near the intended destination rather than merely falling vertically
-     * with gravity while waiting for the teleport packet.
-     */
-    @JvmStatic
-    fun isEtherwarpLanded(
-        fromX: Double,
-        fromY: Double,
-        fromZ: Double,
-        curX: Double,
-        curY: Double,
-        curZ: Double,
-        destX: Double,
-        destY: Double,
-        destZ: Double,
-    ): Boolean {
-        val moved3d = sqrt((curX - fromX) * (curX - fromX) + (curY - fromY) * (curY - fromY) + (curZ - fromZ) * (curZ - fromZ))
-        if (moved3d < 2.0) return false
-        val errToDest = sqrt((curX - destX) * (curX - destX) + (curY - destY) * (curY - destY) + (curZ - destZ) * (curZ - destZ))
-        if (errToDest <= 5.5) return true
-        val startToDest = sqrt((fromX - destX) * (fromX - destX) + (fromY - destY) * (fromY - destY) + (fromZ - destZ) * (fromZ - destZ))
-        val movedFlat = hypot(curX - fromX, curZ - fromZ)
-        return movedFlat >= 3.5 && errToDest < startToDest * 0.45
-    }
-
-    /** True once the player has actually departed the pre-click spot by >= 2.0 blocks (confirming the server processed the TP). */
-    @JvmStatic
-    fun hasTeleportDeparted(fromX: Double, fromY: Double, fromZ: Double, curX: Double, curY: Double, curZ: Double): Boolean {
-        val dx = curX - fromX
-        val dy = curY - fromY
-        val dz = curZ - fromZ
-        return dx * dx + dy * dy + dz * dz >= 4.0
-    }
-
-    /** True when a teleport click appears eaten by server lag (motionless after >= 10 ticks, at most 1 retry). */
-    @JvmStatic
-    fun shouldRetryLaggedTeleport(waitTicks: Int, retriesUsed: Int, movedBlocks: Double): Boolean =
-        retriesUsed < 1 && waitTicks >= 10 && movedBlocks < 0.85
-
-    /**
-     * Detour-aware & elevation-aware score for a candidate stepping-stone floor (`mid`) between `from` and `goal`:
-     * lower is better. Penalizes wide sideways doglegs (`dist(from, mid) * 0.55 + dist(mid, goal)`) and diving down
-     * into deep canyon pits (`midY < min(fromY, goalY) - 8`), while rewarding open-sky ridges.
-     */
-    @JvmStatic
-    fun scoreVantageStep(
-        fromX: Double, fromY: Double, fromZ: Double,
-        midX: Double, midY: Double, midZ: Double,
-        goalX: Double, goalY: Double, goalZ: Double,
-        openSky: Boolean,
-    ): Double {
-        val dFromMid = sqrt((midX - fromX) * (midX - fromX) + (midY - fromY) * (midY - fromY) + (midZ - fromZ) * (midZ - fromZ))
-        val dMidGoal = sqrt((goalX - midX) * (goalX - midX) + (goalY - midY) * (goalY - midY) + (goalZ - midZ) * (goalZ - midZ))
-        val refLowY = min(fromY, goalY)
-        val pitDrop = max(0.0, refLowY - 6.0 - midY)
-        val pitPenalty = pitDrop * 2.2
-        val skyBonus = if (openSky) -8.0 else 0.0
-        val ridgeBonus = -((midY - refLowY).coerceIn(0.0, 16.0) * 0.35)
-        return dFromMid * 0.55 + dMidGoal + pitPenalty + skyBonus + ridgeBonus
-    }
-
-    /**
-     * Natural combat standoff rule: when hitting cleanly, stand naturally in melee reach (<= 3.15 blocks) instead of
-     * walking into the Tiki's hitbox. If crosshair misses persist for >= 4 ticks (`missedHitTicks`), override standoff
-     * and step cleanly inside vanilla pick range (<= 2.15 blocks) so hits always register!
-     */
-    @JvmStatic
-    @JvmOverloads
-    fun shouldStepCloserInCombat(inMeleeRange: Boolean, distanceToMob: Double, missedHitTicks: Int = 0): Boolean {
-        if (missedHitTicks >= 4) return distanceToMob > 2.15
-        if (inMeleeRange && distanceToMob <= 3.15) return false
-        return distanceToMob > 2.85 || !inMeleeRange
-    }
-
-    private val CANONICAL_ARC_SPECS = listOf(
-        Triple("direct", 2.0, 0.0),
-        Triple("arch_low", 10.0, 0.0),
-        Triple("arch_high", 22.0, 0.0),
-        Triple("curve_left", 6.0, -16.0),
-        Triple("curve_right", 6.0, 16.0),
-        Triple("curve_wide_left", 14.0, -28.0),
-        Triple("curve_wide_right", 14.0, 28.0),
-    )
-
-    private val EXTENDED_ARC_SPECS = CANONICAL_ARC_SPECS + listOf(
-        Triple("arch_steep", 32.0, 0.0),
-        Triple("curve_tight_left", 4.0, -9.0),
-        Triple("curve_tight_right", 4.0, 9.0),
-        Triple("curve_high_left", 24.0, -18.0),
-        Triple("curve_high_right", 24.0, 18.0),
-    )
-}
 
 /**
  * Unified, physics-verified 3D multi-modal pathfinder for Torrhus Canyon:
@@ -476,14 +39,21 @@ object TikiLivePlannerLogic {
  * terminates on a real loaded solid vantage floor (never floating mid-air).
  */
 object TikiLivePlanner {
-    const val SKULL_REACH = 4.25
-    private const val ETHER_1_COST = 0.55
-    private const val AOTV_HOP_COST = 0.45
-    private const val CURVE_HOP_COST = 0.16
+    const val SKULL_REACH = 3.95
+    private const val ETHER_1_COST = 0.62
+    private const val AOTV_HOP_COST = 0.55
+    private const val CURVE_HOP_COST = 0.22
     private const val SYNTHETIC_NODE_BASE = -1000
-    private const val MAX_SEARCH_EXPANSIONS = 16
-    private const val MAX_SEARCH_DEPTH = 4
-    private const val MAX_SEARCH_MS = 9L
+    private const val MAX_SEARCH_EXPANSIONS = 36
+    private const val MAX_SEARCH_DEPTH = 5
+    private const val MAX_SEARCH_MS = 28L
+    private const val PHYSICS_CURVE_MAX_MS = 30L
+
+    data class SearchBudget(
+        val maxExpansions: Int = MAX_SEARCH_EXPANSIONS,
+        val maxDepth: Int = MAX_SEARCH_DEPTH,
+        val maxMs: Long = MAX_SEARCH_MS,
+    )
 
     data class LivePlan(
         val option: TikiLivePlannerLogic.PlanOption,
@@ -498,7 +68,16 @@ object TikiLivePlanner {
      */
     fun canReachTikiSkulls(level: ClientLevel, player: LocalPlayer, tikiCoord: BlockPos): Boolean {
         if (player.y > tikiCoord.y + 3.2 || player.y < tikiCoord.y - 2.6) return false
-        return countVisibleSkulls(level, player, player.eyePosition, tikiCoord) > 0
+        if (TikiLivePlannerLogic.isStandingOnTiki(player.x, player.y, player.z, tikiCoord.x, tikiCoord.y, tikiCoord.z)) return false
+        val base = tikiCoord.above()
+        var present = 0
+        for (i in 0 until TikiStacks.STACK_HEIGHT) {
+            if (TikiStacks.isSkull(level, base.above(i))) present++
+        }
+        if (present == 0) return false
+        val standVis = countVisibleSkulls(level, player, player.eyePosition, tikiCoord)
+        val sneakVis = countVisibleSkulls(level, player, player.position().add(0.0, EtherwarpMath.SNEAK_EYE_HEIGHT, 0.0), tikiCoord)
+        return standVis >= present && sneakVis >= present
     }
 
     /** Counts how many present skulls of [tikiCoord] have clean `OUTLINE` + `COLLIDER` line-of-sight from [eye]. */
@@ -566,6 +145,176 @@ object TikiLivePlanner {
     // ------------------------------------------------------------------ Public planning entry points
 
     /**
+     * Fast Pass-1 planner for clearly visible or directly reachable live Tikis (`ALREADY_IN_REACH`, `DIRECT_ETHERWARP_1`,
+     * `CLOSE_NATURAL` walk/fall/`AOTV_HOP`, or a clean 1-hop front-ledge Etherwarp + short straight walk).
+     */
+    @JvmOverloads
+    fun planDirectToTiki(
+        level: ClientLevel,
+        player: LocalPlayer,
+        region: GateArea,
+        tikiCoord: BlockPos,
+        params: TikiCurveRunner.TravelParams,
+        sharedConfig: AreaKillerConfig? = null,
+    ): LivePlan? {
+        val fromPos = player.position()
+        if (canReachTikiSkulls(level, player, tikiCoord)) {
+            return LivePlan(
+                TikiLivePlannerLogic.PlanOption(
+                    TikiLivePlannerLogic.PlanMode.ALREADY_IN_REACH,
+                    0.0,
+                    emptyList(),
+                    TikiTransitGraph.Point3(fromPos.x, fromPos.y, fromPos.z),
+                    "in-reach",
+                    0.0,
+                ),
+                emptyMap(),
+            )
+        }
+        if (!level.isLoaded(tikiCoord)) return null
+        val goalFloors = collectTikiFloorCandidates(level, player, tikiCoord, fromPos)
+        if (goalFloors.isEmpty()) return null
+        val tikiCenter = Vec3(tikiCoord.x + 0.5, tikiCoord.y + 1.5, tikiCoord.z + 0.5)
+        val dist = fromPos.distanceTo(tikiCenter)
+        val terrain = sharedConfig?.let { Terrain(level, player, it, region) }
+        val options = collectDirectOptions(level, player, region, terrain, sharedConfig, fromPos, tikiCoord, goalFloors, params, dist, includeApproachWalk = true)
+        val best = TikiLivePlannerLogic.pickBest(options.map { it.option }) ?: return null
+        return options.firstOrNull { it.option === best }
+    }
+
+    private fun collectDirectOptions(
+        level: ClientLevel,
+        player: LocalPlayer,
+        region: GateArea,
+        terrain: Terrain?,
+        sharedConfig: AreaKillerConfig?,
+        fromPos: Vec3,
+        tikiCoord: BlockPos,
+        goalFloors: List<BlockPos>,
+        params: TikiCurveRunner.TravelParams,
+        dist: Double,
+        includeApproachWalk: Boolean,
+    ): MutableList<LivePlan> {
+        val options = ArrayList<LivePlan>(4)
+        var hasDirectEw = false
+
+        // Tier 1a: Direct 1-hop Etherwarp straight onto a front-side LOS-verified goal floor (penalized when < 13.5m
+        // so walking, dropping off a cliff, or a quick standing AOTV hop wins naturally at close range!).
+        if (params.canEther && dist <= params.etherReach + 4.5) {
+            TikiTerrainProbes.findEtherwarpLandingFromSet(level, player, region, fromPos, goalFloors, params.etherReach)?.let { (floor, aim) ->
+                hasDirectEw = true
+                val ewCost = TikiLivePlannerLogic.etherwarpEffectiveCost(dist, ETHER_1_COST)
+                val synId = SYNTHETIC_NODE_BASE - 1
+                val node = tikiNode(synId, floor, tikiCoord)
+                val edge = etherEdge(-10, -1, synId, floor, aim, ewCost)
+                options.add(
+                    LivePlan(
+                        TikiLivePlannerLogic.PlanOption(
+                            TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1,
+                            ewCost,
+                            listOf(edge),
+                            TikiTransitGraph.Point3(node.x, node.y, node.z),
+                            "direct-ew1",
+                            dist,
+                        ),
+                        mapOf(synId to node),
+                    ),
+                )
+            }
+        }
+
+        // Front-ledge 1-hop Etherwarp + tiny walk settle when skull LOS is blocked by 1 lip block right in front.
+        if (includeApproachWalk && !hasDirectEw && params.canEther && dist in 12.0..(params.etherReach + 4.5)) {
+            findDirectFrontLedgeWalkPlan(level, player, region, fromPos, goalFloors, tikiCoord, params.etherReach, dist)?.let {
+                options.add(it)
+            }
+        }
+
+        // Tier 1b: Verified short ground walk (preferred over crouching for tiny <10m Etherwarps and short AOTV hops!).
+        var hasNaturalGround = false
+        if (dist <= 22.0 && (player.onGround() || findClearGroundBelow(level, fromPos, 2) != null)) {
+            findVerifiedWalkToGoal(level, player, terrain, sharedConfig, fromPos, goalFloors, tikiCoord, dist)?.let {
+                options.add(it)
+                hasNaturalGround = true
+            }
+        }
+
+        // Tier 1c: Direct controlled cliff fall onto a goal floor below (walk off nearby ledge instead of Etherwarping around!).
+        findDirectFallToGoal(level, player, region, fromPos, goalFloors, tikiCoord, dist)?.let {
+            options.add(it)
+            hasNaturalGround = true
+        }
+
+        // Tier 1d: Direct single standing AOTV_HOP landing cleanly on a front-side goal floor.
+        if (params.canInstant && dist in 5.5..(params.instantReach + 4.5) && (!hasNaturalGround || dist >= params.instantReach - 1.5)) {
+            findDirectAotvHopToGoal(level, player, region, fromPos, goalFloors, tikiCoord, params.instantReach, dist)?.let { options.add(it) }
+        }
+        return options
+    }
+
+    private fun findDirectFrontLedgeWalkPlan(
+        level: ClientLevel,
+        player: LocalPlayer,
+        region: GateArea,
+        fromPos: Vec3,
+        goalFloors: List<BlockPos>,
+        tikiCoord: BlockPos,
+        etherReach: Double,
+        dist: Double,
+    ): LivePlan? {
+        val tx = tikiCoord.x + 0.5
+        val tz = tikiCoord.z + 0.5
+        val ax = fromPos.x - tx
+        val az = fromPos.z - tz
+        val aLen = hypot(ax, az).coerceAtLeast(1.0)
+        val candidates = ArrayList<Pair<BlockPos, Double>>()
+        for (dx in -5..5) {
+            for (dz in -5..5) {
+                val flat = hypot(dx.toDouble(), dz.toDouble())
+                if (flat !in 3.8..5.6) continue
+                for (dy in -1..2) {
+                    val floor = BlockPos(tikiCoord.x + dx, tikiCoord.y + dy, tikiCoord.z + dz)
+                    if (!isStandableFloor(level, floor)) continue
+                    val dot = ((floor.x + 0.5 - tx) * ax + (floor.z + 0.5 - tz) * az) / (flat * aLen)
+                    if (dot < -0.15) continue
+                    candidates.add(floor to -dot + abs(dy) * 0.4)
+                }
+            }
+        }
+        candidates.sortBy { it.second }
+        for ((approachFloor, _) in candidates.take(6)) {
+            val aim = findVisibleEtherAimOnBlock(level, player, region, fromPos, approachFloor, etherReach) ?: continue
+            val approachFeet = Vec3(approachFloor.x + 0.5, approachFloor.y + 1.0, approachFloor.z + 0.5)
+            val nearestGf = goalFloors
+                .sortedBy { approachFeet.distanceToSqr(it.x + 0.5, it.y + 1.0, it.z + 0.5) }
+                .firstOrNull { gf ->
+                    TikiTerrainProbes.hasClearGroundWalkLine(level, player, approachFeet, Vec3(gf.x + 0.5, gf.y + 1.0, gf.z + 0.5))
+                } ?: continue
+            val walkDist = approachFeet.distanceTo(Vec3(nearestGf.x + 0.5, nearestGf.y + 1.0, nearestGf.z + 0.5))
+            val ewCost = TikiLivePlannerLogic.etherwarpEffectiveCost(dist, ETHER_1_COST)
+            val walkCost = max(0.35, walkDist / 4.8)
+            val jId = SYNTHETIC_NODE_BASE - 30
+            val gId = SYNTHETIC_NODE_BASE - 31
+            val jNode = junctionNode(jId, approachFloor)
+            val gNode = tikiNode(gId, nearestGf, tikiCoord)
+            val e1 = etherEdge(-30, -1, jId, approachFloor, aim, ewCost)
+            val e2 = TikiTransitGraph.Edge(-31, jId, gId, TikiTransitGraph.EdgeKind.WALK, walkCost)
+            return LivePlan(
+                TikiLivePlannerLogic.PlanOption(
+                    TikiLivePlannerLogic.PlanMode.MULTI_MODAL_GROUND,
+                    ewCost + walkCost,
+                    listOf(e1, e2),
+                    TikiTransitGraph.Point3(gNode.x, gNode.y, gNode.z),
+                    "plan(ew+walk)",
+                    dist,
+                ),
+                mapOf(jId to jNode, gId to gNode),
+            )
+        }
+        return null
+    }
+
+    /**
      * Plans a complete, physics-verified travel path from [player]'s live position to an exact LOS-verified floor
      * beside [tikiCoord], combining direct Etherwarp, multi-modal A* (`WALK` + `FALL` + `ETHERWARP` + `AOTV_HOP`),
      * gravity-simulated Tiki-to-Tiki `AOTV_CHAIN` curves, and verified recorded route hints.
@@ -579,9 +328,13 @@ object TikiLivePlanner {
         tikiCoord: BlockPos,
         params: TikiCurveRunner.TravelParams,
         sharedConfig: AreaKillerConfig? = null,
+        budget: SearchBudget = SearchBudget(),
+        originOverride: Vec3? = null,
+        deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
     ): LivePlan? {
-        val fromPos = player.position()
-        if (canReachTikiSkulls(level, player, tikiCoord)) {
+        val startedNanos = System.nanoTime()
+        val fromPos = originOverride ?: player.position()
+        if (originOverride == null && canReachTikiSkulls(level, player, tikiCoord)) {
             return LivePlan(
                 TikiLivePlannerLogic.PlanOption(
                     TikiLivePlannerLogic.PlanMode.ALREADY_IN_REACH,
@@ -606,54 +359,36 @@ object TikiLivePlanner {
         if (goalFloors.isEmpty()) return null
 
         val terrain = sharedConfig?.let { Terrain(level, player, it, region) }
-        val options = ArrayList<LivePlan>(4)
+        val options = collectDirectOptions(level, player, region, terrain, sharedConfig, fromPos, tikiCoord, goalFloors, params, dist, includeApproachWalk = true)
+        val openArea = TikiTerrainProbes.isOpenAirWaypoint(level, BlockPos.containing(fromPos.x, fromPos.y + 1.0, fromPos.z)) ||
+            level.canSeeSky(BlockPos.containing(fromPos.x, fromPos.y + 1.8, fromPos.z))
+        val turnDeg = cameraTurnDegreesTo(player, tikiCenter)
+        val hasDirectEw1 = options.any { it.option.mode == TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1 }
+        val preferEwShortCircuit = TikiLivePlannerLogic.shouldPreferEtherwarpOverSpam(dist, turnDeg, openArea, hasDirectEw1)
+        val preferOpenAirSpam = openArea && !preferEwShortCircuit && dist >= 14.0
 
-        // Tier 1a: Direct 1-hop Etherwarp straight onto a front-side LOS-verified goal floor (penalized when < 13.5m
-        // so walking, dropping off a cliff, or a quick standing AOTV hop wins naturally at close range!).
-        if (params.canEther && dist <= params.etherReach + 4.5) {
-            TikiTerrainProbes.findEtherwarpLandingFromSet(level, player, region, fromPos, goalFloors, params.etherReach)?.let { (floor, aim) ->
-                val ewCost = TikiLivePlannerLogic.etherwarpEffectiveCost(dist, ETHER_1_COST)
-                val synId = SYNTHETIC_NODE_BASE - 1
-                val node = tikiNode(synId, floor, tikiCoord)
-                val edge = etherEdge(-10, -1, synId, floor, aim, ewCost)
-                options.add(
-                    LivePlan(
-                        TikiLivePlannerLogic.PlanOption(
-                            TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1,
-                            ewCost,
-                            listOf(edge),
-                            TikiTransitGraph.Point3(node.x, node.y, node.z),
-                            "direct-ew1",
-                            dist,
-                        ),
-                        mapOf(synId to node),
-                    ),
-                )
+        if (options.isNotEmpty()) {
+            val bestTier1 = TikiLivePlannerLogic.pickBest(options.map { it.option }, preferOpenAirSpam)
+            val winner = options.firstOrNull { it.option === bestTier1 }
+            // A saved pair route and the spam arch beat a single Etherwarp, so only a close natural move returns early.
+            if (winner != null && winner.option.mode == TikiLivePlannerLogic.PlanMode.CLOSE_NATURAL) {
+                return winner
             }
         }
 
-        // Tier 1b: Verified short ground walk (preferred over crouching for tiny <10m Etherwarps!).
-        if (dist <= 18.0 && player.onGround()) {
-            findVerifiedWalkToGoal(level, player, terrain, sharedConfig, fromPos, goalFloors, tikiCoord, dist)?.let { options.add(it) }
+        // Tier 0.5: saved per-pair trained route (guide, validated live; falls through when rejected).
+        if (graph != null && graph.nodes().isNotEmpty()) {
+            planTrainedPair(level, player, region, graph, fromPos, tikiCoord, goalFloors, params, dist)?.let { return it }
+        }
+        if (TikiRouteRepairLogic.expired(deadlineNanos)) {
+            noteDeadline("planToTiki", startedNanos)
+            return pickBestOf(options, preferOpenAirSpam)
         }
 
-        // Tier 1c: Direct controlled cliff fall onto a goal floor directly below (walk off ledge instead of Etherwarping down!).
-        findDirectFallToGoal(level, player, region, fromPos, goalFloors, tikiCoord, dist)?.let { options.add(it) }
-
-        // Tier 1d: Direct single standing AOTV_HOP landing cleanly on a front-side goal floor (great for 6-15m gaps/ledges!).
-        if (params.canInstant && dist in 5.5..(params.instantReach + 4.5)) {
-            findDirectAotvHopToGoal(level, player, region, fromPos, goalFloors, tikiCoord, params.instantReach, dist)?.let { options.add(it) }
-        }
-
-        // Fast short-circuit ONLY when a medium/long (>15m) direct 1-hop Etherwarp OR a crisp close natural move is available
-        // — at close range (<=15m), always compare Walk vs Fall vs AOTV_HOP vs Etherwarp fairly via pickBest!
-        if (options.isNotEmpty()) {
-            val bestTier1 = TikiLivePlannerLogic.pickBest(options.map { it.option })
-            val winner = options.firstOrNull { it.option === bestTier1 }
-            if (winner != null && (winner.option.mode == TikiLivePlannerLogic.PlanMode.CLOSE_NATURAL ||
-                    (winner.option.mode == TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1 && dist > 15.0))
-            ) {
-                return winner
+        // Tier 1.5: Dedicated fast 2-hop Etherwarp solver over corridor Tiki spots, graph nodes, and dynamic ray-fan ledges.
+        if (params.canEther && dist <= params.etherReach * 2.0 - 2.0) {
+            planTwoHopEtherwarp(level, player, region, graph, fromPos, goalFloors, tikiCoord, tikiCenter, params, dist, deadlineNanos)?.let {
+                options.add(it)
             }
         }
 
@@ -671,10 +406,15 @@ object TikiLivePlanner {
             goalCenter = tikiCenter,
             params = params,
             totalDist = dist,
+            budget = budget.copy(maxMs = TikiRouteRepairLogic.capMs(budget.maxMs, deadlineNanos)),
         )?.let { options.add(it) }
+        if (TikiRouteRepairLogic.expired(deadlineNanos)) {
+            noteDeadline("planToTiki", startedNanos)
+            return pickBestOf(options, preferOpenAirSpam)
+        }
 
-        // Tier 3: Gravity-simulated Tiki-to-Tiki curved AOTV ending strictly on a goal floor or gravity-safe mid-air Etherwarp!
-        if (params.canInstant && dist in 9.0..125.0) {
+        // Tier 3: Gravity-simulated Tiki-to-Tiki curved/straight AOTV spam (or overhang-escape when under a roof/canopy).
+        if (params.canInstant && dist in 10.0..145.0) {
             planPhysicsCurvedAotv(
                 level = level,
                 player = player,
@@ -687,16 +427,38 @@ object TikiLivePlanner {
                 goalFloors = goalFloors,
                 params = params,
                 totalDist = dist,
+                startAirborne = if (originOverride != null) false else !player.onGround(),
+                deadlineNanos = deadlineNanos,
             )?.let { options.add(it) }
+        }
+        if (TikiRouteRepairLogic.expired(deadlineNanos)) {
+            noteDeadline("planToTiki", startedNanos)
+            return pickBestOf(options, preferOpenAirSpam)
         }
 
         // Tier 4: Strict recorded corridor — ONLY if the recorded graph has an exact node for THIS target Tiki!
         if (graph != null && graph.nodes().isNotEmpty()) {
-            planStrictRecordedCorridor(level, player, region, graph, fromPos, tikiCoord, goalFloors, params, dist)?.let { options.add(it) }
+            planStrictRecordedCorridor(level, player, region, graph, fromPos, tikiCoord, goalFloors, params, dist, deadlineNanos)?.let { options.add(it) }
         }
 
-        val bestOption = TikiLivePlannerLogic.pickBest(options.map { it.option }) ?: return null
+        // Walking is only the final settle and a single Etherwarp loses to a passing spam arch; both fall back to the full pool.
+        return pickBestOf(options, preferOpenAirSpam)
+    }
+
+    private fun pickBestOf(options: List<LivePlan>, preferOpenAirSpam: Boolean): LivePlan? {
+        val pool = options.filter {
+            it.option.mode == TikiLivePlannerLogic.PlanMode.CLOSE_NATURAL || TikiLivePlannerLogic.isWalkOnlyAsSettle(it.option.edges)
+        }.ifEmpty { options }
+        val archPool = TikiLivePlannerLogic.dropSingleEtherWhenArch(pool.map { it.option })
+        val bestOption = TikiLivePlannerLogic.pickBest(archPool, preferOpenAirSpam) ?: return null
         return options.firstOrNull { it.option === bestOption }
+    }
+
+    /** Logs (at most every 5 s per function) that a planner call ran out of its caller-given time. */
+    internal fun noteDeadline(fn: String, startedNanos: Long) {
+        if (TikiPairRoutes.shouldLog("deadline|$fn", Util.getMillis())) {
+            TikiMacro.diagnostics("plan deadline hit fn=$fn ms=${(System.nanoTime() - startedNanos) / 1_000_000L}")
+        }
     }
 
     /** Single-target overload for exploring toward an unloaded coordinate (always lands on a real loaded solid floor!). */
@@ -709,12 +471,15 @@ object TikiLivePlanner {
         destCoord: BlockPos,
         params: TikiCurveRunner.TravelParams,
         sharedConfig: AreaKillerConfig? = null,
-    ): LivePlan? = planToExplore(level, player, region, graph, listOf(destCoord), params, sharedConfig)
+        recentVantages: Collection<BlockPos> = emptyList(),
+        deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
+    ): LivePlan? = planToExplore(level, player, region, graph, listOf(destCoord), params, sharedConfig, recentVantages, deadlineNanos)
 
     /**
      * Plans a complete, physics-verified route from [player]'s current position onto a **REAL LOADED SOLID VANTAGE FLOOR**
-     * significantly closer to [unseenCoords] so the next chunks load cleanly without ever terminating in mid-air.
+     * strictly making forward progress toward [unseenCoords] so chunks load cleanly without oscillating or terminating mid-air.
      */
+    @JvmOverloads
     fun planToExplore(
         level: ClientLevel,
         player: LocalPlayer,
@@ -723,111 +488,252 @@ object TikiLivePlanner {
         unseenCoords: List<BlockPos>,
         params: TikiCurveRunner.TravelParams,
         sharedConfig: AreaKillerConfig? = null,
+        recentVantages: Collection<BlockPos> = emptyList(),
+        deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
     ): LivePlan? {
         if (unseenCoords.isEmpty()) return null
+        val startedNanos = System.nanoTime()
         val fromPos = player.position()
         val terrain = sharedConfig?.let { Terrain(level, player, it, region) }
 
-        // Try top unseen targets until we find a verified route onto a real loaded solid vantage floor.
         val primary = unseenCoords.first()
         val goalCenter = Vec3(primary.x + 0.5, primary.y + 1.5, primary.z + 0.5)
+        val unseenCenters = unseenCoords.map { Vec3(it.x + 0.5, it.y + 1.5, it.z + 0.5) }
         val startDist = fromPos.distanceTo(goalCenter)
+
+        fun makesProgressTowardAny(pos: Vec3, climb: Double, openSky: Boolean): Boolean = unseenCenters.any { gc ->
+            TikiLivePlannerLogic.isForwardExploreStep(fromPos.distanceTo(gc), pos.distanceTo(gc), climb, openSky)
+        }
+
+        fun isRecentVantage(floor: BlockPos): Boolean = recentVantages.any { prev ->
+            val dx = (prev.x - floor.x).toDouble()
+            val dz = (prev.z - floor.z).toDouble()
+            dx * dx + dz * dz <= 10.0 * 10.0 && abs(prev.y - floor.y) <= 4
+        }
 
         val vantageSet = LinkedHashSet<BlockPos>()
 
-        // Source 1: Loaded Tiki spots closer to the unseen target.
+        // Source 1: Loaded Tiki spots strictly making forward progress toward any unseen cluster target.
         for (coord in TikiCoords.all()) {
             if (!level.isLoaded(coord)) continue
-            val cPos = Vec3(coord.x + 0.5, coord.y + 1.5, coord.z + 0.5)
+            val floor = TikiTerrainProbes.findStandableNearTiki(level, coord) ?: continue
+            if (isRecentVantage(floor)) continue
+            if (TikiLivePlannerLogic.isExplorePitDive(fromPos.y, goalCenter.y, floor.y.toDouble())) continue
+            val cPos = Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5)
             if (cPos.distanceTo(fromPos) < 10.0) continue
-            if (cPos.distanceTo(goalCenter) + 8.0 < startDist) {
-                findSolidFloorAt(level, coord)?.let { vantageSet.add(it) }
+            val openSky = TikiTerrainProbes.hasOpenSkyAbove(level, floor)
+            if (makesProgressTowardAny(cPos, floor.y + 1.0 - fromPos.y, openSky)) {
+                vantageSet.add(floor)
             }
         }
 
-        // Source 2: Loaded grounded recorded graph nodes closer to the unseen target.
+        // Source 2: Loaded grounded recorded graph nodes strictly making forward progress.
         if (graph != null) {
             for (n in graph.nodes()) {
                 val bp = BlockPos.containing(n.x, n.y, n.z)
                 if (!level.isLoaded(bp)) continue
-                val nPos = Vec3(n.x, n.y, n.z)
+                val floor = findSolidFloorAt(level, bp) ?: continue
+                if (isRecentVantage(floor)) continue
+                if (TikiLivePlannerLogic.isExplorePitDive(fromPos.y, goalCenter.y, floor.y.toDouble())) continue
+                if (abs(n.y - (floor.y + 1.0)) > 2.0) continue
+                val nPos = Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5)
                 if (nPos.distanceTo(fromPos) < 10.0) continue
-                if (nPos.distanceTo(goalCenter) + 8.0 < startDist) {
-                    findSolidFloorAt(level, bp)?.let { floor ->
-                        if (abs(n.y - (floor.y + 1.0)) <= 2.0) vantageSet.add(floor)
-                    }
-                }
-            }
-        }
-
-        // Source 3: Ray-cast green Etherwarp landings in the direction of the unseen target (preferring HIGH open-sky ridges!).
-        if (params.canEther) {
-            for ((floor, _) in TikiTerrainProbes.discoverEtherwarpVantages(level, player, region, fromPos, goalCenter, params.etherReach, 12)) {
-                val lp = Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5)
-                if (lp.distanceTo(goalCenter) + 8.0 < startDist || lp.distanceTo(fromPos) >= 18.0) {
+                val openSky = TikiTerrainProbes.hasOpenSkyAbove(level, floor)
+                if (makesProgressTowardAny(nPos, floor.y + 1.0 - fromPos.y, openSky)) {
                     vantageSet.add(floor)
                 }
             }
         }
 
-        // Source 4: If we are stuck inside a cave with no direct sightline yet, add cave-exit / open-sky floors nearby!
-        if (vantageSet.isEmpty()) {
-            for (walkFloor in TikiTerrainProbes.discoverLocalWalkAnchors(level, player, fromPos, goalCenter)) {
-                vantageSet.add(walkFloor)
+        // Source 3: Ray-cast green Etherwarp landings forward toward the unseen target (avoiding deep canyon pit dives!).
+        if (params.canEther && !TikiRouteRepairLogic.expired(deadlineNanos)) {
+            for ((floor, _) in TikiTerrainProbes.discoverEtherwarpVantages(level, player, region, fromPos, goalCenter, params.etherReach, 14)) {
+                if (isRecentVantage(floor)) continue
+                if (TikiLivePlannerLogic.isExplorePitDive(fromPos.y, goalCenter.y, floor.y.toDouble())) continue
+                val lp = Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5)
+                val openSky = TikiTerrainProbes.hasOpenSkyAbove(level, floor)
+                if (makesProgressTowardAny(lp, floor.y + 1.0 - fromPos.y, openSky)) {
+                    vantageSet.add(floor)
+                }
             }
         }
 
-        // Strongly prefer elevated open-sky canyon rims/ridges (y >= 132) that reveal many Tiki spots in one jump,
-        // and heavily penalize diving down into deep canyon pits (y < 122)!
+        // Source 4: If inside a cave with no direct forward sightline yet, add cave-exit / open-sky floors nearby!
+        if (vantageSet.isEmpty() && !TikiRouteRepairLogic.expired(deadlineNanos)) {
+            for (walkFloor in TikiTerrainProbes.discoverLocalWalkAnchors(level, player, fromPos, goalCenter)) {
+                if (!isRecentVantage(walkFloor)) vantageSet.add(walkFloor)
+            }
+        }
+
+        // Prioritize real forward progress toward `goalCenter`, with open-sky / ridge tie-breakers and pit avoidance.
         val rankedVantages = vantageSet.sortedBy { floor ->
             val v = Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5)
+            val newDist = v.distanceTo(goalCenter)
+            val progress = startDist - newDist
             val openSky = TikiTerrainProbes.hasOpenSkyAbove(level, floor)
-            val skyBonus = if (openSky) -18.0 else 0.0
-            val pitPenalty = if (floor.y < 124) (124 - floor.y) * 3.0 else 0.0
-            val ridgeBonus = -((floor.y - 130).coerceIn(0, 26) * 0.75)
-            val progressBonus = -(startDist - v.distanceTo(goalCenter)).coerceIn(-10.0, 58.0) * 0.45
-            v.distanceTo(goalCenter) + skyBonus + pitPenalty + ridgeBonus + progressBonus
+            val skyBonus = if (openSky) -8.0 else 0.0
+            val pitPenalty = if (floor.y < 122) (122 - floor.y) * 3.0 else 0.0
+            val ridgeBonus = -((floor.y - 130).coerceIn(0, 20) * 0.35)
+            newDist - progress * 0.85 + skyBonus + pitPenalty + ridgeBonus
         }.take(16)
 
-        if (rankedVantages.isEmpty()) return null
-
-        // Direct 1-hop Etherwarp to the highest-ranked visible vantage floor.
-        if (params.canEther) {
-            for (floor in rankedVantages) {
-                val aim = findVisibleEtherAimOnBlock(level, player, region, fromPos, floor, params.etherReach) ?: continue
-                val vPos = Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5)
-                val synId = SYNTHETIC_NODE_BASE - 50
-                val node = junctionNode(synId, floor)
-                val edge = etherEdge(-50, -1, synId, floor, aim, ETHER_1_COST)
-                return LivePlan(
-                    TikiLivePlannerLogic.PlanOption(
-                        TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1,
-                        ETHER_1_COST,
-                        listOf(edge),
-                        TikiTransitGraph.Point3(node.x, node.y, node.z),
-                        "explore-ew1",
-                        fromPos.distanceTo(vPos),
-                    ),
-                    mapOf(synId to node),
-                )
+        if (rankedVantages.isNotEmpty()) {
+            // Pure right-click AOTV exploration (center first, then clockwise sky orbit; zero Etherwarps!).
+            if (params.canInstant) {
+                TikiPrePlanner.planExploreOrbitWithAotv(level, player, region, params, unseenCoords, 0, deadlineNanos)?.let { return it }
+                if (TikiRouteRepairLogic.expired(deadlineNanos)) {
+                    noteDeadline("planToExplore", startedNanos)
+                    return null
+                }
+                planOpenAirAotvExploreToVantages(level, player, region, fromPos, rankedVantages, params, deadlineNanos)?.let { return it }
             }
+
+            // Multi-modal ground/AOTV-hop escape ONLY when under a cave/roof (never EW spam in open air).
+            searchMultiModal(
+                level = level,
+                player = player,
+                region = region,
+                terrain = terrain,
+                sharedConfig = sharedConfig,
+                graph = graph,
+                fromPos = fromPos,
+                goalFloors = rankedVantages,
+                tikiCoord = null,
+                goalCenter = goalCenter,
+                params = params.copy(canEther = false),
+                totalDist = startDist,
+                budget = SearchBudget(maxMs = TikiRouteRepairLogic.capMs(MAX_SEARCH_MS, deadlineNanos)),
+            )?.let { return it }
+        }
+        if (TikiRouteRepairLogic.expired(deadlineNanos)) {
+            noteDeadline("planToExplore", startedNanos)
+            return null
         }
 
-        // Multi-modal A* to reach any loaded solid vantage floor (can walk out of a cave, AOTV onto a ledge, then Etherwarp!).
-        return searchMultiModal(
-            level = level,
-            player = player,
-            region = region,
-            terrain = terrain,
-            sharedConfig = sharedConfig,
-            graph = graph,
-            fromPos = fromPos,
-            goalFloors = rankedVantages,
-            tikiCoord = null,
-            goalCenter = goalCenter,
-            params = params,
-            totalDist = startDist,
+        // Climb-out / center-AOTV escape fallback before ever giving up to a lobby hop.
+        if (params.canInstant) {
+            planExploreCenterWithAotv(level, player, region, params, deadlineNanos)?.let { return it }
+        }
+        val alreadyOnHighOpenRidge = fromPos.y >= 146.0 && level.canSeeSky(BlockPos.containing(fromPos.x, fromPos.y + 1.8, fromPos.z))
+        if (alreadyOnHighOpenRidge) return null
+        val climbs = TikiTerrainProbes.discoverClimbOutVantages(
+            level,
+            player,
+            region,
+            fromPos,
+            goalCenter,
+            0.0,
+            if (params.canInstant) params.instantReach else 0.0,
         )
+        for (climb in climbs) {
+            if (isRecentVantage(climb.floor)) continue
+            val synId = SYNTHETIC_NODE_BASE - 55
+            val node = junctionNode(synId, climb.floor)
+            val distMove = fromPos.distanceTo(Vec3(node.x, node.y, node.z))
+            val edge = when (climb.kind) {
+                TikiTransitGraph.EdgeKind.ETHERWARP -> etherEdge(-55, -1, synId, climb.floor, climb.aim, ETHER_1_COST)
+                TikiTransitGraph.EdgeKind.AOTV_HOP -> TikiTransitGraph.Edge(
+                    id = -56, fromId = -1, toId = synId, kind = TikiTransitGraph.EdgeKind.AOTV_HOP,
+                    costSeconds = AOTV_HOP_COST,
+                    targetFloorX = climb.floor.x, targetFloorY = climb.floor.y, targetFloorZ = climb.floor.z,
+                    aimX = climb.aim.x, aimY = climb.aim.y, aimZ = climb.aim.z,
+                )
+                else -> TikiTransitGraph.Edge(-57, -1, synId, TikiTransitGraph.EdgeKind.WALK, max(0.45, distMove / 4.4))
+            }
+            // The climb is only the first hop of one continuous flight: chain onward toward the unseen goal when possible.
+            if (params.canInstant && !TikiRouteRepairLogic.expired(deadlineNanos)) {
+                val allCoords = TikiCoords.all().map { intArrayOf(it.x, it.y, it.z) }
+                val centre = TikiLivePlannerLogic.computeIslandCenter(allCoords)
+                val skyY = TikiLodTerrain.recommendedOrbitSkyY(centre.x.toInt(), centre.z.toInt(), 56, max(158.0, centre.y))
+                val climbStand = Vec3(node.x, node.y, node.z)
+                val goalPt = if (hypot(climbStand.x - centre.x, climbStand.z - centre.z) > 34.0 || climbStand.y < 138.0) {
+                    TikiTransitGraph.Point3(centre.x, skyY, centre.z)
+                } else {
+                    TikiTransitGraph.Point3(goalCenter.x, skyY, goalCenter.z)
+                }
+                val chain = TikiPrePlanner.buildExploreChain(
+                    level, player, region, climbStand, false, fromPos.y, goalPt, skyY, "explore-climb-chain", params,
+                    synId, -58, SYNTHETIC_NODE_BASE - 58, deadlineNanos,
+                )
+                if (chain != null) {
+                    val chainEdge = chain.option.edges.first()
+                    val chainNode = chain.syntheticNodes[chainEdge.toId]
+                    return LivePlan(
+                        TikiLivePlannerLogic.PlanOption(
+                            TikiLivePlannerLogic.PlanMode.LIVE_CURVE_AOTV,
+                            edge.costSeconds + chain.option.costSeconds,
+                            listOf(edge, chainEdge),
+                            chain.option.targetPos,
+                            "explore-climb+${chain.option.label}",
+                            distMove + chain.option.distanceBlocks,
+                        ),
+                        if (chainNode != null) mapOf(synId to node, chainEdge.toId to chainNode) else mapOf(synId to node),
+                    )
+                }
+            }
+            // Last resort only: no chain could follow, so the climb alone still gets the player out of the cave.
+            return LivePlan(
+                TikiLivePlannerLogic.PlanOption(
+                    if (climb.kind == TikiTransitGraph.EdgeKind.ETHERWARP) TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1 else TikiLivePlannerLogic.PlanMode.MULTI_MODAL_GROUND,
+                    edge.costSeconds,
+                    listOf(edge),
+                    TikiTransitGraph.Point3(node.x, node.y, node.z),
+                    "explore-climb",
+                    distMove,
+                ),
+                mapOf(synId to node),
+            )
+        }
+        return null
+    }
+
+    /**
+     * Climbs from low spawn or outer edges to the sky ring and flies one continuous right-click AOTV chain toward
+     * the middle of Torrhus Canyon (never crouching Etherwarps), landing only at the end.
+     */
+    fun planExploreCenterWithAotv(
+        level: ClientLevel,
+        player: LocalPlayer,
+        region: GateArea,
+        params: TikiCurveRunner.TravelParams,
+        deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
+    ): LivePlan? {
+        if (!params.canInstant) return null
+        val fromPos = player.position()
+        val openStart = level.canSeeSky(BlockPos.containing(fromPos.x, fromPos.y + 1.8, fromPos.z)) ||
+            TikiTerrainProbes.isOpenAirWaypoint(level, BlockPos.containing(fromPos.x, fromPos.y + 1.0, fromPos.z))
+        if (!openStart) return null
+        val center = TikiLivePlannerLogic.computeIslandCenter(TikiCoords.all().map { intArrayOf(it.x, it.y, it.z) })
+        if (hypot(fromPos.x - center.x, fromPos.z - center.z) <= 24.0 && fromPos.y >= 136.0) return null
+        val skyY = TikiLodTerrain.recommendedOrbitSkyY(center.x.toInt(), center.z.toInt(), 56, max(158.0, center.y))
+        return TikiPrePlanner.buildExploreChain(
+            level, player, region, fromPos, !player.onGround(), fromPos.y, TikiTransitGraph.Point3(center.x, skyY, center.z), skyY,
+            "explore-center-aotv", params, -1, -58, SYNTHETIC_NODE_BASE - 58, deadlineNanos,
+        )
+    }
+
+    private fun planOpenAirAotvExploreToVantages(
+        level: ClientLevel,
+        player: LocalPlayer,
+        region: GateArea,
+        fromPos: Vec3,
+        rankedVantages: List<BlockPos>,
+        params: TikiCurveRunner.TravelParams,
+        deadlineNanos: Long,
+    ): LivePlan? {
+        if (!params.canInstant) return null
+        val openStart = level.canSeeSky(BlockPos.containing(fromPos.x, fromPos.y + 1.8, fromPos.z)) ||
+            TikiTerrainProbes.isOpenAirWaypoint(level, BlockPos.containing(fromPos.x, fromPos.y + 1.0, fromPos.z))
+        if (!openStart) return null
+        for (vantage in rankedVantages.take(2)) {
+            val skyY = max(fromPos.y + 10.0, vantage.y + 8.0)
+            TikiPrePlanner.buildExploreChain(
+                level, player, region, fromPos, !player.onGround(), fromPos.y,
+                TikiTransitGraph.Point3(vantage.x + 0.5, skyY, vantage.z + 0.5), skyY,
+                "explore-aotv", params, -1, -57, SYNTHETIC_NODE_BASE - 57, deadlineNanos,
+            )?.let { return it }
+        }
+        return null
     }
 
     // ------------------------------------------------------------------ Unified Multi-Modal A* Pathfinder
@@ -863,11 +769,12 @@ object TikiLivePlanner {
         goalCenter: Vec3,
         params: TikiCurveRunner.TravelParams,
         totalDist: Double,
+        budget: SearchBudget = SearchBudget(),
     ): LivePlan? {
         val startFloor = findSolidFloorAt(level, BlockPos.containing(fromPos.x, fromPos.y, fromPos.z)) ?: return null
         val goalSet = HashSet<Long>(goalFloors.size * 2)
         for (gf in goalFloors) goalSet.add(gf.asLong())
-        val deadline = Util.getMillis() + MAX_SEARCH_MS
+        val deadline = Util.getMillis() + budget.maxMs
 
         val open = PriorityQueue<SearchNode>(compareBy { it.f })
         val bestG = HashMap<Long, Double>()
@@ -880,9 +787,10 @@ object TikiLivePlanner {
 
         var expansions = 0
         var bestGoalNode: SearchNode? = null
+        var bestGoalSuffix: LivePlan? = null
         var bestGoalCost = Double.POSITIVE_INFINITY
 
-        while (open.isNotEmpty() && expansions < MAX_SEARCH_EXPANSIONS && Util.getMillis() < deadline) {
+        while (open.isNotEmpty() && expansions < budget.maxExpansions && Util.getMillis() < deadline) {
             val cur = open.poll()
             if (cur.g >= bestGoalCost) break
             val curKey = cur.floor.asLong()
@@ -891,6 +799,7 @@ object TikiLivePlanner {
             if (curKey in goalSet && cur.depth > 0) {
                 bestGoalCost = cur.g
                 bestGoalNode = cur
+                bestGoalSuffix = null
                 break
             }
 
@@ -916,12 +825,16 @@ object TikiLivePlanner {
             } else {
                 goalFloors
             }
+            val prevWasEw = cur.via?.kind == TikiTransitGraph.EdgeKind.ETHERWARP
             if (params.canEther && distToGoal <= params.etherReach + 5.0) {
                 TikiTerrainProbes.findEtherwarpLandingFromSet(level, player, region, curFeet, orientedGoals, params.etherReach)?.let { (gf, aim) ->
-                    val stepCost = TikiLivePlannerLogic.etherwarpEffectiveCost(distToGoal, ETHER_1_COST) + 0.08
-                    val ng = cur.g + stepCost
+                    val aboveBonus = if (curFeet.y >= gf.y + 3.0) -0.25 else 0.0
+                    val consecPen = if (prevWasEw) 0.75 else 0.0
+                    val stepCost = TikiLivePlannerLogic.etherwarpEffectiveCost(distToGoal, ETHER_1_COST) + 0.08 + consecPen + aboveBonus
+                    val ng = cur.g + max(0.25, stepCost)
                     if (ng < bestGoalCost) {
                         bestGoalCost = ng
+                        bestGoalSuffix = null
                         bestGoalNode = SearchNode(
                             gf, ng, ng, cur.depth + 1, cur,
                             SearchStep(TikiTransitGraph.EdgeKind.ETHERWARP, cur.floor, gf, stepCost, aim = aim),
@@ -930,20 +843,26 @@ object TikiLivePlanner {
                 }
             }
 
-            // Direct cave/ledge WALK finish from `cur` to the nearest goalFloor (solves Etherwarp-to-cave-mouth -> Walk-to-Tiki!).
+            // Direct cave/ledge WALK finish from `cur` to any nearby goalFloor (solves Etherwarp-to-ledge -> Walk-to-Tiki!).
             if (distToGoal <= 16.0 && cur.g + distToGoal / 4.5 < bestGoalCost) {
-                val nearestGf = goalFloors.minByOrNull { curFeet.distanceToSqr(it.x + 0.5, it.y + 1.0, it.z + 0.5) }
-                if (nearestGf != null && TikiTerrainProbes.canQuickWalk(level, player, terrain, sharedConfig, cur.floor, nearestGf)) {
-                    val walkDist = curFeet.distanceTo(Vec3(nearestGf.x + 0.5, nearestGf.y + 1.0, nearestGf.z + 0.5))
+                val nearestGoals = goalFloors.sortedBy { curFeet.distanceToSqr(it.x + 0.5, it.y + 1.0, it.z + 0.5) }.take(3)
+                for (gf in nearestGoals) {
+                    val gfPos = Vec3(gf.x + 0.5, gf.y + 1.0, gf.z + 0.5)
+                    val walkDist = curFeet.distanceTo(gfPos)
+                    val walkable = TikiTerrainProbes.canQuickWalk(level, player, terrain, sharedConfig, cur.floor, gf) ||
+                        (walkDist <= 6.5 && TikiTerrainProbes.hasClearGroundWalkLine(level, player, curFeet, gfPos))
+                    if (!walkable) continue
                     val stepCost = max(0.35, walkDist / 4.6)
                     val ng = cur.g + stepCost
                     if (ng < bestGoalCost) {
                         bestGoalCost = ng
+                        bestGoalSuffix = null
                         bestGoalNode = SearchNode(
-                            nearestGf, ng, ng, cur.depth + 1, cur,
-                            SearchStep(TikiTransitGraph.EdgeKind.WALK, cur.floor, nearestGf, stepCost),
+                            gf, ng, ng, cur.depth + 1, cur,
+                            SearchStep(TikiTransitGraph.EdgeKind.WALK, cur.floor, gf, stepCost),
                         )
                     }
+                    break
                 }
             }
 
@@ -956,6 +875,7 @@ object TikiLivePlanner {
                     val ng = cur.g + stepCost
                     if (ng < bestGoalCost) {
                         bestGoalCost = ng
+                        bestGoalSuffix = null
                         bestGoalNode = SearchNode(
                             gf, ng, ng, cur.depth + 1, cur,
                             SearchStep(TikiTransitGraph.EdgeKind.FALL, cur.floor, gf, stepCost),
@@ -972,6 +892,7 @@ object TikiLivePlanner {
                     val ng = cur.g + stepCost
                     if (ng < bestGoalCost) {
                         bestGoalCost = ng
+                        bestGoalSuffix = null
                         bestGoalNode = SearchNode(
                             gf, ng, ng, cur.depth + 1, cur,
                             SearchStep(TikiTransitGraph.EdgeKind.AOTV_HOP, cur.floor, gf, stepCost, aim = aim),
@@ -980,7 +901,32 @@ object TikiLivePlanner {
                 }
             }
 
-            if (cur.depth >= MAX_SEARCH_DEPTH - 1) continue
+            // Whole-path AOTV_CHAIN finish from a stepping stone (open-air flight OR overhang escape around caps/pillars).
+            if (tikiCoord != null && params.canInstant && cur.depth in 1..2 && distToGoal in 10.0..135.0 &&
+                cur.g + 0.8 < bestGoalCost
+            ) {
+                val suffixPlan = if (TikiTerrainProbes.hasOpenSkyAbove(level, cur.floor)) {
+                    planPhysicsCurvedAotv(
+                        level, player, region, terrain, sharedConfig, graph,
+                        curFeet, tikiCoord, orientedGoals, params, distToGoal, startAirborne = false,
+                    )
+                } else {
+                    TikiPrePlanner.planOverhangEscapeAotv(
+                        level, player, region, terrain, sharedConfig,
+                        curFeet, tikiCoord, orientedGoals, params, distToGoal, startAirborne = false,
+                    )
+                }
+                suffixPlan?.let { curvePlan ->
+                    val ng = cur.g + curvePlan.option.costSeconds
+                    if (ng < bestGoalCost) {
+                        bestGoalCost = ng
+                        bestGoalNode = cur
+                        bestGoalSuffix = curvePlan
+                    }
+                }
+            }
+
+            if (cur.depth >= budget.maxDepth - 1) continue
 
             // Helper to enqueue a discovered stepping-stone neighbor.
             fun push(step: SearchStep) {
@@ -994,8 +940,69 @@ object TikiLivePlanner {
                 }
             }
 
+            // 2b. Directional Etherwarp ray-fan + sorted corridor Tiki-ledge hints (prefers downward/above warps, penalizes chaining EW!).
+            var pushedEther = 0
+            if (params.canEther) {
+                val consecEwPen = if (cur.via?.kind == TikiTransitGraph.EdgeKind.ETHERWARP) 0.85 else 0.0
+                val sightBlocked = level.clip(
+                    ClipContext(curFeet.add(0.0, 1.4, 0.0), goalCenter, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player),
+                ).type != HitResult.Type.MISS
+                for ((floor, aim) in TikiTerrainProbes.discoverEtherwarpVantages(level, player, region, curFeet, goalCenter, params.etherReach, 7, allowLateralBypass = sightBlocked)) {
+                    val hopDist = curFeet.distanceTo(Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5))
+                    val pitPen = if (floor.y < min(curFeet.y, goalCenter.y) - 8.0) 0.45 else 0.0
+                    val babyPen = if (hopDist < 16.0 && distToGoal > 30.0) 0.35 else 0.0
+                    val aboveBonus = if (curFeet.y >= floor.y + 3.0) -0.25 else 0.0
+                    push(
+                        SearchStep(
+                            TikiTransitGraph.EdgeKind.ETHERWARP, cur.floor, floor,
+                            max(0.30, ETHER_1_COST + 0.08 + hopDist * 0.004 + pitPen + babyPen + consecEwPen + aboveBonus),
+                            aim = aim,
+                        ),
+                    )
+                    pushedEther++
+                }
+                // Known Torrhus Tiki ledges sorted by corridor vantage score so closest/direct stones are tested first!
+                val sortedTikiStones = TikiCoords.all().mapNotNull { tc ->
+                    if (!level.isLoaded(tc)) return@mapNotNull null
+                    val floor = TikiTerrainProbes.findStandableNearTiki(level, tc) ?: return@mapNotNull null
+                    val fVec = Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5)
+                    val d1 = curFeet.distanceTo(fVec)
+                    val openFlatOrDown = curFeet.y >= floor.y + 3.0 || TikiTerrainProbes.hasOpenSkyAbove(level, floor)
+                    val cappedReach = TikiLivePlannerLogic.effectiveMaxEtherwarpDist(curFeet.y, floor.y + 1.0, openFlatOrDown, params.etherReach)
+                    if (d1 !in 8.0..(cappedReach - 0.5)) return@mapNotNull null
+                    val d2 = fVec.distanceTo(goalCenter)
+                    if (d1 + d2 > distToGoal * 1.40 + 12.0 || d2 + 4.0 >= distToGoal) return@mapNotNull null
+                    val score = TikiLivePlannerLogic.scoreVantageStep(
+                        curFeet.x, curFeet.y, curFeet.z,
+                        fVec.x, fVec.y, fVec.z,
+                        goalCenter.x, goalCenter.y, goalCenter.z,
+                        TikiTerrainProbes.hasOpenSkyAbove(level, floor),
+                        cappedReach,
+                    )
+                    (floor to d1) to score
+                }.sortedBy { it.second }
+                var tikiSteppingStones = 0
+                for ((pair, _) in sortedTikiStones) {
+                    if (tikiSteppingStones >= 6) break
+                    val (floor, d1) = pair
+                    val aim = findVisibleEtherAimOnBlock(level, player, region, curFeet, floor, params.etherReach) ?: continue
+                    val babyPen = if (d1 < 16.0 && distToGoal > 30.0) 0.35 else 0.0
+                    val aboveBonus = if (curFeet.y >= floor.y + 3.0) -0.25 else 0.0
+                    push(
+                        SearchStep(
+                            TikiTransitGraph.EdgeKind.ETHERWARP, cur.floor, floor,
+                            max(0.30, ETHER_1_COST + 0.06 + d1 * 0.004 + babyPen + consecEwPen + aboveBonus),
+                            aim = aim,
+                        ),
+                    )
+                    tikiSteppingStones++
+                    pushedEther++
+                }
+            }
+
             // 2a. Local WALK steps (cave exits / stepping past a rock lip or tree trunk so Etherwarp opens up!).
-            if (cur.depth <= 1) {
+            // Skip expensive root walk PathSearch when far away in open canyon and forward Etherwarp options already exist.
+            if (cur.depth <= 1 && (cur.depth > 0 || distToGoal <= 24.0 || pushedEther < 2)) {
                 for (walkTarget in TikiTerrainProbes.discoverLocalWalkAnchors(level, player, curFeet, goalCenter)) {
                     if (walkTarget == cur.floor) continue
                     val d = curFeet.distanceTo(Vec3(walkTarget.x + 0.5, walkTarget.y + 1.0, walkTarget.z + 0.5))
@@ -1005,34 +1012,11 @@ object TikiLivePlanner {
                 }
             }
 
-            // 2b. Directional Etherwarp ray-fan + corridor Tiki-ledge hints (detour-aware & pit-avoiding!).
-            if (params.canEther) {
-                for ((floor, aim) in TikiTerrainProbes.discoverEtherwarpVantages(level, player, region, curFeet, goalCenter, params.etherReach, 7)) {
-                    val hopDist = curFeet.distanceTo(Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5))
-                    val pitPen = if (floor.y < min(curFeet.y, goalCenter.y) - 8.0) 0.45 else 0.0
-                    push(SearchStep(TikiTransitGraph.EdgeKind.ETHERWARP, cur.floor, floor, ETHER_1_COST + 0.08 + hopDist * 0.004 + pitPen, aim = aim))
-                }
-                // Known Torrhus Tiki ledges sit on the best canyon sightlines: test ones along the direct corridor!
-                var tikiSteppingStones = 0
-                for (tc in TikiCoords.all()) {
-                    if (tikiSteppingStones >= 4) break
-                    if (!level.isLoaded(tc)) continue
-                    val tcVec = Vec3(tc.x + 0.5, tc.y + 1.0, tc.z + 0.5)
-                    val d1 = curFeet.distanceTo(tcVec)
-                    if (d1 !in 8.0..(params.etherReach - 1.5)) continue
-                    val d2 = tcVec.distanceTo(goalCenter)
-                    if (d1 + d2 > distToGoal * 1.35 + 12.0 || d2 + 5.0 >= distToGoal) continue
-                    val floor = findSolidFloorAt(level, tc) ?: continue
-                    val aim = findVisibleEtherAimOnBlock(level, player, region, curFeet, floor, params.etherReach) ?: continue
-                    push(SearchStep(TikiTransitGraph.EdgeKind.ETHERWARP, cur.floor, floor, ETHER_1_COST + 0.06 + d1 * 0.004, aim = aim))
-                    tikiSteppingStones++
-                }
-            }
-
             // 2c. Upward/lateral AOTV_HOP onto ledges/roofs (climbs overhangs where Etherwarp cannot see top faces!).
             if (params.canInstant && cur.depth <= 1) {
+                val consecAotvPen = if (cur.via?.kind == TikiTransitGraph.EdgeKind.AOTV_HOP) 1.35 else 0.0
                 for ((floor, aim, fall) in TikiTerrainProbes.discoverAotvGroundHops(level, player, region, curFeet, goalCenter, params.instantReach, 3)) {
-                    push(SearchStep(TikiTransitGraph.EdgeKind.AOTV_HOP, cur.floor, floor, AOTV_HOP_COST + 0.22 + fall * 0.06, aim = aim))
+                    push(SearchStep(TikiTransitGraph.EdgeKind.AOTV_HOP, cur.floor, floor, AOTV_HOP_COST + 0.22 + consecAotvPen + fall * 0.06, aim = aim))
                 }
             }
 
@@ -1070,14 +1054,14 @@ object TikiLivePlanner {
             cursor = cursor.parent
         }
         steps.reverse()
-        if (steps.isEmpty()) return null
+        if (steps.isEmpty() && bestGoalSuffix == null) return null
 
-        val edges = ArrayList<TikiTransitGraph.Edge>(steps.size)
-        val synNodes = HashMap<Int, TikiTransitGraph.Node>(steps.size + 1)
+        val edges = ArrayList<TikiTransitGraph.Edge>(steps.size + (bestGoalSuffix?.option?.edges?.size ?: 0))
+        val synNodes = HashMap<Int, TikiTransitGraph.Node>(steps.size + 4)
         var prevNodeId = -1
         for (i in steps.indices) {
             val s = steps[i]
-            val isLast = i == steps.lastIndex
+            val isLast = i == steps.lastIndex && bestGoalSuffix == null
             val toId = SYNTHETIC_NODE_BASE - 100 - i
             val toNode = if (isLast && tikiCoord != null) tikiNode(toId, s.toFloor, tikiCoord) else junctionNode(toId, s.toFloor)
             synNodes[toId] = toNode
@@ -1107,8 +1091,16 @@ object TikiLivePlanner {
             edges.add(edge)
             prevNodeId = toId
         }
+        bestGoalSuffix?.let { suffix ->
+            synNodes.putAll(suffix.syntheticNodes)
+            for ((idx, se) in suffix.option.edges.withIndex()) {
+                val fixedEdge = if (idx == 0) se.copy(fromId = prevNodeId) else se
+                edges.add(fixedEdge)
+                prevNodeId = fixedEdge.toId
+            }
+        }
 
-        val kindTag = steps.joinToString("+") {
+        val kindTag = edges.joinToString("+") {
             when (it.kind) {
                 TikiTransitGraph.EdgeKind.ETHERWARP -> "ew"
                 TikiTransitGraph.EdgeKind.WALK -> "walk"
@@ -1117,10 +1109,10 @@ object TikiLivePlanner {
                 TikiTransitGraph.EdgeKind.AOTV_CHAIN -> "curve"
             }
         }
-        val finalNode = synNodes[prevNodeId]!!
+        val finalNode = synNodes[prevNodeId] ?: return null
         val mode = when {
-            steps.size == 1 && steps[0].kind == TikiTransitGraph.EdgeKind.ETHERWARP -> TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1
-            steps.size == 2 && steps.all { it.kind == TikiTransitGraph.EdgeKind.ETHERWARP } -> TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_2
+            edges.size == 1 && edges[0].kind == TikiTransitGraph.EdgeKind.ETHERWARP -> TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1
+            edges.size == 2 && edges.all { it.kind == TikiTransitGraph.EdgeKind.ETHERWARP } -> TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_2
             else -> TikiLivePlannerLogic.PlanMode.MULTI_MODAL_GROUND
         }
         return LivePlan(
@@ -1150,10 +1142,23 @@ object TikiLivePlanner {
         goalFloors: List<BlockPos>,
         params: TikiCurveRunner.TravelParams,
         totalDist: Double,
+        startAirborne: Boolean = !player.onGround(),
+        deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
     ): LivePlan? {
+        if (!params.canInstant || totalDist < 10.0) return null
+        val startedNanos = System.nanoTime()
+        // Own 30 ms cap (it had none), tied to the caller's deadline.
+        val stopNanos = minOf(TikiRouteRepairLogic.deadlineAfterMs(PHYSICS_CURVE_MAX_MS, startedNanos), deadlineNanos)
+        val startOpen = TikiTerrainProbes.isOpenAirWaypoint(level, BlockPos.containing(fromPos.x, fromPos.y + 1.0, fromPos.z)) ||
+            level.canSeeSky(BlockPos.containing(fromPos.x, fromPos.y + 1.8, fromPos.z))
+        if (!startOpen) {
+            return TikiPrePlanner.planOverhangEscapeAotv(
+                level, player, region, terrain, sharedConfig, fromPos, tikiCoord, goalFloors, params, totalDist, startAirborne,
+            )
+        }
         val targetFloor = goalFloors.firstOrNull() ?: return null
         val targetStand = Vec3(targetFloor.x + 0.5, targetFloor.y + 1.0, targetFloor.z + 0.5)
-        val arcs = ArrayList<TikiLivePlannerLogic.ArcCandidate>(14)
+        val arcs = ArrayList<TikiLivePlannerLogic.ArcCandidate>(16)
 
         // Include any recorded Tiki-to-Tiki AOTV_CHAIN curve starting near `fromPos` toward `tikiCoord` first!
         if (graph != null) {
@@ -1173,6 +1178,16 @@ object TikiLivePlanner {
             }
         }
 
+        if (targetStand.y > fromPos.y + 2.5 && totalDist <= 42.0) {
+            arcs.addAll(
+                TikiLivePlannerLogic.buildUpAndOverArcs(
+                    TikiTransitGraph.Point3(fromPos.x, fromPos.y, fromPos.z),
+                    TikiTransitGraph.Point3(targetStand.x, targetStand.y, targetStand.z),
+                    params.instantReach,
+                ),
+            )
+        }
+
         arcs.addAll(
             TikiLivePlannerLogic.buildExtendedCurveArcs(
                 TikiTransitGraph.Point3(fromPos.x, fromPos.y, fromPos.z),
@@ -1181,20 +1196,26 @@ object TikiLivePlanner {
             ),
         )
 
-        val probe = EtherwarpSim.probe(level)
-        val hopDrop = TikiLivePlannerLogic.simulateGravityDrop(0.0, 3)
+        val probe = TikiLodTerrain.hybridProbe(level)
+        val hopDrop = TikiLivePlannerLogic.simulateGravityDrop(0.0, 2)
         val goalSet = HashSet<Long>(goalFloors.size * 2).also { set -> goalFloors.forEach { set.add(it.asLong()) } }
+        val maxHops = TikiLivePlannerLogic.computeMaxCurveHops(totalDist, params.instantReach)
 
-        var bestPlan: LivePlan? = null
-        var bestCost = Double.POSITIVE_INFINITY
+        val validCandidates = ArrayList<Pair<Double, LivePlan>>(6)
 
-        for (arc in arcs) {
+        fun evalArcs(list: List<TikiLivePlannerLogic.ArcCandidate>) {
+        for (arc in list) {
+            if (TikiRouteRepairLogic.expired(stopNanos)) {
+                noteDeadline("planPhysicsCurvedAotv", startedNanos)
+                break
+            }
             var cur = fromPos
-            var airborne = !player.onGround()
+            var airborne = startAirborne
             val simSamples = ArrayList<TikiTransitGraph.CurveSample>(arc.samples.size)
             var finishEther: Pair<BlockPos, Vec3>? = null
             var landedFloor: BlockPos? = null
             var finalWalkFloor: BlockPos? = null
+            var prevDistToGoal = fromPos.distanceTo(targetStand)
             var failed = false
 
             for (wp in arc.samples) {
@@ -1203,12 +1224,13 @@ object TikiLivePlanner {
                     failed = true
                     break
                 }
-                val aimPt = Vec3(wp.x, wp.y + if (airborne) hopDrop else 0.0, wp.z)
-                val delta = aimPt.subtract(launch)
+                val eye = launch.add(0.0, InstantTransmission.EYE_HEIGHT, 0.0)
+                val aimEye = Vec3(wp.x, wp.y + InstantTransmission.EYE_HEIGHT + if (airborne) hopDrop else 0.0, wp.z)
+                val delta = aimEye.subtract(eye)
                 val len = delta.length()
                 if (len < 3.0) continue
                 val dir = delta.scale(1.0 / len)
-                val trace = InstantTransmission.trace(probe, launch.x, launch.y, launch.z, dir.x, dir.y, dir.z, params.instantReach, 0.25)
+                val trace = InstantTransmission.trace(probe, launch.x, launch.y, launch.z, dir.x, dir.y, dir.z, params.instantReach, 0.1)
                 if (!trace.moved || trace.distance < 4.5) {
                     failed = true
                     break
@@ -1218,12 +1240,19 @@ object TikiLivePlanner {
                     failed = true
                     break
                 }
-                simSamples.add(TikiTransitGraph.CurveSample(next.x, next.y, next.z, 0f, 0f, 115L))
+                val angles = SmoothRotation.lookAt(eye, aimEye)
+                simSamples.add(TikiTransitGraph.CurveSample(next.x, next.y, next.z, angles.yaw, angles.pitch, 95L))
+                val newDistToGoal = next.distanceTo(targetStand)
+                if (simSamples.size >= 2 && newDistToGoal > prevDistToGoal + 4.0) {
+                    failed = true
+                    break
+                }
+                prevDistToGoal = min(prevDistToGoal, newDistToGoal)
                 cur = next
                 airborne = true
 
-                // Exit A: Direct safe vertical drop onto a goalFloor OR a walkable floor within 7 blocks of a goalFloor!
-                val dropFloor = findClearGroundBelow(level, cur, 12)
+                // Exit A: Direct safe vertical drop OR air-drift onto a goalFloor / nearby walkable floor.
+                val dropFloor = findClearGroundBelow(level, cur, 14)
                 if (dropFloor != null) {
                     if (dropFloor.asLong() in goalSet) {
                         landedFloor = dropFloor
@@ -1238,15 +1267,29 @@ object TikiLivePlanner {
                         break
                     }
                 }
+                TikiPrePlanner.findAirDriftRoofGoal(level, player, cur, goalFloors)?.let { gf ->
+                    landedFloor = gf
+                }
+                if (landedFloor != null) break
 
-                // Exit B: Gravity-safe mid-air Etherwarp directly onto a LOS-verified goalFloor!
-                if (params.canEther && cur.distanceTo(targetStand) <= params.etherReach - 1.5) {
-                    val ew = findAirSafeEtherwarpLandingForTiki(level, player, region, cur, 0.0, goalFloors, params.etherReach, 6)
+                // Require open-air waypoint clearance before firing mid-air Etherwarp or chaining further hops.
+                if (!TikiTerrainProbes.isOpenAirWaypoint(level, BlockPos.containing(next.x, next.y + 0.5, next.z))) {
+                    failed = true
+                    break
+                }
+
+                // Exit B: Gravity-safe mid-air Etherwarp from above or <=30m onto a LOS-verified goalFloor.
+                val ewReachFromCur = TikiLivePlannerLogic.effectiveMaxEtherwarpDist(cur.y, targetStand.y, true, params.etherReach)
+                if (params.canEther && cur.distanceTo(targetStand) <= ewReachFromCur - 1.0 &&
+                    TikiLivePlannerLogic.shouldFinishWithEther(cur.y - targetStand.y, cur.distanceTo(targetStand), targetStand.y - fromPos.y, totalDist)
+                ) {
+                    val ew = findAirSafeEtherwarpLandingForTiki(level, player, region, cur, 0.0, goalFloors, ewReachFromCur, 10)
                     if (ew != null) {
                         finishEther = ew
                         break
                     }
                 }
+                if (simSamples.size >= maxHops) break
             }
 
             if (failed || simSamples.isEmpty()) continue
@@ -1257,76 +1300,354 @@ object TikiLivePlanner {
             } else {
                 0.0
             }
-            val cost = simSamples.size * CURVE_HOP_COST +
-                (if (finishEther != null) (ETHER_1_COST + 0.22) else 0.30) + walkCost
-            if (cost < bestCost) {
-                bestCost = cost
-                val edges = ArrayList<TikiTransitGraph.Edge>(2)
-                val synNodes = HashMap<Int, TikiTransitGraph.Node>(3)
-                val curveEndId = SYNTHETIC_NODE_BASE - 300
-                val curveEndPos = if (landedFloor != null && finalWalkFloor == null) {
-                    Vec3(landedFloor.x + 0.5, landedFloor.y + 1.0, landedFloor.z + 0.5)
-                } else if (landedFloor != null) {
-                    Vec3(landedFloor.x + 0.5, landedFloor.y + 1.0, landedFloor.z + 0.5)
-                } else {
-                    cur
-                }
-                val curveEndNode = TikiTransitGraph.Node(
-                    curveEndId, curveEndPos.x, curveEndPos.y, curveEndPos.z,
-                    if (landedFloor != null && finalWalkFloor == null) TikiTransitGraph.NodeKind.TIKI_SPOT else TikiTransitGraph.NodeKind.JUNCTION,
-                    tikiCoord.x, tikiCoord.y, tikiCoord.z,
-                    landedFloor != null && finalWalkFloor == null,
-                )
-                synNodes[curveEndId] = curveEndNode
-                edges.add(
-                    TikiTransitGraph.Edge(
-                        id = -300,
-                        fromId = -1,
-                        toId = curveEndId,
-                        kind = TikiTransitGraph.EdgeKind.AOTV_CHAIN,
-                        costSeconds = simSamples.size * CURVE_HOP_COST,
-                        curve = simSamples,
-                        corridorRadius = 3.2,
-                    ),
-                )
+            val notDownPenalty = if (finishEther != null && cur.y < finishEther.first.y + 2.0) 0.35 else 0.0
+            val cost = simSamples.size * 0.16 +
+                (if (finishEther != null) (ETHER_1_COST + 0.12 + notDownPenalty) else 0.10) + walkCost
 
-                var finalPt = TikiTransitGraph.Point3(curveEndNode.x, curveEndNode.y, curveEndNode.z)
-                if (finishEther != null) {
-                    val landId = SYNTHETIC_NODE_BASE - 301
-                    val landNode = tikiNode(landId, finishEther.first, tikiCoord)
-                    synNodes[landId] = landNode
-                    edges.add(etherEdge(-301, curveEndId, landId, finishEther.first, finishEther.second, ETHER_1_COST))
-                    finalPt = TikiTransitGraph.Point3(landNode.x, landNode.y, landNode.z)
-                } else if (finalWalkFloor != null) {
-                    val walkId = SYNTHETIC_NODE_BASE - 302
-                    val walkNode = tikiNode(walkId, finalWalkFloor, tikiCoord)
-                    synNodes[walkId] = walkNode
-                    edges.add(TikiTransitGraph.Edge(-302, curveEndId, walkId, TikiTransitGraph.EdgeKind.WALK, walkCost))
-                    finalPt = TikiTransitGraph.Point3(walkNode.x, walkNode.y, walkNode.z)
-                }
-
-                val suffix = when {
-                    finishEther != null -> "+ew"
-                    finalWalkFloor != null -> "+walk"
-                    else -> "+land"
-                }
-                bestPlan = LivePlan(
-                    TikiLivePlannerLogic.PlanOption(
-                        TikiLivePlannerLogic.PlanMode.LIVE_CURVE_AOTV,
-                        cost,
-                        edges,
-                        finalPt,
-                        "curve-${arc.label}(${simSamples.size}$suffix)",
-                        totalDist,
-                    ),
-                    synNodes,
-                )
+            val edges = ArrayList<TikiTransitGraph.Edge>(2)
+            val synNodes = HashMap<Int, TikiTransitGraph.Node>(3)
+            val curveEndId = SYNTHETIC_NODE_BASE - 300
+            val curveEndPos = if (landedFloor != null) {
+                Vec3(landedFloor.x + 0.5, landedFloor.y + 1.0, landedFloor.z + 0.5)
+            } else {
+                cur
             }
+            val curveEndNode = TikiTransitGraph.Node(
+                curveEndId, curveEndPos.x, curveEndPos.y, curveEndPos.z,
+                if (landedFloor != null && finalWalkFloor == null) TikiTransitGraph.NodeKind.TIKI_SPOT else TikiTransitGraph.NodeKind.JUNCTION,
+                tikiCoord.x, tikiCoord.y, tikiCoord.z,
+                landedFloor != null && finalWalkFloor == null,
+            )
+            synNodes[curveEndId] = curveEndNode
+            edges.add(
+                TikiTransitGraph.Edge(
+                    id = -300,
+                    fromId = -1,
+                    toId = curveEndId,
+                    kind = TikiTransitGraph.EdgeKind.AOTV_CHAIN,
+                    costSeconds = simSamples.size * 0.16,
+                    curve = simSamples,
+                    corridorRadius = 3.2,
+                ),
+            )
+
+            var finalPt = TikiTransitGraph.Point3(curveEndNode.x, curveEndNode.y, curveEndNode.z)
+            if (finishEther != null) {
+                val landId = SYNTHETIC_NODE_BASE - 301
+                val landNode = tikiNode(landId, finishEther.first, tikiCoord)
+                synNodes[landId] = landNode
+                edges.add(etherEdge(-301, curveEndId, landId, finishEther.first, finishEther.second, ETHER_1_COST))
+                finalPt = TikiTransitGraph.Point3(landNode.x, landNode.y, landNode.z)
+            } else if (finalWalkFloor != null) {
+                val walkId = SYNTHETIC_NODE_BASE - 302
+                val walkNode = tikiNode(walkId, finalWalkFloor, tikiCoord)
+                synNodes[walkId] = walkNode
+                edges.add(TikiTransitGraph.Edge(-302, curveEndId, walkId, TikiTransitGraph.EdgeKind.WALK, walkCost))
+                finalPt = TikiTransitGraph.Point3(walkNode.x, walkNode.y, walkNode.z)
+            }
+
+            val suffix = when {
+                finishEther != null -> "+ew"
+                finalWalkFloor != null -> "+walk"
+                else -> "+land"
+            }
+            val candidatePlan = LivePlan(
+                TikiLivePlannerLogic.PlanOption(
+                    TikiLivePlannerLogic.PlanMode.LIVE_CURVE_AOTV,
+                    cost,
+                    edges,
+                    finalPt,
+                    "curve-${arc.label}(${simSamples.size}$suffix)",
+                    totalDist,
+                ),
+                synNodes,
+            )
+            validCandidates.add(cost to candidatePlan)
         }
-        return bestPlan
+        }
+
+        // The recorded travel style goes first; the old lateral arcs only run when it fails physics.
+        evalArcs(listOf(TikiLivePlannerLogic.buildUserProfileArc(
+            TikiTransitGraph.Point3(fromPos.x, fromPos.y, fromPos.z),
+            TikiTransitGraph.Point3(targetStand.x, targetStand.y, targetStand.z),
+        )))
+        if (validCandidates.isEmpty()) evalArcs(arcs)
+        if (validCandidates.isEmpty()) {
+            if (TikiRouteRepairLogic.expired(stopNanos)) return null
+            return TikiPrePlanner.planOverhangEscapeAotv(
+                level, player, region, terrain, sharedConfig, fromPos, tikiCoord, goalFloors, params, totalDist, startAirborne,
+            )
+        }
+        return validCandidates.minBy { it.first }.second
+    }
+
+    // ------------------------------------------------------------------ Tier 1.5: Dedicated 2-hop Etherwarp solver
+
+    private fun planTwoHopEtherwarp(
+        level: ClientLevel,
+        player: LocalPlayer,
+        region: GateArea,
+        graph: TikiTransitGraph?,
+        fromPos: Vec3,
+        goalFloors: List<BlockPos>,
+        tikiCoord: BlockPos,
+        goalCenter: Vec3,
+        params: TikiCurveRunner.TravelParams,
+        totalDist: Double,
+        deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
+    ): LivePlan? {
+        val stones = TikiTerrainProbes.discoverCorridorEtherStones(
+            level, player, region, graph, fromPos, goalCenter, params.etherReach, 16,
+        )
+        if (stones.isEmpty()) return null
+
+        val deadline = Util.getMillis() + TikiRouteRepairLogic.capMs(12L, deadlineNanos)
+        val tx = tikiCoord.x + 0.5
+        val tz = tikiCoord.z + 0.5
+        val candidates = ArrayList<Pair<Double, LivePlan>>(6)
+
+        for ((midFloor, midAim) in stones) {
+            if (Util.getMillis() >= deadline) break
+            val midFeet = Vec3(midFloor.x + 0.5, midFloor.y + 1.0, midFloor.z + 0.5)
+            val d1 = fromPos.distanceTo(midFeet)
+            val d2Est = midFeet.distanceTo(goalCenter)
+            if (d2Est > params.etherReach + 3.0) continue
+
+            // All `goalFloors` already passed `collectTikiFloorCandidates` with visible skulls; sort by cheap front-side score!
+            val orientedGoals = goalFloors.sortedBy { gf ->
+                TikiLivePlannerLogic.scoreTikiLanding(
+                    midFeet.x, midFeet.z,
+                    tx, tz,
+                    gf.x + 0.5, gf.z + 0.5,
+                    gf.y - tikiCoord.y,
+                    3,
+                )
+            }.take(8)
+            val second = TikiTerrainProbes.findEtherwarpLandingFromSet(level, player, region, midFeet, orientedGoals, params.etherReach)
+                ?: continue
+            val (endFloor, endAim) = second
+            val endFeet = Vec3(endFloor.x + 0.5, endFloor.y + 1.0, endFloor.z + 0.5)
+            val d2 = midFeet.distanceTo(endFeet)
+            val cost1 = TikiLivePlannerLogic.etherwarpEffectiveCost(d1, ETHER_1_COST)
+            val cost2 = TikiLivePlannerLogic.etherwarpEffectiveCost(d2, ETHER_1_COST)
+            val detourPenalty = ((d1 + d2) - totalDist).coerceAtLeast(0.0) * 0.012
+            val totalCost = cost1 + cost2 + 0.06 + detourPenalty
+
+            val midId = SYNTHETIC_NODE_BASE - 20
+            val endId = SYNTHETIC_NODE_BASE - 21
+            val midNode = junctionNode(midId, midFloor)
+            val endNode = tikiNode(endId, endFloor, tikiCoord)
+            val e1 = etherEdge(-20, -1, midId, midFloor, midAim, cost1)
+            val e2 = etherEdge(-21, midId, endId, endFloor, endAim, cost2)
+            candidates.add(
+                totalCost to LivePlan(
+                    TikiLivePlannerLogic.PlanOption(
+                        mode = TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_2,
+                        costSeconds = totalCost,
+                        edges = listOf(e1, e2),
+                        targetPos = TikiTransitGraph.Point3(endNode.x, endNode.y, endNode.z),
+                        label = "plan(ew+ew)",
+                        distanceBlocks = totalDist,
+                    ),
+                    mapOf(midId to midNode, endId to endNode),
+                ),
+            )
+        }
+        if (candidates.isEmpty()) return null
+        return candidates.minBy { it.first }.second
     }
 
     // ------------------------------------------------------------------ Tier 4: Strict recorded corridor (exact Tiki match ONLY)
+
+    /** Why [validateRecordedRoute] last said no (client thread only; read right after a null result). */
+    private var lastRecordedReject = ""
+
+    private fun rejectRecorded(reason: String): LivePlan? {
+        lastRecordedReject = reason
+        return null
+    }
+
+    /**
+     * Live checks for a recorded [route] that starts at graph node [entry]: reachable entry from [fromPos], no
+     * blind landing mid-air, no non-standable Etherwarp floor, and skull sight at the end. [maxEdges] null = no cap.
+     * Shared by the strict corridor tier and saved per-pair trained routes.
+     */
+    private fun validateRecordedRoute(
+        level: ClientLevel,
+        player: LocalPlayer,
+        region: GateArea,
+        graph: TikiTransitGraph,
+        fromPos: Vec3,
+        entry: TikiTransitGraph.Node,
+        route: TikiTransitGraph.RouteResult,
+        destNode: TikiTransitGraph.Node,
+        tikiCoord: BlockPos,
+        goalFloors: List<BlockPos>,
+        params: TikiCurveRunner.TravelParams,
+        totalDist: Double,
+        maxEdges: Int?,
+        labelPrefix: String,
+        key: String = labelPrefix,
+    ): LivePlan? {
+        val now = Util.getMillis()
+        val spawnOrigin = entry.kind == TikiTransitGraph.NodeKind.SPAWN
+
+        // Entry: how the player gets onto a recorded node (stand there, Etherwarp, or a short walk), or null.
+        var entryFloorMissing = false
+        fun entryTo(node: TikiTransitGraph.Node): Pair<List<TikiTransitGraph.Edge>, Double>? {
+            val d = node.distanceTo(fromPos.x, fromPos.y, fromPos.z)
+            if (d <= 2.4) return emptyList<TikiTransitGraph.Edge>() to 0.0
+            val floor = findSolidFloorAt(level, BlockPos.containing(node.x, node.y, node.z))
+            if (floor == null) {
+                entryFloorMissing = true
+                return null
+            }
+            if (params.canEther && d in 4.0..params.etherReach) {
+                val aim = findVisibleEtherAimOnBlock(level, player, region, fromPos, floor, params.etherReach)
+                if (aim != null) return listOf(etherEdge(-15, -1, node.id, floor, aim, ETHER_1_COST)) to ETHER_1_COST
+            }
+            if (d <= 12.0 && abs(node.y - fromPos.y) <= 2.2 && abs(node.y - (floor.y + 1.0)) <= 1.6) {
+                val cost = max(0.4, d / 4.5)
+                return listOf(TikiTransitGraph.Edge(-16, -1, node.id, TikiTransitGraph.EdgeKind.WALK, cost)) to cost
+            }
+            return null
+        }
+
+        // Join the recorded route at the first node within reach, dropping the leading edges (spawn never rejects here).
+        fun nodeAt(k: Int): TikiTransitGraph.Node? = if (k == 0) entry else graph.node(route.edges[k - 1].toId)
+        var entryPair = entryTo(entry)
+        var dropped = 0
+        if (entryPair == null && spawnOrigin) {
+            entryPair = emptyList<TikiTransitGraph.Edge>() to 0.0
+        } else if (entryPair == null) {
+            val k = TikiRouteRepairLogic.joinRouteAtNode(route.edges.size + 1) { idx ->
+                idx > 0 && nodeAt(idx)?.let { entryTo(it) } != null
+            }
+            if (k == null) return rejectRecorded(if (entryFloorMissing) "entry_floor_missing" else "entry_unreachable")
+            entryPair = entryTo(nodeAt(k)!!)
+            dropped = k
+        }
+        val entryEdges = entryPair!!.first
+        val entryCost = entryPair.second
+        if (dropped > 0 && TikiPairRoutes.shouldLog("join|$key", now)) {
+            TikiMacro.diagnostics("trained_pair joined key=$key dropped=$dropped")
+        }
+        var edgesIn: List<TikiTransitGraph.Edge> = route.edges.drop(dropped)
+        if (edgesIn.isEmpty() && entryEdges.isEmpty()) return rejectRecorded("route_empty")
+
+        if (maxEdges != null && entryEdges.size + edgesIn.size > maxEdges) return rejectRecorded("too_many_edges")
+
+        // A chain that ends before a walk (or the route end) must end on ground; a floor 2.2..4 blocks off is re-grounded.
+        val synNodes = HashMap<Int, TikiTransitGraph.Node>(2)
+        val grounded = ArrayList<TikiTransitGraph.Edge>(edgesIn.size)
+        for ((i, e) in edgesIn.withIndex()) {
+            if (e.kind != TikiTransitGraph.EdgeKind.AOTV_CHAIN) {
+                grounded.add(e)
+                continue
+            }
+            val endNode = graph.node(e.toId) ?: return rejectRecorded("chain_lands_mid_air")
+            val nextKind = edgesIn.getOrNull(i + 1)?.kind
+            if (nextKind != TikiTransitGraph.EdgeKind.WALK && nextKind != null) {
+                grounded.add(e)
+                continue
+            }
+            val gf = findSolidFloorAt(level, BlockPos.containing(endNode.x, endNode.y, endNode.z))
+            val off = if (gf == null) Double.MAX_VALUE else abs(endNode.y - (gf.y + 1.0))
+            if (gf != null && off <= 2.2) {
+                grounded.add(e)
+            } else if (gf != null && off <= 4.0) {
+                val synId = SYNTHETIC_NODE_BASE - 400 - i
+                synNodes[synId] = junctionNode(synId, gf)
+                grounded.add(e.copy(toId = synId))
+            } else {
+                return rejectRecorded("chain_lands_mid_air")
+            }
+        }
+        edgesIn = grounded
+
+        // Reject any recorded Etherwarp edge whose loaded target floor is non-standable (e.g. tree leaves).
+        val hasForbiddenFloor = edgesIn.any { e ->
+            if (e.kind != TikiTransitGraph.EdgeKind.ETHERWARP) return@any false
+            val floor = BlockPos(e.targetFloorX, e.targetFloorY, e.targetFloorZ)
+            level.isLoaded(floor) && !isStandableFloor(level, floor)
+        }
+        if (hasForbiddenFloor) return rejectRecorded("etherwarp_floor_blocked")
+
+        // Recordings are guidance: re-trace every hop on current terrain and bend blocked ones around the obstacle.
+        if (params.canInstant && edgesIn.any { it.kind == TikiTransitGraph.EdgeKind.AOTV_CHAIN }) {
+            val repaired = TikiRouteRepair.repairEdges(
+                level, player, region, graph, if (entryEdges.isEmpty()) fromPos else null, edgesIn, params.instantReach,
+            )
+            if (repaired.failedHop >= 0) return rejectRecorded("hop_blocked")
+            if (repaired.repairs.isNotEmpty() && TikiPairRoutes.shouldLog("repair|$key", now)) {
+                TikiMacro.diagnostics("trained_pair repaired key=$key ${repaired.repairs.take(4).joinToString(" | ")} count=${repaired.repairs.size}")
+            }
+            edgesIn = repaired.edges
+        }
+
+        // Skull sight at the end is only a warning: the final walk-in settle covers the last metres.
+        val destFloor = findSolidFloorAt(level, BlockPos.containing(destNode.x, destNode.y, destNode.z))
+        if (destFloor != null && goalFloors.none { it == destFloor } &&
+            countVisibleSkulls(level, player, Vec3(destNode.x, destNode.y + player.eyeHeight, destNode.z), tikiCoord) == 0 &&
+            TikiPairRoutes.shouldLog("warn|$key", now)
+        ) {
+            TikiMacro.diagnostics("trained_pair warn no_skull_sight key=$key")
+        }
+
+        return LivePlan(
+            TikiLivePlannerLogic.PlanOption(
+                TikiLivePlannerLogic.PlanMode.GUIDELINE_CORRIDOR,
+                // Real travel time: route.totalCost carries Dijkstra's pass-through-Tiki penalty, which must not rank plans.
+                entryCost + edgesIn.sumOf { it.costSeconds },
+                entryEdges + edgesIn,
+                TikiTransitGraph.Point3(destNode.x, destNode.y, destNode.z),
+                "$labelPrefix(${entryEdges.size + edgesIn.size})",
+                totalDist,
+            ),
+            synNodes,
+        )
+    }
+
+    /**
+     * Tier 0.5: the saved per-pair trained route (origin Tiki or spawn -> this Tiki) as a guide. It is validated live
+     * with the same checks as the corridor tier; any rejection is remembered for 20 s and the live planner takes over.
+     */
+    private fun planTrainedPair(
+        level: ClientLevel,
+        player: LocalPlayer,
+        region: GateArea,
+        graph: TikiTransitGraph,
+        fromPos: Vec3,
+        tikiCoord: BlockPos,
+        goalFloors: List<BlockPos>,
+        params: TikiCurveRunner.TravelParams,
+        totalDist: Double,
+    ): LivePlan? {
+        val destNode = graph.nodeForTiki(tikiCoord.x, tikiCoord.y, tikiCoord.z) ?: return null
+        if (!TikiLivePlannerLogic.isArrivalNearTiki(destNode.x, destNode.y, destNode.z, tikiCoord.x, tikiCoord.y, tikiCoord.z)) return null
+        val origin = TikiPairRoutesLogic.pickOriginNode(graph, fromPos.x, fromPos.y, fromPos.z) { n ->
+            !TikiTargetRules.isSkippedTikiCoord(n.tikiX, n.tikiY, n.tikiZ)
+        } ?: return null
+        if (origin.id == destNode.id) return null
+        val key = TikiPairRoutesLogic.keyFor(origin, intArrayOf(tikiCoord.x, tikiCoord.y, tikiCoord.z))
+        val now = Util.getMillis()
+        val routeName = graph.name
+        if (TikiPairRoutes.isRejected(routeName, key, now)) return null
+        val route = TikiPairRoutes.lookup(routeName, graph, key, origin.id, destNode.id) ?: return null
+        val plan = validateRecordedRoute(
+            level, player, region, graph, fromPos, origin, route, destNode, tikiCoord, goalFloors, params,
+            totalDist, null, "trained_pair", key,
+        )
+        if (plan == null) {
+            TikiPairRoutes.reject(routeName, key, now, lastRecordedReject)
+            TikiMacro.diagnostics("trained_pair_rejected key=$key reason=$lastRecordedReject retryInMs=${TikiPairRoutesLogic.rejectMs(lastRecordedReject)}")
+            return null
+        }
+        if (TikiPairRoutes.shouldLog("ok|$key", now)) {
+            TikiMacro.diagnostics("trained_pair key=$key edges=${plan.option.edges.size} cost=${"%.2f".format(java.util.Locale.ROOT, plan.option.costSeconds)}s")
+        }
+        return plan
+    }
 
     private fun planStrictRecordedCorridor(
         level: ClientLevel,
@@ -1338,6 +1659,7 @@ object TikiLivePlanner {
         goalFloors: List<BlockPos>,
         params: TikiCurveRunner.TravelParams,
         totalDist: Double,
+        deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
     ): LivePlan? {
         // NEVER route to an unrelated node 48 blocks away: must match this EXACT Tiki coordinate!
         val destNode = graph.nodeForTiki(tikiCoord.x, tikiCoord.y, tikiCoord.z) ?: return null
@@ -1345,6 +1667,7 @@ object TikiLivePlanner {
             return null
         }
 
+        val maxCorridorEdges = if (totalDist > 110.0) 5 else 4
         val entries = graph.nodes()
             .filter { it.distanceTo(fromPos.x, fromPos.y, fromPos.z) <= max(28.0, params.etherReach) }
             .sortedBy { it.distanceTo(fromPos.x, fromPos.y, fromPos.z) }
@@ -1354,62 +1677,67 @@ object TikiLivePlanner {
         var bestTotalCost = Double.POSITIVE_INFINITY
 
         for (entry in entries) {
-            val route = graph.shortestPath(entry.id, destNode.id) ?: continue
-            // Reject recorded routes whose first edge is an unverified blind Etherwarp that isn't visible right now.
-            val entryDist = entry.distanceTo(fromPos.x, fromPos.y, fromPos.z)
-            val entryEdges = ArrayList<TikiTransitGraph.Edge>(1)
-            var entryCost = 0.0
-
-            if (entryDist > 2.4) {
-                val entryFloor = findSolidFloorAt(level, BlockPos.containing(entry.x, entry.y, entry.z)) ?: continue
-                var entered = false
-                if (params.canEther && entryDist in 4.0..params.etherReach) {
-                    val aim = findVisibleEtherAimOnBlock(level, player, region, fromPos, entryFloor, params.etherReach)
-                    if (aim != null) {
-                        entryEdges.add(etherEdge(-15, -1, entry.id, entryFloor, aim, ETHER_1_COST))
-                        entryCost = ETHER_1_COST
-                        entered = true
-                    }
-                }
-                if (!entered) {
-                    val dy = entry.y - fromPos.y
-                    if (entryDist <= 12.0 && abs(dy) <= 2.2 && abs(entry.y - (entryFloor.y + 1.0)) <= 1.6) {
-                        entryEdges.add(TikiTransitGraph.Edge(-16, -1, entry.id, TikiTransitGraph.EdgeKind.WALK, max(0.4, entryDist / 4.5)))
-                        entryCost = max(0.4, entryDist / 4.5)
-                    } else {
-                        continue
-                    }
-                }
-            }
-
-            // Ensure the final node has verified skull visibility (or add nothing broken).
-            val destFloor = findSolidFloorAt(level, BlockPos.containing(destNode.x, destNode.y, destNode.z))
-            if (destFloor != null && goalFloors.none { it == destFloor } &&
-                countVisibleSkulls(level, player, Vec3(destNode.x, destNode.y + player.eyeHeight, destNode.z), tikiCoord) == 0
-            ) {
+            if (TikiRouteRepairLogic.expired(deadlineNanos)) break
+            if (totalDist <= 28.0 && entry.distanceTo(tikiCoord.x + 0.5, tikiCoord.y + 1.5, tikiCoord.z + 0.5) > totalDist + 3.0) {
                 continue
             }
-
-            val total = entryCost + route.totalCost
+            val route = graph.shortestPath(entry.id, destNode.id) ?: continue
+            val plan = validateRecordedRoute(
+                level, player, region, graph, fromPos, entry, route, destNode, tikiCoord, goalFloors, params,
+                totalDist, maxCorridorEdges, "corridor",
+            ) ?: continue
+            val total = plan.option.costSeconds
             if (total < bestTotalCost) {
                 bestTotalCost = total
-                best = LivePlan(
-                    TikiLivePlannerLogic.PlanOption(
-                        TikiLivePlannerLogic.PlanMode.GUIDELINE_CORRIDOR,
-                        total,
-                        entryEdges + route.edges,
-                        TikiTransitGraph.Point3(destNode.x, destNode.y, destNode.z),
-                        "corridor(${entryEdges.size + route.edges.size})",
-                        totalDist,
-                    ),
-                    emptyMap(),
-                )
+                best = plan
             }
         }
         return best
     }
 
     // ------------------------------------------------------------------ Direct single-step helpers
+
+    /** Plans a short local walk-in settle onto the nearest walkable LOS-verified floor beside [tikiCoord]. */
+    fun planLocalWalkIn(
+        level: ClientLevel,
+        player: LocalPlayer,
+        region: GateArea,
+        tikiCoord: BlockPos,
+        sharedConfig: AreaKillerConfig? = null,
+    ): LivePlan? {
+        val fromPos = player.position()
+        val startFloor = findSolidFloorAt(level, BlockPos.containing(fromPos.x, fromPos.y, fromPos.z)) ?: return null
+        val goalFloors = collectTikiFloorCandidates(level, player, tikiCoord, fromPos)
+        if (goalFloors.isEmpty()) return null
+        val terrain = sharedConfig?.let { Terrain(level, player, it, region) }
+        val sortedFloors = goalFloors
+            .sortedBy { fromPos.distanceToSqr(it.x + 0.5, it.y + 1.0, it.z + 0.5) }
+            .take(6)
+        for (targetFloor in sortedFloors) {
+            val targetPos = Vec3(targetFloor.x + 0.5, targetFloor.y + 1.0, targetFloor.z + 0.5)
+            val walkDist = fromPos.distanceTo(targetPos)
+            if (walkDist <= 1.15 || walkDist > 14.0) continue
+            val walkable = TikiTerrainProbes.canQuickWalk(level, player, terrain, sharedConfig, startFloor, targetFloor) ||
+                (walkDist <= 6.0 && abs(startFloor.y - targetFloor.y) <= 2 && TikiTerrainProbes.hasWalkableStepBetween(level, player, fromPos, targetPos))
+            if (!walkable) continue
+            val cost = max(0.30, walkDist / 5.2)
+            val synId = SYNTHETIC_NODE_BASE - 95
+            val node = tikiNode(synId, targetFloor, tikiCoord)
+            val edge = TikiTransitGraph.Edge(-95, -1, synId, TikiTransitGraph.EdgeKind.WALK, cost)
+            return LivePlan(
+                TikiLivePlannerLogic.PlanOption(
+                    TikiLivePlannerLogic.PlanMode.CLOSE_NATURAL,
+                    cost,
+                    listOf(edge),
+                    TikiTransitGraph.Point3(node.x, node.y, node.z),
+                    "walk-in",
+                    walkDist,
+                ),
+                mapOf(synId to node),
+            )
+        }
+        return null
+    }
 
     private fun findVerifiedWalkToGoal(
         level: ClientLevel,
@@ -1422,25 +1750,36 @@ object TikiLivePlanner {
         dist: Double,
     ): LivePlan? {
         val startFloor = findSolidFloorAt(level, BlockPos.containing(fromPos.x, fromPos.y, fromPos.z)) ?: return null
-        val targetFloor = goalFloors.minByOrNull { fromPos.distanceToSqr(it.x + 0.5, it.y + 1.0, it.z + 0.5) } ?: return null
-        if (!TikiTerrainProbes.canQuickWalk(level, player, terrain, sharedConfig, startFloor, targetFloor)) return null
-        val walkDist = fromPos.distanceTo(Vec3(targetFloor.x + 0.5, targetFloor.y + 1.0, targetFloor.z + 0.5))
-        val cost = max(0.30, walkDist / 5.2)
-        val synId = SYNTHETIC_NODE_BASE - 9
-        val node = tikiNode(synId, targetFloor, tikiCoord)
-        val edge = TikiTransitGraph.Edge(-19, -1, synId, TikiTransitGraph.EdgeKind.WALK, cost)
-        val mode = if (walkDist <= 10.5) TikiLivePlannerLogic.PlanMode.CLOSE_NATURAL else TikiLivePlannerLogic.PlanMode.MULTI_MODAL_GROUND
-        return LivePlan(
-            TikiLivePlannerLogic.PlanOption(
-                mode,
-                cost,
-                listOf(edge),
-                TikiTransitGraph.Point3(node.x, node.y, node.z),
-                "walk",
-                dist,
-            ),
-            mapOf(synId to node),
-        )
+        val candidates = goalFloors
+            .sortedBy { fromPos.distanceToSqr(it.x + 0.5, it.y + 1.0, it.z + 0.5) }
+            .take(4)
+        for (targetFloor in candidates) {
+            if (targetFloor == startFloor) continue
+            val targetPos = Vec3(targetFloor.x + 0.5, targetFloor.y + 1.0, targetFloor.z + 0.5)
+            val walkDist = fromPos.distanceTo(targetPos)
+            if (walkDist <= 0.55) continue
+            val walkable = TikiTerrainProbes.canQuickWalk(level, player, terrain, sharedConfig, startFloor, targetFloor) ||
+                (walkDist <= 10.0 && abs(startFloor.y - targetFloor.y) <= 2 && TikiTerrainProbes.hasClearGroundWalkLine(level, player, fromPos, targetPos)) ||
+                (walkDist <= 7.0 && abs(startFloor.y - targetFloor.y) <= 1 && TikiTerrainProbes.hasWalkableStepBetween(level, player, fromPos, targetPos))
+            if (!walkable) continue
+            val cost = max(0.30, walkDist / 5.2)
+            val synId = SYNTHETIC_NODE_BASE - 9
+            val node = tikiNode(synId, targetFloor, tikiCoord)
+            val edge = TikiTransitGraph.Edge(-19, -1, synId, TikiTransitGraph.EdgeKind.WALK, cost)
+            val mode = if (walkDist <= 11.5) TikiLivePlannerLogic.PlanMode.CLOSE_NATURAL else TikiLivePlannerLogic.PlanMode.MULTI_MODAL_GROUND
+            return LivePlan(
+                TikiLivePlannerLogic.PlanOption(
+                    mode,
+                    cost,
+                    listOf(edge),
+                    TikiTransitGraph.Point3(node.x, node.y, node.z),
+                    "walk",
+                    dist,
+                ),
+                mapOf(synId to node),
+            )
+        }
+        return null
     }
 
     private fun findDirectFallToGoal(
@@ -1456,8 +1795,14 @@ object TikiLivePlanner {
         for (gf in goalFloors) {
             val drop = startFloor.y - gf.y
             val flat = hypot((startFloor.x - gf.x).toDouble(), (startFloor.z - gf.z).toDouble())
-            if (drop in 2..22 && flat <= 4.5 && TikiTerrainProbes.isSafeFallPath(level, player, region, startFloor, gf)) {
-                val cost = 0.25 + sqrt(2.0 * drop / 20.0)
+            if (drop in 2..24 && flat <= 9.5 && TikiTerrainProbes.isSafeFallPath(level, player, region, startFloor, gf)) {
+                if (flat > 3.5) {
+                    val lipPos = Vec3(gf.x + 0.5, fromPos.y, gf.z + 0.5)
+                    val clearLip = TikiTerrainProbes.hasWalkableStepBetween(level, player, fromPos, lipPos) ||
+                        TikiTerrainProbes.hasWalkableStepBetween(level, player, fromPos.add(0.0, 1.0, 0.0), lipPos.add(0.0, 1.0, 0.0))
+                    if (!clearLip) continue
+                }
+                val cost = 0.25 + flat * 0.14 + sqrt(2.0 * drop / 20.0)
                 val synId = SYNTHETIC_NODE_BASE - 11
                 val node = tikiNode(synId, gf, tikiCoord)
                 val edge = TikiTransitGraph.Edge(
@@ -1491,7 +1836,8 @@ object TikiLivePlanner {
         dist: Double,
     ): LivePlan? {
         val (gf, aim, fall) = TikiTerrainProbes.findAotvHopOntoSet(level, player, region, fromPos, goalFloors, instantReach) ?: return null
-        val cost = AOTV_HOP_COST + fall * 0.06
+        val shortHopPenalty = if (dist < instantReach - 2.0) 0.55 else 0.0
+        val cost = AOTV_HOP_COST + fall * 0.06 + shortHopPenalty
         val synId = SYNTHETIC_NODE_BASE - 12
         val node = tikiNode(synId, gf, tikiCoord)
         val edge = TikiTransitGraph.Edge(
@@ -1572,23 +1918,49 @@ object TikiLivePlanner {
     fun findClearGroundBelow(level: ClientLevel, feet: Vec3, maxDrop: Int): BlockPos? =
         TikiTerrainProbes.findClearGroundBelow(level, feet, maxDrop)
 
+    fun planExploreOrbitWithAotv(
+        level: ClientLevel,
+        player: LocalPlayer,
+        region: GateArea,
+        params: TikiCurveRunner.TravelParams,
+        unseenCoords: List<BlockPos>,
+        orbitIndex: Int,
+        deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
+    ): LivePlan? = TikiPrePlanner.planExploreOrbitWithAotv(level, player, region, params, unseenCoords, orbitIndex, deadlineNanos)
+
+    fun planApproachUnloadedWithLod(
+        level: ClientLevel,
+        player: LocalPlayer,
+        region: GateArea,
+        remoteTiki: BlockPos,
+        params: TikiCurveRunner.TravelParams,
+        deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
+    ): LivePlan? = TikiPrePlanner.planApproachUnloadedWithLod(level, player, region, remoteTiki, params, deadlineNanos)
+
     fun isStandableFloor(level: ClientLevel, floor: BlockPos): Boolean =
         TikiTerrainProbes.isStandableFloor(level, floor)
+
+    private fun cameraTurnDegreesTo(player: LocalPlayer, target: Vec3): Double {
+        val angles = SmoothRotation.lookAt(player.eyePosition, target)
+        val dYaw = abs(Mth.wrapDegrees(angles.yaw - player.yRot)).toDouble()
+        val dPitch = abs(angles.pitch - player.xRot).toDouble()
+        return hypot(dYaw, dPitch)
+    }
 
     private fun heuristicSeconds(floor: BlockPos, goalCenter: Vec3): Double =
         Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5).distanceTo(goalCenter) / 48.0
 
-    private fun tikiNode(id: Int, floor: BlockPos, tikiCoord: BlockPos) = TikiTransitGraph.Node(
+    internal fun tikiNode(id: Int, floor: BlockPos, tikiCoord: BlockPos) = TikiTransitGraph.Node(
         id, floor.x + 0.5, floor.y + 1.0, floor.z + 0.5,
         TikiTransitGraph.NodeKind.TIKI_SPOT, tikiCoord.x, tikiCoord.y, tikiCoord.z, true,
     )
 
-    private fun junctionNode(id: Int, floor: BlockPos) = TikiTransitGraph.Node(
+    internal fun junctionNode(id: Int, floor: BlockPos) = TikiTransitGraph.Node(
         id, floor.x + 0.5, floor.y + 1.0, floor.z + 0.5,
         TikiTransitGraph.NodeKind.JUNCTION,
     )
 
-    private fun etherEdge(id: Int, fromId: Int, toId: Int, floor: BlockPos, aim: Vec3, cost: Double) =
+    internal fun etherEdge(id: Int, fromId: Int, toId: Int, floor: BlockPos, aim: Vec3, cost: Double) =
         TikiTransitGraph.Edge(
             id = id,
             fromId = fromId,

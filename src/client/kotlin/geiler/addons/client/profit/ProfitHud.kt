@@ -117,7 +117,7 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
             if (over) graphics.fill(x, y + row - 1, x + width, y + row + LINE - 1, 0x30FFFFFF)
             val strike = if (item.hidden) "§m" else ""
             graphics.text(font, item.amount, x + layout.nameX - GAP - font.width(item.amount) + 1, y + row, GRAY)
-            val name = font.plainSubstrByWidth(item.name, MAX_NAME)
+            val name = geiler.addons.client.gui.GuiTheme.fit(font, item.name, MAX_NAME)
             graphics.text(font, strike + name, x + layout.nameX, y + row, if (item.hidden) HIDDEN else item.argb)
             graphics.text(font, strike + item.value, x + layout.valueRight - font.width(item.value), y + row, if (item.hidden) HIDDEN else GOLD)
             row += LINE

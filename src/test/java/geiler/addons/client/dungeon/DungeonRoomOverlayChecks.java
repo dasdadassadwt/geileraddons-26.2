@@ -78,6 +78,37 @@ public final class DungeonRoomOverlayChecks {
 			equals(expected, DungeonRoomOverlayLifecycleRules.mapRefreshDue(activeTick),
 				"full saved-map scan remains due every fifth active map tick (tick " + activeTick + ")");
 		}
+		equals(true, DungeonRoomOverlayLifecycleRules.mapRefreshDue(
+				DungeonRoomOverlayLifecycleRules.firstRefreshTick() + 1),
+			"the first active map tick projects at once instead of waiting a full refresh interval");
+		check(DungeonRoomOverlayLifecycleRules.isRunStartCue(
+				"[NPC] Mort: Here, I found this map when I first entered the dungeon."),
+			"Mort's map line is the run-start cue");
+		check(!DungeonRoomOverlayLifecycleRules.isRunStartCue("[NPC] Mort: Good luck."),
+			"other Mort lines are not the run-start cue");
+		check(!DungeonRoomOverlayLifecycleRules.isRunStartCue(null), "null chat is not the run-start cue");
+		floorPlaceholdersFillTheFootprintUntilPixelsArrive();
+	}
+
+	private static void floorPlaceholdersFillTheFootprintUntilPixelsArrive() {
+		var grid = geiler.addons.client.dungeon.helpers.DungeonFloorGrid.INSTANCE;
+		equals(new kotlin.Pair<>(6, 6), grid.size(7, java.util.List.of()), "F7 uses the full 6x6 grid");
+		equals(new kotlin.Pair<>(4, 4), grid.size(0, java.util.List.of()), "Entrance uses a 4x4 grid");
+		equals(new kotlin.Pair<>(0, 0), grid.size(null, java.util.List.of()), "unknown floor has no grid");
+		equals(new kotlin.Pair<>(5, 5), grid.size(1, java.util.List.of(new kotlin.Pair<>(4, 0))),
+			"a seen cell outside the table widens the grid");
+		var scanned = DungeonRoomOverlayGeometry.Cell.of(0, 0, DungeonMapGeometry.RoomType.ENTRANCE, "entrance",
+			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED);
+		var placeholders = grid.placeholderCells(0, java.util.List.of(scanned));
+		equals(15, placeholders.size(), "every unscanned Entrance tile gets one placeholder");
+		check(placeholders.stream().allMatch(c -> c.x() < 4 && c.z() < 4 && grid.isPlaceholderId(c.roomId())),
+			"placeholders stay inside the floor footprint");
+		check(placeholders.stream().noneMatch(c -> c.x() == 0 && c.z() == 0), "a scanned tile is not covered");
+		equals(0, grid.placeholderCells(null, java.util.List.of()).size(), "unknown floor gets no placeholders");
+		var snapshot = DungeonRoomOverlayGeometry.Snapshot.of(true, placeholders, java.util.List.of(), null,
+			java.util.List.of(), "placeholder-check", java.util.List.of());
+		equals(15, DungeonRoomOverlayGeometry.renderPlan(snapshot, false).visibleCells().size(),
+			"placeholders render with Reveal Unopened Rooms off");
 	}
 
 	private static void settingsPreviewUsesProductionVisibilityAndColorRules() {
@@ -104,11 +135,7 @@ public final class DungeonRoomOverlayChecks {
 		equals(unopenedText, DungeonRoomOverlayStyle.roomTextColor(unopened.visibility(), "WHITE",
 			true, 0xFFFFFFFF, unopenedText), "preview uses the configured unopened text color");
 		check(DungeonRoomOverlayStyle.predictionsVisible(false), "predictions remain visible when not disabled");
-		check(DungeonRoomOverlayStyle.predictionsVisible(true, false),
-			"revealing unopened rooms is independent of prediction visibility");
-		check(!DungeonRoomOverlayStyle.predictionsVisible(false, true)
-			&& !DungeonRoomOverlayStyle.predictionsVisible(true, true),
-			"Disable Predictions alone suppresses predictions");
+		check(!DungeonRoomOverlayStyle.predictionsVisible(true), "Disable Predictions alone suppresses predictions");
 		check(!preview.predictions().isEmpty(), "preview includes a neutral hint for the unresolved connected cell");
 		var unresolvedHint = preview.predictions().getFirst();
 		check(preview.cells().stream().noneMatch(cell -> cell.x() == unresolvedHint.x()

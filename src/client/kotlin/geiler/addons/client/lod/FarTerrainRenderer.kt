@@ -4,6 +4,10 @@ import com.mojang.blaze3d.PrimitiveTopology
 import com.mojang.blaze3d.buffers.GpuBuffer
 import com.mojang.blaze3d.buffers.GpuBufferSlice
 import com.mojang.blaze3d.buffers.Std140Builder
+import com.mojang.blaze3d.pipeline.ColorTargetState
+import com.mojang.blaze3d.pipeline.BlendFunction
+import com.mojang.blaze3d.pipeline.DepthStencilState
+import com.mojang.blaze3d.pipeline.RenderPipeline
 import com.mojang.blaze3d.systems.RenderSystem
 import com.mojang.blaze3d.textures.FilterMode
 import com.mojang.blaze3d.textures.GpuTextureView
@@ -13,7 +17,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelTerrainRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.DynamicUniforms
-import net.minecraft.client.renderer.chunk.ChunkSectionLayer
+import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup
 import net.minecraft.client.renderer.chunk.CompiledSectionMesh
 import net.minecraft.core.BlockPos
@@ -36,6 +40,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 object FarTerrainRenderer {
     /** Margin beyond the farthest visible region for the far plane and the fog end. */
     private const val EDGE_MARGIN = 32.0
+    private const val FOG_JUMP_BLOCKS = 64.0
 
     private class Region(
         val mesh: FarMesher.RegionMesh,
@@ -49,6 +54,8 @@ object FarTerrainRenderer {
         var section: GpuBufferSlice? = null
         /** Per chunk slot: vanilla fully shows this chunk, so its far terrain is hidden (set once per frame). */
         val vanillaSlots = BooleanArray(RegionGrid.REGION_CHUNKS * RegionGrid.REGION_CHUNKS)
+        /** Per chunk slot: [FarTerrainRules.handoff] state, kept across remeshes of the region. */
+        var handoff = LongArray(RegionGrid.REGION_CHUNKS * RegionGrid.REGION_CHUNKS)
 
         fun close() {
             for (buffer in buffers) buffer?.close()
@@ -92,6 +99,11 @@ object FarTerrainRenderer {
     @Volatile var farthest = 0.0
     @Volatile var passMicros = 0L
     @Volatile var chunksWaiting = 0
+    /** Chunks vanilla shows that keep their far terrain until the handoff hold ends. */
+    @Volatile var chunksHeld = 0
+    /** Frames where the far plane and fog end moved more than [FOG_JUMP_BLOCKS]; the module logs each new one. */
+    @Volatile var fogJumps = 0
+    @Volatile var lastFogJump = ""
     @Volatile var atlasChanged = false
     val gpuMillis: Double get() = timer.gpuMillis
 
@@ -220,38 +232,65 @@ object FarTerrainRenderer {
             it.close()
             residentBytes -= it.bytes
         }
-        regions.put(key, Region(mesh, buffers, appeared, box, bytes))
+        val region = Region(mesh, buffers, appeared, box, bytes)
+        old?.let { region.handoff = it.handoff }
+        regions.put(key, region)
         residentBytes += bytes
         uploads++
         return bytes
     }
 
-    /** Frustum culling and near-to-far order; also sets the far plane request for the next frame. */
+    /**
+     * Range and frustum culling and near-to-far order; also sets the far plane request for the next frame. The far
+     * plane and fog end come from every region in range, not only the ones in view: taken from the frustum they
+     * jumped whenever the camera turned, and the fog band slid over the far terrain.
+     */
     private fun cull(context: LevelTerrainRenderContext) {
         visible.clear()
         val camera = context.levelState().cameraRenderState
         val frustum = camera.cullFrustum
         val cam = camera.pos
+        val maxChunks = IslandLodModule.INSTANCE.maxDistanceChunks()
         var culled = 0
         var far = 0.0
+        var any = false
         for (region in regions.values) {
-            if (!frustum.isVisible(region.box)) {
-                culled++
-                continue
-            }
             val dx = maxOf(region.box.minX - cam.x, 0.0, cam.x - region.box.maxX)
             val dz = maxOf(region.box.minZ - cam.z, 0.0, cam.z - region.box.maxZ)
             region.distance = dx * dx + dz * dz
+            if (!FarTerrainRules.withinRange(region.distance, maxChunks)) {
+                region.handoff.fill(0L)
+                culled++
+                continue
+            }
+            any = true
             val farX = maxOf(Math.abs(region.box.minX - cam.x), Math.abs(region.box.maxX - cam.x))
             val farZ = maxOf(Math.abs(region.box.minZ - cam.z), Math.abs(region.box.maxZ - cam.z))
             far = maxOf(far, Math.sqrt(farX * farX + farZ * farZ))
+            if (!frustum.isVisible(region.box)) {
+                // Not watched while out of view: start the handoff over (depth bias keeps real blocks in front meanwhile).
+                region.handoff.fill(0L)
+                culled++
+                continue
+            }
             visible.add(region)
         }
         visible.sortBy { it.distance }
         markVanillaChunks(context, cam.x, cam.z)
         regionsCulled = culled
+        if (farthest > 0.0 && far > 0.0 && Math.abs(far - farthest) > FOG_JUMP_BLOCKS) {
+            fogJumps++
+            lastFogJump = "${farthest.toInt()}->${far.toInt()}"
+        }
         farthest = far
-        FarTerrainDepth.requested = if (visible.isEmpty()) 0f else (far + EDGE_MARGIN).toFloat()
+        FarTerrainDepth.requested = if (!any) 0f else (far + EDGE_MARGIN).toFloat()
+    }
+
+    /** Only Render LODs: vanilla terrain is skipped (mixin) while far terrain is ready to stand in for it. */
+    @JvmStatic
+    fun hidesVanillaTerrain(): Boolean {
+        val module = IslandLodModule.INSTANCE
+        return failure == null && module.isEnabled() && module.lodOnly() && regions.isNotEmpty()
     }
 
     /**
@@ -269,6 +308,17 @@ object FarTerrainRenderer {
         val renderDistance = client.options.effectiveRenderDistance
         val now = Util.getMillis()
         var waiting = 0
+        var held = 0
+        if (IslandLodModule.INSTANCE.lodOnly()) {
+            // Vanilla terrain is not drawn: far terrain stands in on every chunk.
+            for (region in visible) {
+                region.vanillaSlots.fill(false)
+                region.handoff.fill(0L)
+            }
+            chunksWaiting = 0
+            chunksHeld = 0
+            return
+        }
         for (region in visible) {
             val minSection = maxOf(Math.floorDiv(region.box.minY.toInt(), 16), viewArea?.minSectionY() ?: 0)
             val maxSection = minOf(Math.floorDiv(region.box.maxY.toInt() - 1, 16), viewArea?.maxSectionY() ?: -1)
@@ -294,10 +344,15 @@ object FarTerrainRenderer {
                     shown = FarTerrainRules.chunkShown(drawn, fading)
                     if (!shown) waiting++
                 }
-                region.vanillaSlots[slot] = shown
+                val state = FarTerrainRules.handoff(region.handoff[slot], inRange, shown, now)
+                region.handoff[slot] = state
+                val handedOff = FarTerrainRules.handedOff(state)
+                if (shown && !handedOff) held++
+                region.vanillaSlots[slot] = handedOff
             }
         }
         chunksWaiting = waiting
+        chunksHeld = held
     }
 
     private fun pass(
@@ -316,12 +371,13 @@ object FarTerrainRenderer {
         val fog = writeFog(encoder, camera.fogData, client)
 
         val now = System.currentTimeMillis()
+        val fadeIn = IslandLodModule.INSTANCE.fadeIn()
         val infos = Array(visible.size) { i ->
             val region = visible[i]
             DynamicUniforms.ChunkSectionInfo(
                 camera.viewRotationMatrix,
                 RegionGrid.originBlock(region.mesh.regionX), 0, RegionGrid.originBlock(region.mesh.regionZ),
-                FarTerrainRules.fadeVisibility(now - region.appearedAt), atlas.getWidth(0), atlas.getHeight(0),
+                FarTerrainRules.fadeVisibility(now - region.appearedAt, fadeIn), atlas.getWidth(0), atlas.getHeight(0),
             )
         }
         val sections = RenderSystem.getDynamicUniforms().writeChunkSections(*infos)
@@ -351,7 +407,7 @@ object FarTerrainRenderer {
             pass.bindTexture("Sampler2", client.gameRenderer.lightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR))
             pass.setUniform("Fog", fog)
             for (layer in layers) {
-                pass.setPipeline(LAYER_ENUMS[layer].pipeline())
+                pass.setPipeline(PIPELINES[layer])
                 pass.setIndexBuffer(indexBuffer, indices.type())
                 for (region in visible) {
                     val mesh = region.mesh.layers[layer] ?: continue
@@ -409,7 +465,8 @@ object FarTerrainRenderer {
             { "GeilerAddons far terrain fog" }, GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_COPY_DST,
             FogRenderer.FOG_UBO_SIZE.toLong(),
         ).also { fogBuffer = it }
-        val wanted = (farthest + EDGE_MARGIN).toFloat()
+        // Extended Fog off: vanilla fog unchanged, so far terrain past the render distance fades into it.
+        val wanted = if (IslandLodModule.INSTANCE.extendedFog()) (farthest + EDGE_MARGIN).toFloat() else 0f
         val range = FarTerrainRules.renderDistanceFog(data.renderDistanceStart, data.renderDistanceEnd, wanted)
         val player = client.player
         val inAir = client.gameRenderer.mainCamera().getFluidInCamera().let { it == FogType.ATMOSPHERIC || it == FogType.NONE } &&
@@ -466,7 +523,28 @@ object FarTerrainRenderer {
 
     private fun pack(x: Int, z: Int): Long = (x.toLong() shl 32) or (z.toLong() and 0xFFFFFFFFL)
 
-    private val LAYER_ENUMS = arrayOf(ChunkSectionLayer.SOLID, ChunkSectionLayer.CUTOUT, ChunkSectionLayer.TRANSLUCENT)
+    /**
+     * Vanilla's solid, cutout and translucent terrain pipelines (same snippet, shaders and defines as
+     * `RenderPipelines`) with a depth bias that pushes far terrain behind real blocks at the same spot: while a chunk
+     * waits for its handoff both are drawn, and without the bias they z-fight. Reverse-Z (26.2): vanilla's decal
+     * pipelines pull forward with (+1, +10), so (-1, -10) pushes back.
+     */
+    private val PIPELINES: Array<RenderPipeline> = arrayOf(
+        farPipeline("solid", RenderPipeline.builder(RenderPipelines.TERRAIN_SNIPPET)),
+        farPipeline("cutout", RenderPipeline.builder(RenderPipelines.TERRAIN_SNIPPET).withShaderDefine("ALPHA_CUTOUT", 0.5f)),
+        farPipeline(
+            "translucent",
+            RenderPipeline.builder(RenderPipelines.TERRAIN_SNIPPET)
+                .withColorTargetState(ColorTargetState(BlendFunction.TRANSLUCENT))
+                .withShaderDefine("ALPHA_CUTOUT", 0.1f),
+        ),
+    )
+
+    private fun farPipeline(name: String, builder: RenderPipeline.Builder): RenderPipeline = RenderPipelines.register(
+        builder.withLocation("pipeline/geileraddons_far_terrain_$name")
+            .withDepthStencilState(DepthStencilState(DepthStencilState.DEFAULT.depthTest(), true, -1f, -10f))
+            .build(),
+    )
     private val OPAQUE_LAYERS = intArrayOf(FarMesher.LAYER_SOLID, FarMesher.LAYER_CUTOUT)
     private val TRANSLUCENT_LAYERS = intArrayOf(FarMesher.LAYER_TRANSLUCENT)
 }

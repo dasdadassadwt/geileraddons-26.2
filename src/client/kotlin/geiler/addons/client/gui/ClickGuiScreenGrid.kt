@@ -108,9 +108,14 @@ internal fun ClickGuiScreen.renderCategories(
     graphics.disableScissor()
     val notice = UpdateChecker.bannerText()
     if (notice != null) {
-        val text = textFit(font, notice, maxOf(1, categoryWidth() - 28))
-        val y = panelY + panelHeight() - PADDING - TEXT_HEIGHT
-        graphics.text(font, text, panelX + 14, y, TEXT_WARN)
+        // Two short lines ("Update available" / "v2.4.0") so the notice never runs past the category column.
+        val lines = notice.split(": ", limit = 2)
+        val width = maxOf(1, categoryWidth() - 28)
+        var y = panelY + panelHeight() - PADDING - TEXT_HEIGHT * lines.size - (lines.size - 1) * 2
+        for (line in lines) {
+            graphics.text(font, textFit(font, line, width), panelX + 14, y, TEXT_WARN)
+            y += TEXT_HEIGHT + 2
+        }
     }
     graphics.disableScissor()
 }
@@ -283,14 +288,22 @@ internal fun ClickGuiScreen.renderCard(
     val textX = bounds.x + CARD_PADDING
     val textWidth = maxOf(1, cardTextRight(bounds, if (module.showsToggleControl()) toggle else null, favorite) - textX)
     val titleY = bounds.y + CARD_PADDING
-    graphics.text(font, textFit(font, module.name(), textWidth), textX, titleY, TEXT_PRIMARY, false)
+    fitLabel(graphics, font, module.name(), textX, titleY, textWidth, TEXT_PRIMARY, false)
     val summary = if (searchQuery.isBlank()) module.description()
         else module.category().displayName() + " · " + module.description()
     val summaryLines = cardSummaryLines(font, module, summary, textWidth)
     val summaryY = titleY + LINE_HEIGHT + 4
-    val lineLimit = maxOf(1, minOf(2, (bounds.y + bounds.h - 4 - summaryY) / CARD_LINE_HEIGHT))
+    // As many lines as the card has room for; a cut description ends in an ellipsis and shows in full on hover.
+    val lineLimit = maxOf(1, (bounds.y + bounds.h - 4 - summaryY) / CARD_LINE_HEIGHT)
+    val cut = summaryLines.size > lineLimit
     for (line in 0 until minOf(lineLimit, summaryLines.size)) {
-        graphics.text(font, summaryLines[line], textX, summaryY + line * CARD_LINE_HEIGHT, TEXT_MUTED, false)
+        val text = if (cut && line == lineLimit - 1) {
+            textFit(font, summaryLines.subList(line, summaryLines.size).joinToString(" ") + "…", textWidth)
+        } else summaryLines[line]
+        graphics.text(font, text, textX, summaryY + line * CARD_LINE_HEIGHT, TEXT_MUTED, false)
+    }
+    if ((cut || conciseSummary(summary) != ClickGuiScreen.oneLine(summary)) && hovered && hits.none { it?.contains(mouseX, mouseY) == true }) {
+        tooltipWrapped(graphics, font, ClickGuiScreen.oneLine(summary), mouseX, mouseY)
     }
 
     val status = if (GeneralModule.INSTANCE.availabilityNotices().value()) module.inactiveReason() else null
@@ -364,12 +377,26 @@ internal fun ClickGuiScreen.cardHitRects(module: Module, card: Rect): Array<Rect
     if (module.showsKeybindControl()) keybindRect(module, card) else null,
 )
 
-internal fun ClickGuiScreen.cardSummaryLines(font: Font, module: Module, summary: String, width: Int): List<FormattedCharSequence> {
+internal fun ClickGuiScreen.cardSummaryLines(font: Font, module: Module, summary: String, width: Int): List<String> {
     val cached = cardSummaryLayouts[module]
     if (cached != null && cached.font === font && cached.source == summary && cached.width == width) return cached.lines
-    val lines = java.util.List.copyOf(font.split(Component.literal(conciseSummary(summary)), width))
+    val lines = java.util.List.copyOf(
+        font.splitter.splitLines(conciseSummary(summary), width, net.minecraft.network.chat.Style.EMPTY).map { it.string.trim() },
+    )
     cardSummaryLayouts[module] = CardSummaryLayout(font, summary, width, lines)
     return lines
+}
+
+/**
+ * A label fitted to [width] with an ellipsis; when it was cut and the mouse is on it, the full text shows as a tooltip.
+ * The one way Click GUI labels are shortened, so none is cut without a way to read it.
+ */
+internal fun ClickGuiScreen.fitLabel(graphics: GuiGraphicsExtractor, font: Font, text: String, x: Int, y: Int, width: Int, color: Int, shadow: Boolean = true) {
+    val shown = textFit(font, text, width)
+    if (shadow) moduleText(graphics, font, shown, x, y, color) else graphics.text(font, shown, x, y, color, false)
+    if (shown != text && transitionFrom == null && frameMouseX >= x && frameMouseX < x + width &&
+        frameMouseY >= y - 1 && frameMouseY < y + TEXT_HEIGHT + 1
+    ) tooltipWrapped(graphics, font, text, frameMouseX, frameMouseY)
 }
 
 internal fun ClickGuiScreen.moduleTextWidth(pixels: Int): Int = maxOf(1, ceil(pixels / MODULE_TEXT_SCALE).toInt())

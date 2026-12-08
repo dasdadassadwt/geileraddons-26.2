@@ -1,6 +1,9 @@
 package geiler.addons.client.macros.tiki
 
 import geiler.addons.client.macros.rotation.RotationConfig
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -19,15 +22,19 @@ object TikiCurveLogic {
 
     /**
      * Builds a fast, smooth aerial rotation profile derived from [base] for mid-air AOTV curves and mid-air Etherwarp
-     * catches so the player completes flicks in ~70-150 ms before gravity drops them past the target ledge.
+     * catches so the player completes flicks in ~70-120 ms before gravity drops them past the target ledge.
+     */
+    /**
+     * Smooth, humanized aerial rotation profile derived from [base], used strictly while airborne so curved AOTV
+     * hops and falling Etherwarp catches track gravity naturally without robotic snap speeds.
      */
     @JvmStatic
     fun aerialRotationSettings(base: RotationConfig.Settings): RotationConfig.Settings {
         val fast = base.copy()
-        fast.paceMin = max(base.paceMin * 2.0, 2.2).coerceAtMost(RotationConfig.SPEED_HIGH)
-        fast.paceMax = max(max(base.paceMax * 2.2, 2.75), fast.paceMin).coerceAtMost(RotationConfig.SPEED_HIGH)
-        fast.timeMinMs = min(base.timeMinMs, 35.0).coerceAtLeast(RotationConfig.TIME_LOW)
-        fast.timeMaxMs = min(base.timeMaxMs, 155.0).coerceAtLeast(fast.timeMinMs)
+        fast.paceMin = max(base.paceMin * 1.45, 1.45).coerceAtMost(RotationConfig.SPEED_HIGH)
+        fast.paceMax = max(max(base.paceMax * 1.65, 1.85), fast.paceMin).coerceAtMost(RotationConfig.SPEED_HIGH)
+        fast.timeMinMs = min(base.timeMinMs, 55.0).coerceAtLeast(RotationConfig.TIME_LOW)
+        fast.timeMaxMs = min(base.timeMaxMs, 210.0).coerceAtLeast(fast.timeMinMs)
         fast.reactionMinMs = 0.0
         fast.reactionMaxMs = 0.0
         fast.overshootChanceMin = 0.0
@@ -35,11 +42,90 @@ object TikiCurveLogic {
         fast.pausesPerSecondMin = 0.0
         fast.pausesPerSecond = 0.0
         fast.curveStrengthMin = min(base.curveStrengthMin, 0.25)
-        fast.curveStrength = min(base.curveStrength, 0.35)
+        fast.curveStrength = min(base.curveStrength, 0.45)
         fast.aimWanderMin = 0.0
         fast.aimWander = 0.0
         fast.normalize()
         return fast
+    }
+
+    /**
+     * Humanized continuation profile for back-to-back grounded chained Etherwarps (skips idle reaction delay
+     * between consecutive hops while keeping curved speed close to the user's Rotation Engine preset).
+     */
+    @JvmStatic
+    fun fastChainRotationSettings(base: RotationConfig.Settings): RotationConfig.Settings {
+        val fast = base.copy()
+        fast.paceMin = max(base.paceMin * 1.15, 1.15).coerceAtMost(RotationConfig.SPEED_HIGH)
+        fast.paceMax = max(max(base.paceMax * 1.25, 1.45), fast.paceMin).coerceAtMost(RotationConfig.SPEED_HIGH)
+        fast.timeMinMs = min(base.timeMinMs, 70.0).coerceAtLeast(RotationConfig.TIME_LOW)
+        fast.timeMaxMs = min(base.timeMaxMs, 260.0).coerceAtLeast(fast.timeMinMs)
+        fast.reactionMinMs = 0.0
+        fast.reactionMaxMs = 0.0
+        fast.overshootChanceMin = 0.0
+        fast.overshootChance = 0.0
+        fast.pausesPerSecondMin = 0.0
+        fast.pausesPerSecond = 0.0
+        fast.curveStrengthMin = min(base.curveStrengthMin, 0.35)
+        fast.curveStrength = min(base.curveStrength, 0.65)
+        fast.aimWanderMin = 0.0
+        fast.aimWander = 0.0
+        fast.normalize()
+        return fast
+    }
+
+    /**
+     * Allows pipelining up to 3 in-flight clicks on straight open segments (`<= 28°` bend, `>= 2` hops ahead)
+     * so 8–10 CPS spam flies smoothly, `2` in-flight on moderate curves (`<= 45°`), and `1` on sharp turns or final hop.
+     */
+    @JvmStatic
+    fun maxPipelineForSegment(
+        curve: List<TikiTransitGraph.CurveSample>,
+        index: Int,
+        px: Double,
+        py: Double,
+        pz: Double,
+    ): Int {
+        if (curve.isEmpty() || index < 0 || index + 1 >= curve.size) return 1
+        val cur = curve[index]
+        val next = curve[index + 1]
+        val prevX = if (index > 0) curve[index - 1].x else px
+        val prevY = if (index > 0) curve[index - 1].y else py
+        val prevZ = if (index > 0) curve[index - 1].z else pz
+        val v1x = cur.x - prevX
+        val v1y = cur.y - prevY
+        val v1z = cur.z - prevZ
+        val v2x = next.x - cur.x
+        val v2y = next.y - cur.y
+        val v2z = next.z - cur.z
+        val l1 = sqrt(v1x * v1x + v1y * v1y + v1z * v1z)
+        val l2 = sqrt(v2x * v2x + v2y * v2y + v2z * v2z)
+        if (l1 < 1.0 || l2 < 1.0) return 1
+        val dot = ((v1x * v2x + v1y * v2y + v1z * v2z) / (l1 * l2)).coerceIn(-1.0, 1.0)
+        val angleDeg = Math.toDegrees(acos(dot))
+        return when {
+            index + 2 < curve.size && angleDeg <= 28.0 -> 3
+            angleDeg <= 45.0 -> 2
+            else -> 1
+        }
+    }
+
+    /**
+     * Computes exact eye-level look target for [targetFeetX, targetFeetY, targetFeetZ] so the camera vector matches
+     * the eye-origin ray simulated by [InstantTransmission.trace] without downward pitch bias, adding gentle
+     * upward gravity compensation only when actively falling (`fallingVy < -0.05`).
+     */
+    @JvmStatic
+    fun computeEyeAimTarget(
+        targetFeetX: Double,
+        targetFeetY: Double,
+        targetFeetZ: Double,
+        eyeHeight: Double,
+        fallingVy: Double,
+        airborne: Boolean,
+    ): TikiTransitGraph.Point3 {
+        val gravityLead = if (airborne && fallingVy < -0.05) min(0.85, -fallingVy * 2.0) else 0.0
+        return TikiTransitGraph.Point3(targetFeetX, targetFeetY + eyeHeight + gravityLead, targetFeetZ)
     }
 
     /**
@@ -179,6 +265,45 @@ object TikiCurveLogic {
             if (segDist <= maxDrift) return false
         }
         return true
+    }
+
+    /** Ticks without progress before a direct walk drops back to path planning (was 12: a wall was walked into for 0.6 s). */
+    const val WALK_STUCK_FALLBACK_TICKS = 6
+
+    /** Within this many blocks of the target Tiki the walk looks only at its skulls; no other look target is used. */
+    const val CLOSE_LOOK_BLOCKS = 3.5
+
+    /** True when the walk should look only at the Tiki eye/skulls instead of alternating between look targets. */
+    @JvmStatic
+    fun closeRangeExactLook(horizontalDistBlocks: Double): Boolean = horizontalDistBlocks <= CLOSE_LOOK_BLOCKS
+
+    /** Dead zone: a look target that moves under 6 degrees of yaw is ignored when closer than 2 blocks, so the view does not jitter. */
+    @JvmStatic
+    fun shouldRetargetLook(yawDeltaDeg: Double, distBlocks: Double): Boolean = !(distBlocks < 2.0 && abs(yawDeltaDeg) < 6.0)
+
+    /** Freecam/Freelook move the camera with the movement keys, so the macro must not read them as a manual takeover. */
+    @JvmStatic
+    fun shouldIgnoreMovementKeys(setting: Boolean, freecam: Boolean, freelook: Boolean): Boolean = setting && (freecam || freelook)
+
+    /**
+     * Three parallel rays that cover the player's width along a walk: for offsets -[halfWidth], 0 and +[halfWidth] across the
+     * direction, returns ax, az, bx, bz for each lane (12 values). A zero-length walk gives three identical lanes.
+     */
+    @JvmStatic
+    fun sweepLanes(fromX: Double, fromZ: Double, toX: Double, toZ: Double, halfWidth: Double): DoubleArray {
+        val dx = toX - fromX
+        val dz = toZ - fromZ
+        val len = hypot(dx, dz)
+        val px = if (len < 1.0E-9) 0.0 else -dz / len
+        val pz = if (len < 1.0E-9) 0.0 else dx / len
+        val out = DoubleArray(12)
+        for ((i, off) in doubleArrayOf(-halfWidth, 0.0, halfWidth).withIndex()) {
+            out[i * 4] = fromX + px * off
+            out[i * 4 + 1] = fromZ + pz * off
+            out[i * 4 + 2] = toX + px * off
+            out[i * 4 + 3] = toZ + pz * off
+        }
+        return out
     }
 
     private fun pointToSegmentDistance(

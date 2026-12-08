@@ -73,7 +73,11 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
     internal var currentMapRoomId: String? = null
     internal var acceptedActionbarUpdates = 0L
     @Volatile internal var lastEnteredRoomId: String? = null
-    internal var tickCounter = 0
+    internal var tickCounter = DungeonRoomOverlayLifecycleRules.firstRefreshTick()
+    /** Placeholder tiles in the last no-pixels snapshot, for diagnostics. */
+    internal var lastPlaceholderTiles = 0
+    /** Active map ticks before the first valid map grid of this dungeon; -1 until seen. */
+    internal var mapPixelsFirstSeenTicks = -1L
     internal var diagnosticTick = 0L
     internal var lastAutomaticDiagnosticTick = Long.MIN_VALUE
     internal var coalescedAutomaticDiagnostics = 0L
@@ -206,23 +210,26 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
     /** Latest lifecycle-confirmed room transition, keyed by Odin's physical 6x6 map cells. */
     fun lastEnteredRoomId(): String? = lastEnteredRoomId
 
-    /** Clears run-local room counts for the start cue emitted by every new dungeon run. */
+    /**
+     * Clears run-local secret counts at Mort's start cue. The layout built during the countdown (world scan,
+     * snapshot) is kept: it is the same dungeon instance, and wiping it blanked the map right before the start.
+     * World, floor and disconnect boundaries still reset everything.
+     */
     fun onDungeonChatMessage(message: String?) {
         if (message == null) return
         if (isEnabled() && settings.showMap.value()) DungeonContextTracker.observeMapOverlayCountdown(message)
-        if (!DungeonContextTracker.inDungeon() || !message.lowercase(Locale.ROOT)
-                .contains("mort: here, i found this map when i first entered the dungeon.")) return
-        resetRunProgress()
-        lastMapGrid = null
-        lastGoodMapSnapshot = null
-        lastGoodMapTick = -1
-        activeMapTicks = 0
-        mapBufferReads = 0
-        lastMapBufferDiagnostics = "not-read"
-        lastMapScanRejection = "not-scanned"
-        snapshot = DungeonRoomOverlayGeometry.Snapshot.unavailable("new dungeon run")
-        tickCounter = 0
-        lastRenderSummary = "new-run"
+        if (!DungeonContextTracker.inDungeon() || !DungeonRoomOverlayLifecycleRules.isRunStartCue(message)) return
+        secretProgress.reset()
+        acceptedActionbarUpdates = 0
+        currentMapRoomId = null
+        lastEnteredRoomId = null
+        // Project the map on the next tick so the freshly given map item shows at once.
+        tickCounter = DungeonRoomOverlayLifecycleRules.firstRefreshTick()
+        if (isEnabled()) GeilerAddonsLog.write(
+            Category.F7, name(), diagnosticTick,
+            "RUN_START keptCells=" + (if (snapshot.available()) snapshot.cells().size else 0) +
+                " keptCores=" + activeRoomCores().size + " activeTicks=" + activeMapTicks,
+        )
     }
 
     /** Accepts only the client's actionbar secret counter and only for the mapped room under the player. */
@@ -259,6 +266,7 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
         lastMapGrid = null
         lastGoodMapSnapshot = null
         lastGoodMapTick = -1
+        mapPixelsFirstSeenTicks = -1
         activeMapTicks = 0
         mapBufferReads = 0
         lastMapBufferDiagnostics = "not-read"
@@ -299,6 +307,7 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
             lastMapGrid = null
             lastGoodMapSnapshot = null
             lastGoodMapTick = -1
+            mapPixelsFirstSeenTicks = -1
             activeMapTicks = 0
             lastMapBufferDiagnostics = "not-read"
             lastMapScanRejection = "not-scanned"
@@ -307,7 +316,7 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
             currentMapRoomId = null
             acceptedActionbarUpdates = 0
             lastEnteredRoomId = null
-            tickCounter = 0
+            tickCounter = DungeonRoomOverlayLifecycleRules.firstRefreshTick()
             lastRenderSummary = "inactive"
             reportAutomaticMapDiagnostics()
             return
@@ -320,7 +329,7 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
             lastMapGrid = null
             currentMapRoomId = null
             secretProgress.clearCurrentRoom()
-            tickCounter = 0
+            tickCounter = DungeonRoomOverlayLifecycleRules.firstRefreshTick()
             lastRenderSummary = "disabled"
             reportAutomaticMapDiagnostics()
             return
@@ -335,6 +344,7 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
             lastMapGrid = null
             lastGoodMapSnapshot = null
             lastGoodMapTick = -1
+            mapPixelsFirstSeenTicks = -1
             snapshot = DungeonRoomOverlayGeometry.Snapshot.unavailable("world changed")
             roomLifecycle.reset()
             roomCoreScanner.reset()
@@ -351,6 +361,7 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
             lastMapGrid = null
             lastGoodMapSnapshot = null
             lastGoodMapTick = -1
+            mapPixelsFirstSeenTicks = -1
             activeMapTicks = 0
             snapshot = DungeonRoomOverlayGeometry.Snapshot.unavailable("floor changed")
             roomLifecycle.reset()
@@ -372,7 +383,8 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
         }
         val projectionStarted = System.nanoTime()
         val tab = dungeonTabSnapshot(client)
-        val colors = DungeonMapRoomDetector.savedMapColors(client)
+        val sharedScan = DungeonMapRoomDetector.sharedMapScan(client, 0)
+        val colors = sharedScan.colors
         if (colors == null) {
             recordMapBuffer(null, null)
             refreshLifecycleFromRetainedGrid(client)
@@ -382,7 +394,7 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
             reportAutomaticMapDiagnostics()
             return
         }
-        val mapGrid = DungeonMapGrid.scan(colors)
+        val mapGrid = sharedScan.grid ?: DungeonMapGrid.scan(colors)
         recordMapBuffer(colors, mapGrid)
         DungeonContextTracker.observeAuthoritativeMapPixels(mapGrid.available())
         lastPlayerMapDiagnostics = "not-projected"
@@ -395,6 +407,8 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
             return
         }
         lastMapGrid = mapGrid
+        lastPlaceholderTiles = 0
+        if (mapPixelsFirstSeenTicks < 0) mapPixelsFirstSeenTicks = activeMapTicks
         val worldCell = DungeonMapGeometry.physicalCellAt(clientPlayer.x, clientPlayer.z)
         val playerCell = if (worldCell == null) null
             else DungeonGridRules.cellAtOrigin(worldCell.baseX, worldCell.baseZ)

@@ -20,6 +20,7 @@ object InstantTransmission {
     private const val STEP = 0.1
     private const val HALF_WIDTH = 0.3
     private const val HEIGHT = 1.8
+    private const val HEAD = HEIGHT - 1.0E-9
     const val EYE_HEIGHT = 1.62
 
     /** The most the body is lifted to clear the floor it was carried into, in blocks, in [LIFT_STEP] steps. */
@@ -58,24 +59,37 @@ object InstantTransmission {
         val uz = dz / norm
         val ey = fy + EYE_HEIGHT
 
-        // How far the ray of the eyes gets before a block.
+        // How far the full player body (for horizontal/upward rays) or eye ray (downward floor-skimming) gets before a block.
         var reach = 0.0
         var t = step
+        val checkBodyAlongRay = uy >= -0.05
+        val checkUpwardHeadroom = uy > 0.08
         while (t <= length + 1.0E-9) {
-            if (probe.flags(floor(fx + ux * t).toInt(), floor(ey + uy * t).toInt(), floor(fz + uz * t).toInt()) and EtherwarpMath.OBSTRUCTS != 0) break
+            val px = fx + ux * t
+            val pz = fz + uz * t
+            val rx = floor(px).toInt()
+            val rz = floor(pz).toInt()
+            val eyAt = floor(ey + uy * t).toInt()
+            if (probe.flags(rx, eyAt, rz) and EtherwarpMath.OBSTRUCTS != 0) break
+            if (checkBodyAlongRay && !fits(probe, px, fy + uy * t, pz)) break
+            if (checkUpwardHeadroom && probe.flags(rx, eyAt + 1, rz) and EtherwarpMath.OBSTRUCTS != 0) break
             reach = t
             t += step
         }
         if (reach < MIN_MOVE) return Result(false, fx, fy, fz, reach, "no room")
 
-        // The furthest distance at which the body fits, lifted as little as it takes. From the end of the ray back toward the player.
+        // The furthest distance at which the body fits, lifting only to clear a floor below the eye ray (never phasing through ceilings).
+        val maxLift = if (uy > 0.05) 0.0 else MAX_LIFT
         var along = reach
         while (along >= MIN_MOVE - 1.0E-9) {
             var lift = 0.0
-            while (lift <= MAX_LIFT + 1.0E-9) {
+            while (lift <= maxLift + 1.0E-9) {
                 val x = fx + ux * along
                 val y = fy + uy * along + lift
                 val z = fz + uz * along
+                if (lift > 0.0 && (y > ey + uy * along + 0.05 || hasCeilingBetween(probe, x, ey + uy * along, y + HEAD, z))) {
+                    break
+                }
                 if (fits(probe, x, y, z)) {
                     // Like a warp, the player is put in the middle of the block they end in, when the body fits there.
                     val cx = floor(x) + 0.5
@@ -87,6 +101,20 @@ object InstantTransmission {
             along -= step
         }
         return Result(false, fx, fy, fz, reach, "no room")
+    }
+
+    private fun hasCeilingBetween(probe: EtherwarpMath.Probe, x: Double, eyeY: Double, headY: Double, z: Double): Boolean {
+        val y0 = floor(eyeY).toInt()
+        val y1 = floor(headY).toInt()
+        if (y1 < y0) return false
+        val x0 = floor(x - HALF_WIDTH).toInt()
+        val x1 = floor(x + HALF_WIDTH).toInt()
+        val z0 = floor(z - HALF_WIDTH).toInt()
+        val z1 = floor(z + HALF_WIDTH).toInt()
+        for (cx in x0..x1) for (cz in z0..z1) for (cy in y0..y1) {
+            if (probe.flags(cx, cy, cz) and EtherwarpMath.OBSTRUCTS != 0) return true
+        }
+        return false
     }
 
     private fun fits(probe: EtherwarpMath.Probe, x: Double, y: Double, z: Double): Boolean {

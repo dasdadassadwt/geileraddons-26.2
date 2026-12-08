@@ -6,8 +6,7 @@ import geiler.addons.client.macros.config.AreaKillerConfig
 import geiler.addons.client.macros.input.ItemSwitcher
 import geiler.addons.client.macros.input.SimulatedMouse
 import geiler.addons.client.macros.input.WalkInput
-import geiler.addons.client.macros.navigation.HopPlanner
-import geiler.addons.client.macros.navigation.RouteRunner
+import geiler.addons.client.macros.navigation.PathWalker
 import geiler.addons.client.macros.navigation.TeleportCheck
 import geiler.addons.client.macros.pathing.PathSearch
 import geiler.addons.client.macros.pathing.PositionGoal
@@ -21,11 +20,14 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
+import net.minecraft.util.Mth
 import net.minecraft.util.Util
+import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.AbstractSkullBlock
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
+import java.util.ArrayDeque
 import java.util.Locale
 import java.util.concurrent.ThreadLocalRandom
 import kotlin.math.abs
@@ -41,7 +43,7 @@ import kotlin.math.min
  *   fast aerial rotation + gravity lead prediction when airborne and automatic rescue ledge re-pick if falling.
  * - [TikiTransitGraph.EdgeKind.AOTV_HOP]: single Instant Transmission hop onto a cliff/ledge + clean vertical landing.
  * - [TikiTransitGraph.EdgeKind.FALL]: controlled walk-off cliff drop onto a verified lower floor.
- * - [TikiTransitGraph.EdgeKind.WALK]: local ground pathing via [PathSearch] + [RouteRunner] bounded by optional [PaintedArea].
+ * - [TikiTransitGraph.EdgeKind.WALK]: local ground pathing via [PathSearch] + [PathWalker] bounded by optional [PaintedArea].
  */
 class TikiCurveRunner(
     private val sharedConfig: AreaKillerConfig,
@@ -68,6 +70,24 @@ class TikiCurveRunner(
         val switchMaxMs: Int,
     )
 
+    data class TeleportVerifyMark(
+        val kind: String,
+        val predicted: Vec3,
+        val actual: Vec3,
+        val err: Double,
+        val timestampMs: Long,
+    )
+
+    private data class PendingPrediction(
+        val kind: String,
+        val fromPos: Vec3,
+        val predictedPos: Vec3,
+        val predictedGain: Double,
+        val yaw: Float,
+        val pitch: Float,
+        val sentMs: Long,
+    )
+
     private var graph: TikiTransitGraph? = null
     private var syntheticNodes: Map<Int, TikiTransitGraph.Node> = emptyMap()
     private var targetTikiCoord: BlockPos? = null
@@ -77,13 +97,19 @@ class TikiCurveRunner(
     private var shortcutTick = 0
 
     // Active WALK state
-    private val routeRunner = RouteRunner(sharedConfig).also { it.log = { s -> log("walk $s") } }
+    private val pathWalker = PathWalker()
     private var walkSearch: PathSearch? = null
     private var walkFailStrikes = 0
+    private var walkDirectFallback = false
+    private var walkLastProgressPos: Vec3? = null
+    private var walkStuckTicks = 0
+    private var walkLookPoint: Vec3? = null
+    private var closeLookLoggedFor: BlockPos? = null
 
     // Active ETHERWARP state
     private var chosenEtherFloor: BlockPos? = null
     private var chosenEtherAim: Vec3? = null
+    private var etherBounceAim: Vec3? = null
     private var etherSneakTicks = 0
     private var etherWaitingLanding = false
     private var etherClickedFrom: Vec3? = null
@@ -92,8 +118,11 @@ class TikiCurveRunner(
     private var etherInvalidWhileAimedTicks = 0
     private var etherRescueUsed = false
     private var etherRescueTicks = 0
+    private var etherRescueLockTicks = 0
     private var etherClickRetries = 0
     private var lastEtherClickMs = 0L
+    private var chainedFromAotv = false
+    private var chainedEther = false
 
     // Active AOTV_CHAIN curved spam state
     private var chainPoints: List<TikiTransitGraph.CurveSample> = emptyList()
@@ -102,10 +131,14 @@ class TikiCurveRunner(
     private var chainNextGapMs = 105L
     private var chainInFlight = 0
     private var chainClicksSent = 0
+    private var chainHopsLanded = 0
     private var chainLastPos: Vec3? = null
+    private var chainPredictedPos: Vec3? = null
     private var chainStallTicks = 0
     private var chainLandingWaitTicks = 0
     private var chainSettlingWalk = false
+    private val pendingPredictions = ArrayDeque<PendingPrediction>()
+    private val verifyMarks = ArrayDeque<TeleportVerifyMark>()
 
     // Active AOTV_HOP state
     private var hopClicked = false
@@ -118,6 +151,7 @@ class TikiCurveRunner(
     // Active FALL state
     private var fallAirborne = false
     private var fallTicks = 0
+    private var fallStartY = Double.NaN
 
     /** Timestamp of the most recent intentional teleport click (so Failsafe Engine ignores the matching server move). */
     var lastTeleportClickMs = 0L
@@ -128,18 +162,34 @@ class TikiCurveRunner(
     fun remainingEdges(): List<TikiTransitGraph.Edge> =
         if (edgeIndex in edges.indices) edges.subList(edgeIndex, edges.size) else emptyList()
 
+    fun activeChainIndex(): Int = chainIndex
+
+    fun activeWalkPathPoints(): List<Vec3> =
+        pathWalker.path()?.steps()?.map { it.position } ?: emptyList()
+
+    fun recentTeleportVerifications(): List<TeleportVerifyMark> = ArrayList(verifyMarks)
+
     /**
-     * True whenever fast aerial rotation should engage (mid-air AOTV curve, mid-air Etherwarp catch, or AOTV hop)
-     * so flicks finish in ~75-150 ms before gravity drops the player past the target ledge.
+     * True strictly when the player is airborne on a mid-air AOTV curve or mid-air Etherwarp catch;
+     * standalone grounded Etherwarps and AOTV hops use the user's configured Rotation Engine preset directly.
      */
     fun needsFastAerialRotation(player: LocalPlayer?): Boolean {
         val edge = activeEdge() ?: return false
+        val airborne = player != null && !player.onGround()
         return when (edge.kind) {
-            TikiTransitGraph.EdgeKind.AOTV_CHAIN -> !chainSettlingWalk
-            TikiTransitGraph.EdgeKind.AOTV_HOP -> !hopClicked
-            TikiTransitGraph.EdgeKind.ETHERWARP -> player != null && !player.onGround()
-            TikiTransitGraph.EdgeKind.WALK, TikiTransitGraph.EdgeKind.FALL -> false
+            TikiTransitGraph.EdgeKind.AOTV_CHAIN -> !chainSettlingWalk && airborne
+            TikiTransitGraph.EdgeKind.ETHERWARP -> airborne
+            TikiTransitGraph.EdgeKind.AOTV_HOP, TikiTransitGraph.EdgeKind.WALK, TikiTransitGraph.EdgeKind.FALL -> false
         }
+    }
+
+    /** True on back-to-back grounded Etherwarps AND grounded AOTV curve liftoff (curved fast turn without pause). */
+    fun needsFastChainRotation(player: LocalPlayer?): Boolean {
+        val edge = activeEdge() ?: return false
+        if (edge.kind == TikiTransitGraph.EdgeKind.AOTV_CHAIN && !chainSettlingWalk && (player == null || player.onGround())) {
+            return true
+        }
+        return edge.kind == TikiTransitGraph.EdgeKind.ETHERWARP && chainedEther && (player == null || player.onGround())
     }
 
     fun currentPhaseLabel(): String {
@@ -167,6 +217,7 @@ class TikiCurveRunner(
         synNodes: Map<Int, TikiTransitGraph.Node> = emptyMap(),
     ) {
         clear(client)
+        offRouteFailed = false
         this.graph = graph
         this.syntheticNodes = synNodes
         this.targetTikiCoord = targetTiki?.immutable()
@@ -176,13 +227,29 @@ class TikiCurveRunner(
         beginCurrentEdge()
     }
 
-    fun clear(client: Minecraft? = null) {
-        if (client != null) routeRunner.release(client)
-        routeRunner.clear()
+    /** Set when a teleport landed too far from its prediction; the next tick fails the route so the macro re-plans. */
+    private var offRouteErr = -1.0
+    private var offRouteFailed = false
+
+    /** True once after a route was stopped because a teleport landed off-route. */
+    fun consumeOffRoute(): Boolean {
+        val v = offRouteFailed
+        offRouteFailed = false
+        return v
+    }
+
+    fun clear(@Suppress("UNUSED_PARAMETER") client: Minecraft? = null) {
+        offRouteErr = -1.0
+        pathWalker.clear()
         walkSearch = null
         walkFailStrikes = 0
+        walkDirectFallback = false
+        walkLastProgressPos = null
+        walkStuckTicks = 0
+        walkLookPoint = null
         chosenEtherFloor = null
         chosenEtherAim = null
+        etherBounceAim = null
         etherSneakTicks = 0
         etherWaitingLanding = false
         etherClickedFrom = null
@@ -191,15 +258,22 @@ class TikiCurveRunner(
         etherInvalidWhileAimedTicks = 0
         etherRescueUsed = false
         etherRescueTicks = 0
+        etherRescueLockTicks = 0
         etherClickRetries = 0
+        chainedFromAotv = false
+        chainedEther = false
         chainPoints = emptyList()
         chainIndex = 0
         chainInFlight = 0
         chainClicksSent = 0
+        chainHopsLanded = 0
         chainLastPos = null
+        chainPredictedPos = null
         chainStallTicks = 0
         chainLandingWaitTicks = 0
         chainSettlingWalk = false
+        pendingPredictions.clear()
+        verifyMarks.clear()
         hopClicked = false
         hopClickedFrom = null
         hopMoved = false
@@ -215,9 +289,32 @@ class TikiCurveRunner(
         shortcutTick = 0
     }
 
-    /** Called when a server position packet confirms movement while a curved AOTV chain is running. */
-    fun onServerTeleportConfirmed() {
+    /** Called when a server position packet confirms a teleport jump while a route is running. */
+    fun onServerTeleportConfirmed(before: Vec3? = null, after: Vec3? = null) {
         if (chainInFlight > 0) chainInFlight--
+        chainStallTicks = 0
+        if (after != null) {
+            chainLastPos = after
+            if (chainInFlight == 0) chainPredictedPos = after
+            val pred = if (pendingPredictions.isNotEmpty()) pendingPredictions.removeFirst() else null
+            if (pred != null) {
+                val err = after.distanceTo(pred.predictedPos)
+                val actGain = before?.distanceTo(after) ?: pred.fromPos.distanceTo(after)
+                if ((pred.kind == "AOTV" || pred.kind == "EW") && TikiDecideLogic.tpOffRoute(err)) offRouteErr = err
+                verifyMarks.addLast(TeleportVerifyMark(pred.kind, pred.predictedPos, after, err, Util.getMillis()))
+                while (verifyMarks.size > 8) verifyMarks.removeFirst()
+                log(
+                    "tp-verify kind=${pred.kind} pred=${fmtVec(pred.predictedPos)} act=${fmtVec(after)} " +
+                        "err=${fmt(err)}m gain=${fmt(pred.predictedGain)}->${fmt(actGain)} pitch=${fmt(pred.pitch.toDouble())}",
+                )
+            }
+        }
+        if (hopClicked && !hopMoved && before != null && after != null &&
+            TikiLivePlannerLogic.hasTeleportDeparted(before.x, before.y, before.z, after.x, after.y, after.z)
+        ) {
+            hopMoved = true
+            hopWaitTicks = 0
+        }
     }
 
     fun tick(
@@ -243,15 +340,36 @@ class TikiCurveRunner(
             return Status.ARRIVED
         }
 
-        // Dynamic direct-Etherwarp exit while grounded on a multi-edge route: if a crisp 1-hop Etherwarp opens up, take it!
-        if (tikiGoal != null && params.canEther && player.onGround() && ++shortcutTick % 5 == 0) {
+        if (offRouteErr >= 0.0) {
+            log("tp off-route err=${fmt(offRouteErr)} -> replan")
+            offRouteErr = -1.0
+            offRouteFailed = true
+            input.stand(false)
+            input.sneak(false)
+            return Status.FAILED
+        }
+
+        // Dynamic direct-Etherwarp OR direct-walk exit while grounded on a multi-edge route when already close to Tiki!
+        if (tikiGoal != null && player.onGround() && ++shortcutTick % 5 == 0) {
             val curKind = edges[edgeIndex].kind
             val remaining = edges.size - edgeIndex
             val distToTiki = player.position().distanceTo(Vec3(tikiGoal.x + 0.5, tikiGoal.y + 1.5, tikiGoal.z + 0.5))
-            if ((remaining > 1 || (curKind == TikiTransitGraph.EdgeKind.WALK && distToTiki > 8.5)) &&
-                distToTiki in 6.5..params.etherReach
+            if (remaining > 1 && distToTiki <= 9.5) {
+                val directFloor = TikiLivePlanner.collectTikiFloorCandidates(level, player, tikiGoal, player.position())
+                    .firstOrNull { gf ->
+                        abs(gf.y + 1.0 - player.y) <= 2.0 &&
+                            TikiTerrainProbes.hasClearGroundWalkLine(level, player, player.position(), Vec3(gf.x + 0.5, gf.y + 1.0, gf.z + 0.5))
+                    }
+                if (directFloor != null) {
+                    pivotToDirectWalk(directFloor, tikiGoal)
+                    log("corridor early-exit -> direct walk to ${directFloor.x},${directFloor.y},${directFloor.z}")
+                }
+            }
+            if (curKind != TikiTransitGraph.EdgeKind.AOTV_CHAIN &&
+                (remaining > 1 || (curKind == TikiTransitGraph.EdgeKind.WALK && distToTiki > 8.5)) &&
+                distToTiki in 8.5..min(params.etherReach, 30.0)
             ) {
-                val direct = TikiLivePlanner.findEtherwarpLandingForTiki(level, player, region, player.position(), tikiGoal, params.etherReach)
+                val direct = TikiLivePlanner.findEtherwarpLandingForTiki(level, player, region, player.position(), tikiGoal, min(params.etherReach, 30.0))
                 if (direct != null) {
                     pivotToDirectEtherwarp(direct.first, direct.second, tikiGoal)
                     log("corridor early-exit -> direct 1-hop Etherwarp to ${direct.first.x},${direct.first.y},${direct.first.z}")
@@ -259,41 +377,53 @@ class TikiCurveRunner(
             }
         }
 
-        val edge = edges[edgeIndex]
-        val toNode = resolveNode(edge.toId) ?: return Status.FAILED
+        var immediateDispatched = false
+        while (edgeIndex < edges.size) {
+            val edge = edges[edgeIndex]
+            val toNode = resolveNode(edge.toId) ?: return Status.FAILED
+            if (edge.kind != TikiTransitGraph.EdgeKind.WALK) {
+                input.turnFirst(0.0)
+            }
 
-        val stepStatus = when (edge.kind) {
-            TikiTransitGraph.EdgeKind.AOTV_CHAIN -> tickAotvChain(client, player, level, region, toNode, edge, input, look, items, params, holdClicks)
-            TikiTransitGraph.EdgeKind.ETHERWARP -> tickEtherwarp(client, player, level, painted, region, toNode, edge, input, look, items, params, holdClicks)
-            TikiTransitGraph.EdgeKind.AOTV_HOP -> tickAotvHop(client, player, level, region, toNode, edge, input, look, items, params, holdClicks)
-            TikiTransitGraph.EdgeKind.FALL -> tickFall(player, level, toNode, input, look)
-            TikiTransitGraph.EdgeKind.WALK -> tickWalk(client, player, level, region, toNode, input, look, items, params)
-        }
+            val stepStatus = when (edge.kind) {
+                TikiTransitGraph.EdgeKind.AOTV_CHAIN -> tickAotvChain(client, player, level, region, toNode, edge, input, look, items, params, holdClicks)
+                TikiTransitGraph.EdgeKind.ETHERWARP -> tickEtherwarp(client, player, level, painted, region, toNode, edge, input, look, items, params, holdClicks)
+                TikiTransitGraph.EdgeKind.AOTV_HOP -> tickAotvHop(client, player, level, region, toNode, edge, input, look, items, params, holdClicks)
+                TikiTransitGraph.EdgeKind.FALL -> tickFall(player, level, toNode, input, look)
+                TikiTransitGraph.EdgeKind.WALK -> tickWalk(client, player, level, region, toNode, input, look, items, params)
+            }
 
-        return when (stepStatus) {
-            Status.RUNNING -> Status.RUNNING
-            Status.ARRIVED -> {
-                val secs = (Util.getMillis() - edgeStartedMs) / 1000.0
-                if (edge.id > 0) graph?.recordEdgeOutcome(edge.id, true, secs)
-                log("edge ok id=${edge.id} kind=${edge.kind} to=${edge.toId} secs=${fmt(secs)}")
-                edgeIndex++
-                if (edgeIndex >= edges.size) {
+            when (stepStatus) {
+                Status.RUNNING -> return Status.RUNNING
+                Status.ARRIVED -> {
+                    val secs = (Util.getMillis() - edgeStartedMs) / 1000.0
+                    if (edge.id > 0) graph?.recordEdgeOutcome(edge.id, true, secs)
+                    log("edge ok id=${edge.id} kind=${edge.kind} to=${edge.toId} secs=${fmt(secs)}")
+                    val prevKind = edge.kind
+                    edgeIndex++
+                    if (edgeIndex >= edges.size) {
+                        input.stand(false)
+                        input.sneak(false)
+                        return Status.ARRIVED
+                    }
+                    beginCurrentEdge(prevKind)
+                    val nextKind = edges[edgeIndex].kind
+                    if (!immediateDispatched && nextKind == TikiTransitGraph.EdgeKind.ETHERWARP) {
+                        immediateDispatched = true
+                        continue
+                    }
+                    return Status.RUNNING
+                }
+                Status.FAILED -> {
+                    if (edge.id > 0) graph?.recordEdgeOutcome(edge.id, false)
+                    log("edge failed id=${edge.id} kind=${edge.kind} from=${edge.fromId} to=${edge.toId}")
                     input.stand(false)
                     input.sneak(false)
-                    Status.ARRIVED
-                } else {
-                    beginCurrentEdge()
-                    Status.RUNNING
+                    return Status.FAILED
                 }
             }
-            Status.FAILED -> {
-                if (edge.id > 0) graph?.recordEdgeOutcome(edge.id, false)
-                log("edge failed id=${edge.id} kind=${edge.kind} from=${edge.fromId} to=${edge.toId}")
-                input.stand(false)
-                input.sneak(false)
-                Status.FAILED
-            }
         }
+        return Status.ARRIVED
     }
 
     private fun pivotToDirectEtherwarp(floor: BlockPos, aim: Vec3, tikiGoal: BlockPos) {
@@ -317,12 +447,36 @@ class TikiCurveRunner(
         beginCurrentEdge()
     }
 
-    private fun beginCurrentEdge() {
-        routeRunner.clear()
+    private fun pivotToDirectWalk(floor: BlockPos, tikiGoal: BlockPos) {
+        val synId = -98
+        val destNode = TikiTransitGraph.Node(
+            synId, floor.x + 0.5, floor.y + 1.0, floor.z + 0.5,
+            TikiTransitGraph.NodeKind.TIKI_SPOT, tikiGoal.x, tikiGoal.y, tikiGoal.z, true,
+        )
+        val synMap = HashMap(syntheticNodes)
+        synMap[synId] = destNode
+        syntheticNodes = synMap
+        edges = listOf(
+            TikiTransitGraph.Edge(
+                id = -98, fromId = -1, toId = synId, kind = TikiTransitGraph.EdgeKind.WALK,
+                costSeconds = 0.6,
+            ),
+        )
+        edgeIndex = 0
+        beginCurrentEdge()
+    }
+
+    private fun beginCurrentEdge(prevKind: TikiTransitGraph.EdgeKind? = null) {
+        pathWalker.clear()
         walkSearch = null
         walkFailStrikes = 0
+        walkDirectFallback = false
+        walkLastProgressPos = null
+        walkStuckTicks = 0
+        walkLookPoint = null
         chosenEtherFloor = null
         chosenEtherAim = null
+        etherBounceAim = null
         etherSneakTicks = 0
         etherWaitingLanding = false
         etherClickedFrom = null
@@ -331,14 +485,20 @@ class TikiCurveRunner(
         etherInvalidWhileAimedTicks = 0
         etherRescueUsed = false
         etherRescueTicks = 0
+        etherRescueLockTicks = 0
         etherClickRetries = 0
+        chainedFromAotv = prevKind == TikiTransitGraph.EdgeKind.AOTV_CHAIN || prevKind == TikiTransitGraph.EdgeKind.AOTV_HOP
+        chainedEther = prevKind == TikiTransitGraph.EdgeKind.ETHERWARP
         chainIndex = 0
         chainInFlight = 0
         chainClicksSent = 0
+        chainHopsLanded = 0
         chainLastPos = null
+        chainPredictedPos = null
         chainStallTicks = 0
         chainLandingWaitTicks = 0
         chainSettlingWalk = false
+        pendingPredictions.clear()
         hopClicked = false
         hopClickedFrom = null
         hopMoved = false
@@ -347,6 +507,7 @@ class TikiCurveRunner(
         hopWaitTicks = 0
         fallAirborne = false
         fallTicks = 0
+        fallStartY = Double.NaN
         edgeStartedMs = Util.getMillis()
 
         val edge = activeEdge() ?: return
@@ -355,8 +516,8 @@ class TikiCurveRunner(
             val list = ArrayList<TikiTransitGraph.CurveSample>(edge.curve.size + 1)
             list.addAll(edge.curve)
             val nextIsEther = edgeIndex + 1 < edges.size && edges[edgeIndex + 1].kind == TikiTransitGraph.EdgeKind.ETHERWARP
-            if (!nextIsEther && dest != null &&
-                (list.isEmpty() || Vec3(list.last().x, list.last().y, list.last().z).distanceTo(Vec3(dest.x, dest.y, dest.z)) > 3.5)
+            if (edge.id > 0 && !nextIsEther && dest != null &&
+                (list.isEmpty() || hypot(list.last().x - dest.x, list.last().z - dest.z) > 6.0)
             ) {
                 list.add(TikiTransitGraph.CurveSample(dest.x, dest.y, dest.z, 0f, 0f, 130L))
             }
@@ -385,39 +546,93 @@ class TikiCurveRunner(
         val nextIsEther = nextEdge?.kind == TikiTransitGraph.EdgeKind.ETHERWARP
 
         // Seamless mid-air early pivot: if this curve finishes with an Etherwarp and the target Etherwarp floor
-        // is ALREADY green from our live position (after at least 1 hop or near the apex), pivot IMMEDIATELY!
+        // is ALREADY green AND gravity-safe across the next 4 ticks from our live position, pivot IMMEDIATELY!
         if (nextIsEther && params.canEther && chainClicksSent >= 1 && chainInFlight == 0) {
             val nextFloor = BlockPos(nextEdge.targetFloorX, nextEdge.targetFloorY, nextEdge.targetFloorZ)
-            val liveAim = TikiLivePlanner.findVisibleEtherAimOnBlock(level, player, region, player.position(), nextFloor, params.etherReach)
+            val liveAim = TikiLivePlanner.findAirSafeEtherAimOnBlock(
+                level, player, region, player.position(), player.deltaMovement.y, nextFloor, params.etherReach, 4,
+            )
             if (liveAim != null) {
                 log("aotv curve early handoff -> Etherwarp floor=${nextFloor.x},${nextFloor.y},${nextFloor.z} after $chainClicksSent hops")
                 return Status.ARRIVED
             }
             val tikiGoal = targetTikiCoord
             if (tikiGoal != null && player.position().distanceTo(Vec3(tikiGoal.x + 0.5, tikiGoal.y + 1.5, tikiGoal.z + 0.5)) <= params.etherReach - 1.5) {
-                val alt = TikiLivePlanner.findEtherwarpLandingForTiki(level, player, region, player.position(), tikiGoal, params.etherReach)
+                val goalCandidates = TikiLivePlanner.collectTikiFloorCandidates(level, player, tikiGoal, player.position())
+                val alt = TikiLivePlanner.findAirSafeEtherwarpLandingForTiki(
+                    level, player, region, player.position(), player.deltaMovement.y, goalCandidates, params.etherReach, 4,
+                )
                 if (alt != null) {
-                    log("aotv curve early handoff -> alt Etherwarp floor=${alt.first.x},${alt.first.y},${alt.first.z}")
+                    val altFloor = alt.first
+                    val altAim = alt.second
+                    val altId = -1399
+                    val altNode = TikiTransitGraph.Node(
+                        altId, altFloor.x + 0.5, altFloor.y + 1.0, altFloor.z + 0.5,
+                        TikiTransitGraph.NodeKind.TIKI_SPOT, tikiGoal.x, tikiGoal.y, tikiGoal.z, true,
+                    )
+                    val synMap = HashMap(syntheticNodes)
+                    synMap[altId] = altNode
+                    syntheticNodes = synMap
+                    val replacedEdge = TikiTransitGraph.Edge(
+                        id = nextEdge.id,
+                        fromId = nextEdge.fromId,
+                        toId = altId,
+                        kind = TikiTransitGraph.EdgeKind.ETHERWARP,
+                        costSeconds = nextEdge.costSeconds,
+                        targetFloorX = altFloor.x,
+                        targetFloorY = altFloor.y,
+                        targetFloorZ = altFloor.z,
+                        aimX = altAim.x,
+                        aimY = altAim.y,
+                        aimZ = altAim.z,
+                    )
+                    val updated = edges.toMutableList()
+                    updated[edgeIndex + 1] = replacedEdge
+                    edges = updated
+                    log("aotv curve early handoff -> alt Etherwarp floor=${altFloor.x},${altFloor.y},${altFloor.z}")
                     return Status.ARRIVED
                 }
             }
         }
 
-        if (nextIsEther && distToDest <= 6.5) return Status.ARRIVED
+        if (nextIsEther && chainInFlight == 0 && distToDest <= 6.5) return Status.ARRIVED
         if (!nextIsEther && player.onGround() && distToDest <= ARRIVAL_RADIUS) return Status.ARRIVED
 
         // If all curve hops completed and we're waiting to touch down on the verified landing floor:
         if (!nextIsEther && chainIndex >= chainPoints.size) {
             input.sneak(false)
-            input.stand(false)
             if (!player.onGround()) {
-                if (++chainLandingWaitTicks > 36) {
+                val flatErr = hypot(destVec.x - player.x, destVec.z - player.z)
+                val tikiGoal = targetTikiCoord
+                if (tikiGoal != null && params.canEther &&
+                    (flatErr > 4.5 || TikiLivePlanner.findClearGroundBelow(level, player.position(), 14) == null)
+                ) {
+                    val goalCandidates = TikiLivePlanner.collectTikiFloorCandidates(level, player, tikiGoal, player.position())
+                    val alt = TikiLivePlanner.findAirSafeEtherwarpLandingForTiki(
+                        level, player, region, player.position(), player.deltaMovement.y, goalCandidates, params.etherReach, 4,
+                    )
+                    if (alt != null) {
+                        pivotToDirectEtherwarp(alt.first, alt.second, tikiGoal)
+                        log("aotv curve mid-air rescue -> Etherwarp ${alt.first.x},${alt.first.y},${alt.first.z}")
+                        return Status.RUNNING
+                    }
+                }
+                if (flatErr in 0.65..6.5 && player.y >= destVec.y - 0.5) {
+                    val steerYaw = SmoothRotation.lookAt(player.eyePosition, destVec).yaw
+                    input.walk(steerYaw, sprint = false, jump = false)
+                    look.lookAt(destVec.add(0.0, 0.8, 0.0))
+                } else {
+                    input.stand(false)
+                }
+                if (++chainLandingWaitTicks > 65) {
+                    input.stand(false)
                     log("aotv curve landing timeout while airborne")
                     return Status.FAILED
                 }
                 return Status.RUNNING
             }
-            if (distToDest <= 3.2) return Status.ARRIVED
+            input.stand(false)
+            if (targetTikiCoord == null || distToDest <= 4.0) return Status.ARRIVED
             chainSettlingWalk = true
             return tickWalk(client, player, level, region, toNode, input, look, items, params)
         }
@@ -441,6 +656,13 @@ class TikiCurveRunner(
         if (prevPos != null && player.position().distanceTo(prevPos) > 1.5) {
             chainInFlight = max(0, chainInFlight - 1)
             chainStallTicks = 0
+            // Planned landing vs where the hop really ended: shows blocks that appeared or vanished since planning.
+            val expected = chainPoints.getOrNull(chainHopsLanded)
+            if (expected != null && chainHopsLanded < 24) {
+                val err = player.position().distanceTo(Vec3(expected.x, expected.y, expected.z))
+                log("aotv hop landed hop=${chainHopsLanded + 1}/${chainPoints.size} exp=${fmt(expected.x)},${fmt(expected.y)},${fmt(expected.z)} act=${fmt(player.x)},${fmt(player.y)},${fmt(player.z)} err=${fmt(err)}")
+            }
+            chainHopsLanded++
         } else if (chainInFlight > 0 && now - chainLastClickMs > 380L) {
             chainInFlight = 0
         }
@@ -449,7 +671,19 @@ class TikiCurveRunner(
         // Advance curve index using forward-progress segment projection so gravity drop NEVER traps us on idx=0!
         chainIndex = TikiCurveLogic.advanceIndex(chainPoints, chainIndex, player.x, player.y, player.z, 4.6)
         if (chainIndex >= chainPoints.size) {
-            if (nextIsEther) return Status.ARRIVED
+            if (nextIsEther) {
+                if (chainInFlight == 0) return Status.ARRIVED
+                val nowWait = Util.getMillis()
+                input.sneak(nowWait - chainLastClickMs >= 45L)
+                val aimPt = Vec3(nextEdge.aimX, nextEdge.aimY, nextEdge.aimZ)
+                if (aimPt.lengthSqr() > 1.0 && chainPoints.isNotEmpty()) {
+                    val crouchOrigin = Vec3(chainPoints.last().x, chainPoints.last().y + EtherwarpMath.SNEAK_EYE_HEIGHT, chainPoints.last().z)
+                    val angles = SmoothRotation.lookAt(crouchOrigin, aimPt)
+                    look.lookAlong(angles.yaw, angles.pitch, true)
+                }
+                if (++chainStallTicks > 20) return Status.ARRIVED
+                return Status.RUNNING
+            }
             chainLandingWaitTicks = 0
             return Status.RUNNING
         }
@@ -460,16 +694,63 @@ class TikiCurveRunner(
             return Status.FAILED
         }
 
-        // Start switching hotbar AND smoothly sweeping camera simultaneously (zero 200ms idle pause before turning!).
-        input.sneak(false)
+        // Start switching hotbar early (zero 200ms idle pause before turning).
         items.want(player, params.teleportSlot, params.switchMinMs, params.switchMaxMs)
 
-        // Smooth continuous lookahead sweep: leads monotonically into the next waypoint as soon as each click fires!
+        // If all planned AOTV clicks have already been sent: never fire an unplanned N+1 click!
+        // When an Etherwarp follows, pre-sweep camera toward the Etherwarp aim while the last AOTV packet lands,
+        // and pre-sneak once one client tick (45ms) has elapsed after the unsneaked final AOTV click.
+        if (chainClicksSent >= chainPoints.size) {
+            if (nextIsEther) {
+                if (now - chainLastClickMs >= 45L) {
+                    input.sneak(true)
+                } else {
+                    input.sneak(false)
+                }
+                val nextFloor = BlockPos(nextEdge.targetFloorX, nextEdge.targetFloorY, nextEdge.targetFloorZ)
+                val aimPt = Vec3(nextEdge.aimX, nextEdge.aimY, nextEdge.aimZ)
+                if (aimPt.lengthSqr() > 1.0) {
+                    if (chainInFlight > 0 && chainPoints.isNotEmpty()) {
+                        val crouchOrigin = Vec3(chainPoints.last().x, chainPoints.last().y + EtherwarpMath.SNEAK_EYE_HEIGHT, chainPoints.last().z)
+                        val angles = SmoothRotation.lookAt(crouchOrigin, aimPt)
+                        look.lookAlong(angles.yaw, angles.pitch, true)
+                    } else {
+                        look.lookAtWarpPoint(aimPt)
+                    }
+                }
+                if (chainInFlight == 0) {
+                    log("aotv curve complete (${chainClicksSent}/${chainPoints.size}) -> Etherwarp ${nextFloor.x},${nextFloor.y},${nextFloor.z}")
+                    return Status.ARRIVED
+                }
+            } else {
+                input.sneak(false)
+                if (chainInFlight == 0) {
+                    chainIndex = chainPoints.size
+                    chainLandingWaitTicks = 0
+                    return Status.RUNNING
+                }
+            }
+            if (++chainStallTicks > 20) {
+                if (nextIsEther) return Status.ARRIVED
+                log("aotv curve lag-wait timeout clicks=$chainClicksSent idx=$chainIndex")
+                return Status.FAILED
+            }
+            return Status.RUNNING
+        }
+        input.sneak(false)
+
+        // Smooth continuous eye-height lookahead sweep from live or predicted position so 8-10 CPS AOTV hops pipeline cleanly.
+        val traceOrigin = if (chainInFlight > 0 && chainPredictedPos != null) chainPredictedPos!! else player.position()
+        val aimOrigin = traceOrigin.add(0.0, player.eyeHeight.toDouble(), 0.0)
         val sweepIdx = TikiCurveLogic.effectiveSweepIndex(chainIndex, chainClicksSent, chainPoints.size)
-        val targetPt = TikiCurveLogic.lookaheadTarget(chainPoints, sweepIdx, player.x, player.y, player.z)
-        val airLift = if (player.onGround()) 0.85 else 1.45
-        val eye = player.eyePosition
-        val wantedAngles = SmoothRotation.lookAt(eye, Vec3(targetPt.x, targetPt.y + airLift, targetPt.z))
+        val targetPt = TikiCurveLogic.lookaheadTarget(chainPoints, sweepIdx, traceOrigin.x, traceOrigin.y, traceOrigin.z)
+        val aimTarget = TikiCurveLogic.computeEyeAimTarget(
+            targetPt.x, targetPt.y, targetPt.z,
+            player.eyeHeight.toDouble(),
+            player.deltaMovement.y,
+            !player.onGround(),
+        )
+        val wantedAngles = SmoothRotation.lookAt(aimOrigin, Vec3(aimTarget.x, aimTarget.y, aimTarget.z))
         look.lookAlong(wantedAngles.yaw, wantedAngles.pitch, false)
 
         if (player.onGround()) {
@@ -480,36 +761,27 @@ class TikiCurveRunner(
 
         if (holdClicks || !items.holding(player, params.teleportSlot)) return Status.RUNNING
 
-        // If we already pipelined all planned curve clicks and are waiting for the final packet(s) under lag:
-        if (chainClicksSent >= chainPoints.size + 1) {
-            if (++chainStallTicks > 45) {
-                log("aotv curve lag-wait timeout clicks=$chainClicksSent idx=$chainIndex")
-                return Status.FAILED
-            }
-            return Status.RUNNING
-        }
-
-        // Safety trace along the player's LIVE look direction before clicking.
+        // Safety trace along the player's LIVE look direction from traceOrigin before clicking.
         val aimErr = look.residualDegrees(player)
         val liveDir = player.getViewVector(1.0f)
         val trace = InstantTransmission.trace(
             EtherwarpSim.probe(level),
-            player.x, player.y, player.z,
+            traceOrigin.x, traceOrigin.y, traceOrigin.z,
             liveDir.x, liveDir.y, liveDir.z,
             params.instantReach,
-            0.25,
+            0.1,
         )
-        val crossesShut = trace.moved && region.crossesShut(player.position(), Vec3(trace.x, trace.y, trace.z), player.bbWidth * 0.5, 1.8)
+        val crossesShut = trace.moved && region.crossesShut(traceOrigin, Vec3(trace.x, trace.y, trace.z), player.bbWidth * 0.5, 1.8)
         val elapsed = now - chainLastClickMs
-        val recordedGap = chainPoints.getOrNull(sweepIdx)?.deltaMs ?: params.spamGapMinMs.toLong()
         val effectiveGap = chainNextGapMs.coerceIn(params.spamGapMinMs.toLong(), max(params.spamGapMinMs.toLong(), params.spamGapMaxMs.toLong()))
-        val maxPipe = if (chainPoints.size >= 2) 2 else 1
+        val maxPipe = TikiCurveLogic.maxPipelineForSegment(chainPoints, sweepIdx, traceOrigin.x, traceOrigin.y, traceOrigin.z)
+        val tol = if (player.onGround()) params.curveAimToleranceDeg else min(params.curveAimToleranceDeg, if (maxPipe >= 2) 10.0 else 7.5)
 
         if (TikiCurveLogic.shouldFireClick(
                 aimErrorDeg = aimErr,
-                toleranceDeg = max(params.curveAimToleranceDeg, if (!player.onGround()) 11.5 else params.curveAimToleranceDeg),
+                toleranceDeg = tol,
                 elapsedMs = elapsed,
-                gapMs = min(effectiveGap, max(params.spamGapMinMs.toLong(), recordedGap)),
+                gapMs = effectiveGap,
                 inFlight = chainInFlight,
                 maxInFlight = maxPipe,
                 traceGain = if (trace.moved) trace.distance else 0.0,
@@ -530,16 +802,27 @@ class TikiCurveRunner(
                 chainInFlight++
                 chainClicksSent++
                 chainStallTicks = 0
+                val predLanding = Vec3(trace.x, trace.y, trace.z)
+                chainPredictedPos = predLanding
+                pushPendingPrediction("AOTV", traceOrigin, predLanding, trace.distance, player.yRot, player.xRot, now)
                 chainNextGapMs = drawRange(params.spamGapMinMs, params.spamGapMaxMs)
-                log("aotv curve click #$chainClicksSent idx=$sweepIdx/${chainPoints.size} err=${fmt(aimErr)} gain=${fmt(trace.distance)} pipe=$chainInFlight")
+                log("aotv curve click #$chainClicksSent idx=$sweepIdx/${chainPoints.size} err=${fmt(aimErr)} gain=${fmt(trace.distance)} pipe=$chainInFlight/$maxPipe")
+                if (nextIsEther && chainClicksSent >= chainPoints.size && chainPoints.isNotEmpty()) {
+                    val aimPt = Vec3(nextEdge.aimX, nextEdge.aimY, nextEdge.aimZ)
+                    if (aimPt.lengthSqr() > 1.0) {
+                        val crouchOrigin = Vec3(predLanding.x, predLanding.y + EtherwarpMath.SNEAK_EYE_HEIGHT, predLanding.z)
+                        val angles = SmoothRotation.lookAt(crouchOrigin, aimPt)
+                        look.lookAlong(angles.yaw, angles.pitch, true)
+                    }
+                }
             }
-        } else if (aimErr <= 14.0 && chainInFlight == 0) {
-            // Only count stall ticks when actually aimed and idle (not while turning or waiting on server ping!).
+        } else if (aimErr <= 12.0 && chainInFlight == 0) {
+            // Only count stall ticks when actually aimed and idle (fail fast instead of staring for 2+ seconds).
             chainStallTicks++
         }
 
-        if (chainStallTicks > 45) {
-            log("aotv curve stalled ticks=$chainStallTicks idx=$chainIndex")
+        if (chainStallTicks > 12) {
+            log("aotv curve stalled ticks=$chainStallTicks idx=$chainIndex err=${fmt(aimErr)} gain=${fmt(trace.distance)} shut=$crossesShut hold=$holdClicks")
             return Status.FAILED
         }
         return Status.RUNNING
@@ -570,6 +853,8 @@ class TikiCurveRunner(
 
         if (etherWaitingLanding) {
             input.stand(false)
+            // Hold the view where the click was made: a warp-point target recomputed from the teleported position would swing it back.
+            look.lookAlong(player.yRot, player.xRot, true)
             etherWaitTicks++
             val from = etherClickedFrom ?: player.position()
             val cur = player.position()
@@ -581,7 +866,10 @@ class TikiCurveRunner(
                 etherWaitingLanding = false
                 input.sneak(false)
                 log("etherwarp landed errToNode=${fmt(cur.distanceTo(expectedLand))} ticks=$etherWaitTicks rescue=$etherRescueUsed")
-                return if (etherRescueUsed) Status.FAILED else Status.ARRIVED
+                if (!etherRescueUsed) return Status.ARRIVED
+                val tikiGoal = targetTikiCoord
+                val nearGoal = tikiGoal != null && cur.distanceTo(Vec3(tikiGoal.x + 0.5, tikiGoal.y + 1.5, tikiGoal.z + 0.5)) <= 12.0
+                return if (nearGoal) Status.ARRIVED else Status.FAILED
             }
             // Lag-eaten Etherwarp retry: if motionless at click origin after 10 ticks (~500ms) and still aimed green, retry once!
             val moved = cur.distanceTo(from)
@@ -619,17 +907,33 @@ class TikiCurveRunner(
         etherSneakTicks++
         items.want(player, params.teleportSlot, params.switchMinMs, params.switchMaxMs)
 
-        // Lead feet position by 2 ticks of Minecraft gravity when airborne so our aim intercepts our falling eyes!
-        val aimFeet = if (airborne) {
-            val terrain = Terrain(level, player, sharedConfig, region)
-            HopPlanner.predictFeet(player, terrain, 2)
-        } else {
-            player.position()
+        // Always aim from the player's LIVE crouch eye position so lookAlong matches TeleportCheck.warp and Hypixel!
+        val livePos = player.position()
+
+        // If airborne recovery picked an AOTV right-click bounce instead of a second Etherwarp: execute it cleanly without sneaking!
+        etherBounceAim?.let { bounceAim ->
+            input.sneak(false)
+            items.want(player, params.teleportSlot, params.switchMinMs, params.switchMaxMs)
+            val angles = SmoothRotation.lookAt(player.eyePosition, bounceAim)
+            look.lookAlong(angles.yaw, angles.pitch, true)
+            if (++etherAimWaitTicks > 12) {
+                log("etherwarp fall recovery AOTV bounce timeout")
+                return Status.FAILED
+            }
+            if (holdClicks || player.isShiftKeyDown || !items.holding(player, params.teleportSlot) || look.residualDegrees(player) > 10.0) {
+                return Status.RUNNING
+            }
+            SimulatedMouse.press(client, SimulatedMouse.Button.RIGHT)
+            SimulatedMouse.release(client, SimulatedMouse.Button.RIGHT)
+            lastTeleportClickMs = Util.getMillis()
+            log("etherwarp fall recovery -> AOTV right-click bounce")
+            etherBounceAim = null
+            return Status.FAILED
         }
 
         if (chosenEtherFloor == null || chosenEtherAim == null) {
             val baseFloor = BlockPos(edge.targetFloorX, edge.targetFloorY, edge.targetFloorZ)
-            val chosen = pickEtherFloor(level, player, painted, region, aimFeet, baseFloor, params.etherReach, params.varyEtherPad)
+            val chosen = pickEtherFloor(level, player, painted, region, livePos, baseFloor, edge, params.etherReach, params.varyEtherPad)
             if (chosen != null) {
                 chosenEtherFloor = chosen.first
                 chosenEtherAim = chosen.second
@@ -637,66 +941,113 @@ class TikiCurveRunner(
                 etherRescueUsed = false
                 etherRescueTicks = 0
             } else if (airborne) {
-                val terrain = Terrain(level, player, sharedConfig, region)
-                val rescue = HopPlanner.planToward(level, player, terrain, region, aimFeet, destVec, params.etherReach)
-                if (rescue != null) {
-                    chosenEtherFloor = rescue.floor
-                    chosenEtherAim = rescue.aimPoint
-                    etherInvalidWhileAimedTicks = 0
-                    etherRescueUsed = true
-                    etherRescueTicks = 0
-                    log("etherwarp mid-air rescue catch -> ledge ${rescue.floor.x},${rescue.floor.y},${rescue.floor.z}")
-                } else {
-                    log("etherwarp no visible aim to floor=${baseFloor.x},${baseFloor.y},${baseFloor.z} (airborne)")
-                    input.sneak(false)
-                    return Status.FAILED
+                if (params.canInstant && params.teleportSlot in 0..8) {
+                    val bounce = pickOpenAirAotvBounceAim(level, player, region, livePos, destVec, params.instantReach)
+                    if (bounce != null) {
+                        etherBounceAim = bounce
+                        etherAimWaitTicks = 0
+                        input.sneak(false)
+                        items.want(player, params.teleportSlot, params.switchMinMs, params.switchMaxMs)
+                        val angles = SmoothRotation.lookAt(player.eyePosition, bounce)
+                        look.lookAlong(angles.yaw, angles.pitch, true)
+                        return Status.RUNNING
+                    }
                 }
+                log("etherwarp no visible aim to floor=${baseFloor.x},${baseFloor.y},${baseFloor.z} (airborne)")
+                log("tp off-route err=n/a -> replan")
+                offRouteFailed = true
+                input.sneak(false)
+                return Status.FAILED
             } else {
                 log("etherwarp no visible aim to floor=${baseFloor.x},${baseFloor.y},${baseFloor.z}")
+                log("tp off-route err=n/a -> replan")
+                offRouteFailed = true
                 input.sneak(false)
                 return Status.FAILED
             }
         }
 
-        if (etherRescueUsed) etherRescueTicks++
+        if (etherRescueUsed) {
+            etherRescueTicks++
+            etherRescueLockTicks++
+        }
         val floor = chosenEtherFloor!!
         val aim = chosenEtherAim!!
-        val crouchOrigin = aimFeet.add(0.0, EtherwarpMath.SNEAK_EYE_HEIGHT, 0.0)
-        val angles = SmoothRotation.lookAt(crouchOrigin, aim)
-        look.lookAlong(angles.yaw, angles.pitch, true)
+        look.lookAtWarpPoint(aim)
 
         if (!items.holding(player, params.teleportSlot)) return Status.RUNNING
 
-        val maxAimTicks = if (airborne) 30 else 50
+        val maxAimTicks = if (airborne) 24 else 30
         if (++etherAimWaitTicks > maxAimTicks) {
+            val dbgVerdict = TeleportCheck.warp(level, player, region, livePos, player.getViewVector(1.0f), params.etherReach, chosenEtherFloor?.let { Vec3(it.x + 0.5, it.y + 1.05, it.z + 0.5) })
             input.sneak(false)
-            log("etherwarp aim timeout airborne=$airborne residual=${fmt(look.residualDegrees(player))}")
+            log("etherwarp aim timeout airborne=$airborne residual=${fmt(look.residualDegrees(player))} sneak=${player.isShiftKeyDown} hold=${items.holding(player, params.teleportSlot)} reason='${dbgVerdict.reason}'")
             return Status.FAILED
         }
-        val minSneakTicks = if (airborne) 1 else 2
+        val minSneakTicks = 1
         if (holdClicks || etherSneakTicks < minSneakTicks || !player.isShiftKeyDown) return Status.RUNNING
 
         val now = Util.getMillis()
-        if (!airborne && now - lastEtherClickMs < params.etherGapTicks * 50L) return Status.RUNNING
+        if (!airborne && !chainedFromAotv && now - lastEtherClickMs < params.etherGapTicks * 50L) return Status.RUNNING
 
-        val landing = Vec3(floor.x + 0.5, floor.y + 1.05, floor.z + 0.5)
-        val verdict = TeleportCheck.warp(level, player, region, player.position(), player.getViewVector(1.0f), params.etherReach, landing)
+        val lookVec = player.getViewVector(1.0f)
+        var clickFloor = floor
+        var clickLanding = Vec3(floor.x + 0.5, floor.y + 1.05, floor.z + 0.5)
+        var airAccept = false
+        val verdict = TeleportCheck.warp(level, player, region, livePos, lookVec, params.etherReach, clickLanding)
         if (!verdict.ok) {
-            val rePickThreshold = if (etherRescueUsed) 5 else if (airborne) 2 else 3
-            if (look.residualDegrees(player) <= 4.0 && ++etherInvalidWhileAimedTicks >= rePickThreshold) {
+            var acceptedLive = false
+            if (airborne) {
+                val liveVerdict = TeleportCheck.warp(level, player, region, livePos, lookVec, params.etherReach, null)
+                val liveLand = liveVerdict.landing
+                if (liveVerdict.ok && liveLand != null) {
+                    val liveFloor = BlockPos.containing(liveLand.x, liveLand.y - 1.0, liveLand.z)
+                    if (TikiLivePlanner.isStandableFloor(level, liveFloor)) {
+                        val tikiGoal = targetTikiCoord
+                        val withinPlatform = when {
+                            etherRescueUsed -> liveLand.distanceTo(clickLanding) <= 4.5
+                            tikiGoal != null && edgeIndex == edges.lastIndex ->
+                                TikiLivePlannerLogic.isArrivalNearTiki(liveLand.x, liveLand.y, liveLand.z, tikiGoal.x, tikiGoal.y, tikiGoal.z) ||
+                                    liveLand.distanceTo(clickLanding) <= 3.5
+                            else -> liveLand.distanceTo(clickLanding) <= 2.2
+                        }
+                        if (withinPlatform) {
+                            clickFloor = liveFloor
+                            clickLanding = liveLand
+                            chosenEtherFloor = liveFloor
+                            airAccept = true
+                            acceptedLive = true
+                        }
+                    }
+                }
+            }
+            if (!acceptedLive) {
+                val rePickThreshold = if (etherRescueUsed) 8 else 2
+                val lockOk = !etherRescueUsed || etherRescueLockTicks >= 8
+                val residualGate = if (airborne) 12.0 else 6.0
+                val aimBrokenLive = airborne && !TeleportCheck.warp(level, player, region, livePos, TeleportCheck.lookTo(livePos, aim), params.etherReach, clickLanding).ok
+                if (lockOk && (aimBrokenLive || look.residualDegrees(player) <= residualGate) && ++etherInvalidWhileAimedTicks >= rePickThreshold) {
+                    chosenEtherFloor = null
+                    chosenEtherAim = null
+                    etherInvalidWhileAimedTicks = 0
+                }
+                return Status.RUNNING
+            }
+        }
+        etherInvalidWhileAimedTicks = 0
+
+        val picked = player.raycastHitResult(1.0f, player)
+        val hitsInteractive = picked is BlockHitResult &&
+            picked.blockPos != clickFloor &&
+            level.getBlockState(picked.blockPos).block is AbstractSkullBlock
+        if (hitsInteractive) {
+            if (++etherInvalidWhileAimedTicks >= 4) {
                 chosenEtherFloor = null
                 chosenEtherAim = null
                 etherInvalidWhileAimedTicks = 0
             }
             return Status.RUNNING
         }
-        etherInvalidWhileAimedTicks = 0
-
-        val picked = player.raycastHitResult(1.0f, player)
-        val hitsInteractive = picked is BlockHitResult &&
-            picked.blockPos != floor &&
-            level.getBlockState(picked.blockPos).block is AbstractSkullBlock
-        if (hitsInteractive) return Status.RUNNING
 
         SimulatedMouse.press(client, SimulatedMouse.Button.RIGHT)
         SimulatedMouse.release(client, SimulatedMouse.Button.RIGHT)
@@ -706,7 +1057,10 @@ class TikiCurveRunner(
         etherWaitingLanding = true
         etherWaitTicks = 0
         etherClickRetries = 0
-        log("etherwarp click floor=${floor.x},${floor.y},${floor.z} dist=${fmt(player.position().distanceTo(landing))} air=$airborne")
+        look.lookAlong(player.yRot, player.xRot, true)
+        log("look frozen on etherwarp landing yaw=${fmt(player.yRot.toDouble())} pitch=${fmt(player.xRot.toDouble())}")
+        pushPendingPrediction("EW", livePos, clickLanding, livePos.distanceTo(clickLanding), player.yRot, player.xRot, now)
+        log("etherwarp click floor=${clickFloor.x},${clickFloor.y},${clickFloor.z} dist=${fmt(player.position().distanceTo(clickLanding))} air=$airborne${if (airAccept) " airAccept=true" else ""}")
         return Status.RUNNING
     }
 
@@ -717,6 +1071,7 @@ class TikiCurveRunner(
         region: GateArea,
         fromFeet: Vec3,
         baseFloor: BlockPos,
+        edge: TikiTransitGraph.Edge,
         range: Double,
         varyPad: Boolean,
     ): Pair<BlockPos, Vec3>? {
@@ -727,21 +1082,22 @@ class TikiCurveRunner(
             candidates.shuffle(ThreadLocalRandom.current())
         }
         candidates.add(baseFloor)
+        val hasStoredAim = edge.aimX != 0.0 || edge.aimY != 0.0 || edge.aimZ != 0.0
         for (floor in candidates) {
+            if (floor == baseFloor && hasStoredAim && TikiLivePlanner.isStandableFloor(level, baseFloor)) {
+                val storedAim = Vec3(edge.aimX, edge.aimY, edge.aimZ)
+                val landing = Vec3(baseFloor.x + 0.5, baseFloor.y + 1.05, baseFloor.z + 0.5)
+                if (TeleportCheck.warp(level, player, region, fromFeet, TeleportCheck.lookTo(fromFeet, storedAim), range, landing).ok) {
+                    return baseFloor to storedAim
+                }
+            }
             TikiLivePlanner.findVisibleEtherAimOnBlock(level, player, region, fromFeet, floor, range)?.let { aim ->
                 return floor to aim
-            }
-            // Also check from live position in case predicted feet slightly missed a tight lip.
-            if (fromFeet !== player.position()) {
-                TikiLivePlanner.findVisibleEtherAimOnBlock(level, player, region, player.position(), floor, range)?.let { aim ->
-                    return floor to aim
-                }
             }
         }
         val tikiGoal = targetTikiCoord
         if (tikiGoal != null && edgeIndex == edges.lastIndex) {
             return TikiLivePlanner.findEtherwarpLandingForTiki(level, player, region, fromFeet, tikiGoal, range)
-                ?: TikiLivePlanner.findEtherwarpLandingForTiki(level, player, region, player.position(), tikiGoal, range)
         }
         return null
     }
@@ -822,11 +1178,11 @@ class TikiCurveRunner(
         items.want(player, params.teleportSlot, params.switchMinMs, params.switchMaxMs)
         if (!items.holding(player, params.teleportSlot)) return Status.RUNNING
 
-        if (++hopWaitTicks > 40) {
-            log("aotv_hop aim timeout residual=${fmt(look.residualDegrees(player))}")
+        if (++hopWaitTicks > 26) {
+            log("aotv_hop aim timeout residual=${fmt(look.residualDegrees(player))} hold=$holdClicks slot=${items.holding(player, params.teleportSlot)}")
             return Status.FAILED
         }
-        if (holdClicks || look.residualDegrees(player) > 5.0) return Status.RUNNING
+        if (holdClicks || look.residualDegrees(player) > 3.2) return Status.RUNNING
 
         val liveDir = player.getViewVector(1.0f)
         val trace = InstantTransmission.trace(
@@ -834,10 +1190,15 @@ class TikiCurveRunner(
             player.x, player.y, player.z,
             liveDir.x, liveDir.y, liveDir.z,
             params.instantReach,
-            0.25,
+            0.1,
         )
         if (!trace.moved || trace.distance < 3.0) {
             log("aotv_hop blocked trace gain=${fmt(trace.distance)}")
+            return Status.FAILED
+        }
+        val liveFloor = TikiLivePlanner.findClearGroundBelow(level, Vec3(trace.x, trace.y, trace.z), 9)
+        if (liveFloor == null || Vec3(liveFloor.x + 0.5, liveFloor.y + 1.0, liveFloor.z + 0.5).distanceTo(destVec) > 3.2) {
+            log("aotv_hop overshoot guard gain=${fmt(trace.distance)} liveFloor=${liveFloor?.let { "${it.x},${it.y},${it.z}" } ?: "void"}")
             return Status.FAILED
         }
         if (region.crossesShut(player.position(), Vec3(trace.x, trace.y, trace.z), player.bbWidth * 0.5, 1.8)) {
@@ -854,20 +1215,49 @@ class TikiCurveRunner(
         hopRetries = 0
         hopClickedMs = now
         hopWaitTicks = 0
+        pushPendingPrediction("HOP", player.position(), Vec3(trace.x, trace.y, trace.z), trace.distance, player.yRot, player.xRot, now)
         log("aotv_hop click gain=${fmt(trace.distance)} toward=${edge.targetFloorX},${edge.targetFloorY},${edge.targetFloorZ}")
         return Status.RUNNING
     }
 
     // ------------------------------------------------------------------ Controlled cliff FALL
 
+    private fun pickOpenAirAotvBounceAim(
+        level: ClientLevel,
+        player: LocalPlayer,
+        region: GateArea,
+        livePos: Vec3,
+        destVec: Vec3,
+        instantReach: Double,
+    ): Vec3? {
+        val probe = EtherwarpSim.probe(level)
+        val eye = player.eyePosition
+        val bearing = Math.toDegrees(kotlin.math.atan2(-(destVec.x - livePos.x), destVec.z - livePos.z)).toFloat()
+        val pitches = floatArrayOf(-45f, -32f, -60f, -18f)
+        val yaws = floatArrayOf(0f, -25f, 25f, -55f, 55f)
+        for (pitch in pitches) {
+            for (dyaw in yaws) {
+                val dir = Vec3.directionFromRotation(pitch, bearing + dyaw)
+                val trace = InstantTransmission.trace(probe, livePos.x, livePos.y, livePos.z, dir.x, dir.y, dir.z, instantReach, 0.25)
+                if (trace.moved && trace.distance >= 6.0 &&
+                    !region.crossesShut(livePos, Vec3(trace.x, trace.y, trace.z), player.bbWidth * 0.5, 1.8)
+                ) {
+                    return eye.add(dir.scale(10.0))
+                }
+            }
+        }
+        return null
+    }
+
     private fun tickFall(
         player: LocalPlayer,
-        @Suppress("UNUSED_PARAMETER") level: ClientLevel,
+        level: ClientLevel,
         toNode: TikiTransitGraph.Node,
         input: WalkInput,
         look: LookControl,
     ): Status {
         val destVec = Vec3(toNode.x, toNode.y, toNode.z)
+        if (fallStartY.isNaN()) fallStartY = player.y
         val flatDist = hypot(toNode.x - player.x, toNode.z - player.z)
         val dy = abs(player.y - toNode.y)
         if (player.onGround() && flatDist <= 2.6 && dy <= 1.6) {
@@ -882,17 +1272,30 @@ class TikiCurveRunner(
         }
 
         input.sneak(false)
-        look.lookAt(destVec.add(0.0, 0.8, 0.0))
-        if (!player.onGround()) {
+        val tikiGoal = if (edgeIndex == edges.lastIndex) targetTikiCoord else null
+        if (tikiGoal != null) {
+            look.lookAt(Vec3(tikiGoal.x + 0.5, tikiGoal.y + 2.2, tikiGoal.z + 0.5))
+        } else {
+            look.lookAt(destVec.add(0.0, 0.8, 0.0))
+        }
+        if (!player.onGround() && (fallStartY - player.y >= 1.5 || player.deltaMovement.y < -0.22)) {
             fallAirborne = true
         }
         if (fallAirborne && player.onGround()) {
-            input.stand(false)
-            return if (flatDist <= 4.0 && dy <= 2.4) Status.ARRIVED else Status.FAILED
+            if (player.y <= toNode.y + 2.6 || fallStartY - player.y >= 2.2) {
+                input.stand(false)
+                return if (flatDist <= 4.0 && dy <= 2.4) Status.ARRIVED else Status.FAILED
+            }
+            fallAirborne = false
         }
         if (flatDist > 0.65) {
             val yaw = SmoothRotation.lookAt(player.eyePosition, destVec).yaw
-            input.walk(yaw, false, false)
+            if (wallAhead(level, player, yaw)) {
+                input.stand(false)
+                log("wall ahead stops fall walk flat=${fmt(flatDist)} dy=${fmt(dy)} yaw=${fmt(yaw.toDouble())}")
+                return Status.FAILED
+            }
+            input.walk(yaw, false, player.horizontalCollision && player.onGround())
         } else {
             input.stand(false)
         }
@@ -901,21 +1304,86 @@ class TikiCurveRunner(
 
     // ------------------------------------------------------------------ Local ground WALK
 
+    /** True when the player's body, moved 0.4 along [yaw] and lifted over a one-block step, would sit inside a wall. */
+    private fun wallAhead(level: ClientLevel, player: LocalPlayer, yaw: Float): Boolean {
+        val rad = Math.toRadians(yaw.toDouble())
+        val box = player.boundingBox
+        val ahead = net.minecraft.world.phys.AABB(box.minX, box.minY + 1.1, box.minZ, box.maxX, box.maxY, box.maxZ)
+            .move(-Math.sin(rad) * 0.4, 0.0, Math.cos(rad) * 0.4)
+        return !level.noCollision(player, ahead)
+    }
+
+    /** Looks at [target] and keeps the previous walk look point while the change is inside the close-range dead zone. */
+    private fun walkLook(player: LocalPlayer, look: LookControl, target: Vec3, exact: Boolean) {
+        var point = target
+        val prev = walkLookPoint
+        if (prev != null) {
+            val eye = player.eyePosition
+            val delta = Mth.wrapDegrees(SmoothRotation.lookAt(eye, target).yaw - SmoothRotation.lookAt(eye, prev).yaw).toDouble()
+            if (!TikiCurveLogic.shouldRetargetLook(delta, hypot(target.x - eye.x, target.z - eye.z))) point = prev
+        }
+        walkLookPoint = point
+        if (exact) look.lookAtExact(point) else look.lookAt(point)
+    }
+
+    private fun aimWalkCamera(player: LocalPlayer, level: ClientLevel, destVec: Vec3, fallbackAhead: Vec3?, look: LookControl) {
+        val tikiGoal = if (edgeIndex == edges.lastIndex) targetTikiCoord else null
+        if (tikiGoal != null) {
+            val tikiEye = Vec3(tikiGoal.x + 0.5, tikiGoal.y + 2.2, tikiGoal.z + 0.5)
+            if (TikiCurveLogic.closeRangeExactLook(hypot(player.x - tikiEye.x, player.z - tikiEye.z))) {
+                if (closeLookLoggedFor != tikiGoal) {
+                    closeLookLoggedFor = tikiGoal
+                    log("close-range exact look engaged tiki=${tikiGoal.x},${tikiGoal.y},${tikiGoal.z} dist=${fmt(hypot(player.x - tikiEye.x, player.z - tikiEye.z))}")
+                }
+                walkLook(player, look, tikiEye, true)
+                return
+            }
+            val groundAnchor = Vec3(tikiGoal.x + 0.5, player.y, tikiGoal.z + 0.5)
+            if (player.position().distanceTo(tikiEye) <= 4.5 &&
+                TikiTerrainProbes.hasClearGroundWalkLine(level, player, player.position(), groundAnchor)
+            ) {
+                val clip = level.clip(ClipContext(player.eyePosition, tikiEye, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, player))
+                val clearToTiki = clip.type == HitResult.Type.MISS ||
+                    (clip.blockPos.x == tikiGoal.x && clip.blockPos.z == tikiGoal.z && clip.blockPos.y in tikiGoal.y..(tikiGoal.y + 3))
+                if (clearToTiki) {
+                    walkLook(player, look, tikiEye, false)
+                    return
+                }
+            }
+        }
+        val distNow = player.position().distanceTo(destVec)
+        if (distNow <= 7.0 && TikiTerrainProbes.hasWalkableStepBetween(level, player, player.position(), destVec)) {
+            walkLook(player, look, destVec.add(0.0, player.eyeHeight - 0.25, 0.0), false)
+            return
+        }
+        val target = fallbackAhead ?: destVec
+        walkLook(player, look, target.add(0.0, player.eyeHeight - 0.25, 0.0), false)
+    }
+
     private fun tickWalk(
-        client: Minecraft,
+        @Suppress("UNUSED_PARAMETER") client: Minecraft,
         player: LocalPlayer,
         level: ClientLevel,
         region: GateArea,
         toNode: TikiTransitGraph.Node,
         input: WalkInput,
         look: LookControl,
-        items: ItemSwitcher,
-        params: TravelParams,
+        @Suppress("UNUSED_PARAMETER") items: ItemSwitcher,
+        @Suppress("UNUSED_PARAMETER") params: TravelParams,
     ): Status {
         val destPos = BlockPos.containing(toNode.x, toNode.y + 0.1, toNode.z)
-        if (player.position().distanceTo(Vec3(toNode.x, toNode.y, toNode.z)) <= ARRIVAL_RADIUS) {
-            routeRunner.clear()
+        val destVec = Vec3(toNode.x, toNode.y, toNode.z)
+        val distNow = player.position().distanceTo(destVec)
+        val finalTikiWalk = targetTikiCoord != null && edgeIndex == edges.lastIndex
+        val arrivedWalk = if (finalTikiWalk) {
+            TikiLivePlanner.canReachTikiSkulls(level, player, targetTikiCoord!!) || distNow <= 0.75
+        } else {
+            distNow <= ARRIVAL_RADIUS
+        }
+        if (arrivedWalk) {
+            pathWalker.clear()
             walkSearch = null
+            walkDirectFallback = false
             input.stand(false)
             return Status.ARRIVED
         }
@@ -928,8 +1396,50 @@ class TikiCurveRunner(
         }
         if (Util.getMillis() - edgeStartedMs > MAX_WALK_DURATION_MS) return Status.FAILED
 
-        if (routeRunner.path() == null) {
+        val curPos = player.position()
+        val lastProg = walkLastProgressPos
+        if (lastProg == null || hypot(curPos.x - lastProg.x, curPos.z - lastProg.z) >= 0.35) {
+            walkLastProgressPos = curPos
+            walkStuckTicks = 0
+        } else {
+            walkStuckTicks++
+        }
+
+        if (walkDirectFallback) {
+            if (walkStuckTicks >= TikiCurveLogic.WALK_STUCK_FALLBACK_TICKS) {
+                walkDirectFallback = false
+                walkStuckTicks = 0
+            } else {
+                if (Util.getMillis() - edgeStartedMs > 6_000L) return Status.FAILED
+                input.turnFirst(55.0)
+                aimWalkCamera(player, level, destVec, null, look)
+                val yaw = SmoothRotation.lookAt(player.eyePosition, destVec).yaw
+                if (wallAhead(level, player, yaw)) {
+                    log("wall ahead stops direct walk dist=${fmt(distNow)} yaw=${fmt(yaw.toDouble())}")
+                    walkDirectFallback = false
+                    walkStuckTicks = 0
+                    input.stand(false)
+                    return Status.RUNNING
+                }
+                val sprint = distNow > 3.5
+                val needJump = player.onGround() && player.horizontalCollision && destVec.y > player.y + 0.35
+                input.walk(yaw, sprint, needJump)
+                return Status.RUNNING
+            }
+        }
+
+        if (pathWalker.path() == null) {
             if (walkSearch == null) {
+                if (distNow <= 6.0 && abs(destVec.y - player.y) <= 0.6 &&
+                    TikiTerrainProbes.hasClearGroundWalkLine(level, player, player.position(), destVec)
+                ) {
+                    walkDirectFallback = true
+                    input.turnFirst(55.0)
+                    aimWalkCamera(player, level, destVec, null, look)
+                    val yaw = SmoothRotation.lookAt(player.eyePosition, destVec).yaw
+                    input.walk(yaw, distNow > 3.5, player.onGround() && player.horizontalCollision && destVec.y > player.y + 0.35)
+                    return Status.RUNNING
+                }
                 val terrain = Terrain(level, player, sharedConfig, region)
                 val start = terrain.standUnder(player)
                 if (start == null) {
@@ -947,32 +1457,57 @@ class TikiCurveRunner(
             walkSearch = null
             val path = running.path()
             if (path == null || path.length() < 0.35) {
-                return if (player.position().distanceTo(Vec3(toNode.x, toNode.y, toNode.z)) <= 2.4) Status.ARRIVED else Status.FAILED
+                if (!finalTikiWalk && distNow <= 2.4) return Status.ARRIVED
+                if (distNow <= 6.5 && TikiTerrainProbes.hasWalkableStepBetween(level, player, player.position(), destVec)) {
+                    walkDirectFallback = true
+                    aimWalkCamera(player, level, destVec, null, look)
+                    val yaw = SmoothRotation.lookAt(player.eyePosition, destVec).yaw
+                    input.walk(yaw, distNow > 3.5, destVec.y > player.y + 0.35 && player.onGround())
+                    return Status.RUNNING
+                }
+                return Status.FAILED
             }
-            routeRunner.follow(path, player.position())
+            pathWalker.follow(path, player.position())
         }
 
-        val slot = routeRunner.desiredItem(player)
-        if (slot >= 0) items.want(player, slot, params.switchMinMs, params.switchMaxMs)
-
-        val step = routeRunner.tick(client, player, level, region, input, look, items)
-        if (!routeRunner.controlsView()) {
-            val ahead = routeRunner.cameraPoint()
-            if (ahead != null) look.lookAt(ahead.add(0.0, player.eyeHeight - 0.25, 0.0))
+        input.turnFirst(55.0)
+        val step = pathWalker.tick(player, input, sharedConfig)
+        aimWalkCamera(player, level, destVec, pathWalker.cameraPoint(), look)
+        if (walkStuckTicks >= 24) {
+            pathWalker.clear()
+            input.stand(false)
+            log("walk aborted: stalled against obstacle")
+            return Status.FAILED
         }
         return when (step) {
-            RouteRunner.Step.WALKING, RouteRunner.Step.HOPPING -> Status.RUNNING
-            RouteRunner.Step.ARRIVED -> {
-                routeRunner.clear()
-                if (player.position().distanceTo(Vec3(toNode.x, toNode.y, toNode.z)) <= 2.6) Status.ARRIVED else {
+            PathWalker.Status.WALKING -> Status.RUNNING
+            PathWalker.Status.ARRIVED -> {
+                pathWalker.clear()
+                val curDist = player.position().distanceTo(destVec)
+                val ok = if (finalTikiWalk) {
+                    TikiLivePlanner.canReachTikiSkulls(level, player, targetTikiCoord!!) || curDist <= 1.2
+                } else {
+                    curDist <= 2.6
+                }
+                if (ok) {
+                    Status.ARRIVED
+                } else if (curDist <= 5.5 && TikiTerrainProbes.hasWalkableStepBetween(level, player, player.position(), destVec)) {
+                    walkDirectFallback = true
+                    Status.RUNNING
+                } else {
                     if (++walkFailStrikes >= 3) Status.FAILED else Status.RUNNING
                 }
             }
-            RouteRunner.Step.STUCK, RouteRunner.Step.OFF_PATH, RouteRunner.Step.NO_PATH -> {
-                routeRunner.clear()
+            PathWalker.Status.STUCK, PathWalker.Status.OFF_PATH, PathWalker.Status.NO_PATH -> {
+                pathWalker.clear()
                 if (++walkFailStrikes >= 3) Status.FAILED else Status.RUNNING
             }
         }
+    }
+
+    private fun pushPendingPrediction(kind: String, from: Vec3, pred: Vec3, gain: Double, yaw: Float, pitch: Float, nowMs: Long) {
+        pendingPredictions.addLast(PendingPrediction(kind, from, pred, gain, yaw, pitch, nowMs))
+        while (pendingPredictions.size > 6) pendingPredictions.removeFirst()
     }
 
     private fun drawRange(low: Int, high: Int): Long {
@@ -980,6 +1515,8 @@ class TikiCurveRunner(
         val hi = max(lo, high)
         return lo.toLong() + (ThreadLocalRandom.current().nextDouble() * (hi - lo)).toLong()
     }
+
+    private fun fmtVec(v: Vec3): String = String.format(Locale.ROOT, "%.1f,%.1f,%.1f", v.x, v.y, v.z)
 
     private fun fmt(v: Double): String = String.format(Locale.ROOT, "%.1f", v)
 

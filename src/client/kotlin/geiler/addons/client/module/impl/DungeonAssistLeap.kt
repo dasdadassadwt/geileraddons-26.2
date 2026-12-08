@@ -394,7 +394,8 @@ internal fun DungeonAssistModule.updatePuzzleGuidance(clientTick: Long, nowNanos
     // Refresh this bounded local map view at 2 Hz so the observer sees room transitions without
     // making its block/entity scans depend on another module's toggle.
     if (lastPuzzleMapRefreshTick == Long.MIN_VALUE || clientTick - lastPuzzleMapRefreshTick >= 10) {
-        DungeonMapRoomDetector.tick(client)
+        // Skip when the context tracker already read the map this tick (a second tick double-counts its clock).
+        if (!DungeonContextTracker.mapDetectorTickedThisTick()) DungeonMapRoomDetector.tick(client)
         lastPuzzleMapRefreshTick = clientTick
     }
     val timingRoom = puzzleObserver.currentPuzzleRoomDisplayName(client)

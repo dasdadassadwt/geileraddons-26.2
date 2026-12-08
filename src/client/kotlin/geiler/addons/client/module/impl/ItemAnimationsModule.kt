@@ -18,7 +18,9 @@ import net.minecraft.world.effect.MobEffectInstance
 import net.minecraft.world.effect.MobEffectUtil
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.item.ItemDisplayContext
+import net.minecraft.world.item.BlockItem
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.level.block.AbstractSkullBlock
 import java.util.ArrayDeque
 
 /** Adjustable first-person item transforms and swing behavior, ported as local settings and hooks. */
@@ -74,7 +76,8 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
     private var pullOutsSinceStatus = 0
 
     private var lastLevel: Any? = null
-    private val itemScaleScopes = ThreadLocal.withInitial { ArrayDeque<Boolean>() }
+    /** One entry per held-item submission: [SCOPE_OFF], [SCOPE_ITEM] or [SCOPE_SKULL]. */
+    private val itemScaleScopes = ThreadLocal.withInitial { ArrayDeque<Int>() }
     private var swinging = false
     private var swingTimeTick = 0
     private var attackAnimation = 0.0f
@@ -93,6 +96,8 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
     private var scaleScopesSinceStatus = 0
     private var eligibleScaleScopesSinceStatus = 0
     private var deferredScalesAppliedSinceStatus = 0
+    private var skullScalesSinceStatus = 0
+    private var emptyHandScaledSinceStatus = 0
     private var mapScaleCallsSinceStatus = 0
     private var mapScalesAppliedSinceStatus = 0
     private var swingProgressCallsSinceStatus = 0
@@ -270,7 +275,7 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
         if (isEnabled() && eligible) {
             eligibleScaleScopesSinceStatus = incrementCount(eligibleScaleScopesSinceStatus)
         }
-        itemScaleScopes.get().push(eligible)
+        itemScaleScopes.get().push(if (!eligible) SCOPE_OFF else if (isSkull(stack)) SCOPE_SKULL else SCOPE_ITEM)
     }
 
     fun endItemScale() {
@@ -282,16 +287,22 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
     fun applyDeferredItemScale(pose: PoseStack.Pose?) {
         val scopes = itemScaleScopes.get()
         if (scopes.isEmpty()) return
-        if (isEnabled()) {
-            if (pose != null && scopes.peek() == true) {
-                deferredScalesAppliedSinceStatus = incrementCount(deferredScalesAppliedSinceStatus)
-            }
-        }
-        if (pose == null || scopes.peek() != true || !isEnabled()) return
+        val scope = scopes.peek()
+        if (pose == null || scope == SCOPE_OFF || !isEnabled()) return
+        deferredScalesAppliedSinceStatus = incrementCount(deferredScalesAppliedSinceStatus)
+        if (scope == SCOPE_SKULL) skullScalesSinceStatus = incrementCount(skullScalesSinceStatus)
+        applyModelScale(pose, scaleMultiplier(), scope == SCOPE_SKULL)
+    }
+
+    /**
+     * Empty hand: the arm is sized like a held item, around its own fist so it shrinks in place. The pivot is in the
+     * pose [ItemArmAnchor.fist] is measured in (the one `renderPlayerArm` starts from). 1 when the module leaves the empty hand alone.
+     */
+    fun emptyHandScale(): Float {
+        if (!affects(ItemStack.EMPTY)) return 1f
         val multiplier = scaleMultiplier()
-        pose.translate(ITEM_MODEL_CENTER, ITEM_MODEL_CENTER, ITEM_MODEL_CENTER)
-        pose.scale(multiplier, multiplier, multiplier)
-        pose.translate(-ITEM_MODEL_CENTER, -ITEM_MODEL_CENTER, -ITEM_MODEL_CENTER)
+        if (multiplier != 1f) emptyHandScaledSinceStatus = incrementCount(emptyHandScaledSinceStatus)
+        return multiplier
     }
 
     /** Maps use a dedicated renderer; scale around their center after its 128-pixel transform is established. */
@@ -427,7 +438,7 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
                 val line = "$signature;scopeDepth=$scopeDepth;" +
                     "calls{transform=$transformCallsSinceStatus/$transformsAppliedSinceStatus;" +
                     "scaleScope=$scaleScopesSinceStatus/$eligibleScaleScopesSinceStatus;" +
-                    "deferredScale=$deferredScalesAppliedSinceStatus;" +
+                    "deferredScale=$deferredScalesAppliedSinceStatus;skullScale=$skullScalesSinceStatus;emptyHandScaled=$emptyHandScaledSinceStatus;" +
                     "mapScale=$mapScaleCallsSinceStatus/$mapScalesAppliedSinceStatus;" +
                     "swingProgress=$swingProgressCallsSinceStatus/$swingProgressSuppressedSinceStatus;pullOuts=$pullOutsSinceStatus;armsDrawn=$armsDrawnSinceStatus/$armsSkippedSinceStatus;armGrip=$lastArmGrip}"
                 resetDiagnosticCounters()
@@ -458,6 +469,8 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
         scaleScopesSinceStatus = 0
         eligibleScaleScopesSinceStatus = 0
         deferredScalesAppliedSinceStatus = 0
+        skullScalesSinceStatus = 0
+        emptyHandScaledSinceStatus = 0
         mapScaleCallsSinceStatus = 0
         mapScalesAppliedSinceStatus = 0
         swingProgressCallsSinceStatus = 0
@@ -471,6 +484,16 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
 
     companion object {
         private const val ITEM_MODEL_CENTER = 0.5f
+        private const val SCOPE_OFF = 0
+        private const val SCOPE_ITEM = 1
+        private const val SCOPE_SKULL = 2
+        /** A head's cube centre in item model space: `player_head.json` puts the skull on the bottom half of the cube. */
+        private const val SKULL_CENTER_Y = 0.25f
+        /**
+         * Heads have no first-person display transform, so vanilla holds them low. A sprite item's centre sits
+         * `handheld.json`'s 3.2/16 above the hand, so the head's centre is lifted to that height.
+         */
+        const val SKULL_LIFT = 3.2f / 16f
         private const val STATUS_MIN_INTERVAL_TICKS = 20L
         private const val STATUS_HEARTBEAT_TICKS = 100L
         private const val MAX_DIAGNOSTIC_EVENTS_PER_TICK = 16
@@ -500,6 +523,28 @@ class ItemAnimationsModule private constructor(settings: Settings) : Module(
                 "Swing In" -> floatArrayOf(0.5f * left, 0f, 0f, 0f, -60f * left, 1f)
                 else -> floatArrayOf(0f, 0f, 0f, 0f, 0f, 1f)
             }
+        }
+
+        /** Mob and player heads, which all use the low `template_skull` hold. */
+        @JvmStatic
+        fun isSkull(stack: ItemStack?): Boolean = stack != null && !stack.isEmpty &&
+            (stack.item as? BlockItem)?.block is AbstractSkullBlock
+
+        /**
+         * Scales the item model by [multiplier] after its display transform: a normal item around its centre, a head
+         * around its own centre, then lifted to where a held item's centre is.
+         */
+        @JvmStatic
+        fun applyModelScale(pose: PoseStack.Pose, multiplier: Float, skull: Boolean) {
+            if (skull) {
+                pose.translate(ITEM_MODEL_CENTER, ITEM_MODEL_CENTER + SKULL_LIFT, ITEM_MODEL_CENTER)
+                pose.scale(multiplier, multiplier, multiplier)
+                pose.translate(-ITEM_MODEL_CENTER, -SKULL_CENTER_Y, -ITEM_MODEL_CENTER)
+                return
+            }
+            pose.translate(ITEM_MODEL_CENTER, ITEM_MODEL_CENTER, ITEM_MODEL_CENTER)
+            pose.scale(multiplier, multiplier, multiplier)
+            pose.translate(-ITEM_MODEL_CENTER, -ITEM_MODEL_CENTER, -ITEM_MODEL_CENTER)
         }
 
         @JvmField

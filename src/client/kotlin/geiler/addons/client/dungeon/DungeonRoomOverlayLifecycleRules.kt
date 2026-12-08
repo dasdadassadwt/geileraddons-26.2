@@ -23,4 +23,13 @@ object DungeonRoomOverlayLifecycleRules {
 
     @JvmStatic
     fun mapRefreshDue(activeTick: Int): Boolean = activeTick % MAP_REFRESH_INTERVAL_TICKS == 0
+
+    /** Tick counter value after a reset, so the next active tick projects the map at once. */
+    @JvmStatic
+    fun firstRefreshTick(): Int = MAP_REFRESH_INTERVAL_TICKS - 1
+
+    /** Mort's map line, sent when the run starts and Hypixel hands out the map item. */
+    @JvmStatic
+    fun isRunStartCue(message: String?): Boolean = message != null &&
+        message.lowercase(java.util.Locale.ROOT).contains("mort: here, i found this map when i first entered the dungeon.")
 }

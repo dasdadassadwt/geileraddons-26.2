@@ -117,7 +117,7 @@ object DungeonWorldRoomProjection {
                 if (firstOccupied != secondOccupied) {
                     doorOnlyRoomCreationBlocked++
                     val emptyTile = if (firstOccupied) edge.high else edge.low
-                    if (isBorderCell(emptyTile)) borderCandidatesRejected++
+                    if (DungeonGridEdge.isBorderTile(emptyTile)) borderCandidatesRejected++
                 }
             } else {
                 doorEdgesUnattached++
@@ -159,7 +159,7 @@ object DungeonWorldRoomProjection {
 
     private fun candidates(
         catalogued: Map<Int, DungeonRoomCatalog.RoomData>,
-        doors: Map<EdgeKey, DungeonRoomOverlayGeometry.DoorKind>,
+        doors: Map<DungeonGridEdge, DungeonRoomOverlayGeometry.DoorKind>,
     ): List<Candidate> {
         val unique = LinkedHashMap<CandidateKey, Candidate>()
         for ((tile, data) in catalogued) {
@@ -213,27 +213,27 @@ object DungeonWorldRoomProjection {
 
     private fun hasInternalDoor(
         tiles: List<Int>,
-        doors: Map<EdgeKey, DungeonRoomOverlayGeometry.DoorKind>,
+        doors: Map<DungeonGridEdge, DungeonRoomOverlayGeometry.DoorKind>,
     ): Boolean {
         val footprint = tiles.toSet()
         for (tile in tiles) {
             val x = tile % 6
             val z = tile / 6
-            if (x < 5 && tile + 1 in footprint && EdgeKey.of(tile, tile + 1)?.let(doors::containsKey) == true) return true
-            if (z < 5 && tile + 6 in footprint && EdgeKey.of(tile, tile + 6)?.let(doors::containsKey) == true) return true
+            if (x < 5 && tile + 1 in footprint && DungeonGridEdge.of(tile, tile + 1)?.let(doors::containsKey) == true) return true
+            if (z < 5 && tile + 6 in footprint && DungeonGridEdge.of(tile, tile + 6)?.let(doors::containsKey) == true) return true
         }
         return false
     }
 
     private fun doorEdges(observedDoors: List<DungeonRoomOverlayGeometry.ObservedDoor>): DoorEvidence {
-        val result = TreeMap<EdgeKey, DungeonRoomOverlayGeometry.DoorKind>(
-            compareBy<EdgeKey> { it.low }.thenBy { it.high },
+        val result = TreeMap<DungeonGridEdge, DungeonRoomOverlayGeometry.DoorKind>(
+            compareBy<DungeonGridEdge> { it.low }.thenBy { it.high },
         )
         var invalidRejected = 0
         val invalidExamples = ArrayList<String>(MAX_DOOR_DIAGNOSTIC_EXAMPLES)
         for (door in observedDoors) {
             if (door == null) continue
-            val edge = EdgeKey.of(door.firstCell(), door.secondCell())
+            val edge = DungeonGridEdge.of(door.firstCell(), door.secondCell())
             if (edge == null) {
                 invalidRejected++
                 if (invalidExamples.size < MAX_DOOR_DIAGNOSTIC_EXAMPLES) {
@@ -246,15 +246,9 @@ object DungeonWorldRoomProjection {
         return DoorEvidence(java.util.Map.copyOf(result), result.size, invalidRejected, java.util.List.copyOf(invalidExamples))
     }
 
-    private fun isBorderCell(tile: Int): Boolean {
-        val x = tile % 6
-        val z = tile / 6
-        return x == 0 || x == 5 || z == 0 || z == 5
-    }
-
     private fun exitsFor(
         tiles: List<Int>,
-        doors: Map<EdgeKey, DungeonRoomOverlayGeometry.DoorKind>,
+        doors: Map<DungeonGridEdge, DungeonRoomOverlayGeometry.DoorKind>,
     ): List<DungeonRoomOverlayGeometry.ObservedExit> {
         val footprint = tiles.toSet()
         val exits = LinkedHashSet<DungeonRoomOverlayGeometry.ObservedExit>()
@@ -264,14 +258,7 @@ object DungeonWorldRoomProjection {
             if (firstInside == secondInside) continue
             val from = if (firstInside) edge.low else edge.high
             val to = if (firstInside) edge.high else edge.low
-            val dx = to % 6 - from % 6
-            val dz = to / 6 - from / 6
-            val direction = when {
-                dx > 0 -> DungeonRoomOverlayGeometry.Direction.EAST
-                dx < 0 -> DungeonRoomOverlayGeometry.Direction.WEST
-                dz > 0 -> DungeonRoomOverlayGeometry.Direction.SOUTH
-                else -> DungeonRoomOverlayGeometry.Direction.NORTH
-            }
+            val direction = DungeonGridEdge.direction(from, to)
             exits.add(
                 DungeonRoomOverlayGeometry.ObservedExit.of(
                     DungeonRoomOverlayGeometry.Cell.of(from % 6, from / 6, null, null), direction, kind,
@@ -313,21 +300,9 @@ object DungeonWorldRoomProjection {
     private data class Candidate(val data: DungeonRoomCatalog.RoomData, val tiles: List<Int>)
     private data class CandidateKey(val data: DungeonRoomCatalog.RoomData, val tiles: List<Int>)
     private data class DoorEvidence(
-        val edges: Map<EdgeKey, DungeonRoomOverlayGeometry.DoorKind>,
+        val edges: Map<DungeonGridEdge, DungeonRoomOverlayGeometry.DoorKind>,
         val trackerEdges: Int,
         val invalidRejected: Int,
         val invalidExamples: List<String>,
     )
-
-    private data class EdgeKey(val low: Int, val high: Int) {
-        companion object {
-            fun of(first: Int, second: Int): EdgeKey? {
-                if (first !in 0 until 36 || second !in 0 until 36) return null
-                val dx = kotlin.math.abs(first % 6 - second % 6)
-                val dz = kotlin.math.abs(first / 6 - second / 6)
-                if (dx + dz != 1) return null
-                return EdgeKey(minOf(first, second), maxOf(first, second))
-            }
-        }
-    }
 }

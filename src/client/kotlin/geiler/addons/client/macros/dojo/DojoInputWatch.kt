@@ -22,13 +22,27 @@ object DojoInputWatch {
         return held.firstOrNull { it !in heldAtStart }
     }
 
+    /** Names of the keys that fly a Freecam or Freelook camera: forward, back, left, right, jump, sneak. */
+    @JvmField
+    val MOVEMENT_KEYS: Set<String> = setOf("key.forward", "key.back", "key.left", "key.right", "key.jump", "key.sneak")
+
+    /**
+     * Like [check], but with [ignoreMovement] the [MOVEMENT_KEYS] never count: they are put in [heldAtStart], so a movement
+     * key held through the camera mode counts only after it was let go and pressed again.
+     */
+    @JvmStatic
+    fun check(held: Set<String>, heldAtStart: MutableSet<String>, ignoreMovement: Boolean): String? {
+        if (ignoreMovement) held.filterTo(heldAtStart) { it in MOVEMENT_KEYS }
+        return check(held, heldAtStart)
+    }
+
     fun begin(mc: Minecraft) {
         heldAtStart.clear()
         heldAtStart.addAll(held(mc))
     }
 
     /** The name of a key the player pressed since the test started, or null. */
-    fun pressed(mc: Minecraft): String? = check(held(mc), heldAtStart)
+    fun pressed(mc: Minecraft, ignoreMovement: Boolean = false): String? = check(held(mc), heldAtStart, ignoreMovement)
 
     private var watchedOptions: Options? = null
     private var watched: List<KeyMapping> = emptyList()

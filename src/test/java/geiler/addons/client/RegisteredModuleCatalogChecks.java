@@ -78,6 +78,8 @@ public final class RegisteredModuleCatalogChecks {
 		"EndermanSlayerModule",
 		"BlazeSlayerModule",
 		"VampireSlayerModule",
+		"WolfSlayerRecorderModule",
+		"WolfSlayerModule",
 		"CropFeverTimerModule",
 		"ChatChannelsModule",
 		"ChatModule",

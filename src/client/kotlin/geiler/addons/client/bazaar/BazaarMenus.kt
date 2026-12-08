@@ -18,6 +18,40 @@ object BazaarMenus {
         lower.contains("price:") || lower.contains("price per unit") || (lower.contains("coins") && lower.contains(":"))
     }
 
+    /**
+     * [priceLines] made short enough for a card: `Buy price: 13,855.1 coins` becomes `§aBuy 13.9k`, sell lines are red,
+     * other labels keep their name. The exact lore stays in the item tooltip.
+     */
+    @JvmStatic
+    fun compactPrices(lore: List<String>): List<String> = priceLines(lore).map { line ->
+        val m = PRICE_LINE.find(line) ?: return@map "§7$line"
+        val label = m.groupValues[1].trim()
+        val value = m.groupValues[2].replace(",", "").toDoubleOrNull() ?: return@map "§7$line"
+        val lower = label.lowercase(Locale.ROOT)
+        when {
+            lower.startsWith("buy") -> "§aBuy " + compactCoins(value)
+            lower.startsWith("sell") -> "§cSell " + compactCoins(value)
+            else -> "§7$label " + compactCoins(value)
+        }
+    }
+
+    /** 950, 13.9k, 1.2M, 3.45B. */
+    @JvmStatic
+    fun compactCoins(value: Double): String = when {
+        value >= 1e9 -> String.format(Locale.ROOT, "%.2fB", value / 1e9)
+        value >= 1e6 -> String.format(Locale.ROOT, "%.1fM", value / 1e6)
+        value >= 1e3 -> String.format(Locale.ROOT, "%.1fk", value / 1e3)
+        value == Math.floor(value) -> value.toLong().toString()
+        else -> String.format(Locale.ROOT, "%.1f", value)
+    }
+
+    /**
+     * A Bazaar page whose items have not arrived yet: a `➜` title with every slot empty, opened right after a Bazaar
+     * page was drawn ([recent]). The skin keeps showing the last page instead of flashing the vanilla menu.
+     */
+    @JvmStatic
+    fun loadingPage(title: String, allEmpty: Boolean, recent: Boolean): Boolean = allEmpty && recent && title.contains("➜")
+
     /** Auction House menus without a page of their own, drawn by the generic Fancy skin. */
     private val AUCTION_GENERIC_TITLES = setOf(
         "Auction House", "Co-op Auction House", "Manage Auctions", "Manage Bids", "Your Bids", "View Bids",
@@ -113,4 +147,5 @@ object BazaarMenus {
 }
 
 private val WHITESPACE_RUN = Regex("\\s+")
+private val PRICE_LINE = Regex("^(.*?):\\s*([\\d,]+(?:\\.\\d+)?)\\s*coins?", RegexOption.IGNORE_CASE)
 private val NON_ID_CHAR = Regex("[^A-Z0-9_]")

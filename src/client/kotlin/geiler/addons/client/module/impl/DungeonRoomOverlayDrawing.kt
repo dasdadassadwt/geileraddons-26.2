@@ -16,14 +16,11 @@ import geiler.addons.client.module.impl.DungeonRoomOverlayModule.RasterTextTextu
 import geiler.addons.client.module.impl.DungeonRoomOverlayModule.RoomLabel
 import geiler.addons.client.module.impl.DungeonRoomOverlayModule.RoomLabelCache
 import java.util.ArrayList
-import java.util.HashMap
-import java.util.Locale
 import java.util.Set
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.client.player.AbstractClientPlayer
 import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.client.renderer.texture.DynamicTexture
 import net.minecraft.network.chat.Component
@@ -73,7 +70,7 @@ internal fun DungeonRoomOverlayModule.drawMapContents(
         val hidden = if (preview) emptySet() else DungeonAutoSplitModule.INSTANCE.hiddenCells(state)
         for (z in 0 until DungeonRoomOverlayLayout.GRID_CELLS) {
             for (cellX in 0 until DungeonRoomOverlayLayout.GRID_CELLS) {
-                if ((cellX to z) in hidden) continue
+                if (hidden.isNotEmpty() && (cellX to z) in hidden) continue
                 val visible = data.visibleCellAt(cellX, z) ?: continue
                 val left = gridX + cellX * (layout.cellSize + layout.cellGap)
                 val top = gridY + z * (layout.cellSize + layout.cellGap)
@@ -171,12 +168,11 @@ internal fun DungeonRoomOverlayModule.snapshotWithInterpolatedPlayers(
         interpolatedMarkerLevel = level
     }
     val partialTick = client.deltaTracker.getGameTimeDeltaPartialTick(true)
-    val loaded = HashMap<String, AbstractClientPlayer>()
-    for (player in level.players())
-        loaded[player.gameProfile.name.lowercase(Locale.ROOT)] = player
+    val loadedPlayers = level.players()
     val players = ArrayList<DungeonRoomOverlayGeometry.PlayerMarker>(source.players().size)
     for (marker in source.players()) {
-        val entity = loaded[marker.name().lowercase(Locale.ROOT)]
+        // At most five dungeon players: a direct name match beats building a lowercase map every frame.
+        val entity = loadedPlayers.firstOrNull { it.gameProfile.name.equals(marker.name(), ignoreCase = true) }
         if (entity == null) {
             players.add(marker)
             continue
@@ -225,26 +221,28 @@ internal fun DungeonRoomOverlayModule.drawRoomBridges(
     hidden: kotlin.collections.Set<Pair<Int, Int>> = emptySet(),
 ) {
     for (room in rooms.values) {
-        if (room.footprint().any { (it.x() to it.z()) in hidden }) continue
-        val footprint = HashSet<String>()
-        val visibleFootprint = ArrayList<DungeonRoomOverlayGeometry.Cell>()
+        if (room.footprint().size < 2) continue
+        if (hidden.isNotEmpty() && room.footprint().any { (it.x() to it.z()) in hidden }) continue
+        // Visible footprint tiles as a 36-bit mask: no per-frame string keys.
+        var visibleMask = 0L
         for (cell in room.footprint()) {
-            if (data.visibleCellAt(cell.x(), cell.z()) != null) {
-                footprint.add(cell.x().toString() + "," + cell.z())
-                visibleFootprint.add(cell)
-            }
+            if (cell.x() in 0..5 && cell.z() in 0..5 && data.visibleCellAt(cell.x(), cell.z()) != null)
+                visibleMask = visibleMask or (1L shl (cell.x() + cell.z() * 6))
         }
-        if (footprint.size < 2) continue
+        if (java.lang.Long.bitCount(visibleMask) < 2) continue
         val color = roomFillColor(room.footprint().first(), roomColors)
         for (cell in room.footprint()) {
             val left = gridX + cell.x() * (layout.cellSize + layout.cellGap)
             val top = gridY + cell.z() * (layout.cellSize + layout.cellGap)
-            if (footprint.contains((cell.x() + 1).toString() + "," + cell.z()))
+            if (cell.x() < 5 && cell.z() in 0..5 && visibleMask and (1L shl (cell.x() + 1 + cell.z() * 6)) != 0L)
                 graphics.fill(left + layout.cellSize, top, left + layout.cellSize + layout.cellGap,
                     top + layout.cellSize, color)
-            if (footprint.contains(cell.x().toString() + "," + (cell.z() + 1)))
+            if (cell.z() < 5 && cell.x() in 0..5 && visibleMask and (1L shl (cell.x() + (cell.z() + 1) * 6)) != 0L)
                 graphics.fill(left, top + layout.cellSize, left + layout.cellSize,
                     top + layout.cellSize + layout.cellGap, color)
+        }
+        val visibleFootprint = room.footprint().filter { cell ->
+            cell.x() in 0..5 && cell.z() in 0..5 && visibleMask and (1L shl (cell.x() + cell.z() * 6)) != 0L
         }
         for (intersection in DungeonRoomOverlayLayout.internalGapIntersections(
             visibleFootprint, layout.cellSize, layout.cellGap,

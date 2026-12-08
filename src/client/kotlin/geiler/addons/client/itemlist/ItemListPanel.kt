@@ -617,7 +617,7 @@ class ItemListPanel(private val host: Host) {
             if (price == null) known = false else total += price
             val priceText = price?.let { SearchCalculator.format(Math.round(it).toDouble()) } ?: "?"
             // The price keeps its room; the name is cut to what is left, so the two never overlap.
-            g.text(font, font.plainSubstrByWidth(text, COST_W - font.width(priceText) - 8), x, y, sub, false)
+            g.text(font, geiler.addons.client.gui.GuiTheme.fit(font, text, COST_W - font.width(priceText) - 8), x, y, sub, false)
             g.text(font, priceText, x + COST_W - font.width(priceText), y, label, false)
             y += font.lineHeight + 2
         }
@@ -667,7 +667,7 @@ class ItemListPanel(private val host: Host) {
         y += font.lineHeight + 2
         val summary = "All remaining: " + totals.entries.sortedBy { it.key }.joinToString(", ") { SearchCalculator.format(it.value) + " " + (compiled.byId[it.key]?.plainName ?: it.key) }
         val coinsText = (if (known) "" else "~") + SearchCalculator.format(Math.round(coins).toDouble())
-        g.text(font, font.plainSubstrByWidth(summary, width), x, y, sub, false)
+        g.text(font, geiler.addons.client.gui.GuiTheme.fit(font, summary, width), x, y, sub, false)
         y += font.lineHeight + 1
         g.text(font, "= $coinsText coins", x, y, label, false)
         y += font.lineHeight + 3
@@ -675,7 +675,7 @@ class ItemListPanel(private val host: Host) {
             if (y + font.lineHeight > bottom) break
             val priceText = recipeCost(r, snapshot, instant)?.let { SearchCalculator.format(Math.round(it).toDouble()) } ?: "?"
             val text = "Star ${r.extra["star"]}: " + r.inputs.joinToString(", ") { SearchCalculator.format(it.amount) + " " + (compiled.byId[it.id]?.plainName ?: it.id) }
-            g.text(font, font.plainSubstrByWidth(text, width - font.width(priceText) - 8), x, y, sub, false)
+            g.text(font, geiler.addons.client.gui.GuiTheme.fit(font, text, width - font.width(priceText) - 8), x, y, sub, false)
             g.text(font, priceText, x + width - font.width(priceText), y, label, false)
             y += font.lineHeight + 1
         }

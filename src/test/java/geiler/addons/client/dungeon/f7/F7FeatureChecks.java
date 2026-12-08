@@ -67,8 +67,6 @@ public final class F7FeatureChecks {
 		board.reset();
 		require(board.retireSection(0) == 4 && board.getMarkers().stream().allMatch(m -> m.getDone() == (m.getSection() == 0)),
 			"a finished section retires its leftover terminals only");
-		require(TerminalEspRules.showLabel(false, 4.0) && TerminalEspRules.showLabel(true, 400.0) && !TerminalEspRules.showLabel(true, 100.0),
-			"the label shows for unloaded or far terminals and leaves near ones to Hypixel's tag");
 	}
 
 	private static void checkMelody() {

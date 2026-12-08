@@ -31,6 +31,7 @@ object SlayerRules {
         "tarantula broodfather" to Family.TARANTULA,
         "conjoined brood" to Family.TARANTULA,
         "sven packmaster" to Family.SVEN,
+        "packmaster soul" to Family.SVEN,
         "voidgloom seraph" to Family.VOIDGLOOM,
         "inferno demonlord" to Family.DEMONLORD,
         "riftstalker bloodfiend" to Family.VAMPIRE,
@@ -44,7 +45,7 @@ object SlayerRules {
         Family.TARANTULA to listOf(
             "tarantula vermin", "tarantula beast", "mutant tarantula", "primordial jockey", "primordial viscount",
         ),
-        Family.SVEN to listOf("pack enforcer", "sven follower", "sven alpha"),
+        Family.SVEN to listOf("pack enforcer", "sven follower", "sven alpha", "follower soul", "primal soul"),
         Family.VOIDGLOOM to listOf("voidling devotee", "voidling radical", "voidcrazed maniac"),
         Family.DEMONLORD to listOf("flare demon", "kindleheart demon", "burningsoul demon"),
     )

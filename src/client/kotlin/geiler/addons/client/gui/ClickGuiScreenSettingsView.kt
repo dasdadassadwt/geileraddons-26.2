@@ -287,8 +287,8 @@ internal fun ClickGuiScreen.renderColorRow(graphics: GuiGraphicsExtractor, font:
         val highlight = if (hovered) CATEGORY_HOVER else withOpacity(PANEL_HIGHLIGHT, pulse * 0.35f)
         roundedRect(graphics, bounds.x + 9, bounds.y, bounds.w - 18, ROW_HEIGHT - 2, componentRadius(), highlight)
     }
-    moduleText(graphics, font, textFit(font, setting.displayName(), moduleTextWidth(bounds.w - VALUE_GUTTER - 28)),
-        bounds.x + 16, bounds.y + (ROW_HEIGHT - TEXT_HEIGHT) / 2, TEXT_SECONDARY)
+    fitLabel(graphics, font, setting.displayName(), bounds.x + 16, bounds.y + (ROW_HEIGHT - TEXT_HEIGHT) / 2,
+        moduleTextWidth(bounds.w - VALUE_GUTTER - 28), TEXT_SECONDARY)
     val swatchSize = 12
     val swatchX = bounds.x + bounds.w - swatchSize - 14
     val swatchY = bounds.y + (ROW_HEIGHT - swatchSize) / 2
@@ -336,8 +336,8 @@ internal fun ClickGuiScreen.renderNumberRow(graphics: GuiGraphicsExtractor, font
     now: Long, motion: ClickGuiMotion) {
     val field = numberRow.field!!
     val controlWidth = field.w + 36
-    moduleText(graphics, font, textFit(font, numberRow.setting.displayName(), moduleTextWidth(numberRow.bounds.w - controlWidth)),
-        numberRow.bounds.x + 16, numberRow.bounds.y + 1, TEXT_SECONDARY)
+    fitLabel(graphics, font, numberRow.setting.displayName(), numberRow.bounds.x + 16, numberRow.bounds.y + 1,
+        moduleTextWidth(numberRow.bounds.w - controlWidth), TEXT_SECONDARY)
     val slider = numberRow.slider!!
     val pulse = interactionPulse(numberRow.setting, now, motion)
     val track = if (pulse > 0.0f) lerpColor(SLIDER_TRACK, PANEL_HIGHLIGHT, pulse * 0.4f) else SLIDER_TRACK
@@ -354,8 +354,8 @@ internal fun ClickGuiScreen.renderRangeRow(graphics: GuiGraphicsExtractor, font:
     val field = rangeRow.field!!
     val setting = rangeRow.setting
     val controlWidth = field.w + 36
-    moduleText(graphics, font, textFit(font, setting.displayName(), moduleTextWidth(rangeRow.bounds.w - controlWidth)),
-        rangeRow.bounds.x + 16, rangeRow.bounds.y + 1, TEXT_SECONDARY)
+    fitLabel(graphics, font, setting.displayName(), rangeRow.bounds.x + 16, rangeRow.bounds.y + 1,
+        moduleTextWidth(rangeRow.bounds.w - controlWidth), TEXT_SECONDARY)
     val slider = rangeRow.slider!!
     val pulse = interactionPulse(setting, now, motion)
     val track = if (pulse > 0.0f) lerpColor(SLIDER_TRACK, PANEL_HIGHLIGHT, pulse * 0.4f) else SLIDER_TRACK
@@ -409,8 +409,8 @@ internal fun ClickGuiScreen.renderTextRow(graphics: GuiGraphicsExtractor, font: 
     val field = textRow.field!!
     val setting = textRow.setting
     val focused = setting === focusedTextSetting
-    moduleText(graphics, font, textFit(font, setting.displayName(), moduleTextWidth(bounds.w - field.w - 36)),
-        bounds.x + 16, bounds.y + (bounds.h - TEXT_HEIGHT) / 2, TEXT_SECONDARY)
+    fitLabel(graphics, font, setting.displayName(), bounds.x + 16, bounds.y + (bounds.h - TEXT_HEIGHT) / 2,
+        moduleTextWidth(bounds.w - field.w - 36), TEXT_SECONDARY)
     renderField(graphics, field, focused)
     val value = if (setting.keybindCapture()) {
         if (focused) KeybindCapture.HINT else keybindDisplayName(setting.value())

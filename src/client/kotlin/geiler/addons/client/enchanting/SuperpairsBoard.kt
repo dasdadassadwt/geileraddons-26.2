@@ -101,7 +101,10 @@ class SuperpairsBoard {
     fun click(slotId: Int): Boolean = clickAt(slotId, System.nanoTime())
 
     fun clickAt(slotId: Int, nowNanos: Long): Boolean {
-        if (!slots.contains(slotId) || resolved.contains(slotId)) return false
+        if (!slots.contains(slotId)) return false
+        // Hypixel leaves a matched pair face-up, so a face-down card marked collected is a wrong mark.
+        if (slotId !in visibleSlots) resolved.remove(slotId)
+        if (resolved.contains(slotId)) return false
         if (awaitingRevealSlot >= 0) {
             if (nowNanos - awaitingRevealAtNanos < REVEAL_RETRY_DELAY_NANOS) return false
             // The old request is no longer trusted. Drop only the unconfirmed selection; learned

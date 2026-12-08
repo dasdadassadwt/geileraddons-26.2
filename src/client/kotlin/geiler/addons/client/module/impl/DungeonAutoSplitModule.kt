@@ -184,8 +184,20 @@ class DungeonAutoSplitModule private constructor(
         if (!isEnabled() || !hideOthers.value()) return emptySet()
         val mine = mineFor(state) ?: return emptySet()
         update(state.rooms(), mine)
-        return cellKeys.filter { (_, key) -> split[key]?.let { mine !in it } == true }.keys
+        // Called every HUD frame: rebuild only when the split, its cells or the local class change.
+        if (hiddenForCells !== cellKeys || hiddenForSplit !== split || hiddenForClass != mine) {
+            hiddenCache = cellKeys.filter { (_, k) -> split[k]?.let { mine !in it } == true }.keys
+            hiddenForCells = cellKeys
+            hiddenForSplit = split
+            hiddenForClass = mine
+        }
+        return hiddenCache
     }
+
+    private var hiddenForCells: Map<Pair<Int, Int>, String>? = null
+    private var hiddenForSplit: Map<String, Set<DungeonClass>>? = null
+    private var hiddenForClass: DungeonClass? = null
+    private var hiddenCache: Set<Pair<Int, Int>> = emptySet()
 
     /** Your class from the tab list, for when the map has no marker for you yet. */
     private fun ownClassFromTab(): DungeonClass? {
@@ -242,24 +254,12 @@ class DungeonAutoSplitModule private constructor(
             })
     }
 
-    /**
-     * Grid size for the unseen-room estimate: the usual size for the floor, widened to the rooms already seen.
-     * shortcut: the floor table is from memory and unverified in game for F1 and F4; read the real size from the map
-     * when a reliable source exists.
-     */
-    private fun gridSize(rooms: List<DungeonRoomOverlayGeometry.Room>): Pair<Int, Int> {
-        val floor = geiler.addons.client.dungeon.DungeonContextTracker.currentFloor()?.number() ?: return 0 to 0
-        val base = when (floor) {
-            0 -> 4 to 4
-            1 -> 4 to 5
-            2, 3 -> 5 to 5
-            4 -> 6 to 5
-            else -> 6 to 6
-        }
-        val cells = rooms.flatMap { it.footprint() }
-        return maxOf(base.first, (cells.maxOfOrNull { it.x() } ?: -1) + 1) to
-            maxOf(base.second, (cells.maxOfOrNull { it.z() } ?: -1) + 1)
-    }
+    /** Grid size for the unseen-room estimate: the shared floor table, widened to the rooms already seen. */
+    private fun gridSize(rooms: List<DungeonRoomOverlayGeometry.Room>): Pair<Int, Int> =
+        geiler.addons.client.dungeon.helpers.DungeonFloorGrid.size(
+            geiler.addons.client.dungeon.DungeonContextTracker.currentFloor()?.number(),
+            rooms.flatMap { it.footprint() }.map { it.x() to it.z() },
+        )
 
     companion object {
         @JvmField

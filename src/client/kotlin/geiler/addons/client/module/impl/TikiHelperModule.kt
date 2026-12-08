@@ -7,6 +7,7 @@ import geiler.addons.client.config.TikiCoords
 import geiler.addons.client.config.TikiDebugLog
 import geiler.addons.client.gui.TikiCoordManagerScreen
 import geiler.addons.client.location.TorrhusPresence
+import geiler.addons.client.macros.tiki.TikiRouteTrainer
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.ColorSetting
@@ -214,6 +215,9 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         TikiDebugLog.close()
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.HUNTING, name(), false)
     }
+
+    fun isDrawingTrainingTracer(): Boolean =
+        isActive() && waypoints.value() && tracer.value() && TikiRouteTrainer.activeTarget() != null
 
     /** This module stays user-enabled outside the Torrhus Canyon but does no puzzle work there. */
     override fun isActive(): Boolean = isEnabled() && TorrhusPresence.isPresent()
@@ -622,7 +626,8 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         var debugLabels = 0
         var tracerSubmitted = false
 
-        if (waypoints.value() && remembered.isNotEmpty()) {
+        val trainTarget = TikiRouteTrainer.activeTarget()
+        if (waypoints.value() && (remembered.isNotEmpty() || trainTarget != null)) {
             for ((pos, valid) in remembered) {
                 val color = if (valid) validColor.argb() else invalidColor.argb()
                 poseStack.pushPose()
@@ -632,7 +637,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
                 poseStack.popPose()
                 boxCount++
             }
-            if (tracer.value()) tracerSubmitted = renderTracer(poseStack, bufferSource, camera, camPos)
+            if (tracer.value()) tracerSubmitted = renderTracer(poseStack, bufferSource, camera, camPos, trainTarget)
         }
 
         val outlined = solver.value() && skullOutline.value() && renderSkullOutline(poseStack, bufferSource, camPos)
@@ -788,8 +793,14 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         return base.z + 0.5 + labelOffsetZ(camPos) - camPos.z
     }
 
-    private fun renderTracer(poseStack: PoseStack, bufferSource: WorldRenderBuffer.BufferSource, camera: Camera, camPos: Vec3): Boolean {
-        val target = closestValid(camPos) ?: return false
+    private fun renderTracer(
+        poseStack: PoseStack,
+        bufferSource: WorldRenderBuffer.BufferSource,
+        camera: Camera,
+        camPos: Vec3,
+        trainTarget: BlockPos?,
+    ): Boolean {
+        val target = resolveTracerTarget(trainTarget, closestValid(camPos)) ?: return false
         val center = Vec3.atCenterOf(target)
         WorldTracer.draw(poseStack, bufferSource, center, tracerColor.argb(), tracerWidth.value())
         return true
@@ -968,6 +979,11 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
 
         @JvmField
         val INSTANCE = TikiHelperModule(Settings())
+
+        /** Overrides Tiki Helper's closest-live tracer target with the active training beacon while training. */
+        @JvmStatic
+        fun resolveTracerTarget(trainingTarget: BlockPos?, closestLive: BlockPos?): BlockPos? =
+            trainingTarget ?: closestLive
 
         /** Half-transparent fill for the skull outline: the line color at 40% of its alpha. */
         @JvmStatic

@@ -514,6 +514,7 @@ class GeilerAddonsClient : ClientModInitializer {
             if (!overlay) guarded("CarnivalModule") { CarnivalModule.INSTANCE.onChatMessage(content) }
             if (!overlay) guarded("DojoHelperModule") { DojoHelperModule.INSTANCE.onChatMessage(content) }
             guarded("CropFeverTimerModule") { CropFeverTimerModule.INSTANCE.onChatMessage(content) }
+            guarded("WolfSlayerRecorderModule") { geiler.addons.client.module.impl.WolfSlayerRecorderModule.INSTANCE.onChatMessage(content, overlay) }
             guarded("TickTimersModule") { TickTimersModule.INSTANCE.onChatMessage(content) }
             guarded("SimonSaysModule") { SimonSaysModule.INSTANCE.onChatMessage(content) }
             guarded("AutoMaskModule") { AutoMaskModule.INSTANCE.onChatMessage(content) }
@@ -697,6 +698,8 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("DojoHelperModule") { DojoHelperModule.INSTANCE.tick() }
             if (SlayerBossHighlightModule.INSTANCE.isEnabled() || EndermanSlayerModule.INSTANCE.isEnabled() ||
                 BlazeSlayerModule.INSTANCE.isEnabled() || VampireSlayerModule.INSTANCE.isEnabled() ||
+                geiler.addons.client.module.impl.WolfSlayerRecorderModule.INSTANCE.isEnabled() ||
+                geiler.addons.client.module.impl.WolfSlayerModule.INSTANCE.isEnabled() ||
                 SlayerAlertsModule.INSTANCE.isEnabled() || SlayerHudModule.INSTANCE.isEnabled() ||
                 geiler.addons.client.module.impl.DamageIndicatorModule.INSTANCE.isEnabled()
             ) {
@@ -708,6 +711,8 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("EndermanSlayerModule") { EndermanSlayerModule.INSTANCE.tick() }
             guarded("BlazeSlayerModule") { BlazeSlayerModule.INSTANCE.tick() }
             guarded("VampireSlayerModule") { VampireSlayerModule.INSTANCE.tick() }
+            guarded("WolfSlayerRecorderModule") { geiler.addons.client.module.impl.WolfSlayerRecorderModule.INSTANCE.tick() }
+            guarded("WolfSlayerModule") { geiler.addons.client.module.impl.WolfSlayerModule.INSTANCE.tick() }
             guarded("SlayerAlertsModule") { SlayerAlertsModule.INSTANCE.tick() }
             guarded("SlayerHudModule") { SlayerHudModule.INSTANCE.tick() }
             guarded("CropFeverTimerModule") { CropFeverTimerModule.INSTANCE.tick() }
@@ -975,6 +980,7 @@ class GeilerAddonsClient : ClientModInitializer {
                 EndermanSlayerModule.INSTANCE.render(context)
                 BlazeSlayerModule.INSTANCE.render(context)
                 VampireSlayerModule.INSTANCE.render(context)
+                geiler.addons.client.module.impl.WolfSlayerModule.INSTANCE.render(context)
                 DungeonClassEspModule.INSTANCE.render(context)
                 TrailModule.INSTANCE.render(context)
                 BlockEspModule.INSTANCE.render(context)
@@ -1026,7 +1032,10 @@ class GeilerAddonsClient : ClientModInitializer {
                 CarnivalModule.INSTANCE.renderHud(graphics)
                 DojoHelperModule.INSTANCE.renderHud(graphics)
             },
-            "enderman_slayer_labels" to { graphics -> EndermanSlayerModule.INSTANCE.renderHud(graphics) },
+            "enderman_slayer_labels" to { graphics ->
+                EndermanSlayerModule.INSTANCE.renderHud(graphics)
+                geiler.addons.client.module.impl.WolfSlayerModule.INSTANCE.renderHud(graphics)
+            },
             "dungeon_class_esp_titles" to { graphics -> DungeonClassEspModule.INSTANCE.renderHud(graphics) },
             "block_esp_labels" to { graphics -> BlockEspModule.INSTANCE.renderHud(graphics) },
             "foraging_highlight_labels" to { graphics -> ForagingHighlightsModule.INSTANCE.renderHud(graphics) },
@@ -1051,7 +1060,6 @@ class GeilerAddonsClient : ClientModInitializer {
             "waypoint_labels" to { graphics ->
                 WaypointsModule.INSTANCE.renderHud(graphics)
                 ChatWaypointsModule.INSTANCE.renderHud(graphics)
-                TerminalEspModule.INSTANCE.renderHud(graphics)
                 ArrowAlignModule.INSTANCE.renderHud(graphics)
             },
         )
@@ -1153,7 +1161,9 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(SlayerBossHighlightModule.INSTANCE)
             registerModule(EndermanSlayerModule.INSTANCE)
             registerModule(BlazeSlayerModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.WolfSlayerModule.INSTANCE)
             registerModule(VampireSlayerModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.WolfSlayerRecorderModule.INSTANCE)
             registerModule(CropFeverTimerModule.INSTANCE)
             registerModule(ChatChannelsModule.INSTANCE)
             registerModule(ChatModule.INSTANCE)

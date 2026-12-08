@@ -10,11 +10,6 @@ object TerminalEspRules {
     )
 
     const val ANCHOR_RADIUS_SQUARED = 1.5
-    private const val LABEL_NEAR_SQUARED = 16.0 * 16.0
-
-    /** Our "Terminal" text: always for a stand that is not loaded, and beyond the range of Hypixel's own tag. */
-    @JvmStatic
-    fun showLabel(standLoaded: Boolean, distanceSquared: Double): Boolean = !standLoaded || distanceSquared > LABEL_NEAR_SQUARED
 
     /** The section whose closest terminal is nearest the player. */
     @JvmStatic

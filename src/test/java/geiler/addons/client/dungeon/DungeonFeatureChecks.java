@@ -643,7 +643,7 @@ public final class DungeonFeatureChecks {
 			type.getMethod("onMapItemData", net.minecraft.network.protocol.game.ClientboundMapItemDataPacket.class);
 			type.getMethod("tick", net.minecraft.client.Minecraft.class);
 			type.getMethod("current");
-			type.getMethod("overlaySnapshot", net.minecraft.client.Minecraft.class);
+			type.getMethod("sharedMapScan", net.minecraft.client.Minecraft.class, int.class);
 			type.getMethod("savedMapColors", net.minecraft.client.Minecraft.class);
 			type.getMethod("savedMapDecorations", net.minecraft.client.Minecraft.class);
 			type.getMethod("currentRoomCleared");
@@ -685,21 +685,6 @@ public final class DungeonFeatureChecks {
 		assertTrue(decoration.equals(expectedDecoration) && expectedDecoration.equals(decoration)
 			&& decoration.hashCode() == expectedRecord.hashCode(),
 			"saved map decoration values preserve normalized record behavior");
-
-		byte[] sourceColors = new byte[] { 1, 2, 3 };
-		var snapshot = new DungeonMapRoomDetector.OverlaySnapshot(sourceColors, null, null, null, null);
-		assertKotlinValueContract(DungeonMapRoomDetector.OverlaySnapshot.class,
-			new String[] { "colors", "mapId", "calibration", "currentRoom", "currentCell" }, byte[].class, MapId.class,
-			DungeonMapGeometry.Calibration.class, DungeonMapGeometry.RoomGeometry.class, DungeonGridRules.Cell.class);
-		sourceColors[0] = 9;
-		byte[] returnedColors = snapshot.colors();
-		returnedColors[1] = 9;
-		assertTrue(java.util.Arrays.equals(snapshot.colors(), new byte[] { 1, 2, 3 })
-			&& snapshot.equals(snapshot)
-			&& !snapshot.equals(new DungeonMapRoomDetector.OverlaySnapshot(new byte[] { 1, 2, 3 }, null, null, null, null)),
-			"overlay snapshots clone bytes on input/output and retain array-reference record equality");
-		assertTrue(new DungeonMapRoomDetector.OverlaySnapshot(null, null, null, null, null).colors().length == 0,
-			"null overlay pixels normalize to an empty array");
 	}
 
 	private static void assertRecordComponents(Class<?> type, String... expectedNames) {

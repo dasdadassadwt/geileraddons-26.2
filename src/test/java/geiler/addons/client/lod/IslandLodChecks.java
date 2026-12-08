@@ -33,6 +33,56 @@ public final class IslandLodChecks {
 		ambientOcclusion();
 		directionCull();
 		fade();
+		meshOptions();
+		handoff();
+		range();
+	}
+
+	/** Face Shading and Corner Shading settings: off leaves the colour at full tint. */
+	private static void meshOptions() {
+		int up = ShellExtractor.FACE_UP;
+		int north = ShellExtractor.FACE_NORTH;
+		ChunkRecord c = chunk(0, 0,
+			new int[] {ShellExtractor.pack(5, 124, 5, up | north), ShellExtractor.pack(6, 125, 5, up), ShellExtractor.pack(5, 125, 6, up)},
+			new int[] {0, 0, 0}, new int[3]);
+		FarMesher.LayerMesh flat = FarMesher.mesh(0, 0, List.of(c), new FakeQuads(), new FarMesher.MeshOptions(false, false))
+			.getLayers()[FarMesher.LAYER_SOLID];
+		java.nio.ByteBuffer v = flat.getVertices().duplicate().order(java.nio.ByteOrder.nativeOrder());
+		boolean allWhite = true;
+		for (int q = 0; q < flat.getQuadCount() * 4; q++) allWhite &= v.getInt(q * FarMesher.VERTEX_BYTES + 12) == 0xFFFFFFFF;
+		check(allWhite, "face and corner shading off: every untinted vertex keeps full brightness");
+		FarMesher.LayerMesh aoOnly = FarMesher.mesh(0, 0, List.of(c), new FakeQuads(), new FarMesher.MeshOptions(false, true))
+			.getLayers()[FarMesher.LAYER_SOLID];
+		java.nio.ByteBuffer a = aoOnly.getVertices().duplicate().order(java.nio.ByteOrder.nativeOrder());
+		int first = aoOnly.getFirsts()[RegionGrid.slotOf(0, 0) * 6 + FarMesher.DIR_UP] * 4 * FarMesher.VERTEX_BYTES;
+		check((a.get(first + 2 * FarMesher.VERTEX_BYTES + 12) & 0xFF) == (int) (255 * 0.4f), "corner shading alone still darkens inner corners");
+		int northFirst = aoOnly.getFirsts()[RegionGrid.slotOf(0, 0) * 6 + FarMesher.DIR_NORTH] * 4 * FarMesher.VERTEX_BYTES;
+		check((a.get(northFirst + 12) & 0xFF) == 255, "face shading off: a north face is not dimmed to 0.8");
+	}
+
+	/** Handoff: far terrain stays until vanilla has shown the chunk for the hold time, then stays hidden while in range. */
+	private static void handoff() {
+		long hold = FarTerrainRules.HANDOFF_HOLD_MS;
+		long s = FarTerrainRules.handoff(0L, true, true, 1000L);
+		check(s == 1000L && !FarTerrainRules.handedOff(s), "first frame vanilla shows the chunk: far terrain stays (no gap)");
+		s = FarTerrainRules.handoff(s, true, false, 1100L);
+		check(s == 0L, "vanilla drops the chunk during the hold: the clock restarts");
+		s = FarTerrainRules.handoff(0L, true, true, 2000L);
+		s = FarTerrainRules.handoff(s, true, true, 2000L + hold - 1);
+		check(!FarTerrainRules.handedOff(s), "still inside the hold");
+		s = FarTerrainRules.handoff(s, true, true, 2000L + hold);
+		check(FarTerrainRules.handedOff(s), "shown for the whole hold: far terrain hides");
+		s = FarTerrainRules.handoff(s, true, false, 5000L);
+		check(FarTerrainRules.handedOff(s), "a recompile or fade does not bring the far terrain back (no flicker)");
+		s = FarTerrainRules.handoff(s, false, false, 6000L);
+		check(s == 0L && !FarTerrainRules.handedOff(s), "out of range or unloaded: far terrain returns at once");
+	}
+
+	private static void range() {
+		check(FarTerrainRules.withinRange(0.0, 64), "a region around the camera is in range");
+		check(FarTerrainRules.withinRange(16.0 * 16 * 16 * 16, 16) && !FarTerrainRules.withinRange(16.0 * 16 * 16 * 16 + 1, 16),
+			"the range compares the squared horizontal distance against chunks times 16");
+		check(FarTerrainRules.fadeVisibility(0L, false) == 1f, "fade-in off: a new region shows at once");
 	}
 
 	// ---- Phase 3: mesher and renderer rules ----

@@ -184,6 +184,36 @@
         { "name": "Hide Visuals", "settings": ["hideVisuals"] }
       ]
     },
+    "Wolf Slayer Recorder": {
+      "settings": [
+        { "id": "anySlayer", "type": "toggle", "name": "Record Any Slayer", "default": false }
+      ],
+      "groups": [
+        { "name": "Recording", "settings": ["anySlayer"] }
+      ]
+    },
+    "Wolf Slayer": {
+      "settings": [
+        { "id": "possessed", "type": "toggle", "name": "Box The Possessed Chief", "default": true },
+        { "id": "avoid", "type": "toggle", "name": "Mark Chiefs Not To Hit", "default": true },
+        { "id": "labels", "type": "toggle", "name": "World Labels", "default": true },
+        { "id": "tracer", "type": "toggle", "name": "Tracer To Possessed Chief", "default": true },
+        { "id": "hideOthers", "type": "toggle", "name": "Hide Other Chiefs (hitboxes stay)", "default": false },
+        { "id": "early", "type": "toggle", "name": "Early Warning From Boss Flight", "default": true },
+        { "id": "bloodfrenzy", "type": "toggle", "name": "Bloodfrenzy Alert", "default": false },
+        { "id": "stacks", "type": "slider", "name": "Alert At Stacks", "min": 1, "max": 20, "default": 5, "integer": true },
+        { "id": "sound", "type": "toggle", "name": "Play Sound", "default": true },
+        { "id": "depthCheck", "type": "toggle", "name": "Hide Boxes Behind Walls", "default": false },
+        { "id": "possessedColor", "type": "color", "name": "Possessed Chief Color", "default": [85, 255, 85, 255] },
+        { "id": "avoidColor", "type": "color", "name": "Do Not Hit Color", "default": [255, 85, 85, 255] },
+        { "id": "bossColor", "type": "color", "name": "Boss Color", "default": [255, 170, 0, 255] }
+      ],
+      "groups": [
+        { "name": "Chiefs", "settings": ["possessed", "avoid", "labels", "tracer", "hideOthers", "early", "possessedColor", "avoidColor", "depthCheck"] },
+        { "name": "Boss", "settings": ["bossColor"] },
+        { "name": "Alerts", "settings": ["bloodfrenzy", "stacks", "sound"] }
+      ]
+    },
     "Vampire Slayer": {
       "settings": [
         { "id": "twinclaws", "type": "toggle", "name": "Twinclaws Ice Warning", "default": true },
@@ -898,16 +928,12 @@
         {"id": "flashColor", "type": "color", "name": "Flash Color", "default": [255, 0, 0, 255]},
         {"id": "showAll", "type": "toggle", "name": "Show All Terminals", "default": true},
         {"id": "farFillColor", "type": "color", "name": "Unloaded Fill Color", "default": [255, 200, 0, 60]},
-        {"id": "farOutlineColor", "type": "color", "name": "Unloaded Outline Color", "default": [255, 200, 0, 255]},
-        {"id": "showText", "type": "toggle", "name": "Show Text", "default": true},
-        {"id": "textColor", "type": "color", "name": "Text Color", "default": [255, 200, 0, 255]},
-        {"id": "textScale", "type": "slider", "name": "Text Scale", "min": 0.5, "max": 3.0, "default": 1.0}
+        {"id": "farOutlineColor", "type": "color", "name": "Unloaded Outline Color", "default": [255, 200, 0, 255]}
       ],
       "groups": [
         {"name": "Appearance", "settings": ["style", "phase", "fillColor", "outlineColor", "lineWidth"]},
         {"name": "Flash", "toggle": "flashOnHit", "settings": ["flashColor"]},
-        {"name": "All Terminals", "toggle": "showAll", "settings": ["farFillColor", "farOutlineColor"]},
-        {"name": "Text", "toggle": "showText", "settings": ["textColor", "textScale"]}
+        {"name": "All Terminals", "toggle": "showAll", "settings": ["farFillColor", "farOutlineColor"]}
       ]
     },
     "Lever Aim Assist": {

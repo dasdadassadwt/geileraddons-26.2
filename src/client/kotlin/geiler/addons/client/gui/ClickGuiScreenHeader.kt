@@ -145,6 +145,14 @@ internal fun ClickGuiScreen.tooltip(graphics: GuiGraphicsExtractor, text: String
     graphics.setTooltipForNextFrame(Component.literal(text), Math.round(mouseX * scale), Math.round(mouseY * scale))
 }
 
+/** [tooltip] for long text: wrapped to a readable width instead of one line across the screen. */
+internal fun ClickGuiScreen.tooltipWrapped(graphics: GuiGraphicsExtractor, font: net.minecraft.client.gui.Font, text: String, mouseX: Int, mouseY: Int) {
+    val scale = designPose()
+    graphics.setTooltipForNextFrame(font, font.split(Component.literal(text), TOOLTIP_WRAP_WIDTH), Math.round(mouseX * scale), Math.round(mouseY * scale))
+}
+
+private const val TOOLTIP_WRAP_WIDTH = 220
+
 // ---- rendering ----------------------------------------------------------------------
 
 internal fun ClickGuiScreen.componentRadius(): Int = COMPONENT_RADIUS

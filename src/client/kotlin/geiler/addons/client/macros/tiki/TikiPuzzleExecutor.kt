@@ -33,6 +33,7 @@ import kotlin.math.max
 class TikiPuzzleExecutor(private val log: (String) -> Unit) {
     enum class RightClickMode(val label: String) {
         HUNTAXE_SNEAK("Huntaxe (Sneak)"),
+        HUNTAXE_BLOCK_ONLY("Huntaxe (Block Only)"),
         EMPTY_HAND("Empty Hand"),
     }
 
@@ -71,11 +72,21 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
     private var repositionTarget: Vec3? = null
     private var repositionStartedMs = 0L
     private var repositionAttempts = 0
+    private var standAdjustTicks = 0
+    private var stepBackTarget: Vec3? = null
 
-    /** True on the exact tick this executor sends a skull right-click so HuntingAxeBlocker never swallows it. */
+    /** 1-tick latch timestamps (kept alive across START_CLIENT_TICK -> Minecraft#handleKeybinds -> startUseItem). */
     @Volatile
-    var clickingSkullNow = false
-        private set
+    private var clickingSkullUntilMs = 0L
+
+    @Volatile
+    private var cancelItemUseUntilMs = 0L
+
+    fun isClickingSkullNow(nowMs: Long = Util.getMillis()): Boolean =
+        isClickLatchActive(nowMs, clickingSkullUntilMs)
+
+    fun shouldCancelItemUseNow(nowMs: Long = Util.getMillis()): Boolean =
+        isClickLatchActive(nowMs, cancelItemUseUntilMs)
 
     fun activeLabel(): String {
         val base = targetBase ?: return "Solving"
@@ -99,7 +110,10 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         repositionTarget = null
         repositionStartedMs = 0L
         repositionAttempts = 0
-        clickingSkullNow = false
+        standAdjustTicks = 0
+        stepBackTarget = null
+        clickingSkullUntilMs = 0L
+        cancelItemUseUntilMs = 0L
         log("puzzle start base=${targetBase!!.x},${targetBase!!.y},${targetBase!!.z}")
     }
 
@@ -110,7 +124,10 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         obstructedTicks = 0
         repositionTarget = null
         repositionAttempts = 0
-        clickingSkullNow = false
+        standAdjustTicks = 0
+        stepBackTarget = null
+        clickingSkullUntilMs = 0L
+        cancelItemUseUntilMs = 0L
     }
 
     fun onAwakenedChat() {
@@ -134,7 +151,9 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         params: Params,
         holdClicks: Boolean,
     ): Status {
-        clickingSkullNow = false
+        val now = Util.getMillis()
+        if (now > clickingSkullUntilMs) clickingSkullUntilMs = 0L
+        if (now > cancelItemUseUntilMs) cancelItemUseUntilMs = 0L
         val base = targetBase ?: return Status.MISSING
         if (awakenedSignal) {
             input.sneak(false)
@@ -142,7 +161,6 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
             return Status.AWAKENED
         }
 
-        val now = Util.getMillis()
         if (now - startedMs > MAX_SOLVE_MS || now - lastProgressMs > STALL_TIMEOUT_MS) {
             input.sneak(false)
             log("puzzle timeout elapsedMs=${now - startedMs} stallMs=${now - lastProgressMs}")
@@ -227,6 +245,7 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
 
         look.lookAtExact(aimPoint)
         items.want(player, wantSlot, params.switchMinMs, params.switchMaxMs)
+        input.turnFirst(0.0)
 
         // Active sidestep around grass / crimson roots / rock lips blocking the skull raycast.
         val stepSpot = repositionTarget
@@ -258,7 +277,56 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
             return Status.SOLVING
         }
 
-        input.stand(false)
+        val tikiBase = base.below()
+        val flatToTiki = hypot(player.x - (tikiBase.x + 0.5), player.z - (tikiBase.z + 0.5))
+        val activeEye = player.position().add(0.0, if (wantSneak) EtherwarpMath.SNEAK_EYE_HEIGHT else player.eyeHeight.toDouble(), 0.0)
+        val eyeToSkull = activeEye.distanceTo(aimPoint)
+
+        // If standing directly on top of the Tiki pedestal/skulls, commit to stepping cleanly off onto a nearby front floor.
+        if (stepBackTarget == null && TikiLivePlannerLogic.isStandingOnTiki(player.x, player.y, player.z, tikiBase.x, tikiBase.y, tikiBase.z)) {
+            stepBackTarget = findStepOffFloor(level, player, tikiBase)
+            standAdjustTicks = 0
+        }
+
+        // Committed smooth backpedal / step-off (zero spinning, camera stays locked on skull).
+        stepBackTarget?.let { backPt ->
+            val rem = hypot(backPt.x - player.x, backPt.z - player.z)
+            if ((rem <= 0.45 && flatToTiki >= 1.45) || ++standAdjustTicks >= 16) {
+                stepBackTarget = null
+                input.stand(false)
+            } else {
+                val backYaw = (Math.toDegrees(atan2(backPt.z - player.z, backPt.x - player.x)) - 90.0).toFloat()
+                input.sneak(false)
+                sneakTicks = 0
+                input.walk(backYaw, sprint = false, jump = false, strafe = true)
+                return Status.SOLVING
+            }
+        }
+
+        if (standAdjustTicks < 18 && (eyeToSkull > 4.15 || flatToTiki > 3.15) && player.onGround() && obstructedTicks < 2) {
+            standAdjustTicks++
+            val yawToward = (Math.toDegrees(atan2((tikiBase.z + 0.5) - player.z, (tikiBase.x + 0.5) - player.x)) - 90.0).toFloat()
+            input.sneak(false)
+            sneakTicks = 0
+            input.walk(yawToward, sprint = false, jump = false, strafe = true)
+            if (eyeToSkull > 3.95 || flatToTiki > 3.55) return Status.SOLVING
+        } else if (standAdjustTicks < 14 && flatToTiki < 1.35 && player.onGround()) {
+            val pickedBack = findCommittedBackpedalFloor(level, player, tikiBase)
+            if (pickedBack != null) {
+                stepBackTarget = pickedBack
+                standAdjustTicks++
+                val backYaw = (Math.toDegrees(atan2(pickedBack.z - player.z, pickedBack.x - player.x)) - 90.0).toFloat()
+                input.sneak(false)
+                sneakTicks = 0
+                input.walk(backYaw, sprint = false, jump = false, strafe = true)
+                return Status.SOLVING
+            } else {
+                input.stand(false)
+            }
+        } else {
+            if (flatToTiki in 1.50..2.95 && eyeToSkull <= 3.95) standAdjustTicks = 0
+            input.stand(false)
+        }
         input.sneak(wantSneak)
         if (wantSneak) sneakTicks++ else sneakTicks = 0
 
@@ -310,13 +378,14 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         if (now - lastClickMs < nextClickGapMs) return Status.SOLVING
 
         val button = if (isRightClick) SimulatedMouse.Button.RIGHT else SimulatedMouse.Button.LEFT
-        clickingSkullNow = isRightClick
-        try {
-            SimulatedMouse.press(client, button)
-            SimulatedMouse.release(client, button)
-        } finally {
-            clickingSkullNow = false
+        if (isRightClick) {
+            clickingSkullUntilMs = now + CLICK_LATCH_MS
+            if (params.rightClickMode == RightClickMode.HUNTAXE_BLOCK_ONLY) {
+                cancelItemUseUntilMs = now + CLICK_LATCH_MS
+            }
         }
+        SimulatedMouse.press(client, button)
+        SimulatedMouse.release(client, button)
 
         lastClickMs = now
         nextClickGapMs = drawRange(params.spamIntervalMinMs, params.spamIntervalMaxMs)
@@ -334,11 +403,53 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         return lo.toLong() + (ThreadLocalRandom.current().nextDouble() * (hi - lo)).toLong()
     }
 
+    private fun findStepOffFloor(level: ClientLevel, player: LocalPlayer, tikiCoord: BlockPos): Vec3? {
+        val candidates = TikiTerrainProbes.collectTikiFloorCandidates(level, player, tikiCoord, player.position())
+        for (gf in candidates) {
+            val flat = hypot((gf.x - tikiCoord.x).toDouble(), (gf.z - tikiCoord.z).toDouble())
+            if (flat !in 1.4..3.1) continue
+            if (gf.y + 1.0 - player.y > 0.6) continue
+            return Vec3(gf.x + 0.5, gf.y + 1.0, gf.z + 0.5)
+        }
+        return candidates.firstOrNull()?.let { Vec3(it.x + 0.5, it.y + 1.0, it.z + 0.5) }
+    }
+
+    private fun findCommittedBackpedalFloor(level: ClientLevel, player: LocalPlayer, tikiCoord: BlockPos): Vec3? {
+        val outX = player.x - (tikiCoord.x + 0.5)
+        val outZ = player.z - (tikiCoord.z + 0.5)
+        val outLen = max(0.01, hypot(outX, outZ))
+        val ux = outX / outLen
+        val uz = outZ / outLen
+        var best: Vec3? = null
+        var bestScore = Double.POSITIVE_INFINITY
+        for (gf in TikiTerrainProbes.collectTikiFloorCandidates(level, player, tikiCoord, player.position())) {
+            val flat = hypot(gf.x + 0.5 - (tikiCoord.x + 0.5), gf.z + 0.5 - (tikiCoord.z + 0.5))
+            if (flat !in 1.75..2.85) continue
+            val gx = gf.x + 0.5 - (tikiCoord.x + 0.5)
+            val gz = gf.z + 0.5 - (tikiCoord.z + 0.5)
+            val dot = (gx * ux + gz * uz) / flat
+            if (dot < 0.35) continue
+            val stand = Vec3(gf.x + 0.5, gf.y + 1.0, gf.z + 0.5)
+            if (!TikiTerrainProbes.hasClearGroundWalkLine(level, player, player.position(), stand)) continue
+            val score = (1.0 - dot) * 4.0 + hypot(stand.x - player.x, stand.z - player.z)
+            if (score < bestScore) {
+                bestScore = score
+                best = stand
+            }
+        }
+        return best
+    }
+
     companion object {
         private const val MAX_SOLVE_MS = 10_000L
         private const val STALL_TIMEOUT_MS = 4_500L
         private const val OBSTRUCTED_TRIGGER_TICKS = 5
         private const val REPOSITION_TIMEOUT_MS = 2_000L
         private const val MAX_REPOSITION_ATTEMPTS = 2
+        const val CLICK_LATCH_MS = 75L
+
+        /** Pure 1-tick click-latch check so offline checks verify it directly. */
+        @JvmStatic
+        fun isClickLatchActive(nowMs: Long, untilMs: Long): Boolean = untilMs > 0L && nowMs <= untilMs
     }
 }

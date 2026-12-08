@@ -205,6 +205,8 @@ public final class OfflineChecks {
 		step("SlayerRulesChecks.run", () -> geiler.addons.client.slayer.SlayerRulesChecks.run());
 		step("SlayerHudChecks.run", () -> geiler.addons.client.slayer.SlayerHudChecks.run());
 		step("SlayerPairingChecks.run", () -> geiler.addons.client.slayer.SlayerPairingChecks.run());
+		step("WolfFightRecorderChecks.run", () -> geiler.addons.client.slayer.WolfFightRecorderChecks.run());
+		step("WolfFightRulesChecks.run", () -> geiler.addons.client.slayer.WolfFightRulesChecks.run());
 		step("InventoryThemeChecks.run", () -> geiler.addons.client.gui.InventoryThemeChecks.run());
 		step("DamageIndicatorChecks.run", () -> geiler.addons.client.combat.DamageIndicatorChecks.run());
 		step("PetExpTooltipChecks.run", () -> geiler.addons.client.pets.PetExpTooltipChecks.run());
@@ -491,6 +493,7 @@ public final class OfflineChecks {
 		step("SearchPickerChecks.run", () -> geiler.addons.client.gui.SearchPickerChecks.run());
 		step("HuntingMethodsChecks.run", () -> geiler.addons.client.hunting.HuntingMethodsChecks.run());
 		step("ItemPullOutChecks.run", () -> ItemPullOutChecks.run());
+		step("ItemAnimationScaleChecks.run", () -> ItemAnimationScaleChecks.run());
 		step("DungeonAutoSplitChecks.run", () -> geiler.addons.client.dungeon.DungeonAutoSplitChecks.run());
 		step("SecretHitboxChecks.run", () -> geiler.addons.client.dungeon.SecretHitboxChecks.run());
 		step("SecretClickedChecks.run", () -> geiler.addons.client.dungeon.SecretClickedChecks.run());
@@ -2016,6 +2019,10 @@ public final class OfflineChecks {
 		assertEquals(1, delayedPair.view().resolvedPairs(), "Superpairs exposes completed pair count");
 		assertEquals(2, delayedPair.view().knownCount(),
 			"Superpairs keeps the discovered card count in a partial board fixture");
+		assertTrue(delayedPair.click(10), "a face-down card marked collected stays clickable");
+		assertSame(SuperpairsBoard.CardState.SELECTED, delayedPair.view().cards().get(0).state(),
+			"clicking it drops the wrong collected mark");
+		assertFalse(delayedPair.click(10), "the same card is not clicked twice");
 		SuperpairsBoard hiddenKnownPair = new SuperpairsBoard();
 		hiddenKnownPair.observe(List.of(ExperimentCell.of(10, "BOOK", -1, true, false, false),
 			ExperimentCell.of(11, "BOOK", -1, true, false, false)));

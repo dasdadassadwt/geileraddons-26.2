@@ -51,15 +51,26 @@ internal fun DungeonRoomOverlayModule.mapUnavailableSnapshot(
     )
     val retained = if (lastGoodMapSnapshot == null) world
         else DungeonRoomOverlaySnapshotRetention.merge(lastGoodMapSnapshot, world) ?: world
-    if (!retained.available()) return playerMarkerOnlySnapshot(client, mapReason, retainedPlayers.players())
+    // Until Hypixel sends map pixels, mark the rest of the floor's footprint so the whole layout shows early.
+    val placeholders = if (lastGoodMapSnapshot != null) emptyList() else DungeonFloorGrid.placeholderCells(
+        (DungeonContextTracker.currentFloor() ?: DungeonContextTracker.mapOverlayPreloadFloor())?.number(),
+        if (retained.available()) retained.cells() else emptyList(),
+    )
+    lastPlaceholderTiles = placeholders.size
+    if (!retained.available() && placeholders.isEmpty())
+        return playerMarkerOnlySnapshot(client, mapReason, retainedPlayers.players())
+    val retainedCells = if (retained.available()) retained.cells() else emptyList()
+    val retainedRooms = if (retained.available()) retained.rooms() else emptyList()
+    val retainedPredictions = if (retained.available()) retained.predictions() else emptyList()
     val retainedEvidence = "world={" + world.reason() + "};lastGood={" +
         (lastGoodMapSnapshot?.reason() ?: "none") + "}"
     val reason = VERIFIED_LOADED_CORE_REASON + ";retained=" + (lastGoodMapSnapshot != null) +
+        ";placeholders=" + placeholders.size +
         ";evidence={" + retainedEvidence + "};mapRead=" + (mapReason ?: "invalid")
     return snapshotWithSecretProgress(
         DungeonRoomOverlayGeometry.Snapshot.of(
-            true, retained.cells(), retained.rooms(), playerCell,
-            retainedPlayers.players(), reason, retained.predictions(),
+            true, retainedCells + placeholders, retainedRooms, playerCell,
+            retainedPlayers.players(), reason, retainedPredictions,
         ),
     )
 }

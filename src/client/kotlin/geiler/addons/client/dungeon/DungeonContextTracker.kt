@@ -48,6 +48,7 @@ object DungeonContextTracker {
     /** Call every client tick. Map geometry is gated by Catacombs context and an active consumer. */
     @JvmStatic
     fun tick(client: Minecraft?, mapGeometryEnabled: Boolean, mapEntryScanEnabled: Boolean) {
+        mapDetectorTicked = false
         val currentClient = client
         val currentLevel = currentClient?.level
         if (currentClient == null || currentLevel == null) {
@@ -111,6 +112,7 @@ object DungeonContextTracker {
 
         if (inDungeon && mapGeometryEnabled && currentClient.player != null) {
             DungeonMapRoomDetector.tick(currentClient)
+            mapDetectorTicked = true
             return
         }
 
@@ -137,6 +139,12 @@ object DungeonContextTracker {
     /** Compatibility entry points for callers that only need lightweight sidebar context updates. */
     @JvmStatic
     fun tick(client: Minecraft?, mapGeometryEnabled: Boolean) = tick(client, mapGeometryEnabled, false)
+
+    /** True when this client tick already refreshed DungeonMapRoomDetector, so later consumers skip a second read. */
+    @JvmStatic
+    fun mapDetectorTickedThisTick(): Boolean = mapDetectorTicked
+
+    private var mapDetectorTicked = false
 
     @JvmStatic
     fun tick(client: Minecraft?) = tick(client, false, false)

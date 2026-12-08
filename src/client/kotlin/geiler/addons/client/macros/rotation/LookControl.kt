@@ -1,5 +1,6 @@
 package geiler.addons.client.macros.rotation
 
+import geiler.addons.client.macros.sim.EtherwarpMath
 import net.minecraft.client.Minecraft
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.util.Mth
@@ -34,7 +35,7 @@ class LookControl @JvmOverloads constructor(
     /** The rotation settings to turn by; the Rotation Engine's by default, a macro may hand its own preset. */
     private val settings: () -> RotationConfig.Settings = { RotationConfig.current().settings },
 ) : FrameSteered {
-    private enum class Kind { POINT, ENTITY, ANGLES }
+    private enum class Kind { POINT, ENTITY, ANGLES, WARP_POINT }
 
     private val rotator = Rotator()
 
@@ -71,6 +72,7 @@ class LookControl @JvmOverloads constructor(
         Kind.ENTITY -> RotationConfig.Activity.COMBAT
         Kind.POINT -> RotationConfig.Activity.GENERAL
         Kind.ANGLES -> if (warp) RotationConfig.Activity.ETHERWARP else RotationConfig.Activity.TELEPORT
+        Kind.WARP_POINT -> RotationConfig.Activity.ETHERWARP
     }
 
     /** What is being looked at, for diagnostics: POINT, ENTITY, ANGLES or NONE. */
@@ -88,6 +90,14 @@ class LookControl @JvmOverloads constructor(
     fun lookAtExact(target: Vec3) {
         lookAt(target)
         exact = true
+    }
+
+    /** Tracks a fixed 3D Etherwarp aim point every frame from the player's live interpolated crouch eye height. */
+    fun lookAtWarpPoint(target: Vec3) {
+        kind = Kind.WARP_POINT
+        point = target
+        exact = true
+        requestedNanos = System.nanoTime()
     }
 
     /**
@@ -221,13 +231,18 @@ class LookControl @JvmOverloads constructor(
         return when (kind!!) {
             Kind.POINT -> point?.let { eye.distanceTo(it) } ?: Double.NaN
             Kind.ENTITY -> entity?.let { eye.distanceTo(it.getPosition(partialTick)) } ?: Double.NaN
-            Kind.ANGLES -> Double.NaN
+            Kind.ANGLES, Kind.WARP_POINT -> Double.NaN
         }
     }
 
     private fun wanted(player: LocalPlayer, partialTick: Float): SmoothRotation.LookAngles? {
         when (kind) {
             Kind.ANGLES -> return SmoothRotation.LookAngles(yaw, pitch)
+            Kind.WARP_POINT -> {
+                val target = point ?: return null
+                val crouchEye = player.getPosition(partialTick).add(0.0, EtherwarpMath.SNEAK_EYE_HEIGHT, 0.0)
+                return SmoothRotation.lookAt(crouchEye, target)
+            }
             Kind.POINT -> {
                 val target = point ?: return null
                 val angles = SmoothRotation.lookAt(player.getEyePosition(partialTick), target)

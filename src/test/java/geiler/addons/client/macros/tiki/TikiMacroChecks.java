@@ -5,7 +5,9 @@ import geiler.addons.client.macros.sim.EtherwarpMath;
 import geiler.addons.client.tiki.TikiLobbyState;
 import geiler.addons.client.tiki.TikiTargetRules;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Random;
 import java.util.Set;
 
 /**
@@ -30,6 +32,302 @@ public final class TikiMacroChecks {
 		checkExplorerVsHunting();
 		checkLobbyHopRules();
 		checkMutualExclusionWiring();
+		checkOverhaulRules();
+		checkPass2Fixes();
+		checkPass3Fixes();
+		checkPass4Fixes();
+		checkPass5Fixes();
+		checkPass6Fixes();
+		checkTrainAllPairs();
+		checkTikiPairRoutes();
+		checkTravelStyle();
+		checkPairFixDetector();
+		checkCommittedTarget();
+		checkWp1LookWallFreecam();
+		checkWp2RouteRepairExploreDeadline();
+		checkWp3PlanBudgetNearbyEchoSimpleGraph();
+	}
+
+	/** A chosen Tiki is finished: no mid-route switch/yield, retry after recover, real-time pair cost. */
+	private static void checkCommittedTarget() {
+		// Old behaviour is unchanged without a commit (4-arg overload).
+		require(TikiLivePlannerLogic.shouldOpportunisticallySwitchTiki(3.0, 40.0, true, false),
+			"uncommitted: in-reach other Tiki still switches");
+		require(TikiLivePlannerLogic.shouldOpportunisticallySwitchTiki(6.0, 40.0, false, true),
+			"uncommitted: same-platform Tiki still switches");
+		// Committed with edges left: never switch.
+		require(!TikiLivePlannerLogic.shouldOpportunisticallySwitchTiki(3.0, 400.0, true, true, true, 6),
+			"committed with 6 edges left must not switch even when in reach");
+		require(!TikiLivePlannerLogic.shouldOpportunisticallySwitchTiki(3.0, 400.0, true, true, true, 2),
+			"committed with 2 edges left must not switch");
+		require(!TikiLivePlannerLogic.shouldOpportunisticallySwitchTiki(6.0, 40.0, false, true, true, 0),
+			"committed never takes a same-platform (not in reach) Tiki");
+		// Committed on the final edge (or none): switch only when the other Tiki is in skull reach.
+		require(TikiLivePlannerLogic.shouldOpportunisticallySwitchTiki(3.0, 40.0, true, true, true, 1),
+			"committed on the last edge may switch to an in-reach Tiki");
+		require(TikiLivePlannerLogic.shouldOpportunisticallySwitchTiki(3.0, 40.0, true, true, true, 0),
+			"committed with no edges left may switch to an in-reach Tiki");
+		// Approach leg yields only when the committed target itself loads.
+		require(!TikiLivePlannerLogic.shouldYieldCommittedApproach(true, false, true, true),
+			"committed approach ignores new/direct Tikis while its target is unloaded");
+		require(TikiLivePlannerLogic.shouldYieldCommittedApproach(true, true, false, false),
+			"committed approach yields once its target loads");
+		require(TikiLivePlannerLogic.shouldYieldCommittedApproach(false, false, true, false)
+				&& TikiLivePlannerLogic.shouldYieldCommittedApproach(false, false, false, true)
+				&& !TikiLivePlannerLogic.shouldYieldCommittedApproach(false, false, false, false),
+			"uncommitted explore keeps the new/direct yield rule");
+		// Retry the committed target until it is dead or backed off.
+		require(TikiLivePlannerLogic.shouldRetryCommittedTarget(true, false, 0)
+				&& TikiLivePlannerLogic.shouldRetryCommittedTarget(true, false, 1),
+			"live committed target is retried after a stall");
+		require(!TikiLivePlannerLogic.shouldRetryCommittedTarget(false, false, 0)
+				&& !TikiLivePlannerLogic.shouldRetryCommittedTarget(true, true, 0)
+				&& !TikiLivePlannerLogic.shouldRetryCommittedTarget(true, false, 2),
+			"dead, cooling-down or twice-failed committed target is dropped");
+		// Wiring: commit, ranking fallback and logs exist in the macro.
+		try {
+			String macro = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiMacro.kt"));
+			String planner = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiLivePlanner.kt"));
+			require(macro.contains("committedTarget") && macro.contains("shouldRetryCommittedTarget(")
+					&& macro.contains("shouldYieldCommittedApproach(") && macro.contains("commit target=")
+					&& macro.contains("commit end") && macro.contains("pickBestTarget("),
+				"TikiMacro must commit to its chosen Tiki, retry it, log commits and keep the ranking fallback");
+			require(planner.contains("edgesIn.sumOf { it.costSeconds }") && !planner.contains("entryCost + route.totalCost"),
+				"recorded-route plans must rank by real edge time, not the pass-through penalty");
+		} catch (java.io.IOException error) {
+			throw new AssertionError("Could not read Tiki commit wiring sources", error);
+		}
+	}
+
+	/** Train-All visits every ordered Tiki pair exactly once and then ends. */
+	private static void checkTrainAllPairs() {
+		java.util.List<int[]> coords = new java.util.ArrayList<>();
+		for (int i = 0; i < 26; i++) coords.add(new int[] {i * 17, 130 + i % 5, i * i % 97});
+		int total = TikiRouteTrainerLogic.totalDirectedPairs(coords.size());
+		require(total == 650, "26 Tikis make 650 directed pairs");
+		java.util.Set<String> done = new java.util.HashSet<>();
+		int[] at = null;
+		int reposition = 0;
+		for (kotlin.Pair<int[], int[]> next; (next = TikiRouteTrainerLogic.pickNextAllPairsTarget(coords, at, done)) != null; ) {
+			if (at != null && !java.util.Arrays.equals(at, next.getFirst())) reposition++;
+			require(!java.util.Arrays.equals(next.getFirst(), next.getSecond()), "train all never pairs a Tiki with itself");
+			require(done.add(TikiRouteTrainerLogic.pairKey(next.getFirst(), next.getSecond())), "train all never repeats a pair");
+			at = next.getSecond();
+		}
+		require(done.size() == total, "train all covers every directed pair");
+		require(reposition <= coords.size(), "train all chains pairs instead of sending the player back each time");
+	}
+
+	/** Per-pair trained routes: key format, chain validation, derivation, via penalty and the fixed Torrhus spawn. */
+	private static void checkTikiPairRoutes() {
+		int[] a = {10, 130, 20};
+		int[] b = {50, 140, 25};
+		require("spawn->50,140,25".equals(TikiPairRoutesLogic.spawnKey(b)), "spawn key format");
+		require("10,130,20->50,140,25".equals(TikiRouteTrainerLogic.pairKey(a, b)), "pair key format");
+		require(TikiPairRoutesLogic.isSpawnKey("spawn->1,2,3") && !TikiPairRoutesLogic.isSpawnKey("1,2,3->4,5,6"), "spawn key detection");
+		require(TorrhusSpawn.X == -720.0 && TorrhusSpawn.Y == 94.0 && TorrhusSpawn.Z == 141.0
+			&& TorrhusSpawn.YAW == -45.0f && TorrhusSpawn.PITCH == 0.0f, "Torrhus spawn is fixed");
+
+		// Spawn keys pass completed-pair validation next to normal pairs.
+		List<int[]> coords = List.of(a, b);
+		Set<String> valid = TikiPairRoutesLogic.validPairKeys(coords);
+		require(valid.contains("10,130,20->50,140,25") && valid.contains("50,140,25->10,130,20")
+			&& valid.contains("spawn->10,130,20") && valid.contains("spawn->50,140,25") && valid.size() == 4,
+			"valid pair keys hold tiki pairs and spawn keys");
+		require(!valid.contains("spawn->1,1,1") && !valid.contains("10,130,20->10,130,20"), "unknown spawn key and self pair are invalid");
+		TikiPairRoutesLogic.ParsedKey spawnParsed = TikiPairRoutesLogic.parseKey("spawn->50,140,25");
+		require(spawnParsed != null && spawnParsed.getFrom() == null && spawnParsed.getTo()[0] == 50, "spawn key parses");
+		TikiPairRoutesLogic.ParsedKey pairParsed = TikiPairRoutesLogic.parseKey("10,130,20->50,140,25");
+		require(pairParsed != null && pairParsed.getFrom()[2] == 20 && pairParsed.getTo()[1] == 140, "pair key parses");
+		require(TikiPairRoutesLogic.parseKey("garbage") == null && TikiPairRoutesLogic.parseKey("1,2->3,4,5") == null, "bad key does not parse");
+
+		// Graph: A -> X (EW) -> B (EW), A -> T (walk) -> B (walk), A -> B (slow walk), plus a stray edge.
+		TikiTransitGraph g = new TikiTransitGraph("pairs");
+		TikiTransitGraph.Node nA = g.addOrMergeNode(10.5, 131.0, 20.5, TikiTransitGraph.NodeKind.TIKI_SPOT, a, 2.5);
+		TikiTransitGraph.Node nB = g.addOrMergeNode(50.5, 141.0, 25.5, TikiTransitGraph.NodeKind.TIKI_SPOT, b, 2.5);
+		TikiTransitGraph.Node nT = g.addOrMergeNode(30.5, 135.0, 22.5, TikiTransitGraph.NodeKind.TIKI_SPOT, new int[] {30, 134, 22}, 2.5);
+		TikiTransitGraph.Node nX = g.addOrMergeNode(31.0, 150.0, 60.0, TikiTransitGraph.NodeKind.JUNCTION, null, 2.5);
+		TikiTransitGraph.Edge aX = g.addOrUpdateEdge(nA.getId(), nX.getId(), TikiTransitGraph.EdgeKind.ETHERWARP, 3.0, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+		TikiTransitGraph.Edge xB = g.addOrUpdateEdge(nX.getId(), nB.getId(), TikiTransitGraph.EdgeKind.ETHERWARP, 3.0, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+		TikiTransitGraph.Edge aT = g.addOrUpdateEdge(nA.getId(), nT.getId(), TikiTransitGraph.EdgeKind.WALK, 1.0, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+		TikiTransitGraph.Edge tB = g.addOrUpdateEdge(nT.getId(), nB.getId(), TikiTransitGraph.EdgeKind.WALK, 1.0, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+
+		// isChain: valid, missing id, broken link, wrong endpoints, empty.
+		require(TikiPairRoutesLogic.isChain(g, List.of(aX.getId(), xB.getId()), nA.getId(), nB.getId()), "contiguous chain is valid");
+		require(!TikiPairRoutesLogic.isChain(g, List.of(aX.getId(), 9999), nA.getId(), nB.getId()), "chain with a missing edge id is invalid");
+		require(!TikiPairRoutesLogic.isChain(g, List.of(aX.getId(), tB.getId()), nA.getId(), nB.getId()), "chain with a broken link is invalid");
+		require(!TikiPairRoutesLogic.isChain(g, List.of(xB.getId()), nA.getId(), nB.getId()), "chain starting at the wrong node is invalid");
+		require(!TikiPairRoutesLogic.isChain(g, List.of(aX.getId()), nA.getId(), nB.getId()), "chain ending at the wrong node is invalid");
+		require(!TikiPairRoutesLogic.isChain(g, List.of(), nA.getId(), nB.getId()), "empty chain is invalid");
+
+		// deriveRoute avoids chaining through another Tiki even when that path is cheaper (2.0 s vs 6.0 s).
+		TikiTransitGraph.RouteResult plain = g.shortestPath(nA.getId(), nB.getId());
+		require(plain != null && plain.getEdges().size() == 2 && plain.getEdges().get(0).getId() == aT.getId(),
+			"plain Dijkstra goes through the middle Tiki");
+		TikiTransitGraph.RouteResult derived = TikiPairRoutesLogic.deriveRoute(g, nA.getId(), nB.getId());
+		require(derived != null && derived.getEdges().get(0).getId() == aX.getId() && derived.getEdges().get(1).getId() == xB.getId(),
+			"derived route avoids an intermediate Tiki when a direct path exists");
+		// ...but still uses it when it is the only way.
+		g.removeEdge(aX.getId());
+		TikiTransitGraph.RouteResult only = TikiPairRoutesLogic.deriveRoute(g, nA.getId(), nB.getId());
+		require(only != null && only.getEdges().size() == 2, "derived route falls back to a Tiki hop when nothing else exists");
+		require(TikiPairRoutesLogic.deriveRoute(g, nB.getId(), nA.getId()) == null, "unreachable pair derives to null");
+
+		// viaPenalty default leaves shortestPath unchanged.
+		TikiTransitGraph.RouteResult same = g.shortestToAny(nA.getId(), Set.of(nB.getId()), n -> 0.0, n -> 0.0);
+		TikiTransitGraph.RouteResult again = g.shortestPath(nA.getId(), nB.getId());
+		require(same != null && again != null && same.getEdges().equals(again.getEdges()) && same.getTotalCost() == again.getTotalCost(),
+			"zero via penalty equals the plain shortest path");
+
+		// Spawn: fixed node, bogus long fast walk edge is pruned, plausible edges stay.
+		TikiTransitGraph s = new TikiTransitGraph("spawn");
+		TikiTransitGraph.Node stray = s.addOrMergeNode(-500.0, 100.0, 100.0, TikiTransitGraph.NodeKind.SPAWN, null, 2.5);
+		TikiTransitGraph.Node far = s.addOrMergeNode(-600.0, 100.0, 270.0, TikiTransitGraph.NodeKind.TIKI_SPOT, new int[] {-600, 99, 270}, 2.5);
+		s.addOrUpdateEdge(stray.getId(), far.getId(), TikiTransitGraph.EdgeKind.WALK, 0.4, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+		TikiTransitGraph.Node sp = TikiPairRoutesLogic.ensureSpawnNode(s);
+		require(sp.getKind() == TikiTransitGraph.NodeKind.SPAWN && Math.abs(sp.getX() + 720.0) < 0.01 && Math.abs(sp.getZ() - 141.0) < 0.01,
+			"ensureSpawnNode places the SPAWN node at the fixed spawn");
+		require(TikiPairRoutesLogic.findSpawnNode(s) != null && TikiPairRoutesLogic.findSpawnNode(s).getId() == sp.getId(), "findSpawnNode finds it");
+		TikiTransitGraph.Node flatA = new TikiTransitGraph.Node(1, 0.0, 100.0, 0.0, TikiTransitGraph.NodeKind.JUNCTION, 0, 0, 0, false, 0.0);
+		TikiTransitGraph.Node flat35 = new TikiTransitGraph.Node(2, 35.0, 100.0, 0.0, TikiTransitGraph.NodeKind.JUNCTION, 0, 0, 0, false, 0.0);
+		TikiTransitGraph.Node flat10 = new TikiTransitGraph.Node(3, 10.0, 100.0, 0.0, TikiTransitGraph.NodeKind.JUNCTION, 0, 0, 0, false, 0.0);
+		require(!TikiTransitGraph.isWalkEdgePlausible(flatA, flat35) && TikiTransitGraph.isWalkEdgePlausible(flatA, flat10), "35 m flat walk is implausible, 10 m is fine");
+		require(s.shortestPath(stray.getId(), far.getId()) == null, "bogus long spawn walk is skipped by Dijkstra");
+		require(!TikiPairRoutesLogic.isWalkSpeedPlausible(180.0, 0.4) && TikiPairRoutesLogic.isWalkSpeedPlausible(30.0, 6.0), "walk speed plausibility");
+		TikiTransitGraph.Node near = s.addOrMergeNode(-700.0, 94.0, 150.0, TikiTransitGraph.NodeKind.TIKI_SPOT, new int[] {-700, 93, 150}, 2.5);
+		s.addOrUpdateEdge(sp.getId(), near.getId(), TikiTransitGraph.EdgeKind.WALK, 4.0, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+		require(s.shortestPath(sp.getId(), near.getId()) != null, "plausible spawn walk is kept");
+
+		// Origin pick: a Tiki within 5.5 wins, spawn is used inside its radius, nothing elsewhere.
+		TikiTransitGraph.Node o1 = TikiPairRoutesLogic.pickOriginNode(g, 11.0, 131.0, 21.0, n -> true);
+		require(o1 != null && o1.getId() == nA.getId(), "origin is the nearby Tiki node");
+		TikiTransitGraph.Node o2 = TikiPairRoutesLogic.pickOriginNode(s, -719.0, 94.0, 142.0, n -> true);
+		require(o2 != null && o2.getId() == sp.getId(), "origin is the spawn node inside the spawn radius");
+		require(TikiPairRoutesLogic.pickOriginNode(g, 200.0, 200.0, 200.0, n -> true) == null, "no origin far from every anchor");
+		require(TikiPairRoutesLogic.pickOriginNode(g, 11.0, 131.0, 21.0, n -> false) == null, "invalid Tikis are not origins");
+		require("spawn->50,140,25".equals(TikiPairRoutesLogic.keyFor(sp, b)), "key from a spawn origin");
+		require("10,130,20->50,140,25".equals(TikiPairRoutesLogic.keyFor(nA, b)), "key from a Tiki origin");
+
+		// Rejection window.
+		require(TikiPairRoutesLogic.rejectedUntil(1000L) == 21_000L, "rejection lasts 20 seconds");
+	}
+
+	/** The recorded travel style: profile arc, hop budget, Etherwarp finish, determinism, yaw wrap, walk settle. */
+	private static void checkTravelStyle() {
+		TikiTransitGraph.Point3 s60 = new TikiTransitGraph.Point3(0, 140, 0);
+		TikiTransitGraph.Point3 e60 = new TikiTransitGraph.Point3(42, 140, 42);
+		List<TikiTransitGraph.CurveSample> arc = TikiLivePlannerLogic.buildUserProfileArc(s60, e60).getSamples();
+		double bearing = Math.atan2(42, 42);
+		double maxY = 0;
+		boolean climb = false, glide = false, dive = false;
+		double px = 0, py = 140, pz = 0;
+		for (int i = 0; i < arc.size(); i++) {
+			TikiTransitGraph.CurveSample w = arc.get(i);
+			double flatBearing = Math.atan2(w.getX(), w.getZ());
+			require(Math.abs(Math.toDegrees(flatBearing - bearing)) <= 10.0, "profile waypoint " + i + " stays on the bearing");
+			double hop = Math.sqrt((w.getX() - px) * (w.getX() - px) + (w.getY() - py) * (w.getY() - py) + (w.getZ() - pz) * (w.getZ() - pz));
+			if (i < arc.size() - 1) require(Math.abs(hop - TikiLivePlannerLogic.USER_HOP_BLOCKS) < 0.1, "profile hop " + i + " is about 11.8 m");
+			else require(hop <= TikiLivePlannerLogic.USER_HOP_BLOCKS * 1.1 + 0.01, "profile final hop is not longer than a hop");
+			if (w.getY() > py + 0.1) climb = true;
+			if (Math.abs(w.getY() - py) < 0.05 && i > 0) glide = true;
+			if (w.getY() < py - 5.0) dive = true;
+			maxY = Math.max(maxY, w.getY());
+			px = w.getX(); py = w.getY(); pz = w.getZ();
+		}
+		require(Math.abs(maxY - 152.0) < 0.5, "60 m flat pair peaks 12 m above the higher endpoint, got " + maxY);
+		require(climb && glide && dive, "profile climbs, glides and dives");
+		require(arc.get(arc.size() - 1).getY() == 140.0, "profile ends on the target");
+		List<TikiTransitGraph.CurveSample> up = TikiLivePlannerLogic.buildUserProfileArc(s60, new TikiTransitGraph.Point3(0, 150, 20)).getSamples();
+		require(up.size() == 2 && up.get(0).getY() > 140.0, "short uphill pair is a 2-hop arch that climbs first");
+		List<TikiTransitGraph.CurveSample> down = TikiLivePlannerLogic.buildUserProfileArc(s60, new TikiTransitGraph.Point3(0, 126, 20)).getSamples();
+		require(down.size() == 2 && down.get(0).getY() < 140.0, "short downhill pair is a 2-hop dive");
+		require(TikiLivePlannerLogic.buildUserProfileArc(s60, new TikiTransitGraph.Point3(0, 140, 8)).getSamples().size() == 1, "a pair within one hop is one hop");
+		require(TikiLivePlannerLogic.buildUserProfileArc(s60, e60).equals(TikiLivePlannerLogic.buildUserProfileArc(s60, e60)),
+			"the same inputs give the same arc");
+
+		require(TikiLivePlannerLogic.computeMaxCurveHops(100.0, 12.0) == 11, "100 m budgets 11 hops");
+		require(TikiLivePlannerLogic.computeMaxCurveHops(250.0, 12.0) == 20, "250 m is capped at 20 hops");
+
+		require(TikiLivePlannerLogic.isEwFinishAllowed(13.0, 27.0), "13 m above and 27 m away may finish with Etherwarp");
+		require(!TikiLivePlannerLogic.isEwFinishAllowed(2.0, 20.0), "2 m above is too low for an Etherwarp finish");
+		require(!TikiLivePlannerLogic.isEwFinishAllowed(10.0, 45.0), "45 m away is too far for an Etherwarp finish");
+		require(TikiLivePlannerLogic.shouldFinishWithEther(13.0, 27.0, 0.0, 80.0), "flat 80 m pair finishes at 13 above, 27 away");
+		require(!TikiLivePlannerLogic.shouldFinishWithEther(13.0, 27.0, 0.0, 20.0), "pairs under 25 m never finish with Etherwarp");
+		require(!TikiLivePlannerLogic.shouldFinishWithEther(13.0, 27.0, 20.0, 80.0), "a much higher destination is less willing");
+		require(TikiLivePlannerLogic.shouldFinishWithEther(13.0, 35.0, -15.0, 80.0), "a much lower destination is more willing");
+
+		TikiLivePlannerLogic.PlanOption ew1 = new TikiLivePlannerLogic.PlanOption(TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1, 0.5, List.of());
+		TikiLivePlannerLogic.PlanOption arch = new TikiLivePlannerLogic.PlanOption(TikiLivePlannerLogic.PlanMode.LIVE_CURVE_AOTV, 0.4, List.of());
+		require(TikiLivePlannerLogic.dropSingleEtherWhenArch(List.of(ew1, arch)).equals(List.of(arch)), "a passing arch removes the single Etherwarp");
+		require(TikiLivePlannerLogic.dropSingleEtherWhenArch(List.of(ew1)).equals(List.of(ew1)), "a single Etherwarp stays when no arch passed");
+
+		TikiTransitGraph.Edge walk1 = new TikiTransitGraph.Edge(1, 1, 2, TikiTransitGraph.EdgeKind.WALK, 2.0, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0, 1, 0);
+		TikiTransitGraph.Edge walkLong = new TikiTransitGraph.Edge(2, 1, 2, TikiTransitGraph.EdgeKind.WALK, 6.0, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0, 1, 0);
+		TikiTransitGraph.Edge ether = new TikiTransitGraph.Edge(3, 1, 2, TikiTransitGraph.EdgeKind.ETHERWARP, 0.5, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0, 1, 0);
+		require(TikiLivePlannerLogic.isWalkOnlyAsSettle(List.of(ether, walk1)), "a short walk after the flight is the settle");
+		require(!TikiLivePlannerLogic.isWalkOnlyAsSettle(List.of(walk1, ether)), "walking before the flight is travel");
+		require(!TikiLivePlannerLogic.isWalkOnlyAsSettle(List.of(ether, walkLong)), "a long final walk is travel");
+
+		float wrapped = TikiTransitGraph.normalizeYaw(-12292f);
+		require(wrapped >= -180f && wrapped < 180f && Math.abs(wrapped + 52f) < 0.01f, "yaw -12292 wraps into [-180, 180)");
+		require(TikiTransitGraph.normalizeYaw(180f) == -180f && TikiTransitGraph.normalizeYaw(0f) == 0f && TikiTransitGraph.normalizeYaw(Float.NaN) == 0f,
+			"yaw wrap keeps 0, maps 180 to -180 and NaN to 0");
+		TikiTransitGraph yg = new TikiTransitGraph("yaw");
+		TikiTransitGraph.Node ya = yg.addOrMergeNode(0, 100, 0, TikiTransitGraph.NodeKind.JUNCTION, null, 2.5);
+		TikiTransitGraph.Node yb = yg.addOrMergeNode(30, 100, 0, TikiTransitGraph.NodeKind.JUNCTION, null, 2.5);
+		yg.addOrUpdateEdge(ya.getId(), yb.getId(), TikiTransitGraph.EdgeKind.AOTV_CHAIN, 1.0, 0, 0, 0, 0.0, 0.0, 0.0,
+			List.of(new TikiTransitGraph.CurveSample(10, 100, 0, -12292f, 5f, 100L)), 2.0);
+		TikiTransitGraph loaded = TikiTransitGraph.fromJson(yg.toJson());
+		float loadedYaw = loaded.edges().get(0).getCurve().get(0).getYaw();
+		require(loadedYaw >= -180f && loadedYaw < 180f, "loading wraps a stored yaw");
+
+		List<TikiTransitGraph.CurveSample> chain = List.of(new TikiTransitGraph.CurveSample(1, 150, 1, 0f, 0f, 90L), new TikiTransitGraph.CurveSample(2, 160, 2, 0f, 0f, 90L));
+		TikiTransitGraph.Edge chainEdge = new TikiTransitGraph.Edge(4, 1, 2, TikiTransitGraph.EdgeKind.AOTV_CHAIN, 1.0, 0, 0, 0, 0.0, 0.0, 0.0, chain, 2.0, 1, 0);
+		String desc = TikiLivePlannerLogic.describePlanProfile("curve-user(2+ew)", List.of(chainEdge, ether));
+		require(desc.contains("profile=user") && desc.contains("hops=2") && desc.contains("cruiseY=160.0") && desc.contains("ewFinish=true"), "plan profile log fields: " + desc);
+		require(TikiLivePlannerLogic.describePlanProfile("curve-straight(2+land)", List.of(chainEdge)).contains("profile=fallback"), "other arcs log as fallback");
+		require(TikiLivePlannerLogic.describePlanProfile("plan(ew)", List.of(ether)).isEmpty(), "non-curve plans add nothing");
+	}
+
+	/** The broken-pair detector: one case per reason, a clean pair, bucket medians and log parsing. */
+	private static void checkPairFixDetector() {
+		TikiTransitGraph g = new TikiTransitGraph("fix");
+		TikiTransitGraph.Node a = g.addOrMergeNode(0, 100, 0, TikiTransitGraph.NodeKind.TIKI_SPOT, new int[] {0, 99, 0}, 2.5);
+		TikiTransitGraph.Node b = g.addOrMergeNode(40, 100, 0, TikiTransitGraph.NodeKind.TIKI_SPOT, new int[] {40, 99, 0}, 2.5);
+		TikiTransitGraph.Node t = g.addOrMergeNode(20, 100, 0, TikiTransitGraph.NodeKind.TIKI_SPOT, new int[] {20, 99, 0}, 2.5);
+		TikiTransitGraph.Node j = g.addOrMergeNode(20, 100, 40, TikiTransitGraph.NodeKind.JUNCTION, null, 2.5);
+		TikiTransitGraph.Node c = g.addOrMergeNode(0, 100, 20, TikiTransitGraph.NodeKind.JUNCTION, null, 2.5);
+		TikiTransitGraph.Edge bogus = g.addOrUpdateEdge(a.getId(), b.getId(), TikiTransitGraph.EdgeKind.WALK, 0.4, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+		TikiTransitGraph.Edge fastWalk = g.addOrUpdateEdge(a.getId(), c.getId(), TikiTransitGraph.EdgeKind.WALK, 0.4, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+		TikiTransitGraph.Edge at = g.addOrUpdateEdge(a.getId(), t.getId(), TikiTransitGraph.EdgeKind.ETHERWARP, 1.0, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+		TikiTransitGraph.Edge tb = g.addOrUpdateEdge(t.getId(), b.getId(), TikiTransitGraph.EdgeKind.ETHERWARP, 1.0, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+		TikiTransitGraph.Edge aj = g.addOrUpdateEdge(a.getId(), j.getId(), TikiTransitGraph.EdgeKind.ETHERWARP, 1.0, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+		TikiTransitGraph.Edge jb = g.addOrUpdateEdge(j.getId(), b.getId(), TikiTransitGraph.EdgeKind.ETHERWARP, 1.0, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+		TikiTransitGraph.Edge ab = g.addOrUpdateEdge(a.getId(), b.getId(), TikiTransitGraph.EdgeKind.AOTV_CHAIN, 3.0, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
+		TikiPairFixLogic.Reason none = null;
+		require(TikiPairFixLogic.flag(g, List.of(bogus.getId()), b.getId(), 40.0, 3.0, 3.0) == TikiPairFixLogic.Reason.LONG_WALK, "a 40 m walk is flagged");
+		require(TikiPairFixLogic.flag(g, List.of(fastWalk.getId()), c.getId(), 20.0, 3.0, 3.0) == TikiPairFixLogic.Reason.LONG_WALK, "a 50 blocks/s walk is flagged");
+		require(TikiPairFixLogic.flag(g, List.of(at.getId(), tb.getId()), b.getId(), 40.0, 3.0, 3.0) == TikiPairFixLogic.Reason.THROUGH_TIKI, "passing through another Tiki is flagged");
+		require(TikiPairFixLogic.flag(g, List.of(aj.getId(), jb.getId()), b.getId(), 40.0, 3.0, 3.0) == TikiPairFixLogic.Reason.DETOUR, "a 2x detour is flagged");
+		require(TikiPairFixLogic.flag(g, List.of(ab.getId()), b.getId(), 40.0, 12.0, 3.0) == TikiPairFixLogic.Reason.SLOW, "over 10 s is flagged");
+		require(TikiPairFixLogic.flag(g, List.of(ab.getId()), b.getId(), 40.0, 8.0, 2.0) == TikiPairFixLogic.Reason.SLOW, "over 3x the bucket median is flagged");
+		require(TikiPairFixLogic.flag(g, null, b.getId(), 40.0, 3.0, 3.0) == TikiPairFixLogic.Reason.NO_ROUTE, "no route is flagged");
+		require(TikiPairFixLogic.flag(g, List.of(), b.getId(), 40.0, 3.0, 3.0) == TikiPairFixLogic.Reason.NO_ROUTE, "an empty route is flagged");
+		require(TikiPairFixLogic.flag(g, List.of(9999), b.getId(), 40.0, 3.0, 3.0) == TikiPairFixLogic.Reason.NO_ROUTE, "a missing edge is flagged");
+		require(TikiPairFixLogic.flag(g, List.of(ab.getId()), b.getId(), 40.0, 3.0, 3.0) == none, "a clean pair is not flagged");
+		require(TikiPairFixLogic.flag(g, List.of(ab.getId()), b.getId(), 40.0, null, null) == none, "no duration data is not slow");
+
+		List<Double> medians = TikiPairFixLogic.bucketMedians(
+			List.of(10.0, 12.0, 14.0, 30.0, 40.0, 70.0), List.of(2.0, 2.0, 100.0, 3.0, 3.0, 9.0));
+		require(medians.get(0) == 2.0 && medians.get(1) == 3.0 && medians.get(2) == 9.0, "bucket medians ignore outliers: " + medians);
+		require(TikiPairFixLogic.bucketMedians(List.of(10.0), List.of(2.0)).get(1) == null, "an empty bucket has no median");
+		require(TikiPairFixLogic.bucketOf(24.9) == 0 && TikiPairFixLogic.bucketOf(25.0) == 1 && TikiPairFixLogic.bucketOf(60.0) == 1 && TikiPairFixLogic.bucketOf(60.1) == 2,
+			"distance buckets");
+		java.util.Map<String, Double> parsed = TikiPairFixLogic.parsePairSeconds(List.of(
+			"12:00 EVENT train_pair_saved done=1 total=600 pair=1,2,3->4,5,6 ms=2950 route=chain",
+			"12:01 EVENT rec_walk from=1 to=2",
+			"12:02 EVENT train_pair_saved done=2 total=600 pair=spawn->4,5,6 ms=7000 route=derived"));
+		require(parsed.size() == 2 && Math.abs(parsed.get("1,2,3->4,5,6") - 2.95) < 1e-9 && parsed.get("spawn->4,5,6") == 7.0, "pair durations parse from the recorder log");
 	}
 
 	private static void checkTargetRules() {
@@ -293,10 +591,10 @@ public final class TikiMacroChecks {
 		// 4. Aerial rotation profile speeds up mid-air turns while respecting RotationConfig bounds & instant mode.
 		RotationConfig.Settings base = new RotationConfig.Settings();
 		RotationConfig.Settings fast = TikiCurveLogic.aerialRotationSettings(base);
-		require(fast.paceMin >= 2.0 && fast.paceMax >= fast.paceMin && fast.paceMax <= RotationConfig.SPEED_HIGH,
-			"aerial rotation boosts pace within valid RotationConfig bounds");
-		require(fast.timeMaxMs <= 180.0 && fast.reactionMaxMs == 0.0 && fast.overshootChance == 0.0 && fast.pausesPerSecond == 0.0,
-			"aerial rotation eliminates pauses, reaction delay and overshoot for crisp mid-air catches");
+		require(fast.paceMin >= 1.4 && fast.paceMax >= fast.paceMin && fast.paceMax <= RotationConfig.SPEED_HIGH,
+			"aerial rotation boosts pace smoothly within valid RotationConfig bounds");
+		require(fast.timeMaxMs <= 220.0 && fast.reactionMaxMs == 0.0 && fast.overshootChance == 0.0 && fast.pausesPerSecond == 0.0,
+			"aerial rotation eliminates pauses, reaction delay and overshoot while avoiding robotic snaps");
 		base.instant = true;
 		require(TikiCurveLogic.aerialRotationSettings(base).instant, "aerial rotation preserves instant setting");
 
@@ -537,6 +835,804 @@ public final class TikiMacroChecks {
 		} catch (java.io.IOException error) {
 			throw new AssertionError("Could not read macro mutual exclusion sources", error);
 		}
+	}
+
+	private static void checkOverhaulRules() {
+		// 1. Leaf-proof landing material check: leaves and thin blocks atop leaves are rejected.
+		require(TikiLivePlannerLogic.isForbiddenLandingMaterial(true, false), "leaves must be rejected as landing surface");
+		require(TikiLivePlannerLogic.isForbiddenLandingMaterial(false, true), "thin block sitting atop leaves must be rejected");
+		require(!TikiLivePlannerLogic.isForbiddenLandingMaterial(false, false), "solid non-leaf floor is allowed");
+
+		// 2. Strict forward-progress explore check (never ping-pong backwards even on open sky).
+		require(!TikiLivePlannerLogic.isForwardExploreStep(80.0, 92.0, 4.0, true), "backwards jump rejected in explore");
+		require(!TikiLivePlannerLogic.isForwardExploreStep(80.0, 75.0, 0.0, true), "tiny <12m progress rejected without climb");
+		require(TikiLivePlannerLogic.isForwardExploreStep(80.0, 62.0, 0.0, false), ">=12m forward progress accepted");
+		require(TikiLivePlannerLogic.isForwardExploreStep(80.0, 75.0, 6.0, true), "cave climb >=5m onto open sky accepted with >=4m progress");
+
+		// 3. 2-hop reachability bonus + backwards penalty in scoreVantageStep.
+		double twoHopStone = TikiLivePlannerLogic.scoreVantageStep(
+			0.0, 130.0, 0.0, 45.0, 135.0, 0.0, 90.0, 135.0, 0.0, true, 61.0);
+		double outOf2HopStone = TikiLivePlannerLogic.scoreVantageStep(
+			0.0, 130.0, 0.0, 20.0, 135.0, 0.0, 90.0, 135.0, 0.0, true, 61.0);
+		double backwardsSkyStone = TikiLivePlannerLogic.scoreVantageStep(
+			0.0, 130.0, 0.0, -30.0, 150.0, 0.0, 90.0, 135.0, 0.0, true, 61.0);
+		require(twoHopStone < outOf2HopStone, "2-hop-reachable stepping stone beats non-2-hop stone");
+		require(twoHopStone < backwardsSkyStone - 50.0, "forward stone strongly beats backwards high-sky stone");
+
+		// 4. Curve pipeline safety: straight segments allow 2 in-flight, turning segments and final hop stay at 1.
+		List<TikiTransitGraph.CurveSample> straightArc = List.of(
+			new TikiTransitGraph.CurveSample(0.0, 140.0, 12.0, 0f, 0f, 90L),
+			new TikiTransitGraph.CurveSample(0.0, 140.0, 24.0, 0f, 0f, 90L)
+		);
+		List<TikiTransitGraph.CurveSample> sharpTurnArc = List.of(
+			new TikiTransitGraph.CurveSample(0.0, 140.0, 12.0, 0f, 0f, 90L),
+			new TikiTransitGraph.CurveSample(12.0, 140.0, 12.0, 0f, 0f, 90L)
+		);
+		require(TikiCurveLogic.maxPipelineForSegment(straightArc, 0, 0.0, 140.0, 0.0) == 2,
+			"straight 2-hop segment allows 2 in-flight");
+		require(TikiCurveLogic.maxPipelineForSegment(straightArc, 1, 0.0, 140.0, 12.0) == 1,
+			"final curve hop stays strictly 1 in-flight (no N+1 overshoot)");
+		require(TikiCurveLogic.maxPipelineForSegment(sharpTurnArc, 0, 0.0, 140.0, 0.0) == 1,
+			"90-deg turn segment stays 1 in-flight until teleport lands");
+
+		// 5. Humanized aerial & fast-chain rotation bounds.
+		RotationConfig.Settings base = new RotationConfig.Settings();
+		RotationConfig.Settings aerial = TikiCurveLogic.aerialRotationSettings(base);
+		RotationConfig.Settings chain = TikiCurveLogic.fastChainRotationSettings(base);
+		require(aerial.timeMaxMs <= 220.0 && aerial.curveStrength <= 0.45, "aerial rotation completes within 220ms with natural curve");
+		require(chain.timeMaxMs <= 265.0 && chain.reactionMaxMs == 0.0, "fast-chain rotation skips reaction delay");
+
+		// 6. Proximity-aware target selection: live Tiki 8m away beats 55m 1-hop Etherwarp; cluster bonus breaks ties.
+		TikiLivePlannerLogic.PlanOption nearWalk = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.CLOSE_NATURAL, 1.54, List.of(), new TikiTransitGraph.Point3(0, 0, 0), "walk", 8.0);
+		TikiLivePlannerLogic.PlanOption farEw = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1, 0.72, List.of(), new TikiTransitGraph.Point3(0, 0, 0), "direct-ew1", 55.0);
+		require(TikiLivePlannerLogic.pickBest(List.of(farEw, nearWalk)) == nearWalk,
+			"nearby 8m live Tiki beats teleporting 55m away");
+		TikiLivePlannerLogic.PlanOption isolated = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1, 0.72, List.of(), new TikiTransitGraph.Point3(0, 0, 0), "ew-a", 40.0, 0.0);
+		TikiLivePlannerLogic.PlanOption clustered = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1, 0.72, List.of(), new TikiTransitGraph.Point3(0, 0, 0), "ew-b", 40.0, 0.24);
+		require(TikiLivePlannerLogic.pickBest(List.of(isolated, clustered)) == clustered,
+			"cluster bonus prefers Tiki near other live Tikis on ties");
+
+		// 7. Skull right-click 1-tick latch + packet/block-only mixin wiring.
+		require(TikiPuzzleExecutor.isClickLatchActive(1000L, 1075L), "skull click latch remains active within 75ms tick window");
+		require(!TikiPuzzleExecutor.isClickLatchActive(1080L, 1075L), "skull click latch expires after tick window");
+		require(!TikiPuzzleExecutor.isClickLatchActive(1000L, 0L), "cleared skull click latch is inactive");
+		try {
+			String pktMixin = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "java", "geiler", "addons", "client", "mixin", "ClientPacketListenerMixin.java"));
+			String useMixin = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "java", "geiler", "addons", "client", "mixin", "MinecraftDoubleUseFixMixin.java"));
+			require(pktMixin.contains("TikiMacro.beforeServerMove()") && pktMixin.contains("TikiMacro.afterServerMove()"),
+				"ClientPacketListenerMixin must notify TikiMacro of server teleport confirmations");
+			require(useMixin.contains("TikiMacro.shouldCancelSkullItemUse()"),
+				"MinecraftDoubleUseFixMixin must support Huntaxe (Block Only) skull right-clicks");
+		} catch (java.io.IOException error) {
+			throw new AssertionError("Could not read Tiki mixin wiring sources", error);
+		}
+	}
+
+	private static void checkPass2Fixes() {
+		// 1. Lobby hop enforces at least 4000ms wait before returning via /warp torrhus even with legacy saved settings.
+		int[] legacyWait = TikiLobbyHopperRules.effectiveReturnWaitBounds(1200, 2500);
+		require(legacyWait[0] == 4000 && legacyWait[1] == 4000,
+			"lobby hop return pause must floor legacy 1200..2500ms configs to at least 4000ms");
+		int[] customWait = TikiLobbyHopperRules.effectiveReturnWaitBounds(4200, 5000);
+		require(customWait[0] == 4200 && customWait[1] == 5000,
+			"lobby hop return pause preserves configured bounds >= 4000ms");
+
+		// 2. Shortest-path target selection (`pickBestTarget`) chooses closest reachable Tikis cleanly.
+		TikiLivePlannerLogic.PlanOption closeWalk = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.CLOSE_NATURAL, 1.50,
+			List.of(dummyEdge(-1, TikiTransitGraph.EdgeKind.WALK, 1.50)),
+			new TikiTransitGraph.Point3(0, 0, 0), "walk", 10.0);
+		TikiLivePlannerLogic.PlanOption farEw1 = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1, 0.62,
+			List.of(dummyEdge(-2, TikiTransitGraph.EdgeKind.ETHERWARP, 0.62)),
+			new TikiTransitGraph.Point3(0, 0, 0), "direct-ew1", 45.0);
+		require(TikiLivePlannerLogic.pickBestTarget(List.of(farEw1, closeWalk)) == closeWalk,
+			"shortest-path target picker prefers 10m walk over 45m Etherwarp");
+
+		TikiLivePlannerLogic.PlanOption near2Step = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.MULTI_MODAL_GROUND, 1.50,
+			List.of(
+				dummyEdge(-3, TikiTransitGraph.EdgeKind.WALK, 0.75),
+				dummyEdge(-4, TikiTransitGraph.EdgeKind.ETHERWARP, 0.75)),
+			new TikiTransitGraph.Point3(0, 0, 0), "walk+ew", 16.0);
+		TikiLivePlannerLogic.PlanOption distantEw1 = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1, 0.62,
+			List.of(dummyEdge(-5, TikiTransitGraph.EdgeKind.ETHERWARP, 0.62)),
+			new TikiTransitGraph.Point3(0, 0, 0), "direct-ew1", 50.0);
+		require(TikiLivePlannerLogic.pickBestTarget(List.of(distantEw1, near2Step)) == near2Step,
+			"shortest-path target picker prefers 16m 2-step over 50m Etherwarp");
+
+		TikiLivePlannerLogic.PlanOption clean34Ew1 = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1, 0.62,
+			List.of(dummyEdge(-6, TikiTransitGraph.EdgeKind.ETHERWARP, 0.62)),
+			new TikiTransitGraph.Point3(0, 0, 0), "direct-ew1", 34.0);
+		TikiLivePlannerLogic.PlanOption messy30Hop3 = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.MULTI_MODAL_GROUND, 2.20,
+			List.of(
+				dummyEdge(-7, TikiTransitGraph.EdgeKind.ETHERWARP, 0.7),
+				dummyEdge(-8, TikiTransitGraph.EdgeKind.ETHERWARP, 0.7),
+				dummyEdge(-9, TikiTransitGraph.EdgeKind.WALK, 0.8)),
+			new TikiTransitGraph.Point3(0, 0, 0), "ew+ew+walk", 30.0);
+		require(TikiLivePlannerLogic.pickBestTarget(List.of(messy30Hop3, clean34Ew1)) == clean34Ew1,
+			"shortest-path target picker prefers clean 34m 1-hop Etherwarp over messy 30m 3-hop route");
+
+		TikiLivePlannerLogic.PlanOption inReach = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.ALREADY_IN_REACH, 0.0, List.of());
+		require(TikiLivePlannerLogic.pickBestTarget(List.of(closeWalk, inReach)) == inReach,
+			"in-reach target always wins immediately");
+
+		// 3. Exploration pit-dive filter & tightened rotation profiles.
+		require(TikiLivePlannerLogic.isExplorePitDive(140.0, 143.0, 109.0),
+			"explore rejects diving from y=140 into y=109 canyon pit when goal is y=143");
+		require(!TikiLivePlannerLogic.isExplorePitDive(140.0, 143.0, 128.0),
+			"explore allows normal y=128 ridge steps");
+		require(!TikiLivePlannerLogic.isExplorePitDive(140.0, 115.0, 109.0),
+			"explore allows descending when unseen goal itself sits low");
+
+		RotationConfig.Settings base = new RotationConfig.Settings();
+		RotationConfig.Settings aerial = TikiCurveLogic.aerialRotationSettings(base);
+		RotationConfig.Settings fastChain = TikiCurveLogic.fastChainRotationSettings(base);
+		require(aerial.timeMaxMs <= 220.0 && aerial.paceMin >= 1.4 && aerial.paceMax <= RotationConfig.SPEED_HIGH,
+			"aerial rotation softens snap speed while keeping crisp gravity tracking <= 220ms");
+		require(fastChain.timeMaxMs <= 265.0 && fastChain.paceMin >= 1.1 && fastChain.reactionMaxMs == 0.0,
+			"fast-chain rotation keeps user-like curve speed while dropping reaction pauses");
+
+		// 4. Source wiring: TikiCurveRunner uses PathWalker (no RouteRunner), aims live eyes (no predictFeet in Etherwarp),
+		//    and TikiMacro uses shortest-path pickBestTarget.
+		try {
+			String runner = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiCurveRunner.kt"));
+			String macro = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiMacro.kt"));
+			require(runner.contains("PathWalker") && !runner.contains("RouteRunner"),
+				"TikiCurveRunner must use PathWalker directly instead of RouteRunner");
+			int ewStart = runner.indexOf("private fun tickEtherwarp(");
+			int ewEnd = runner.indexOf("private fun pickEtherFloor(");
+			require(ewStart > 0 && ewEnd > ewStart, "could not locate tickEtherwarp bounds");
+			String ewBody = runner.substring(ewStart, ewEnd);
+			require(!ewBody.contains("predictFeet("),
+				"tickEtherwarp must aim from live crouch eye position rather than predicted future feet");
+			require(macro.contains("pickBestTarget("),
+				"TikiMacro must select live Tikis using shortest-path pickBestTarget");
+		} catch (java.io.IOException error) {
+			throw new AssertionError("Could not read Tiki Pass 2 wiring sources", error);
+		}
+	}
+
+	private static void checkPass3Fixes() {
+		// 1. Low-density lobby hop defers whenever a live Tiki is right nearby.
+		require(TikiLivePlannerLogic.shouldDeferLowDensityHop(6.5),
+			"low-density lobby hop must defer when standing 6.5m from a live Tiki");
+		require(TikiLivePlannerLogic.shouldDeferLowDensityHop(28.0),
+			"low-density lobby hop must defer up to 28m");
+		require(!TikiLivePlannerLogic.shouldDeferLowDensityHop(35.0),
+			"low-density lobby hop does not defer when nearest live Tiki is far away");
+		require(!TikiLivePlannerLogic.shouldDeferLowDensityHop(Double.POSITIVE_INFINITY),
+			"low-density lobby hop runs normally when zero loaded live Tikis exist");
+
+		// 2. Teleport action expansion (`AOTV_CHAIN` expands to curve.size) & target selection.
+		List<TikiTransitGraph.CurveSample> fourHops = List.of(
+			new TikiTransitGraph.CurveSample(0, 140, 10, 0f, 0f, 90L),
+			new TikiTransitGraph.CurveSample(0, 143, 20, 0f, 0f, 90L),
+			new TikiTransitGraph.CurveSample(0, 144, 30, 0f, 0f, 90L),
+			new TikiTransitGraph.CurveSample(0, 141, 40, 0f, 0f, 90L)
+		);
+		TikiTransitGraph.Edge fourHopChain = new TikiTransitGraph.Edge(
+			-300, -1, -300, TikiTransitGraph.EdgeKind.AOTV_CHAIN, 1.0,
+			0, 0, 0, 0.0, 0.0, 0.0, fourHops, 3.2, 0, 0
+		);
+		int fiveClicks = TikiLivePlannerLogic.countTeleportActions(
+			List.of(fourHopChain, dummyEdge(-301, TikiTransitGraph.EdgeKind.ETHERWARP, 0.55))
+		);
+		require(fiveClicks == 5, "4-sample AOTV_CHAIN + Etherwarp counts 5 teleport clicks, not 2 edges");
+
+		TikiLivePlannerLogic.PlanOption directEw34 = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1, 0.55,
+			List.of(dummyEdge(-10, TikiTransitGraph.EdgeKind.ETHERWARP, 0.55)),
+			new TikiTransitGraph.Point3(0, 0, 0), "direct-ew1", 34.0);
+		TikiLivePlannerLogic.PlanOption fiveHopDetour30 = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.LIVE_CURVE_AOTV, 1.85,
+			List.of(fourHopChain, dummyEdge(-301, TikiTransitGraph.EdgeKind.ETHERWARP, 0.55)),
+			new TikiTransitGraph.Point3(0, 0, 0), "curve(4+ew)", 30.0);
+		require(TikiLivePlannerLogic.pickBestTarget(List.of(fiveHopDetour30, directEw34)) == directEw34,
+			"target picker prefers visible 1-click Etherwarp over 5-teleport curve detour");
+
+		// 3. Etherwarp vs open-air AOTV spam decision rules.
+		require(TikiLivePlannerLogic.shouldPreferEtherwarpOverSpam(55.0, 120.0, false, false),
+			"non-open cave areas always prefer Etherwarp over open-air AOTV spam");
+		require(TikiLivePlannerLogic.shouldPreferEtherwarpOverSpam(24.0, 20.0, true, true),
+			"close range (<= 26m) with modest turn prefers direct Etherwarp");
+		require(TikiLivePlannerLogic.shouldPreferEtherwarpOverSpam(29.0, 25.0, true, true),
+			"<= 30m small camera turn with direct 1-hop EW prefers Etherwarp");
+		require(!TikiLivePlannerLogic.shouldPreferEtherwarpOverSpam(52.0, 85.0, true, true),
+			"far range in open sky with large camera turn allows open-air AOTV spam");
+		require(!TikiLivePlannerLogic.shouldPreferEtherwarpOverSpam(42.0, 60.0, true, false),
+			"far range in open sky without direct 1-hop EW allows open-air AOTV spam");
+
+		List<TikiTransitGraph.CurveSample> threeHops = fourHops.subList(0, 3);
+		TikiTransitGraph.Edge threeHopChain = new TikiTransitGraph.Edge(
+			-302, -1, -302, TikiTransitGraph.EdgeKind.AOTV_CHAIN, 0.48,
+			0, 0, 0, 0.0, 0.0, 0.0, threeHops, 3.2, 0, 0
+		);
+		TikiLivePlannerLogic.PlanOption openSpam50 = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.LIVE_CURVE_AOTV, 0.63,
+			List.of(threeHopChain),
+			new TikiTransitGraph.Point3(0, 0, 0), "curve-direct(3+land)", 50.0);
+		TikiLivePlannerLogic.PlanOption twoHopEw50 = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_2, 1.16,
+			List.of(
+				dummyEdge(-20, TikiTransitGraph.EdgeKind.ETHERWARP, 0.55),
+				dummyEdge(-21, TikiTransitGraph.EdgeKind.ETHERWARP, 0.55)),
+			new TikiTransitGraph.Point3(0, 0, 0), "plan(ew+ew)", 50.0);
+		require(TikiLivePlannerLogic.pickBest(List.of(twoHopEw50, openSpam50), true) == openSpam50,
+			"long-range open sky picks clean 3-click AOTV spam over 2-hop Etherwarp");
+
+		// 4. Landing tile randomization avoids repeating the exact same floor consecutively.
+		List<Long> tiles = List.of(101L, 102L, 103L, 104L);
+		Random rng = new Random(42L);
+		Set<Long> seenFirst = new HashSet<>();
+		Long prev = 101L;
+		for (int i = 0; i < 6; i++) {
+			List<Long> ordered = TikiLivePlannerLogic.orderLandingCandidatesWithVariation(tiles, prev, rng);
+			require(ordered.size() == tiles.size() && new HashSet<>(ordered).equals(new HashSet<>(tiles)),
+				"randomized landing order preserves all candidates");
+			require(!ordered.get(0).equals(prev),
+				"randomized landing order avoids repeating immediately previous tile");
+			prev = ordered.get(0);
+			seenFirst.add(prev);
+		}
+		require(seenFirst.size() >= 2, "repeated Tiki A -> Tiki B trips visit varied landing blocks");
+
+		// 5. Pass 3 + 3b source wiring (live falling eye tracking, airborne platform fallback, hop deferral, pre-sneak, open-air check).
+		try {
+			String look = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "rotation", "LookControl.kt"));
+			String runner = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiCurveRunner.kt"));
+			String macro = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiMacro.kt"));
+			String probes = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiTerrainProbes.kt"));
+			require(look.contains("WARP_POINT") && look.contains("fun lookAtWarpPoint("),
+				"LookControl must expose live falling-eye WARP_POINT aim mode");
+			require(runner.contains("lookAtWarpPoint(") && runner.contains("airAccept") && runner.contains("chainLastClickMs >= 45L"),
+				"TikiCurveRunner must use lookAtWarpPoint, airAccept platform acceptance, and 45ms pre-sneak handoff");
+			require(macro.contains("shouldBlockLobbyHop(") && macro.contains("recordTikiLanding("),
+				"TikiMacro must gate low-density hops near live Tikis and record landing tiles");
+			require(probes.contains("isOpenAirWaypoint(") && probes.contains("recordTikiLanding("),
+				"TikiTerrainProbes must verify open-air AOTV waypoints and track landing variation");
+		} catch (java.io.IOException error) {
+			throw new AssertionError("Could not read Tiki Pass 3 wiring sources", error);
+		}
+	}
+
+	private static void checkPass4Fixes() {
+		// 1. Etherwarp distance cap: <=30m normal/upward/cluttered, up to 44m downward from above or open flat terrain.
+		require(TikiLivePlannerLogic.effectiveMaxEtherwarpDist(130.0, 140.0, false, 61.0) == 30.0,
+			"upward/cluttered Etherwarp caps at 30 blocks");
+		require(TikiLivePlannerLogic.effectiveMaxEtherwarpDist(135.0, 134.0, false, 61.0) == 30.0,
+			"non-open terrain Etherwarp caps at 30 blocks");
+		require(TikiLivePlannerLogic.effectiveMaxEtherwarpDist(150.0, 134.0, true, 61.0) == 44.0,
+			"downward Etherwarp from above allows up to 44 blocks");
+		require(TikiLivePlannerLogic.effectiveMaxEtherwarpDist(136.0, 135.0, true, 38.0) == 38.0,
+			"flat open Etherwarp respects configured item reach below 44 blocks");
+
+		// 2. Lobby hop guards: never warp back out immediately (<15s), with unseen Tikis, or with >= 2 live Tikis.
+		require(TikiLivePlannerLogic.shouldBlockLobbyHop(0, 2, Double.POSITIVE_INFINITY, false, 5_000L, 0),
+			"new lobby grace window (<15s) blocks instant warp back");
+		require(TikiLivePlannerLogic.shouldBlockLobbyHop(1, 2, 100.0, false, 30_000L, 5),
+			"unseen Tikis remaining blocks low-density lobby hop");
+		require(TikiLivePlannerLogic.shouldBlockLobbyHop(2, 2, 100.0, false, 30_000L, 0),
+			"2 live Tikis in lobby blocks hop even when hopMinTikis=2");
+		require(TikiLivePlannerLogic.shouldBlockLobbyHop(1, 2, 25.0, true, 30_000L, 0),
+			"reachable nearby live Tiki blocks low-density hop");
+		require(!TikiLivePlannerLogic.shouldBlockLobbyHop(0, 2, Double.POSITIVE_INFINITY, false, 20_000L, 0),
+			"empty explored lobby after 20s permits lobby hop");
+
+		// 3. Standing range & island centroid for right-click center exploration.
+		require(!TikiLivePlannerLogic.isGoodTikiStandDistance(0.85) && !TikiLivePlannerLogic.isGoodTikiStandDistance(4.1),
+			"0.85m (cramped) and 4.1m (too far) are outside ideal Tiki standing range");
+		require(TikiLivePlannerLogic.isGoodTikiStandDistance(2.35),
+			"2.35m sits cleanly in ideal Tiki standing range");
+		double tooCloseScore = TikiLivePlannerLogic.scoreTikiLanding(0, 0, 10, 10, 9.2, 10, 0, 3);
+		double idealScore = TikiLivePlannerLogic.scoreTikiLanding(0, 0, 10, 10, 7.6, 10, 0, 3);
+		double tooFarScore = TikiLivePlannerLogic.scoreTikiLanding(0, 0, 10, 10, 6.0, 10, 0, 3);
+		require(idealScore < tooCloseScore && idealScore < tooFarScore,
+			"scoreTikiLanding ranks 2.4m ideal front spot strictly ahead of <1.35m cramped or >3.35m far edge");
+
+		TikiTransitGraph.Point3 center = TikiLivePlannerLogic.computeIslandCenter(
+			List.of(new int[] { -700, 130, 180 }, new int[] { -600, 140, 260 }), 24.0);
+		require(Math.abs(center.getX() + 649.5) < 1.0 && center.getY() >= 158.0 && Math.abs(center.getZ() - 220.5) < 1.0,
+			"computeIslandCenter returns elevated Torrhus centroid");
+
+		// 4. Route selector prefers open-air right-click AOTV over consecutive ew+ew chains.
+		List<TikiTransitGraph.CurveSample> hops2 = List.of(
+			new TikiTransitGraph.CurveSample(0, 142, 12, 0f, 0f, 90L),
+			new TikiTransitGraph.CurveSample(0, 142, 24, 0f, 0f, 90L)
+		);
+		TikiLivePlannerLogic.PlanOption openCurve32 = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.LIVE_CURVE_AOTV, 0.42,
+			List.of(new TikiTransitGraph.Edge(-300, -1, -300, TikiTransitGraph.EdgeKind.AOTV_CHAIN, 0.42,
+				0, 0, 0, 0.0, 0.0, 0.0, hops2, 3.2, 0, 0)),
+			new TikiTransitGraph.Point3(0, 0, 0), "curve-direct(2+land)", 32.0);
+		TikiLivePlannerLogic.PlanOption doubleEw32 = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_2, 1.15,
+			List.of(
+				dummyEdge(-20, TikiTransitGraph.EdgeKind.ETHERWARP, 0.55),
+				dummyEdge(-21, TikiTransitGraph.EdgeKind.ETHERWARP, 0.60)),
+			new TikiTransitGraph.Point3(0, 0, 0), "plan(ew+ew)", 32.0);
+		require(TikiLivePlannerLogic.pickBest(List.of(doubleEw32, openCurve32), true) == openCurve32,
+			"pickBest prefers open-air AOTV spam over chained ew+ew");
+
+		// 5. Guided trainer prioritizes live available Tikis so training earns shards while recording.
+		List<int[]> allSpots = List.of(
+			new int[] { -700, 135, 200 },
+			new int[] { -640, 138, 220 },
+			new int[] { -590, 140, 260 }
+		);
+		List<int[]> liveSpots = List.of(new int[] { -640, 138, 220 }, new int[] { -590, 140, 260 });
+		TikiRouteTrainerLogic.PickedTarget livePick = TikiRouteTrainerLogic.pickNextAvailableTarget(
+			liveSpots, allSpots, new int[] { -700, 135, 200 }, -655.0, 138.0, 215.0, null, 42L);
+		require(livePick != null && livePick.isLive() && livePick.getCoord()[0] == -640,
+			"trainer picks nearest live Tiki first when available");
+		TikiRouteTrainerLogic.PickedTarget scoutPick = TikiRouteTrainerLogic.pickNextAvailableTarget(
+			List.of(), allSpots, new int[] { -700, 135, 200 }, -655.0, 138.0, 215.0, null, 42L);
+		require(scoutPick != null && !scoutPick.isLive(),
+			"trainer falls back cleanly to scouting when zero live Tikis are loaded");
+
+		// 6. Pass 4 source wiring across probes, planner, runner, puzzle executor, macro, and trainer.
+		try {
+			String probes = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiTerrainProbes.kt"));
+			String planner = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiLivePlanner.kt"));
+			String runner = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiCurveRunner.kt"));
+			String puzzle = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiPuzzleExecutor.kt"));
+			String macro = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiMacro.kt"));
+			String trainer = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiRouteTrainer.kt"));
+
+			require(probes.contains("hasComfortableEtherVisibility(") && !probes.contains("rayAim"),
+				"TikiTerrainProbes must check angular visibility cone without 2-pixel rayAim edge bypasses");
+			require(planner.contains("planExploreCenterWithAotv(") && planner.contains("walkDist <= 1.15"),
+				"TikiLivePlanner must include right-click center AOTV exploration and skip zero-distance walk tiles");
+			require(!runner.contains("HopPlanner.planToward") && runner.contains("pickOpenAirAotvBounceAim") &&
+					runner.contains("walkStuckTicks") && runner.contains("fallStartY"),
+				"TikiCurveRunner must recover via AOTV bounce (no rescue EW), detect wall stalls, and stabilize fall onset");
+			require(puzzle.contains("standAdjustTicks"),
+				"TikiPuzzleExecutor must smoothly step closer/back without jumping when slightly far/cramped");
+			require(macro.contains("activeWalkPathPoints()") && macro.contains("COLOR_EDGE_ETHER"),
+				"TikiMacro must render color-coded committed path edges, curve waypoints, and active target marker");
+			require(trainer.contains("pickNextAvailableTarget(") && trainer.contains("scanLoadedLiveCoords("),
+				"TikiRouteTrainer must target live Tikis first during training");
+		} catch (java.io.IOException error) {
+			throw new AssertionError("Could not read Tiki Pass 4 wiring sources", error);
+		}
+	}
+
+	private static void checkPass5Fixes() {
+		// 1. Explore pit-dive blocks deep canyon drops (e.g. y=102) even from low spawn y=123.
+		require(TikiLivePlannerLogic.isExplorePitDive(123.0, 136.0, 102.0),
+			"explore rejects diving to y=102 pit from spawn y=123 when goal ridge is y=136");
+
+		// 2. Dynamic AOTV hop budget scales with total distance so full paths plan upfront.
+		require(TikiLivePlannerLogic.computeMaxCurveHops(95.0, 12.0) >= 8,
+			"95m open-air travel budgets >= 8 AOTV hops instead of cutting off at 48m");
+		require(TikiLivePlannerLogic.computeMaxCurveHops(25.0, 12.0) <= 5,
+			"25m travel keeps compact AOTV hop cap");
+
+		// 3. Long-range 75m open-air 6-hop curve stays competitive over chained multi-hop Etherwarps, while 30m 5-hop detour still loses.
+		List<TikiTransitGraph.CurveSample> sixHops = List.of(
+			new TikiTransitGraph.CurveSample(0, 145, 12, 0f, 0f, 90L),
+			new TikiTransitGraph.CurveSample(0, 152, 24, 0f, 0f, 90L),
+			new TikiTransitGraph.CurveSample(0, 155, 36, 0f, 0f, 90L),
+			new TikiTransitGraph.CurveSample(0, 153, 48, 0f, 0f, 90L),
+			new TikiTransitGraph.CurveSample(0, 148, 60, 0f, 0f, 90L),
+			new TikiTransitGraph.CurveSample(0, 143, 72, 0f, 0f, 90L)
+		);
+		TikiTransitGraph.Edge sixHopChain = new TikiTransitGraph.Edge(
+			-300, -1, -300, TikiTransitGraph.EdgeKind.AOTV_CHAIN, 1.0,
+			0, 0, 0, 0.0, 0.0, 0.0, sixHops, 3.2, 0, 0);
+		TikiLivePlannerLogic.PlanOption openCurve75 = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.LIVE_CURVE_AOTV, 1.05,
+			List.of(sixHopChain),
+			new TikiTransitGraph.Point3(0, 0, 0), "curve-arch_high(6+land)", 75.0);
+		TikiLivePlannerLogic.PlanOption tripleEw75 = new TikiLivePlannerLogic.PlanOption(
+			TikiLivePlannerLogic.PlanMode.MULTI_MODAL_GROUND, 2.25,
+			List.of(
+				dummyEdge(-20, TikiTransitGraph.EdgeKind.ETHERWARP, 0.70),
+				dummyEdge(-21, TikiTransitGraph.EdgeKind.ETHERWARP, 0.75),
+				dummyEdge(-22, TikiTransitGraph.EdgeKind.ETHERWARP, 0.80)),
+			new TikiTransitGraph.Point3(0, 0, 0), "plan(ew+ew+ew)", 75.0);
+		require(TikiLivePlannerLogic.pickBest(List.of(tripleEw75, openCurve75), true) == openCurve75,
+			"75m open-air 6-hop curve beats 3-hop Etherwarp chain in open canyon");
+
+		// 4. Tiered live-first training selection + anti-flip-flop pivot rules.
+		List<int[]> all = List.of(
+			new int[] { -700, 135, 200 },
+			new int[] { -640, 138, 220 },
+			new int[] { -590, 140, 260 }
+		);
+		TikiRouteTrainerLogic.PickedTarget rememberedLive = TikiRouteTrainerLogic.pickNextAvailableTarget(
+			List.of(), List.of(new int[] { -590, 140, 260 }), List.of(new int[] { -700, 135, 200 }),
+			all, null, -695.0, 135.0, 200.0, null, 42L);
+		require(rememberedLive != null && rememberedLive.isLive() && rememberedLive.getCoord()[0] == -590,
+			"trainer remembers loaded/seen LIVE Tikis across chunks instead of picking empty spots");
+
+		TikiRouteTrainerLogic.PickedTarget unseenNext = TikiRouteTrainerLogic.pickNextAvailableTarget(
+			List.of(), List.of(), List.of(new int[] { -640, 138, 220 }),
+			all, null, -695.0, 135.0, 200.0, null, 42L);
+		require(unseenNext != null && !unseenNext.isLive() && unseenNext.getCoord()[0] == -640,
+			"trainer scouts unseen pedestals before revisiting known empty spots");
+
+		require(!TikiRouteTrainerLogic.shouldPivotTarget(true, 5, 40.0, 3000L, true),
+			"live trainer target ignores <10-tick chunk-load flicker");
+		require(TikiRouteTrainerLogic.shouldPivotTarget(true, 10, 40.0, 3000L, true),
+			"live trainer target pivots cleanly once confirmed missing >=10 ticks");
+		require(!TikiRouteTrainerLogic.shouldPivotTarget(false, 0, 12.0, 3000L, true),
+			"scout target stays locked when already within 18m");
+		require(!TikiRouteTrainerLogic.shouldPivotTarget(false, 0, 45.0, 800L, true),
+			"scout target stays locked during first 1.5s settle");
+		require(TikiRouteTrainerLogic.shouldPivotTarget(false, 0, 45.0, 2000L, true),
+			"scout target pivots to distant live Tiki once >=1.5s settled and >18m away");
+
+		// 5. Tiki Helper tracer overrides cleanly to the training target while training is active.
+		net.minecraft.core.BlockPos trainPos = new net.minecraft.core.BlockPos(-640, 138, 220);
+		net.minecraft.core.BlockPos livePos = new net.minecraft.core.BlockPos(-700, 135, 200);
+		require(trainPos.equals(geiler.addons.client.module.impl.TikiHelperModule.resolveTracerTarget(trainPos, livePos)),
+			"TikiHelper tracer points to active training target while training");
+		require(livePos.equals(geiler.addons.client.module.impl.TikiHelperModule.resolveTracerTarget(null, livePos)),
+			"TikiHelper tracer falls back to closest live Tiki when not training");
+
+		// 6. Pass 5 source wiring checks across probes, planner, runner, macro, trainer, and helper.
+		try {
+			String probes = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiTerrainProbes.kt"));
+			String planner = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiLivePlanner.kt"));
+			String runner = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiCurveRunner.kt"));
+			String macro = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiMacro.kt"));
+			String trainer = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiRouteTrainer.kt"));
+			String helper = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "module", "impl", "TikiHelperModule.kt"));
+
+			require(probes.contains("isNotTrappedFloor(") && probes.contains("PathSearch.Status.RUNNING"),
+				"TikiTerrainProbes must filter trapped pits and run sliced PathSearch to completion");
+			require(planner.contains("computeMaxCurveHops(") && planner.contains("bestGoalSuffix"),
+				"TikiLivePlanner must budget full-distance AOTV curves and bridge caves into open-air flights");
+			require(runner.contains("activeChainIndex()") && runner.contains("edge.id > 0") && runner.contains("chainInFlight == 0"),
+				"TikiCurveRunner must avoid ground append on synthetic chains and settle cleanly after final click");
+			require(macro.contains("isTraining -> null"),
+				"TikiMacro must hide recorded route lines during Tiki training");
+			require(trainer.contains("TikiLobbyState") && trainer.contains("shouldPivotTarget("),
+				"TikiRouteTrainer must persist lobby spot state and lock targets against flicker");
+			require(helper.contains("TikiRouteTrainer.activeTarget()") && helper.contains("resolveTracerTarget("),
+				"TikiHelperModule must override tracer target to the active training beacon");
+		} catch (java.io.IOException error) {
+			throw new AssertionError("Could not read Tiki Pass 5 wiring sources", error);
+		}
+	}
+
+	private static void checkPass6Fixes() {
+		// 1. Overhang escape arc builder + probe simulation (Screenshot 4 mushroom cap: standing at y=130 under cap y=138..139, goal y=140).
+		TikiTransitGraph.Point3 underStart = new TikiTransitGraph.Point3(0.5, 130.0, 0.5);
+		TikiTransitGraph.Point3 roofGoal = new TikiTransitGraph.Point3(0.5, 140.0, 0.5);
+		List<TikiLivePlannerLogic.ArcCandidate> escapeArcs = TikiLivePlannerLogic.buildOverhangEscapeArcs(underStart, roofGoal, 12.0);
+		require(escapeArcs.size() >= 8, "overhang escape builder generates >= 8 directional out->up->in arcs");
+
+		EtherwarpMath.Probe mushroomProbe = (x, y, z) -> {
+			if (y < 129) return EtherwarpMath.SOLID;
+			if (y >= 138 && y <= 139 && Math.abs(x) <= 2 && Math.abs(z) <= 2) return EtherwarpMath.SOLID;
+			if (y <= 137 && x == 0 && z == 0 && y >= 130) return EtherwarpMath.PASSABLE;
+			return EtherwarpMath.PASSABLE;
+		};
+		TikiLivePlannerLogic.CurveSimResult escapeSim = TikiLivePlannerLogic.simulateOverhangEscapeOverProbe(
+			mushroomProbe, underStart, roofGoal, 12.0, true, 61.0);
+		require(escapeSim != null && escapeSim.getHops().size() >= 2,
+			"overhang escape sim finds multi-click open-air route around mushroom cap without ceiling phasing");
+		require(escapeSim.getHops().get(0).getY() <= 137.0,
+			"first overhang escape hop clears out from under the roof below ceiling height");
+
+		// 2. 8-10 CPS AOTV pipeline depth scales cleanly by turn angle (3 on straight, 2 on moderate curve, 1 on sharp/final).
+		List<TikiTransitGraph.CurveSample> straightCurve = List.of(
+			new TikiTransitGraph.CurveSample(0.0, 140.0, 12.0, 0f, 0f, 95L),
+			new TikiTransitGraph.CurveSample(0.0, 142.0, 24.0, 0f, 0f, 95L),
+			new TikiTransitGraph.CurveSample(0.0, 143.0, 36.0, 0f, 0f, 95L)
+		);
+		require(TikiCurveLogic.maxPipelineForSegment(straightCurve, 0, 0.0, 138.0, 0.0) == 3,
+			"straight multi-hop open-air segment allows 3 in-flight pipelined clicks for 8-10 CPS");
+
+		List<TikiTransitGraph.CurveSample> moderateCurve = List.of(
+			new TikiTransitGraph.CurveSample(0.0, 140.0, 12.0, 0f, 0f, 95L),
+			new TikiTransitGraph.CurveSample(8.0, 140.0, 22.0, 0f, 0f, 95L)
+		);
+		require(TikiCurveLogic.maxPipelineForSegment(moderateCurve, 0, 0.0, 138.0, 0.0) == 2,
+			"moderate ~35 deg curve allows 2 in-flight pipelined clicks");
+
+		List<TikiTransitGraph.CurveSample> sharpCurve = List.of(
+			new TikiTransitGraph.CurveSample(0.0, 140.0, 12.0, 0f, 0f, 95L),
+			new TikiTransitGraph.CurveSample(12.0, 140.0, 12.0, 0f, 0f, 95L),
+			new TikiTransitGraph.CurveSample(12.0, 140.0, 0.0, 0f, 0f, 95L)
+		);
+		require(TikiCurveLogic.maxPipelineForSegment(sharpCurve, 1, 0.0, 140.0, 12.0) == 1,
+			"sharp 90 deg corner clamps pipeline to 1 in-flight");
+		require(TikiCurveLogic.maxPipelineForSegment(straightCurve, 2, 0.0, 142.0, 24.0) == 1,
+			"final hop clamps pipeline to 1 in-flight");
+
+		// 3. Eye-height aim helper matches planner vector on ground and compensates falling velocity in air.
+		TikiTransitGraph.Point3 groundAim = TikiCurveLogic.computeEyeAimTarget(10.0, 145.0, 20.0, 1.62, 0.0, false);
+		require(Math.abs(groundAim.getY() - 146.62) < 1.0E-6,
+			"grounded curve aim targets exact destination eye height (feet + 1.62) instead of 0.75/1.15 bias");
+		TikiTransitGraph.Point3 fallingAim = TikiCurveLogic.computeEyeAimTarget(10.0, 145.0, 20.0, 1.62, -0.35, true);
+		require(fallingAim.getY() > 146.62 && fallingAim.getY() <= 147.48,
+			"falling curve aim smoothly compensates downward velocity");
+
+		// 4. Pre-plan reusability rules.
+		require(TikiLivePlannerLogic.isPrePlanReusable(100.0, 140.0, 200.0, 102.5, 140.0, 201.0, true, false, 3_500L),
+			"pre-planned route within 4.5m for live uncontested Tiki is reusable");
+		require(!TikiLivePlannerLogic.isPrePlanReusable(100.0, 140.0, 200.0, 106.0, 140.0, 200.0, true, false, 3_500L),
+			"pre-planned route is invalidated if player moved > 4.5m away");
+		require(!TikiLivePlannerLogic.isPrePlanReusable(100.0, 140.0, 200.0, 100.5, 140.0, 200.0, false, false, 1_500L),
+			"pre-planned route is invalidated if target Tiki disappeared");
+		require(!TikiLivePlannerLogic.isPrePlanReusable(100.0, 140.0, 200.0, 100.5, 140.0, 200.0, true, true, 1_500L),
+			"pre-planned route is invalidated if target is on cooldown");
+
+		// 5. Pass 6 source wiring across InstantTransmission, TikiPrePlanner, TikiLivePlanner, TikiTerrainProbes, TikiCurveRunner, and TikiMacro.
+		try {
+			String it = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "sim", "InstantTransmission.kt"));
+			String pre = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiPrePlanner.kt"));
+			String probes = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiTerrainProbes.kt"));
+			String planner = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiLivePlanner.kt"));
+			String runner = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiCurveRunner.kt"));
+			String macro = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons", "client", "macros", "tiki", "TikiMacro.kt"));
+
+			require(it.contains("uy > 0.05") && it.contains("HEAD"),
+				"InstantTransmission must block upward ceiling phasing and check head clearance");
+			require(pre.contains("class TikiPrePlanner") && pre.contains("planOverhangEscapeAotv("),
+				"TikiPrePlanner must provide multi-tick pre-planning and overhang escape routing");
+			require(probes.contains("allowLateralBypass") && probes.contains("landStand.distanceTo(fromFeet) < 6.5"),
+				"TikiTerrainProbes must support lateral pillar-bypass vantages and reject micro-AOTV hops");
+			require(planner.contains("SearchBudget") && planner.contains("planOverhangEscapeAotv("),
+				"TikiLivePlanner must share deep SearchBudget and overhang-escape fallback");
+			require(runner.contains("chainPredictedPos") && runner.contains("tp-verify") && runner.contains("turnFirst("),
+				"TikiCurveRunner must pipeline from predicted pos, log tp-verify telemetry, and use turnFirst on walks");
+			require(macro.contains("prePlanner.step(") && macro.contains("recentTeleportVerifications()"),
+				"TikiMacro must pre-plan during puzzle/combat and render tp-verify pathfinder debug markers");
+		} catch (java.io.IOException error) {
+			throw new AssertionError("Could not read Tiki Pass 6 wiring sources", error);
+		}
+	}
+
+	/** WP1: look dead zone, close-range exact look, width-sweeping walk probes, freecam key ignoring. */
+	private static void checkWp1LookWallFreecam() {
+		require(!TikiCurveLogic.shouldRetargetLook(3.0, 1.0), "small yaw change at close range is ignored");
+		require(!TikiCurveLogic.shouldRetargetLook(-5.9, 1.9), "negative small yaw change at close range is ignored");
+		require(TikiCurveLogic.shouldRetargetLook(3.0, 2.5), "small yaw change beyond 2 blocks still retargets");
+		require(TikiCurveLogic.shouldRetargetLook(8.0, 1.0), "large yaw change at close range retargets");
+		require(TikiCurveLogic.shouldRetargetLook(6.0, 1.0), "6 degrees is not inside the dead zone");
+		require(TikiCurveLogic.closeRangeExactLook(3.5) && !TikiCurveLogic.closeRangeExactLook(3.6), "close-range look radius is 3.5");
+		require(TikiCurveLogic.WALK_STUCK_FALLBACK_TICKS == 6, "first stuck detection is 6 ticks");
+
+		double[] lanes = TikiCurveLogic.sweepLanes(0.0, 0.0, 4.0, 0.0, 0.3);
+		require(lanes.length == 12, "three lanes of four values");
+		require(Math.abs(lanes[1] + 0.3) < 1.0E-9 && Math.abs(lanes[5]) < 1.0E-9 && Math.abs(lanes[9] - 0.3) < 1.0E-9,
+			"lanes sit at -0.3, 0 and +0.3 across the walk direction");
+		require(lanes[0] == 0.0 && lanes[2] == 4.0 && lanes[10] == 4.0, "lanes run from start to end along the walk");
+		double[] diag = TikiCurveLogic.sweepLanes(0.0, 0.0, 3.0, 3.0, 0.3);
+		double width = Math.hypot(diag[8] - diag[0], diag[9] - diag[1]);
+		require(Math.abs(width - 0.6) < 1.0E-9, "diagonal lanes are 0.6 apart");
+		double[] still = TikiCurveLogic.sweepLanes(1.0, 2.0, 1.0, 2.0, 0.3);
+		for (double v : still) require(!Double.isNaN(v), "zero-length sweep has no NaN");
+
+		require(TikiCurveLogic.shouldIgnoreMovementKeys(true, true, false), "freecam ignores movement keys");
+		require(TikiCurveLogic.shouldIgnoreMovementKeys(true, false, true), "freelook ignores movement keys");
+		require(!TikiCurveLogic.shouldIgnoreMovementKeys(true, false, false), "no camera mode: movement keys count");
+		require(!TikiCurveLogic.shouldIgnoreMovementKeys(false, true, true), "setting off: movement keys count");
+
+		Set<String> atStart = new HashSet<>();
+		require(geiler.addons.client.macros.dojo.DojoInputWatch.check(Set.of("key.back"), atStart, true) == null,
+			"movement key is ignored under freecam");
+		require(geiler.addons.client.macros.dojo.DojoInputWatch.check(Set.of("key.back"), atStart, false) == null,
+			"a movement key held through freecam counts only after release");
+		require("key.attack".equals(geiler.addons.client.macros.dojo.DojoInputWatch.check(Set.of("key.back", "key.attack"), atStart, true)),
+			"attack still counts under freecam");
+		require(geiler.addons.client.macros.dojo.DojoInputWatch.check(Set.of(), atStart, false) == null && atStart.isEmpty(), "release clears");
+		require("key.back".equals(geiler.addons.client.macros.dojo.DojoInputWatch.check(Set.of("key.back"), atStart, false)),
+			"movement key pressed again without freecam stops the macro");
+	}
+
+	/** WP2: recorded-route repair around a new blocker, route joining, explore chain rules, planner deadlines. */
+	private static void checkWp2RouteRepairExploreDeadline() {
+		// Blocked-hop rule and accept rule.
+		require(TikiRouteRepairLogic.isBlocked(5.0, 8.0), "travelled 3 short of planned is blocked");
+		require(!TikiRouteRepairLogic.isBlocked(6.6, 8.0), "within 1.5 of planned is not blocked");
+		require(TikiRouteRepairLogic.acceptsLanding(1.5) && !TikiRouteRepairLogic.acceptsLanding(1.6), "landing tolerance is 1.5");
+		require(TikiRouteRepairLogic.hopCountOk(6, 7) && TikiRouteRepairLogic.hopCountOk(6, 5) && !TikiRouteRepairLogic.hopCountOk(6, 8),
+			"hop count stays within one of the recorded count");
+
+		// Offset order: lateral 2 both sides, up 2, lateral 4 both sides, up 4, lateral 6 both sides.
+		List<TikiRouteRepairLogic.Offset> offs = TikiRouteRepairLogic.candidateOffsets();
+		double[][] expect = {{2, 0}, {-2, 0}, {0, 2}, {4, 0}, {-4, 0}, {0, 4}, {6, 0}, {-6, 0}};
+		require(offs.size() == expect.length, "eight repair offsets");
+		for (int i = 0; i < expect.length; i++) {
+			require(offs.get(i).getLateral() == expect[i][0] && offs.get(i).getUp() == expect[i][1], "offset order index " + i);
+		}
+		double[] sh = TikiRouteRepairLogic.shifted(20.0, 70.0, 0.0, 1.0, 0.0, new TikiRouteRepairLogic.Offset(4.0, 2.0));
+		require(Math.abs(sh[0] - 20.0) < 1.0E-9 && Math.abs(sh[1] - 72.0) < 1.0E-9 && Math.abs(sh[2] - 4.0) < 1.0E-9,
+			"shift is perpendicular to travel (+x travel -> +z lateral) and up");
+
+		// A tree column at (15, 0) radius 1.5 blocks the straight 10 -> 20 hop; a +4 lateral shift clears it.
+		TikiRouteRepairLogic.HopTracer tree = treeTracer(15.0, 0.0, 1.5);
+		List<TikiTransitGraph.CurveSample> chain = List.of(
+			new TikiTransitGraph.CurveSample(10.0, 70.0, 0.0, 0f, 0f, 100L),
+			new TikiTransitGraph.CurveSample(20.0, 70.0, 0.0, 0f, 0f, 100L),
+			new TikiTransitGraph.CurveSample(30.0, 70.0, 0.0, 0f, 0f, 100L));
+		TikiRouteRepairLogic.Outcome fixed = TikiRouteRepairLogic.repairChain(0.0, 70.0, 0.0, false, chain, 12.0, tree);
+		require(fixed.getSamples() != null && fixed.getRepairs().size() == 1, "one hop repaired");
+		require(fixed.getRepairs().get(0).getHop() == 1 && fixed.getRepairs().get(0).getOffset().getLateral() == 4.0,
+			"hop 1 repaired with the first offset that clears (lateral 4)");
+		require(fixed.getSamples().size() == 3 && Math.abs(fixed.getSamples().get(1).getZ() - 4.0) < 1.0E-6, "repaired sample sits 4 to the side");
+		require(Math.abs(fixed.getSamples().get(2).getX() - 30.0) < 1.0E-9, "later hops keep the recorded curve");
+
+		TikiRouteRepairLogic.Outcome clean = TikiRouteRepairLogic.repairChain(0.0, 70.0, 0.0, false, chain, 12.0, treeTracer(15.0, 50.0, 1.5));
+		require(clean.getSamples() == chain && clean.getRepairs().isEmpty(), "an unblocked chain is returned untouched");
+		TikiRouteRepairLogic.Outcome wall = TikiRouteRepairLogic.repairChain(0.0, 70.0, 0.0, false, chain, 12.0, treeTracer(15.0, 0.0, 30.0));
+		require(wall.getSamples() == null && wall.getFailedHop() == 0, "no offset clears a wide wall: the first blocked hop is reported");
+
+		// Joining a recorded route part-way.
+		require(TikiRouteRepairLogic.joinRouteAtNode(5, k -> k >= 2) == 2, "join at the first reachable node");
+		require(TikiRouteRepairLogic.joinRouteAtNode(5, k -> true) == 0, "entry itself reachable: no edge dropped");
+		require(TikiRouteRepairLogic.joinRouteAtNode(5, k -> false) == null, "nothing reachable: no join");
+		require(TikiRouteRepairLogic.joinRouteAtNode(10, k -> k == 7) == null, "only the first six nodes are tried");
+
+		// Reject cache: repairable reasons retry after 5 s, others after 20 s.
+		require(TikiPairRoutesLogic.rejectedUntil(1000L, "hop_blocked") == 6000L, "hop_blocked retries in 5 s");
+		require(TikiPairRoutesLogic.rejectedUntil(1000L, "entry_unreachable") == 6000L, "entry_unreachable retries in 5 s");
+		require(TikiPairRoutesLogic.rejectedUntil(1000L, "etherwarp_floor_blocked") == 21000L, "other reasons keep 20 s");
+
+		// Explore goal ranking.
+		double[] ringX = new double[6];
+		double[] ringZ = new double[6];
+		for (int i = 0; i < 6; i++) {
+			ringX[i] = -650.0 + Math.cos(2 * Math.PI * i / 6) * 46.0;
+			ringZ[i] = 218.0 + Math.sin(2 * Math.PI * i / 6) * 46.0;
+		}
+		List<TikiRouteRepairLogic.ExploreGoal> far = TikiRouteRepairLogic.rankExploreGoals(
+			-720.0, 94.0, 141.0, -650.0, 218.0, ringX, ringZ, new double[]{-600.0}, new double[]{218.0});
+		require(far.get(0).getIndex() == -1, "far from the centre: the centre column comes first");
+		List<TikiRouteRepairLogic.ExploreGoal> near = TikiRouteRepairLogic.rankExploreGoals(
+			-650.0, 160.0, 218.0, -650.0, 218.0, ringX, ringZ,
+			new double[]{-650.0, -650.0, -650.0, -600.0}, new double[]{158.0, 157.0, 156.0, 218.0});
+		require(near.get(0).getIndex() == 4 || near.get(0).getIndex() == 5, "near the centre: the ring side facing most unseen spots");
+		require(near.get(0).getUnseen() == 3, "that side faces three unseen spots");
+		for (TikiRouteRepairLogic.ExploreGoal g : near) require(g.getIndex() != -1, "no centre goal when already central");
+
+		// Hop cap and aim candidates.
+		require(TikiRouteRepairLogic.exploreHopCap(5.0, 12.0) == 3 && TikiRouteRepairLogic.exploreHopCap(100.0, 12.0) == 10
+			&& TikiRouteRepairLogic.exploreHopCap(900.0, 12.0) == 12, "hop cap is reach-based within 3..12");
+		List<double[]> aims = TikiRouteRepairLogic.exploreAimCandidates(0.0, 100.0, 0.0, 100.0, 0.0, 160.0, 12.0);
+		double[] a0 = aims.get(0);
+		require(a0[0] > 8.0 && Math.abs(a0[2]) < 1.0E-9 && a0[1] > 104.0, "first aim climbs and points at the goal");
+		require(Math.abs(Math.sqrt(a0[0] * a0[0] + (a0[1] - 100.0) * (a0[1] - 100.0)) - 10.8) < 1.0E-6, "hop length is 0.9 of reach");
+		List<double[]> atGoal = TikiRouteRepairLogic.exploreAimCandidates(0.0, 160.0, 0.0, 3.0, 0.0, 160.0, 12.0);
+		require(atGoal.get(0)[0] <= 3.0 + 1.0E-9, "a hop never overshoots the goal column");
+
+		// Deadlines.
+		require(!TikiRouteRepairLogic.expired(TikiRouteRepairLogic.NO_DEADLINE, Long.MAX_VALUE - 1), "no deadline never expires");
+		require(TikiRouteRepairLogic.expired(5_000L, 5_000L) && !TikiRouteRepairLogic.expired(5_000L, 4_999L), "deadline expires at its instant");
+		require(TikiRouteRepairLogic.capMs(28L, TikiRouteRepairLogic.NO_DEADLINE, 0L) == 28L, "no deadline keeps the cap");
+		require(TikiRouteRepairLogic.capMs(28L, 10_000_000L, 0L) == 10L, "remaining time below the cap wins");
+		require(TikiRouteRepairLogic.capMs(28L, 100_000_000L, 0L) == 28L, "cap below the remaining time wins");
+		require(TikiRouteRepairLogic.capMs(28L, 0L, 5_000_000L) == 0L, "past deadline leaves zero");
+		require(TikiRouteRepairLogic.deadlineAfterMs(3L, 7L) == 3_000_007L, "deadline is now plus the milliseconds");
+	}
+
+	/** WP3: plan budget cursor and back-off, nearby Tiki, off-route threshold, chat echo filter, simple route graph. */
+	private static void checkWp3PlanBudgetNearbyEchoSimpleGraph() {
+		// Nearby Tiki.
+		require(TikiDecideLogic.pickNearbyTarget(List.of(12.0, 5.0, 3.0)) == 2, "nearest within 8 wins");
+		require(TikiDecideLogic.pickNearbyTarget(List.of(9.0, 8.5)) == -1, "nothing within 8: no nearby pick");
+		require(TikiDecideLogic.pickNearbyTarget(List.of(8.0)) == 0, "exactly 8 counts");
+		require(TikiDecideLogic.pickNearbyTarget(List.of(5.0, 3.0, 6.0), 8.0, Set.of(1)) == 0, "a tried candidate is skipped");
+		require(TikiDecideLogic.pickNearbyTarget(List.of(), 8.0, Set.of()) == -1, "empty list picks nothing");
+
+		// Off-route threshold.
+		require(TikiDecideLogic.tpOffRoute(2.6) && !TikiDecideLogic.tpOffRoute(2.5) && !TikiDecideLogic.tpOffRoute(0.4), "off-route above 2.5 m");
+
+		// Chat echo filter.
+		require(TikiDecideLogic.shouldEchoToChat("HUNT mode=x tiki=1,2,3", 0L, 1_000L), "HUNT is echoed");
+		require(TikiDecideLogic.shouldEchoToChat("HUNT-DBG target=1,2,3", 0L, 1_000L), "HUNT-DBG is echoed");
+		require(TikiDecideLogic.shouldEchoToChat("plan backoff ms=400 reason=no-plan", 0L, 1_000L), "back-off is echoed");
+		require(TikiDecideLogic.shouldEchoToChat("commit target=1,2,3 via=hunt", 0L, 1_000L), "commit is echoed");
+		require(TikiDecideLogic.shouldEchoToChat("opportunistic switch -> x", 0L, 1_000L), "switch is echoed");
+		require(!TikiDecideLogic.shouldEchoToChat("tp-verify kind=EW err=0.1m", 0L, 1_000L), "tp-verify is noise");
+		require(!TikiDecideLogic.shouldEchoToChat("aotv curve click 3/9", 0L, 1_000L), "aotv curve click is noise");
+		require(!TikiDecideLogic.shouldEchoToChat("STATUS running=true", 0L, 1_000L), "STATUS is dropped");
+		require(!TikiDecideLogic.shouldEchoToChat("HUNT x", 900L, 1_000L), "at most one line per 150 ms");
+		require(TikiDecideLogic.shouldEchoToChat("HUNT x", 850L, 1_000L), "150 ms later is allowed");
+
+		// Plan throttle: cursor.
+		TikiPlanThrottle t = new TikiPlanThrottle();
+		require(t.observe(5, 2, 0.0, 70.0, 0.0), "first observe sets the context");
+		require(!t.observe(5, 2, 1.0, 70.0, 0.0), "same context keeps the cursor");
+		require(t.startIndex(TikiPlanThrottle.PHASE_DIRECT) == 0, "fresh cursor starts at the first phase");
+		t.save(TikiPlanThrottle.PHASE_MULTI, 3);
+		require(t.startIndex(TikiPlanThrottle.PHASE_DIRECT) == -1, "finished phase is skipped");
+		require(t.startIndex(TikiPlanThrottle.PHASE_MULTI) == 3, "the cut phase resumes at its index");
+		require(t.startIndex(TikiPlanThrottle.PHASE_CLUSTER) == 0, "later phase starts fresh");
+		require(!t.isStuck(TikiPlanThrottle.PHASE_MULTI, 3), "one cut-off is not stuck");
+		t.save(TikiPlanThrottle.PHASE_MULTI, 3);
+		t.save(TikiPlanThrottle.PHASE_MULTI, 3);
+		require(t.isStuck(TikiPlanThrottle.PHASE_MULTI, 3), "three cut-offs in a row are stuck");
+		require(t.deadlineFor(TikiPlanThrottle.PHASE_MULTI, 3, 7L) != 7L, "a stuck candidate gets its own budget");
+		require(t.deadlineFor(TikiPlanThrottle.PHASE_MULTI, 4, 7L) == 7L, "others keep the shared deadline");
+		require(t.observe(6, 2, 1.0, 70.0, 0.0) && t.startIndex(TikiPlanThrottle.PHASE_DIRECT) == 0, "loaded count change resets the cursor");
+		t.save(TikiPlanThrottle.PHASE_APPROACH, 1);
+		require(t.observe(6, 2, 6.0, 70.0, 0.0) && t.startIndex(TikiPlanThrottle.PHASE_DIRECT) == 0, "moving over 4 blocks resets the cursor");
+		t.save(TikiPlanThrottle.PHASE_APPROACH, 1);
+		require(t.observe(6, 3, 6.0, 70.0, 0.0) && t.startIndex(TikiPlanThrottle.PHASE_APPROACH) == 0, "unseen count change resets the cursor");
+
+		// Plan throttle: back-off 400 -> 800 -> 1600 -> 2000.
+		require(!t.backingOff(0L), "no back-off before a failed pass");
+		require(t.noPlan(1_000L) == 400L && t.backingOff(1_399L) && !t.backingOff(1_400L), "first back-off is 400 ms");
+		require(t.noPlan(2_000L) == 800L, "back-off doubles");
+		require(t.noPlan(3_000L) == 1_600L, "back-off doubles again");
+		require(t.noPlan(5_000L) == 2_000L && t.noPlan(8_000L) == 2_000L, "back-off caps at 2000 ms");
+		t.observe(7, 3, 6.0, 70.0, 0.0);
+		require(!t.backingOff(8_001L) && t.noPlan(9_000L) == 400L, "context change clears the back-off");
+		t.planFound();
+		require(!t.backingOff(9_001L) && t.noPlan(9_002L) == 400L, "a found plan clears the back-off");
+
+		// Plan throttle: failure cache (coord + 2-block cell, 3 s).
+		t.observe(8, 3, 6.0, 70.0, 0.0);
+		t.markFailed(42L, TikiPlanThrottle.PHASE_MULTI, 10_000L);
+		require(t.isFailed(42L, TikiPlanThrottle.PHASE_MULTI, 12_999L) && !t.isFailed(42L, TikiPlanThrottle.PHASE_MULTI, 13_000L), "failure cached for 3 s");
+		t.markFailed(43L, TikiPlanThrottle.PHASE_MULTI, 20_000L);
+		require(!t.isFailed(43L, TikiPlanThrottle.PHASE_DIRECT, 20_001L), "failure is per phase");
+		t.observe(8, 3, 8.5, 70.0, 0.0);
+		require(!t.isFailed(43L, TikiPlanThrottle.PHASE_MULTI, 20_001L), "another 2-block cell is not cached");
+		t.observe(9, 3, 8.5, 70.0, 0.0);
+		t.observe(9, 3, 6.5, 70.0, 0.0);
+		require(!t.isFailed(43L, TikiPlanThrottle.PHASE_MULTI, 20_001L), "count change clears the cache");
+
+		// Simple route graph.
+		List<double[]> straight = List.of(new double[] {0, 0, 0}, new double[] {1, 0.1, 0}, new double[] {2, 0, 0}, new double[] {3, 0.05, 0}, new double[] {4, 0, 0});
+		List<double[]> flat = TikiSimpleGraph.simplifyPolyline(straight, 0.6);
+		require(flat.size() == 2 && flat.get(0)[0] == 0.0 && flat.get(1)[0] == 4.0, "a straight line collapses to its two ends");
+		List<double[]> corner = TikiSimpleGraph.simplifyPolyline(
+			List.of(new double[] {0, 0, 0}, new double[] {2, 0, 0}, new double[] {4, 0, 0}, new double[] {4, 0, 2}, new double[] {4, 0, 4}), 0.6);
+		require(corner.size() == 3 && corner.get(1)[0] == 4.0 && corner.get(1)[2] == 0.0, "a corner is kept");
+		require(TikiSimpleGraph.simplifyPolyline(List.of(new double[] {1, 2, 3}), 0.6).size() == 1, "a single point stays");
+		List<TikiSimpleGraph.Flat> chain = List.of(
+			new TikiSimpleGraph.Flat(1, 2, List.of(new double[] {0, 0, 0}, new double[] {1, 0, 0})),
+			new TikiSimpleGraph.Flat(3, 2, List.of(new double[] {2, 0, 0}, new double[] {1, 0, 0})),
+			new TikiSimpleGraph.Flat(3, 4, List.of(new double[] {2, 0, 0}, new double[] {3, 0, 0})));
+		List<List<double[]>> merged = TikiSimpleGraph.mergeChains(chain);
+		require(merged.size() == 1 && merged.get(0).size() == 4 && merged.get(0).get(3)[0] == 3.0, "edges through degree-2 nodes join into one line");
+		List<TikiSimpleGraph.Flat> fork = List.of(
+			new TikiSimpleGraph.Flat(1, 2, List.of(new double[] {0, 0, 0}, new double[] {1, 0, 0})),
+			new TikiSimpleGraph.Flat(2, 3, List.of(new double[] {1, 0, 0}, new double[] {2, 0, 0})),
+			new TikiSimpleGraph.Flat(2, 4, List.of(new double[] {1, 0, 0}, new double[] {1, 0, 1})));
+		require(TikiSimpleGraph.mergeChains(fork).size() == 3, "a node with three edges keeps its lines apart");
+	}
+
+	/** A world with one vertical column (all heights) at ({cx}, {cz}); hops stop 0.5 before it, up to reach 12. */
+	private static TikiRouteRepairLogic.HopTracer treeTracer(double cx, double cz, double radius) {
+		return (px, py, pz, airborne, ax, ay, az) -> {
+			double dx = ax - px;
+			double dy = ay - py;
+			double dz = az - pz;
+			double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+			if (len < 1.0E-6) return null;
+			double travel = Math.min(len, 12.0);
+			double hit = travel;
+			for (double t = 0.1; t <= travel; t += 0.1) {
+				double x = px + dx / len * t;
+				double z = pz + dz / len * t;
+				if (Math.hypot(x - cx, z - cz) < radius) {
+					hit = Math.max(0.0, t - 0.5);
+					break;
+				}
+			}
+			if (hit < 4.5) return null;
+			return new TikiRouteRepairLogic.Hop(px, py, pz, px + dx / len * hit, py + dy / len * hit, pz + dz / len * hit, 0f, 0f);
+		};
+	}
+
+	private static TikiTransitGraph.Edge dummyEdge(int id, TikiTransitGraph.EdgeKind kind, double cost) {
+		return new TikiTransitGraph.Edge(id, -1, -2, kind, cost, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0, 0, 0);
 	}
 
 	private static void require(boolean condition, String message) {

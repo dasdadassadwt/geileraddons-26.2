@@ -2,6 +2,8 @@ package geiler.addons.client.lod
 
 import geiler.addons.client.farming.GardenProfileStore
 import geiler.addons.client.location.HypixelModApi
+import geiler.addons.client.module.BooleanSetting
+import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.scoreboard.ScoreboardSnapshotCapture
@@ -22,6 +24,7 @@ class IslandLodModule private constructor() : Module(
         "filled while you play. In development.",
     Category.VISUAL,
     false,
+    maxDistanceSetting, faceShadingSetting, cornerShadingSetting, fadeInSetting, extendedFogSetting, lodOnlySetting,
 ) {
     private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 200L, 1200)
     private val reach = ChunkReach()
@@ -33,13 +36,28 @@ class IslandLodModule private constructor() : Module(
     private var lastTickNanos = 0L
     private var lastResolution = ""
     private var rendererFailureLogged = false
+    private var lastSettings = ""
+    private var loggedFogJumps = 0
+
+    // Read on the render thread (renderer) and the worker (mesh options); values only.
+    fun maxDistanceChunks(): Int = maxDistanceSetting.intValue()
+    fun fadeIn(): Boolean = fadeInSetting.value()
+    fun extendedFog(): Boolean = extendedFogSetting.value()
+    fun lodOnly(): Boolean = lodOnlySetting.value()
+
+    private fun settingsSummary(): String =
+        "maxDistance=${maxDistanceChunks()} faceShading=${faceShadingSetting.value()} cornerShading=${cornerShadingSetting.value()}" +
+            " fadeIn=${fadeIn()} extendedFog=${extendedFog()} lodOnly=${lodOnly()}"
 
     override fun onEnable() {
         resetVisit()
         IslandWorker.resetFailure()
         FarTerrainRenderer.clearFailure()
         rendererFailureLogged = false
-        diagnostics.enable("phase=3.1 store=${storeRoot()}")
+        lastSettings = settingsSummary()
+        FarMesher.options = FarMesher.MeshOptions(faceShadingSetting.value(), cornerShadingSetting.value())
+        loggedFogJumps = FarTerrainRenderer.fogJumps
+        diagnostics.enable("phase=3.2 store=${storeRoot()} $lastSettings")
     }
 
     override fun onDisable() {
@@ -74,8 +92,9 @@ class IslandLodModule private constructor() : Module(
             if (lastTickNanos != 0L) tickLoad.record((now - lastTickNanos) / 1_000_000f)
             lastTickNanos = now
             IslandCapture.tick(level, tickLoad)
+            val meshOptionsChanged = applySettings()
             if (IslandCapture.enabled) {
-                if (FarTerrainRenderer.takeAtlasChanged()) {
+                if (FarTerrainRenderer.takeAtlasChanged() || meshOptionsChanged) {
                     IslandWorker.remeshAll(client.modelManager.blockStateModelSet, client.modelManager.fluidStateModelSet)
                 }
                 IslandWorker.meshTick(player.chunkPosition().x(), player.chunkPosition().z())
@@ -85,6 +104,11 @@ class IslandLodModule private constructor() : Module(
             updateIsland(client, null, 0, 0)
         }
         drainWorkerEvents()
+        val jumps = FarTerrainRenderer.fogJumps
+        if (jumps != loggedFogJumps) {
+            loggedFogJumps = jumps
+            diagnostics.event("FOG JUMP farthest=${FarTerrainRenderer.lastFogJump} total=$jumps")
+        }
         val renderFailure = FarTerrainRenderer.failure
         if (renderFailure != null && !rendererFailureLogged) {
             rendererFailureLogged = true
@@ -120,6 +144,19 @@ class IslandLodModule private constructor() : Module(
         )
         IslandCapture.enqueueLoaded(level, chunkX, chunkZ, SCAN_RADIUS)
         diagnostics.event("CAPTURE START key=${key.path()} queued=${IslandCapture.queueLength()}")
+    }
+
+    /** Logs setting changes; returns true when the shading options changed, so every region is meshed again. */
+    private fun applySettings(): Boolean {
+        val summary = settingsSummary()
+        if (summary == lastSettings) return false
+        lastSettings = summary
+        diagnostics.event("SETTINGS $summary")
+        val options = FarMesher.MeshOptions(faceShadingSetting.value(), cornerShadingSetting.value())
+        if (options == FarMesher.options) return false
+        FarMesher.options = options
+        diagnostics.event("MESH OPTIONS face=${options.faceShade} corner=${options.cornerShade}")
+        return true
     }
 
     private fun deactivate(reason: String) {
@@ -173,6 +210,7 @@ class IslandLodModule private constructor() : Module(
     private fun renderSummary(): String {
         val s = IslandWorker.stats
         return "fps=${Minecraft.getInstance().fps} passUs=${FarTerrainRenderer.passMicros} chunksWaiting=${FarTerrainRenderer.chunksWaiting}" +
+            " chunksHeld=${FarTerrainRenderer.chunksHeld} fogJumps=${FarTerrainRenderer.fogJumps}" +
             " regionsMeshed=${s.regionsMeshed} dirtyRegions=${s.dirtyRegions} meshUs=${s.meshMicrosAvg}/${s.meshMicrosMax}" +
             " lastMeshQuads=${s.lastMeshQuads} meshFailures=${s.meshFailures} regionsResident=${FarTerrainRenderer.regionsResident}" +
             " regionsDrawn=${FarTerrainRenderer.regionsDrawn} regionsCulled=${FarTerrainRenderer.regionsCulled}" +
@@ -209,6 +247,13 @@ class IslandLodModule private constructor() : Module(
         const val SINGLEPLAYER_PROPERTY = "geileraddons.islandLod.singleplayer"
         /** 32 chunks covers every server view distance Hypixel uses and the largest island radius. */
         private const val SCAN_RADIUS = 32
+
+        private val maxDistanceSetting = NumberSetting("Max Distance", 8f, 64f, 64f, true)
+        private val faceShadingSetting = BooleanSetting("Face Shading", true)
+        private val cornerShadingSetting = BooleanSetting("Corner Shading", true)
+        private val fadeInSetting = BooleanSetting("Fade In", true)
+        private val extendedFogSetting = BooleanSetting("Extended Fog", true)
+        private val lodOnlySetting = BooleanSetting("Only Render LODs", false)
 
         @JvmField
         val INSTANCE = IslandLodModule()

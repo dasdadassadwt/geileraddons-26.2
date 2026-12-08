@@ -386,9 +386,11 @@ ArmorStand metadata timing, and key rendering still need an in-game check.
 **Unreleased.** Dungeon Map is a movable 6×6 room map. It can show room names and secrets, doors,
 checkmarks, special-room predictions, and loaded teammate markers and labels. Its settings control
 map scale, room size and gap, padding, text and icon size/alignment, room and door colors, background
-and outline, and player marker/name/class presentation. Before saved map colors and the Odin layout
-are ready, the HUD shows a neutral provisional 6×6 grid and marks the local player cell without room
-identities or connections. It switches to the existing authoritative map when ready. The map preview
+and outline, and player marker/name/class presentation. Hypixel only hands out the map when Mort
+speaks at the run start. Until then the map is built from the rooms already loaded around you, and every
+other tile of the floor's grid shows as a neutral gray placeholder (no name, type or doors), so the whole
+layout is visible from the moment you enter. The map is kept when Mort speaks and fills in from the
+real map item once it arrives. The map preview
 in settings reflects the current choices. A **Map Info** panel is attached under the map, as wide as the map, with Odin's
 two rows: secrets found, needed and total, score, deaths (or unfound secrets), Mimic/Prince/Bat markers and crypts. It has its own
 switch and settings (Include Remaining, Remaining Secrets, Deaths, Hide Map Info In Boss, background color). **Background** turns the box behind the map and Map Info off. Its score, secrets, deaths, crypts and bonuses come from the same Odin-style latched score state as Score Titles (kept while a tab row is missing, so it no longer goes blank in the boss room). Its Unfound count uses the
@@ -573,7 +575,7 @@ ignore the player yourself if that is what you want.
 
 The Experimentation Solver recognizes **Chronomatron**, **Ultrasequencer**, and **Superpairs**. It
 shows the sequence or discovered card information in a configurable overlay and can prevent clicks
-that do not match the current sequence step. Preview depth, colours, dimensions, and the selected
+that do not match the current sequence step (Superpairs clicks are never blocked this way). Preview depth, colours, dimensions, and the selected
 sound, pitch, and volume are configurable. **Hide Text Above Board** hides the vanilla text above
 the experiment; **Show Superpairs Clicks Remaining** shows the remaining clicks as a badge in the top
 right of the board, also when the text is hidden (red at 3 or fewer). Superpairs cards are coloured by
@@ -784,7 +786,7 @@ Colours and marker sizes are all adjustable.
 
 Sneaky Tikis are three stacked heads that have to be rotated into alignment by clicking them. This module handles finding them and telling you exactly what to click.
 
-**Waypoints** — boxes every saved tiki spot, green if one is standing there and red if not. Markers stay put after the spot leaves render distance, so you keep your bearings while running a route. An optional tracer line points at the nearest solvable tiki.
+**Waypoints** — boxes every saved tiki spot, green if one is standing there and red if not. Markers stay put after the spot leaves render distance, so you keep your bearings while running a route. An optional tracer line points at the nearest solvable tiki (and automatically points to the active `/ga tiki train` beacon whenever guided training is running).
 
 **Solver** — floats a number over the head that needs clicking. `+3` means left-click it three times, `-2` means right-click it twice. It updates the instant a click registers, and handles the case where one head is hidden behind another block — you still get the direction, marked `+?`, because the count genuinely can't be known. The rest of the solve shows too, greyed out ahead of time, so you can see every remaining click instead of just the next one. When several plans need the same number of clicks, it picks the one that keeps you on the fewest heads, so you move your camera as little as possible; with the default rule every tiki solves on a single head in one direction. The plan you see first stays the plan while you click through it; it is only worked out again after a wrong click.
 
@@ -1755,6 +1757,8 @@ other players' bosses never trigger a module's alerts, timers or tracers.
   tracer, and shows the fire pillar label as a title for its last five seconds. While Slayer Boss Highlight boxes the boss, that box takes the attunement color; with it off, Blaze Slayer
   boxes the boss itself. **Hide Fight Visuals** (off by default) hides fire, smoke and lava particles within 20 blocks
   of your Inferno Demonlord and the burning flames on the boss and its demons, only while your fight is on.
+- **Wolf Slayer** (Sven Packmaster Tier V, off by default) finds the Alpha Chief the boss possesses and marks it the moment it is known, with no damage needed. The possessed chief is the one the invisible boss body sits on; it gets a box, a "HIT <name>" world label, a tracer (on by default) and a title and sound. Hide Other Chiefs (off by default) stops drawing the three wrong chiefs and their name stands once the pick is firm; it only stops the drawing, so their hitboxes stay and can still be hit or block a hit, and the don't-hit marks are skipped for hidden chiefs. A flight-heading guess never hides anything. The other chiefs are marked "DON'T HIT" (hitting one triggers Spectrerush). In the first cycle of a fight the boss visibly flies at its target first, so the flight heading gives an early "incoming" mark. A soul particle on a chief and the chief's running speed are fallbacks. Over the boss it shows Vulnerable seconds, Protected percent and Bloodfrenzy stacks from the timer stand, with an optional alert at a stack count of your choice. Colours, tracer, sound and wall-hiding are settings. Not yet verified in a live fight.
+- **Wolf Slayer Recorder** (research tool, off by default) records your Sven Packmaster fight for study: while a Sven quest is active it writes, every 5 ticks, every entity within 10 blocks of you (type, name, position, motion, health, flags, the entity data the server sent, worn items, riders), plus the sidebar, chat, action bar and your boss's entity id. **Record Any Slayer** records other slayer quests too. Files are local JSON lines in `config/geileraddons/slayer-recordings/<date>-wolf.N.jsonl` (the newest 6 fights, at most 40 MB each); nothing is sent anywhere. Zip the file after a fight to share it.
 - **Vampire Slayer** warns on Twinclaws ice (with a delay setting), the Steak Stake marker, and when a Blood Ichor or
   Killer Spring appears, and draws boxes and crosshair tracers to those (and optionally the boss).
 - **Slayer HUD** shows your own boss as a vanilla boss bar in the top-center stack (client side only; hidden when No
@@ -1950,8 +1954,11 @@ the module falls back to vanilla's panorama and records why. Diagnostics are aut
   for the parts of the island you have already been near, and grows as you explore. Far terrain is lit by
   daylight only (it darkens at night like open ground, with no torch light or shadows under overhangs) and has the
   same soft corner shading as Smooth Lighting, so ledges, wall bases and inner corners keep their depth; it fades in over the fog;
-  near you it stays until the real chunk has fully appeared, and it disappears at once when you change islands. Your own Private Island and Garden are kept per SkyBlock profile; islands you
-  visit as a guest are not stored. Nothing is uploaded.
+  near you it stays until the real chunk has been shown for 0.75 s (so fast travel leaves no gaps and it does not flicker), and it disappears at once when you change islands. Your own Private Island and Garden are kept per SkyBlock profile; islands you
+  visit as a guest are not stored. Nothing is uploaded. Settings: **Max Distance** (8-64 chunks, default 64) limits how far far terrain is
+  drawn; **Face Shading** (darker sides and bottoms) and **Corner Shading** (smooth-lighting corners) can be turned off for flat colours;
+  **Fade In** fades new far terrain in; **Extended Fog** pushes the fog out to the island edge (off: vanilla fog, far terrain fades into
+  it); **Only Render LODs** hides the real terrain and draws the far terrain everywhere, also next to you.
 - **Armor Transparency** (Visual): opacity sliders for Helmet, Chestplate, Leggings and Boots (100 = untouched, 0 = hidden), with
   **Own Armor** and **Other Players** switches. The Helmet slider also covers skulls and heads worn on the head (a head fades with the
   same opacity; a worn pumpkin or block hides at 0 but does not fade). A faded piece draws without its enchantment glint; elytra are not affected.
@@ -2094,7 +2101,7 @@ reason a use was dropped (`noId`, `noAbility`, ...) and records the first action
 - **Terminal Times** (F7): Odin's Terminal Times. **Terminal Times** prints how long each terminal took, from opening to solved, with a personal best per terminal type (saved in `config/geileraddons/terminal-personal-bests.json`, **Reset PBs** clears it). It reads the solved state from Terminal Solver, so that module must be on; the simulator keeps its own bests. **Terminal Splits** appends `(section s | phase s)` to each Goldor terminal, lever and device chat line and prints the section times and phase total when the core opens. Real time only; Odin's server-tick option is not ported.
 - **Price Display** (Visual): Skyblocker's tooltip prices on Skyblock: NPC, George pet, Motes (Rift), Bazaar buy/sell, Lowest BIN and 1-day / 3-day average prices, plus **Show Essence Cost** (essence shop items priced in coins) and **Crafting Cost** (Off / Buy Order / Buy Instantly: the cheapest way to craft an item, from the NotEnoughUpdates item repository, downloaded once and cached under `config/geileraddons/neu-recipes.json`). The price data comes from `hysky.de` (the same service Skyblocker uses); **Refresh Prices** reloads it. **Enable Estimated Item Value** adds the item's estimated total value (the networth-calculator library Skyblocker uses, fed by the Hypixel items resource).
 - **Item List** (Miscellaneous): a REI-style SkyBlock item and recipe viewer beside every inventory and chest screen. The grid (page arrows and a `1/5` counter on top, wheel flips pages) shows the NotEnoughUpdates repository: SkyBlock items, pets, enchanted books, mobs, NPCs and vanilla items; the eight filter buttons under it pick a kind, and the search bar sits below them. **Search**: words (name first, then id, then lore), aliases and acronyms (`hype`, `aote`), `"phrase"`, `/regex/`, `r:legendary`, `t:sword`, `%pet`, `is:craftable|forgeable|npc|bazaar|pet|mob|dungeon|soulbound|vanilla`, and stat compares such as `damage>200`; a gray suggestion completes with Tab or Right. **Calculator**: `1.5m*3+250k`, `1b/4`, `2 x 3`, `bz(enchanted diamond)*160`, `lb(hyperion)-lb(necron blade)` (`+ - * / ^ %`, `k m b t`, `bz lb npc` by id or name) show `= result`; Enter copies it. It is forgiving: `x`, `X`, `×` and `*` all multiply, `÷` and `:` divide, `**` is a power, and a missing closing parenthesis is fine. **Keys** (Controls, category GeilerAddons Item List): hover an item and press R for its recipe, U for what it is used in, F to favorite; left click opens the recipe, right click the uses. Ctrl+F focuses the search, Ctrl+O hides the list, Backspace goes back in the recipe window, Esc closes it. Favorites float top left. The recipe window (over the current screen, so a chest stays open) has a tab per recipe type (crafting, forge, NPC shop, trade, mob drops, Kat upgrade, essence upgrade), clickable ingredients with a back history, a cost breakdown (ingredient prices from the Bazaar, Lowest BIN or NPC, the total and what buying costs instead; a long name is cut so it never runs into its price), an essence upgrade also lists every later star with its cost and the total still to pay, and buttons for `/bz`, `/ahs`, the wiki, copying the id and `/recipe` (these close the window and the inventory so the screen the command opens is the only one). Hovered items get Price Display's lines. **Style** is Click GUI or Minecraft; **Craft Cost Prices** picks Buy Order or Buy Instantly. **Sort** is the button at the left of the toolbar (click for the next sort, right click for the previous): Best match, A-Z, Z-A, Price low to high, Price high to low; the price is the same Bazaar, Lowest BIN or NPC price the cost breakdown uses, items with no price go last, and the choice is saved with the favorites. **Rarity Backgrounds** (on by default) colors the slot behind each item and favorite with its rarity, in the square or disc style, opacity and legacy colors set in Item Rarity Backgrounds (it works even while that module is off). **Columns** (4 to 20, default 11) and **Rows** (0 fills the screen height, up to 30) set how wide and tall the grid is; items per page is columns times rows, and a capped grid moves the filter buttons and search bar up under it. The list is hidden when the window is too narrow (less than 8 columns of room, or fewer if Columns is lower). With the official Hypixel SkyBlock resource pack loaded (it downloads when you join Hypixel) items use its models, the same as in game. Without the pack, the 850 or so items NEU now lists as plain paper (Abiphones and many more, formerly skull items) get their old head texture or a stand-in item (data from PackDisabler, CC0); about 90 stay paper. Data comes from the NEU repository, kept in `config/geileraddons/neu-item-list.json.gz` and loaded in the background as soon as the game starts, so the list is ready seconds later and works offline; every item icon (heads and other custom items included, with their textures) is built in the background too and saved in `config/geileraddons/neu-item-stacks.nbt.gz`, so the next start restores them from disk instead of rebuilding (it is rebuilt when the repository has a new commit). One tiny GitHub request per start (and every 6 hours) asks for the repository's current commit (`neu-item-list.commit`); only a new commit downloads the zip (about 20 MB) again. Favorites are in `config/geileraddons/item-list.json`. **Inventory search**: double-click the search bar and it turns yellow; the typed words (all must match, `"quoted phrase"` stays one term, any case) then also search the name and lore of every item in the open inventory or chest, outlining matches in yellow and dimming the rest. Double-click again to switch it off.
-- **Terminal ESP** (Dungeons): outlines the hitbox of each inactive Phase 3 terminal. **Show All Terminals** (on by default) also covers the other sections: from Goldor's opening line every terminal gets a marker at its known spot (**Unloaded Fill / Outline Color**) until its real stand loads. **Show Text** (on by default) writes `Terminal` through walls over every unfinished terminal at any distance, except within 16 blocks of a loaded one, where Hypixel's own tag is (**Text Color**, **Text Scale**). A marker disappears when its loaded stand is renamed, when the `X activated a terminal!` line names a player who is standing next to it, or when chat shows its whole section finished; a stand that only unloads does not count, and a stand still reading `Inactive Terminal` brings its marker back. The marker size and spot are estimates and not yet checked in game. Settings: Style, Show Through Walls, Fill / Outline Color, Line Width, Flash On Click, Flash Color, Show Text, Text Color, Text Scale.
+- **Terminal ESP** (Dungeons): outlines the hitbox of each inactive Phase 3 terminal. **Show All Terminals** (on by default) also covers the other sections: from Goldor's opening line every terminal gets a marker at its known spot (**Unloaded Fill / Outline Color**) until its real stand loads. It draws no text of its own. A marker disappears when its loaded stand is renamed, when the `X activated a terminal!` line names a player who is standing next to it, or when chat shows its whole section finished; a stand that only unloads does not count, and a stand still reading `Inactive Terminal` brings its marker back. The marker size and spot are estimates and not yet checked in game. Settings: Style, Show Through Walls, Fill / Outline Color, Line Width, Flash On Click, Flash Color, Show All Terminals, Unloaded Fill / Outline Color.
 - **Lever Aim Assist** (F7): helps with the two levers of each Phase 3 section (not the device). A lever is the block next to a `Not Activated` armor stand; pulled levers and levers out of **Max Reach** are skipped. Off by default. **Pull** turns the view part of the way to the nearest lever inside **Pull FOV** and then stops: **Pull Strength** is the share of the angle that gets closed, **Pull Speed** how fast. **Trigger Bot** turns the view onto a lever inside **Trigger FOV** with the Rotation Engine's settings and right-clicks it once the crosshair is on it, after a random delay between **Delay Min** and **Delay Max** (ms); a clicked lever rests for 1.5 s. Nothing is sent while a screen is open. Automatic aiming and clicking can get an account banned on servers that forbid it. The stand name is taken from Odin and not yet checked in game.
 - **Auto Simon Says** (F7, off by default; Simon Says does not need to be on, unreleased): presses the Simon Says buttons that Simon Says has solved, in order, and never a button that is not next. **Mode**: **Aim Assist** pulls the view part of the way to the next button inside **Pull FOV** (**Pull Strength**, **Pull Speed**) and never clicks; **Trigger Bot** (default) clicks when your crosshair is on the right button inside **Trigger FOV**; **Auto** turns the view to each button with the Rotation Engine and clicks it. Every click waits a delay drawn between **Click Delay Min** and **Max** (90-160 ms) and only within **Max Reach**. **Auto Start** (on): in Auto mode, while the device has not been started (no sequence and no start press seen), it turns to the start button and presses it. Auto aims straight at the button face (no walking pitch limits). **SS Skip** (off by default): after you press the start button yourself, it presses it twice more, each after a gap between **Skip Gap Min** and **Max** (115-145 ms), while you keep looking at it; looking away cancels it. With **Block Wrong On Start** on in Simon Says, set **Max Start Clicks** to at least 3. Works in `/ga sim ss`. It pauses while Auto Mask is running.
 - **Auto i4** (F7, off by default; i4 helper does not need to be on, unreleased): while you stand on the 4th device plate, turns the view to the aim spot of the current emerald (the yellow sphere of i4 helper) and right-clicks the held bow once the view is within **Aim Tolerance** degrees of the sphere's centre (aimed straight, no walking pitch limits), after a reaction delay between **Reaction Min** and **Max** (80-150 ms) and the bow's `Shot Cooldown` from its lore. A miss is shot again after the cooldown. A movement or jump key stops it until you let go. **Bow Only** (on) skips it unless you hold a bow. **Prefire** (on): while no target is lit, it aims at the orange sphere nearest the crosshair (the spots of the targets still to come) and shoots it, so the next emerald is hit as it lights up; a lit target always comes first. Works in `/ga sim i4`. It pauses while Auto Mask is running.
@@ -2169,7 +2176,9 @@ background options are available. **Line Spacing** (0 to 16, default 1) sets the
 
 Font import supports local `.ttf` and `.otf` files up to 20 MiB. Portable config profiles include the
 selected layout but not user-imported font files. **Animations** adjusts first-person item position
-with X/Y/Z sliders, yaw/pitch/roll rotation sliders, actual item-size scale, and swing controls.
+with X/Y/Z sliders, yaw/pitch/roll rotation sliders, actual item-size scale, and swing controls. With **Change
+Empty Hand** on, the bare hand takes the same Scale as a held item, shrinking around its fist. Held player and mob
+heads sit at the same height as other held items instead of below them.
 **Particles** clears existing particles and suppresses new ones while enabled. **Third Person Camera**
 adjusts rear third-person distance, collision clipping, and whether your name appears. **Crosshair In
 Third Person** (off) also draws the crosshair while you are in F5. While enabled,
@@ -3006,16 +3015,19 @@ Settings, Select Floor and Type, Create Party, Dungeon Classes, Catacombs Profil
 page whose Go Back leads to the Catacombs Gate or Party Finder) get a themed card view of the menu's own grid, with
 **Vanilla** too. Kuudra's Party Finder is left alone.
 
-**Fancy Auction House** (Visual): restyles the **Auctions Browser** (category rail, 6 by 4 listing cards with price and
+**Fancy Auction House & Bazaar** (Visual): restyles the **Auctions Browser** (category rail, 6 by 4 listing cards with price and
 time left as one decimal such as `5.9h`, search, reset, back, and the sort, rarity and BIN filter buttons showing only
 the chosen option; page arrows; the mouse wheel and the up and down keys turn pages; a scroll bar beside the listings
 shows where the page sits) and the **auction page** (big item, price lines, a Buy, Bid, Cancel or Collect button that is greyed
 out when you cannot use it, and **Edit Bid** on bid auctions). **Highlight Cheap BIN** outlines BIN listings priced
 under the 3-day average in green (needs Price Display's data). **Bazaar** (on by default) restyles the Bazaar's
-category and product pages in the same style: category rail, product cards with their buy and sell price, and the
-bottom-row buttons. Every other AH and Bazaar page (the Auction House main menu, Manage Auctions and Bids, Bazaar
-orders and product groups, and the amount and confirm pages right after one) gets a themed card view of the menu's own
-grid; item names under the cards wrap onto two small lines instead of being cut. The Bazaar amount and price signs and
+category and product pages in the same style: a large category rail, product cards with short buy and sell prices
+(`Buy 13.9k`, `Sell 13.4k`; the exact price is in the tooltip), and the bottom-row buttons with their item icon (in two
+rows when they do not fit one). The panel grows with the screen. After a click the last page stays on screen until the
+next one's items arrive, so nothing blinks out. Every other AH and Bazaar page (the Auction House main menu, Manage
+Auctions and Bids, Bazaar orders and product groups, and the amount and confirm pages right after one) gets large
+cards laid out over the menu's used columns and rows: items up to twice their size and names wrapped onto up to three
+lines that end in "…" only when still too long. The Custom Party Finder's side pages use the same cards. The Bazaar amount and price signs and
 the AH bid and search signs get a themed dialog in place of the sign (the vanilla sign is not drawn): you still
 type into the sign and **Done** sends it; the AH search lists matching items from the Item List, and a click fills
 in the name. Items in these screens, Party Finder, Hunting Methods, Profile Viewer, Chest Roll, Collection Tracker and
@@ -3300,28 +3312,70 @@ Area Killer are a port of the CC0 "Area Killer" mod (see `docs/provenance/extern
   (automatically skipping the impossible Torrhus Tiki at `-735, 128, 268`) using a physics-verified multi-modal 3D
   pathfinder plus optional recorded rough curve guidelines (`.minecraft/config/geileraddons/tiki/routes/<name>.json`),
   the shared Tiki Helper puzzle solver, the shared Rotation Engine and the shared Failsafe Engine. For every target Tiki
-  it plans end-to-end arrival-guaranteed sequences ranked by travel time, distance and grounded reliability: already
-  within unobstructed skull reach (solves on the spot), close-range natural `WALK`, controlled cliff `FALL` or standing
-  `AOTV_HOP` (preferred over crouching for short `< 13.5`-block Etherwarps), direct 1-hop multi-face Etherwarp, unified
-  multi-modal A* combining `WALK` (cave exits and cave-mouth approaches), controlled cliff `FALL`, multi-hop
-  ray-discovered `ETHERWARP` ledges, single `AOTV_HOP` ledge climbs, gravity-simulated Tiki-to-Tiki `AOTV_CHAIN` curves
-  ending strictly on a verified Tiki floor or a gravity-safe mid-air Etherwarp, and strict exact-Tiki recorded corridors.
+  it plans end-to-end arrival-guaranteed sequences while selecting the next live Tiki by shortest path (`pickBestTarget`,
+  preferring nearby walks/drops and clean short hops before distant Tikis, breaking ties by cluster density) and
+  ranking per-target options by travel time and grounded reliability: already within unobstructed skull reach (solves on
+  the spot), close-range natural `WALK` (using `PathWalker` directly with straight-line walk-in facing the Tiki when
+  unobstructed), controlled cliff `FALL` (within 7.5 blocks horizontally), perturbation-checked standing `AOTV_HOP`
+  (preferred over crouching for short `< 13.5`-block Etherwarps, avoiding flat walkable overshoots), direct 1-hop
+  multi-face Etherwarp, a dedicated fast 2-hop corridor Etherwarp solver (`plan(ew+ew)` over Tiki ledges and midpoint
+  canyon ridges), unified multi-modal A* (`depth 5`, `36` expansions — deepened to `depth 6`, `140` expansions during idle puzzle/combat pre-planning) combining `WALK` (cave exits, obstacle avoidance, and cave-mouth approaches), controlled cliff `FALL` (within `9.5` blocks horizontally),
+  dynamic goal-centered ray-discovered non-leaf `ETHERWARP` ledges (capped at `30` blocks normally or up to `44` blocks
+  from above / flat open terrain, with `±0.75° / ±0.65°` angular visibility checks rejecting 2-pixel crack aims, lateral bypass shelves around pillars when sight is blocked, filtering trapped pits, and penalizing
+  consecutive Etherwarps/`AOTV_HOP` steps), single `AOTV_HOP` ledge climbs, whole-route gravity-simulated
+  open-air Tiki-to-Tiki `AOTV_CHAIN` curves & 3D overhang escapes (`out -> open-air climb -> air-drift roof land / final downward AOTV / mid-air EW` from beneath caps or canopies, scaling hop budget dynamically up to `10` hops across `14–145` blocks, usable directly from open-sky stepping stones inside A*, and preferred over chained Etherwarps in open sky while
+  close `<= 26–30`-block small-turn single warps and enclosed caves keep Etherwarp), and
+  capped exact-Tiki recorded corridors. Full-path routes to the next live Tiki are pre-planned incrementally on the client thread in `5 ms` slices while solving the puzzle and fighting the current Tiki.
+  Leaves (and thin blocks resting atop leaves) are excluded from every landing, vantage, and rescue-catch check.
   Every HUNT plan terminates on a LOS-verified standable floor positioned on the approach/front side of the exact target
-  Tiki (preventing 180° post-landing turn-arounds, cave-roof, through-wall, or wrong-Tiki landings), and every EXPLORE
-  plan targets a high loaded open-sky solid vantage floor (preferring canyon ridges over canyon pits). Mid-air AOTV
-  curves and mid-air Etherwarps engage a fast aerial rotation profile with gravity-lead aiming, simultaneous hotbar
-  switching and rotation, pipelined smooth-sweep Instant Transmission spamming (`maxInFlight = 2`, *AOTV spam gap*
-  default `80–125 ms`), lag-tolerant teleport departure checks with automatic single retry on lag-eaten clicks,
-  forward-progress curve advancement, seamless early Etherwarp handoff, and automatic mid-air rescue ledge catching if
-  falling. Record guidelines passively with `/ga tiki record start [name]` (`/ga tiki record stop|status|undo|clear`)
-  or use guided random-node training with `/ga tiki train start [name]` (`/ga tiki train skip|stop`), which highlights
-  random unlinked Tiki pairs with a 3D beacon while recording the paths you naturally take. Manage routes with
-  `/ga tiki route show|hide|info|list|use|delete-node|delete-edge|clear` and control the macro with
+  Tiki in the ideal `1.25–3.65`-block standing ring (avoiding jammed `< 1.1` and far edge tiles, varying near-tie
+  tiles across repeated trips), while every EXPLORE
+  plan launches with pure right-click AOTV spam toward the Torrhus island centroid on fresh lobbies / low spawn (or toward
+  loaded non-trapped open-sky vantages, blocking `y < 122` canyon pit dives even from low spawn) before falling back to `AOTV_HOP` / `WALK` / capped Etherwarp (locking remote `APPROACH-LIVE` targets to prevent two-way ping-ponging). Once a Tiki is chosen the macro commits to it and finishes the whole route, including approach legs through Island LOD terrain toward Tikis that are not loaded yet: it only retargets when that Tiki is taken or gone, backed off after two failures, or when another Tiki is already in skull reach on the last edge; a stall re-plans the same Tiki before any re-ranking, and saved pair routes are ranked by real travel time. Normal standing
+  Etherwarps use your Rotation Engine preset while airborne AOTV curves and falling Etherwarp catches engage smoothed
+  aerial profiles (`LookControl.lookAtWarpPoint` tracking falling crouch eyes every frame at `1.27` height with
+  adjacent-platform fallback acceptance) for responsive clicks (*AOTV spam gap* default `85–115 ms` for `8–10 CPS` flight, *Etherwarp gap*
+  default `1` tick, skipped when airborne or chaining from AOTV), alongside packet-confirmed ceiling-safe Instant Transmission
+  chaining (eye-height aligned aiming, predicted post-click origins, strict synthetic hop count, pipelined up to `3` on straight segments / `2` on moderate curves / `1` on corners and Etherwarp prep, with mid-air horizontal touchdown steer), pre-aimed and
+  pre-sneaked (`45 ms` post-click safe delay) same-frame `AOTV → Etherwarp` handoff, lag-tolerant teleport departure
+  checks with automatic single retry on lag-eaten clicks, forward-progress curve advancement, smooth `55°` turn-first corner walking, fast fail-instead-of-stare recovery, and right-click AOTV bounce recovery if an airborne Etherwarp misses instead of firing a second
+  rescue Etherwarp. While running, the world overlay draws only the forward remaining committed route color-coded by step type (`WALK`
+  polyline, remaining `AOTV` waypoints, `ETHERWARP`/`FALL` target pads), previews pre-planned next routes while solving/fighting, and renders predicted-vs-actual teleport debug markers alongside the active Tiki target (recorded training graphs
+  show only while recording outside training, or via `/ga tiki route show`). Record guidelines passively with `/ga tiki record start [name]` (`/ga tiki record stop|status|undo|clear`)
+  The hunt decision shares one `12 ms` planning budget per tick and resumes where it ran out; when a full pass finds no plan it backs off `0.4 s` (doubling to `2 s`), caches failed Tikis for `3 s` and checks at most three unseen clusters. A loaded live Tiki within `8` blocks that has a plan is taken before any ranking, and a teleport that lands more than `2.5` blocks off its prediction (or an Etherwarp with no visible aim) stops the route and re-plans from where you stand. The camera is released on arrival. Display settings: **Simple route graph** draws every recorded edge as one simplified single-colour line (culled beyond `96` blocks) and **Debug in chat** echoes the macro's decisions to chat (at most one line per `150 ms`; status and per-tick lines stay in the log).
+  or use guided live-Tiki training with `/ga tiki train start [name]` (`/ga tiki train skip|stop`), which tracks lobby spot state (`loaded live -> remembered live -> unseen -> all`) and locks onto each target without flicker flips while overriding **Tiki Helper**'s tracer to point straight to the training beacon (no distracting graph lines drawn during training). Manage routes with
+  `/ga tiki route show|hide|info|list|use|delete-node|delete-edge|clear`. `/ga tiki train all [start [name]]`
+  records every ordered pair of saved Tikis (26 Tikis make 650 pairs): go to the yellow start beacon, travel to the green
+  target, and press the restart key (default **R**, *Tiki Train All: Restart Current Pair*) or `/ga tiki train restart`
+  to discard a bad run, including one finished in the last 2.5 s; progress is saved per route
+  (`train all status|reset`). `/ga tiki train spawn [name]` (`train spawn status`) does the same from the fixed Torrhus
+  spawn (-720, 94, 141) to every Tiki: `/warp torrhus`, stand on the spawn, and travel to each beacon. Every finished
+  pair also saves its own route (`<route>.pairs.json`); while hunting, the macro looks up the route from the Tiki or spawn
+  you stand on to the target and uses it as a guide, checking it live with the same rules as any recorded route. If a
+  block is in the way (blocks in Torrhus come and go) the recorded flight is checked against the current terrain and a
+  blocked hop is bent a little around the new obstacle (a tree broken while recording and grown back), keeping the
+  recorded style; a route that starts out of reach is joined at the first recorded spot you can reach, and spawn routes
+  are always tried. Only when no bend works it skips that route for 5 to 20 s and plans live instead; saved routes
+  are never deleted. Scouting for unseen Tikis is one continuous flight: climb, then hop toward the island middle (or the
+  side with the most unseen spots) in one go and land only at the end. `/ga tiki route pairs [rebuild]` fills in routes for pairs trained earlier (`rebuild` re-derives all
+  of them from the route graph). Recorded walks longer than 30 blocks are ignored. Travel copies the style recorded in
+  `train all`: a spam flight straight at the Tiki in hops of about 11.8 blocks (climb, level, then a steep dive; a 1-2 hop
+  arch under 25 blocks), finishing with an Etherwarp only when high enough (at least 4 blocks above the Tiki, within 40
+  blocks); a single Etherwarp is used only when no spam arch is possible, walking is only the last short settle, and the
+  same situation always plans the same arc. `/ga tiki train fix [list|status|name]` finds saved pair routes that look
+  broken (a walk over 30 blocks or over 12 blocks/s, a route through another Tiki, a path over 1.8 times the straight
+  line, a pair slower than 3 times its distance group's median or 10 s, or no route), lists them (`list`), and guides
+  you through flying only those pairs again like `train all`; each old route is removed only when its pair comes up, and
+  the new run replaces it (`status` shows what is left). Pair times are kept in `<route>.pairmeta.json`; older pairs
+  take theirs from the recorder logs. With **Island LODs** terrain saved for Torrhus, the macro also plans toward Tikis
+  outside loaded chunks, and it switches to a live Tiki it lands next to. The view holds still while an Etherwarp lands, and within 3.5 blocks of the Tiki it looks only at the skulls; walks check the player's width so they stop for walls instead of pushing into them. **Allow Freecam/Freelook** (default on) lets Freecam and the Free Look key be used while the macro runs: their movement keys no longer count as taking over (attack, use and hotbar keys still do). Control the macro with
   `/ga tiki start|stop|status|gui` (or the module toggle). Travel sweeps continuously along curved `AOTV_CHAIN` arcs with
   live safety traces (*Curve aim cone (deg)* default `8°`), dynamically re-picks blocked Etherwarp landing tiles (varying
   across optional `etherpad` paint), distinguishes mid-air falls from real landings, and never forces walks to floating
   mid-air nodes. Puzzle solving supports *Skull right-click mode* (**Huntaxe (Sneak)**, default, holding Shift and
-  bypassing Hunting Axe Blocker on macro skull clicks, or **Empty Hand**), and automatically sidesteps around grass,
+  bypassing Hunting Axe Blocker on macro skull clicks; **Huntaxe (Block Only)**, clicking skulls without sneaking while
+  cancelling only the Huntaxe item menu; or **Empty Hand**), smoothly steps closer (`> 3.15` blocks) or backs off
+  (` < 1.30` blocks) on solid ground without jumping, and automatically sidesteps around grass,
   crimson roots or rock lips blocking the skull raycast (or re-plans if blocked by a solid wall). Combat pairs the woken
   Tiki strictly by its own Sneaky/Shrieky/Cheeky Tiki hologram (ignoring nearby pet holograms and mobs such as Mountain
   Goats), accepts hits on co-located composite Tiki hitboxes (companion `Slime`/`Zombie` entities) so swings never stall,
@@ -3332,9 +3386,11 @@ Area Killer are a port of the CC0 "Area Killer" mod (see `docs/provenance/extern
   threshold*). Hunting known live Tikis is separated from *Explore unloaded Tikis* (which routes onto loaded solid
   vantage ledges toward unseen clusters and yields once new or directly reachable live Tikis load). Spots with other
   players within *Player avoid radius* are skipped on a cooldown, and repeated contention or low live Tiki count after
-  exploring triggers *Auto lobby hop* to the configured *Intermediate island* (default `/hub`) and back via
-  `/warp torrhus`, suppressing menu-open failsafes on world-loading screens during its own warp and verifying the server
-  ID to avoid the same lobby. Includes a movable stats card (*Stats card*, *Card background*) and 3D route overlay
+  exploring and settling (`>= 15 s` in lobby, `unseen == 0`, `< 2` live Tikis, and none directly reachable) triggers
+  *Auto lobby hop* to the configured *Intermediate island* (default `/hub`) and back via
+  `/warp torrhus` (waiting at least `4000 ms` after leaving Torrhus before warping back), suppressing menu-open
+  failsafes on world-loading screens during its own warp and verifying the server ID to avoid the same lobby. Includes a
+  movable stats card (*Stats card*, *Card background*) and 3D route overlay
   (*World route overlay*).
 - **Human Recorder** (category Engine). Records how you play by hand, to tune the Rotation Engine and the Area Killer's
   targeting against a real player: turn it on (or `/ga record start`), `/ga spawnmob 30 30 creeper`, kill them yourself, turn

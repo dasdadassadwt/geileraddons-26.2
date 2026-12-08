@@ -35,6 +35,7 @@ object MacroRuntime {
         AreaKillerMacro.init(config)
         PathfindMacro.init(config)
         TikiMacro.init(config)
+        TikiRouteTrainer.init()
         AreaOverlay.init(config)
         MouseRelease.init(
             { if (TikiMacro.isRunning()) TikiMacroModule.INSTANCE.ungrabMouse() else config.ungrabMouse },

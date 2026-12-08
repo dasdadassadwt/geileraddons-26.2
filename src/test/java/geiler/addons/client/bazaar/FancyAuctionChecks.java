@@ -52,6 +52,23 @@ public final class FancyAuctionChecks {
 		equal(Boolean.FALSE, BazaarMenus.isBazaar("Confirm Instant Buy", List.of()), "confirm stays vanilla");
 		equal(List.of("Buy price: 5.2 coins", "Sell price: 4.9 coins"),
 			BazaarMenus.priceLines(List.of("Enchanted Bread", "", "Buy price: 5.2 coins", "Sell price: 4.9 coins", "", "Click to view details!")), "price lines");
+		equal(List.of("§aBuy 13.9k", "§cSell 13.4k"),
+			BazaarMenus.compactPrices(List.of("Buy price: 13,855.1 coins", "Sell price: 13,352.6 coins")), "compact bazaar prices");
+		equal(List.of("§7Price per unit 1.2M"), BazaarMenus.compactPrices(List.of("Price per unit: 1,234,567 coins")), "other price labels keep their name");
+		equal("950", BazaarMenus.compactCoins(950.0), "small amounts stay whole");
+		equal("3.45B", BazaarMenus.compactCoins(3_450_000_000.0), "billions");
+		equal(Boolean.TRUE, BazaarMenus.loadingPage("Oddities ➜ Booster Cookie", true, true), "an empty product page right after the Bazaar is held");
+		equal(Boolean.FALSE, BazaarMenus.loadingPage("Oddities ➜ Booster Cookie", true, false), "an empty page long after is not");
+		equal(Boolean.FALSE, BazaarMenus.loadingPage("SkyBlock Menu", true, true), "other menus are not held");
+		java.util.function.Function<String, Integer> width = String::length;
+		equal(List.of("Barry", "Century", "Cake"), geiler.addons.client.gui.GenericMenuGrid.wrapBy(width::apply, "Barry Century Cake", 8, 3,
+			(s, w) -> s.length() <= w ? s : s.substring(0, w - 1) + "…"), "names wrap onto three lines");
+		equal(List.of("Barry", "Century Ca…"), geiler.addons.client.gui.GenericMenuGrid.wrapBy(width::apply, "Barry Century Cake", 11, 2,
+			(s, w) -> s.length() <= w ? s : s.substring(0, w - 1) + "…"), "what is left ends in an ellipsis");
+		geiler.addons.client.gui.GenericMenuGrid.Layout big = geiler.addons.client.gui.GenericMenuGrid.layout(960, 540, 7, 2);
+		equal(Boolean.TRUE, big.itemScale == 2f && big.cellW >= 80 && big.nameLines >= 2, "a roomy screen gets 2x items and wrapped names");
+		geiler.addons.client.gui.GenericMenuGrid.Layout tight = geiler.addons.client.gui.GenericMenuGrid.layout(320, 240, 9, 6);
+		equal(Boolean.TRUE, tight.cellH * 6 + 34 <= 240 - 16 && tight.cellW >= 30, "a small screen still fits six rows");
 		equal(Boolean.TRUE, BazaarMenus.isFiller("minecraft:black_stained_glass_pane", " "), "glass pane is filler");
 		equal(Boolean.FALSE, BazaarMenus.isFiller("minecraft:wheat", "Wheat"), "item is not filler");
 		equal("5.9h", AuctionMenus.shortTime("05h 55m 12s"), "hours as one decimal");

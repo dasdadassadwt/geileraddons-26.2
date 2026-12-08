@@ -328,8 +328,13 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         graphics.text(font, "§e$name", left, p.y + 18, GuiTheme.TEXT_PRIMARY, false)
         var y = p.y + 126
         fun line(label: String, value: String, hoverLines: (() -> List<String>)? = null) {
-            graphics.text(font, GuiTheme.fit(font, "§7$label: §f$value", 150), left, y, GuiTheme.TEXT_PRIMARY, false)
-            if (hoverLines != null && hover(mouseX, mouseY, left, y - 1, 150, 11)) tooltip(graphics, hoverLines(), mouseX, mouseY)
+            val full = "§7$label: §f$value"
+            val shown = GuiTheme.fit(font, full, 150)
+            graphics.text(font, shown, left, y, GuiTheme.TEXT_PRIMARY, false)
+            if (hover(mouseX, mouseY, left, y - 1, 150, 11)) {
+                if (hoverLines != null) tooltip(graphics, hoverLines(), mouseX, mouseY)
+                else if (shown != full) tooltip(graphics, listOf(full), mouseX, mouseY)
+            }
             y += 11
         }
         val level = pr.skyblockLevel.toInt()

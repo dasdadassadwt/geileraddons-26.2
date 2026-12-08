@@ -35,14 +35,11 @@ public final class ItemAnimationScaleChecks {
 		checkRuntimeTransformAndScale();
 		checkSwingProgressParity(source);
 
-		int methodStart = source.indexOf("fun applyDeferredItemScale(pose: PoseStack.Pose?)");
-		check(methodStart >= 0, "deferred item scale hook must exist");
-		int methodEnd = source.indexOf("\n    }", methodStart);
-		check(methodEnd > methodStart, "deferred item scale hook must have a body");
-		String method = source.substring(methodStart, methodEnd);
+		check(source.contains("fun applyDeferredItemScale(pose: PoseStack.Pose?)"), "deferred item scale hook must exist");
+		String method = methodBody(source, "fun applyModelScale(pose: PoseStack.Pose, multiplier: Float, skull: Boolean)");
 		int centerBefore = method.indexOf("pose.translate(ITEM_MODEL_CENTER, ITEM_MODEL_CENTER, ITEM_MODEL_CENTER)");
-		int scale = method.indexOf("pose.scale(multiplier, multiplier, multiplier)");
-		int centerAfter = method.indexOf("pose.translate(-ITEM_MODEL_CENTER, -ITEM_MODEL_CENTER, -ITEM_MODEL_CENTER)");
+		int scale = method.indexOf("pose.scale(multiplier, multiplier, multiplier)", centerBefore);
+		int centerAfter = method.indexOf("pose.translate(-ITEM_MODEL_CENTER, -ITEM_MODEL_CENTER, -ITEM_MODEL_CENTER)", scale);
 		check(centerBefore >= 0 && scale > centerBefore && centerAfter > scale,
 			"uniform scale must be applied around the model center");
 		check(!method.contains("xOffset") && !method.contains("yOffset") && !method.contains("zOffset")
@@ -111,6 +108,8 @@ public final class ItemAnimationScaleChecks {
 				"first-person scale changes all three axes around the item model center");
 
 			checkPlayerHeadLocalTransformScaling(module, scale);
+			checkSkullLift();
+			checkEmptyHandScale(module, scale);
 
 			PoseStack thirdPersonItem = new PoseStack();
 			module.beginItemScale(ItemStack.EMPTY, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND);
@@ -165,6 +164,31 @@ public final class ItemAnimationScaleChecks {
 				&& Math.abs(center.y - (-0.52f - 0.25f * multiplier)) < 1.0e-5f
 				&& Math.abs(center.z - (-0.72f)) < 1.0e-5f,
 			"scaling before localTransform keeps a held player head centered in the hand");
+	}
+
+	/** A held head's centre is lifted to a sprite item's centre height (handheld.json: 3.2/16 above the hand) at any scale. */
+	private static void checkSkullLift() {
+		for (float multiplier : new float[] { 0.35F, 1.0F, 2.0F }) {
+			PoseStack headPose = new PoseStack();
+			headPose.translate(0.56f, -0.52f, -0.72f);
+			headPose.translate(-0.5f, -0.5f, -0.5f);
+			ItemAnimationsModule.applyModelScale(headPose.last(), multiplier, true);
+			headPose.last().mulPose(new Matrix4f().translate(0.5f, 0.0f, 0.5f).rotateX((float) Math.PI));
+			Vector3f center = headPose.last().pose().transformPosition(new Vector3f(0.0f, -0.25f, 0.0f));
+			check(Math.abs(center.x - 0.56f) < 1.0e-5f && Math.abs(center.y - (-0.52f + ItemAnimationsModule.SKULL_LIFT)) < 1.0e-5f
+					&& Math.abs(center.z - (-0.72f)) < 1.0e-5f,
+				"a held head is centred at the height of a held item's centre, scale " + multiplier);
+		}
+		check(!ItemAnimationsModule.isSkull(ItemStack.EMPTY) && !ItemAnimationsModule.isSkull(null), "an empty hand is not a head");
+	}
+
+	/** Change Empty Hand: the bare arm takes the same size as a held item; off, it stays vanilla. */
+	private static void checkEmptyHandScale(ItemAnimationsModule module, NumberSetting scale) {
+		scale.setValue(-1.53f);
+		check(Math.abs(module.emptyHandScale() - (float) Math.pow(2.0, -1.53)) < 1.0e-5f, "the empty hand is scaled like an item");
+		module.setEnabled(false);
+		check(module.emptyHandScale() == 1.0f, "a disabled module leaves the empty hand vanilla size");
+		module.setEnabled(true);
 	}
 
 	private static NumberSetting numberSetting(ItemAnimationsModule module, String name) {

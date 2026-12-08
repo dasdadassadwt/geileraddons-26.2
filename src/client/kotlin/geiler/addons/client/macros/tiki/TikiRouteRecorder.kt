@@ -38,6 +38,7 @@ import kotlin.math.hypot
  */
 object TikiRouteRecorder {
     private const val CHAIN_WINDOW_MS = 850L
+    private const val MAX_PAIR_EDGES = 256
     private const val CLICK_MATCH_WINDOW_MS = 650L
     private const val TELEPORT_MIN_BLOCKS = 2.0
     private const val ETHERWARP_MIN_BLOCKS = 2.5
@@ -49,6 +50,9 @@ object TikiRouteRecorder {
 
     @Volatile
     private var recording = false
+
+    @Volatile
+    private var paused = false
     private var activeGraph: TikiTransitGraph? = null
     private var lastAnchor: TikiTransitGraph.Node? = null
     private var lastAnchorAtMs = 0L
@@ -99,11 +103,101 @@ object TikiRouteRecorder {
     private var sessionNodesAdded = 0
     private var sessionEdgesAdded = 0
 
+    // Edge ids touched since the current training pair began (bounded; used by TikiPairRoutes).
+    private val pairEdgeIds = ArrayList<Int>()
+
     @JvmStatic
     fun isRecording(): Boolean = recording
 
     @JvmStatic
     fun activeRouteName(): String? = activeGraph?.name
+
+    fun setPaused(pause: Boolean) {
+        if (!recording) return
+        paused = pause
+        if (pause) {
+            chainOriginNode = null
+            chainSamples.clear()
+            walkBreadcrumbs.clear()
+            pendingSkullClicks.clear()
+            moveBeforePos = null
+        } else {
+            val p = Minecraft.getInstance().player
+            lastWalkPos = p?.position()
+            lastAnchorAtMs = Util.getMillis()
+        }
+    }
+
+    fun snapshotGraphJson(): String? = activeGraph?.toJson()
+
+    /** Drops the stale anchor so the next anchor never records a walk from it. */
+    fun forgetAnchor() {
+        lastAnchor = null
+    }
+
+    /** Starts collecting the edge ids of one training pair. */
+    fun beginPairCapture() = pairEdgeIds.clear()
+
+    /** Returns the edge ids recorded since [beginPairCapture] and clears them. */
+    fun takePairEdges(): List<Int> {
+        val out = ArrayList(pairEdgeIds)
+        pairEdgeIds.clear()
+        return out
+    }
+
+    private fun notePairEdge(id: Int) {
+        if (pairEdgeIds.size < MAX_PAIR_EDGES) pairEdgeIds.add(id)
+    }
+
+    /** Anchors on the fixed Torrhus spawn (never adds a walk edge: the player warped in). */
+    fun anchorAtSpawn(playerPos: Vec3) {
+        if (!recording || paused) return
+        val graph = activeGraph ?: return
+        val now = Util.getMillis()
+        if (chainSamples.isNotEmpty()) flushActiveChain(playerPos, now)
+        val node = TikiPairRoutesLogic.ensureSpawnNode(graph)
+        lastAnchor = node
+        lastAnchorAtMs = now
+        walkBreadcrumbs.clear()
+        lastWalkPos = playerPos
+    }
+
+    /** Guided-trainer progress goes into the recorder log, which is open for the whole training session. */
+    fun logTraining(message: String) = diagnostics.event(message)
+
+    fun restoreGraphJson(json: String, anchorPos: Vec3?, originTiki: BlockPos?): Boolean {
+        val graph = activeGraph ?: return false
+        val parsed = TikiTransitGraph.fromJson(json) ?: return false
+        graph.replaceWith(parsed)
+        TikiRouteStore.save(graph)
+        chainOriginNode = null
+        chainSamples.clear()
+        walkBreadcrumbs.clear()
+        pendingSkullClicks.clear()
+        pairEdgeIds.clear()
+        moveBeforePos = null
+        val now = Util.getMillis()
+        lastAnchor = when {
+            originTiki != null -> graph.nodeForTiki(originTiki.x, originTiki.y, originTiki.z)
+            anchorPos != null -> graph.nearestNode(anchorPos.x, anchorPos.y, anchorPos.z, 6.0)
+            else -> null
+        } ?: anchorPos?.let {
+            graph.addOrMergeNode(
+                it.x, it.y, it.z,
+                if (originTiki != null) TikiTransitGraph.NodeKind.TIKI_SPOT else TikiTransitGraph.NodeKind.SPAWN,
+                originTiki?.let { c -> intArrayOf(c.x, c.y, c.z) },
+            )
+        }
+        lastAnchorAtMs = now
+        lastWalkPos = anchorPos
+        diagnostics.event("train_pair_rollback nodes=${graph.nodes().size} edges=${graph.edges().size}")
+        return true
+    }
+
+    fun anchorAtTrainingTiki(playerPos: Vec3, coord: BlockPos) {
+        if (!recording || paused) return
+        anchorAtTiki(playerPos, coord, Util.getMillis())
+    }
 
     fun start(routeName: String): String {
         val clean = TikiRouteStore.clean(routeName) ?: return "Invalid route name '$routeName'."
@@ -111,6 +205,7 @@ object TikiRouteRecorder {
         TikiRouteStore.snapshotForUndo(graph)
         activeGraph = graph
         recording = true
+        paused = false
         resetRuntimeState()
 
         val client = Minecraft.getInstance()
@@ -138,6 +233,7 @@ object TikiRouteRecorder {
 
         val graph = activeGraph
         recording = false
+        paused = false
         if (graph != null) TikiRouteStore.save(graph)
 
         val summary = buildCalibrationSummary(graph)
@@ -156,7 +252,7 @@ object TikiRouteRecorder {
 
     /** Called every client tick while enabled/connected. */
     fun tick() {
-        if (!recording) return
+        if (!recording || paused) return
         val client = Minecraft.getInstance()
         val player = client.player ?: return
         val level = client.level ?: return
@@ -176,7 +272,7 @@ object TikiRouteRecorder {
             val cur = player.position()
             if (prev == null || prev.distanceTo(cur) >= 4.0) {
                 if (walkBreadcrumbs.size < 48) {
-                    walkBreadcrumbs.add(TikiTransitGraph.CurveSample(cur.x, cur.y, cur.z, player.yRot, player.xRot, 0L))
+                    walkBreadcrumbs.add(TikiTransitGraph.CurveSample(cur.x, cur.y, cur.z, TikiTransitGraph.normalizeYaw(player.yRot), player.xRot, 0L))
                 }
                 lastWalkPos = cur
             }
@@ -216,7 +312,7 @@ object TikiRouteRecorder {
     /** Hooked from MinecraftMixin.startAttack / startUseItem HEAD. */
     @JvmStatic
     fun onClick(rightClick: Boolean) {
-        if (!recording) return
+        if (!recording || paused) return
         val client = Minecraft.getInstance()
         val player = client.player ?: return
         val level = client.level ?: return
@@ -283,7 +379,7 @@ object TikiRouteRecorder {
     /** Hooked from BlockChangeBus.onServerBlockChange. */
     @JvmStatic
     fun onBlockChange(pos: BlockPos, oldState: BlockState?, newState: BlockState) {
-        if (!recording || pendingSkullClicks.isEmpty()) return
+        if (!recording || paused || pendingSkullClicks.isEmpty()) return
         val now = Util.getMillis()
         val oldIsSkull = oldState != null && oldState.block is AbstractSkullBlock
         val newIsSkull = newState.block is AbstractSkullBlock
@@ -313,14 +409,17 @@ object TikiRouteRecorder {
     /** Hooked from ClientPacketListenerMixin.handleMovePlayer BEFORE vanilla applies the move. */
     @JvmStatic
     fun beforeServerMove() {
-        if (!recording) return
+        if (!recording || paused) return
         moveBeforePos = Minecraft.getInstance().player?.position()
     }
 
     /** Hooked from ClientPacketListenerMixin.handleMovePlayer AFTER vanilla applies the move. */
     @JvmStatic
     fun afterServerMove() {
-        if (!recording) return
+        if (!recording || paused) {
+            moveBeforePos = null
+            return
+        }
         val before = moveBeforePos ?: return
         moveBeforePos = null
         val player = Minecraft.getInstance().player ?: return
@@ -352,7 +451,10 @@ object TikiRouteRecorder {
                 aimY = floorY + 1.0,
                 aimZ = floorZ + 0.5,
             )
-            if (edge != null) sessionEdgesAdded++
+            if (edge != null) {
+                sessionEdgesAdded++
+                notePairEdge(edge.id)
+            }
             lastAnchor = toNode
             lastAnchorAtMs = now
             walkBreadcrumbs.clear()
@@ -365,7 +467,7 @@ object TikiRouteRecorder {
                 chainStartedMs = now
                 chainLastHopMs = now
                 chainSamples.add(
-                    TikiTransitGraph.CurveSample(after.x, after.y, after.z, lastTeleportClickYaw, lastTeleportClickPitch, 150L),
+                    TikiTransitGraph.CurveSample(after.x, after.y, after.z, TikiTransitGraph.normalizeYaw(lastTeleportClickYaw), lastTeleportClickPitch, 150L),
                 )
             } else {
                 val gap = (now - chainLastHopMs).coerceIn(40L, 1500L)
@@ -373,12 +475,12 @@ object TikiRouteRecorder {
                 chainLastHopMs = now
                 if (chainSamples.size < 48) {
                     chainSamples.add(
-                        TikiTransitGraph.CurveSample(after.x, after.y, after.z, lastTeleportClickYaw, lastTeleportClickPitch, gap),
+                        TikiTransitGraph.CurveSample(after.x, after.y, after.z, TikiTransitGraph.normalizeYaw(lastTeleportClickYaw), lastTeleportClickPitch, gap),
                     )
                 }
             }
             diagnostics.event(
-                "rec_aotv_hop hops=${chainSamples.size} dist=${fmt(dist)} yaw=${fmt(lastTeleportClickYaw.toDouble())} " +
+                "rec_aotv_hop hops=${chainSamples.size} dist=${fmt(dist)} yaw=${fmt(TikiTransitGraph.normalizeYaw(lastTeleportClickYaw).toDouble())} " +
                     "pitch=${fmt(lastTeleportClickPitch.toDouble())} at=${fmt(after.x)},${fmt(after.y)},${fmt(after.z)}",
             )
         }
@@ -424,8 +526,10 @@ object TikiRouteRecorder {
         val prev = lastAnchor
         if (prev != null && prev.id != node.id) {
             val dist = prev.distanceTo(node.x, node.y, node.z)
-            if (dist >= WALK_EDGE_MIN_BLOCKS && TikiTransitGraph.isWalkEdgePlausible(prev, node)) {
-                val secs = ((now - lastAnchorAtMs) / 1000.0).coerceIn(0.4, 30.0)
+            val secs = ((now - lastAnchorAtMs) / 1000.0).coerceIn(0.4, 30.0)
+            if (dist >= WALK_EDGE_MIN_BLOCKS && TikiTransitGraph.isWalkEdgePlausible(prev, node) &&
+                TikiPairRoutesLogic.isWalkSpeedPlausible(dist, secs)
+            ) {
                 val edge = graph.addOrUpdateEdge(
                     fromId = prev.id,
                     toId = node.id,
@@ -433,7 +537,10 @@ object TikiRouteRecorder {
                     costSeconds = secs,
                     curve = walkBreadcrumbs.toList(),
                 )
-                if (edge != null) sessionEdgesAdded++
+                if (edge != null) {
+                    sessionEdgesAdded++
+                    notePairEdge(edge.id)
+                }
                 diagnostics.event("rec_walk from=${prev.id} to=${node.id} dist=${fmt(dist)} secs=${fmt(secs)}")
             }
         }
@@ -456,11 +563,13 @@ object TikiRouteRecorder {
         val beforeCount = graph.nodes().size
         val depart = graph.addOrMergeNode(pos.x, nodeY, pos.z, kind, nearTiki?.let { intArrayOf(it.x, it.y, it.z) })
         if (graph.nodes().size > beforeCount) sessionNodesAdded++
+        val departSecs = ((now - lastAnchorAtMs) / 1000.0).coerceIn(0.4, 30.0)
         if (grounded && prev != null && prev.id != depart.id &&
             prev.distanceTo(depart.x, depart.y, depart.z) >= WALK_EDGE_MIN_BLOCKS &&
-            TikiTransitGraph.isWalkEdgePlausible(prev, depart)
+            TikiTransitGraph.isWalkEdgePlausible(prev, depart) &&
+            TikiPairRoutesLogic.isWalkSpeedPlausible(prev.distanceTo(depart.x, depart.y, depart.z), departSecs)
         ) {
-            val secs = ((now - lastAnchorAtMs) / 1000.0).coerceIn(0.4, 30.0)
+            val secs = departSecs
             val edge = graph.addOrUpdateEdge(
                 fromId = prev.id,
                 toId = depart.id,
@@ -468,7 +577,10 @@ object TikiRouteRecorder {
                 costSeconds = secs,
                 curve = walkBreadcrumbs.toList(),
             )
-            if (edge != null) sessionEdgesAdded++
+            if (edge != null) {
+                sessionEdgesAdded++
+                notePairEdge(edge.id)
+            }
         }
         walkBreadcrumbs.clear()
         lastWalkPos = pos
@@ -479,7 +591,10 @@ object TikiRouteRecorder {
         val graph = activeGraph ?: return
         val origin = chainOriginNode ?: return
         if (chainSamples.isEmpty()) return
-        val nearTiki = nearestTikiCoord(landPos, 5.0)
+        val level = Minecraft.getInstance().level
+        val floor = if (level != null) TikiLivePlanner.findSolidFloorAt(level, BlockPos.containing(landPos.x, landPos.y, landPos.z)) else null
+        val grounded = floor != null && kotlin.math.abs(landPos.y - (floor.y + 1.0)) <= 2.2
+        val nearTiki = if (grounded) nearestTikiCoord(landPos, 5.0) else null
         val toKind = if (nearTiki != null) TikiTransitGraph.NodeKind.TIKI_SPOT else TikiTransitGraph.NodeKind.JUNCTION
         val beforeCount = graph.nodes().size
         val dest = graph.addOrMergeNode(landPos.x, landPos.y, landPos.z, toKind, nearTiki?.let { intArrayOf(it.x, it.y, it.z) })
@@ -493,7 +608,10 @@ object TikiRouteRecorder {
             curve = chainSamples.toList(),
             corridorRadius = 2.5,
         )
-        if (edge != null) sessionEdgesAdded++
+        if (edge != null) {
+            sessionEdgesAdded++
+            notePairEdge(edge.id)
+        }
         diagnostics.event("rec_aotv_chain from=${origin.id} to=${dest.id} hops=${chainSamples.size} secs=${fmt(durationSec)}")
         lastAnchor = dest
         lastAnchorAtMs = now
@@ -558,6 +676,7 @@ object TikiRouteRecorder {
         lastWalkPos = null
         moveBeforePos = null
         pendingSkullClicks.clear()
+        pairEdgeIds.clear()
         skullDelaysMs.clear()
         skullClicksTotal = 0
         skullClicksEaten = 0

@@ -132,6 +132,7 @@ public abstract class ClientPacketListenerMixin {
 	private void geileraddons$dojoMacroBeforeServerMove(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
 		geiler.addons.client.macros.dojo.DojoMacro.beforeServerMove();
 		geiler.addons.client.macros.failsafe.MacroFailsafeHub.beforeServerMove();
+		geiler.addons.client.macros.tiki.TikiMacro.beforeServerMove();
 		geiler.addons.client.macros.tiki.TikiRouteRecorder.beforeServerMove();
 	}
 
@@ -139,6 +140,7 @@ public abstract class ClientPacketListenerMixin {
 	private void geileraddons$dojoMacroAfterServerMove(ClientboundPlayerPositionPacket packet, CallbackInfo ci) {
 		geiler.addons.client.macros.dojo.DojoMacro.afterServerMove();
 		geiler.addons.client.macros.failsafe.MacroFailsafeHub.afterServerMove();
+		geiler.addons.client.macros.tiki.TikiMacro.afterServerMove();
 		geiler.addons.client.macros.tiki.TikiRouteRecorder.afterServerMove();
 	}
 
@@ -367,6 +369,7 @@ public abstract class ClientPacketListenerMixin {
 		geiler.addons.client.module.impl.DragonStackAimerModule.INSTANCE.onParticle(packet);
 		geiler.addons.client.module.impl.HotspotRadarModule.INSTANCE.onParticle(packet);
 		geiler.addons.client.module.impl.DojoHelperModule.INSTANCE.onParticle(packet);
+		geiler.addons.client.module.impl.WolfSlayerModule.INSTANCE.onParticle(packet);
 	}
 
 	/** The one cancel path for server sounds (terminal pling, F7 boss, heat, pest spawn, vacuum); see SoundHooks. */

@@ -505,7 +505,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
             )
         }
         if (!JavaStringSemantics.isBlank(boardSlot.name) && slotLayout.size >= 34) {
-            val label = font.plainSubstrByWidth(boardSlot.name, max(1, slotLayout.size - 4))
+            val label = geiler.addons.client.gui.GuiTheme.fit(font, boardSlot.name, max(1, slotLayout.size - 4))
             graphics.centeredText(
                 font, label, slotLayout.x + slotLayout.size / 2,
                 slotLayout.y + slotLayout.size - font.lineHeight, labelColor,
@@ -597,10 +597,8 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         val solverView = solverView()
         if (solverView.phase() != ExperimentPhase.SOLVE) return false
         if (displayPhase() != Phase.SOLVE) return false
-        if (!preventMisclicks.value()) return true
-        if (solverView.type() == ExperimentType.SUPERPAIRS) {
-            return visual.cardState != SuperpairsBoard.CardState.RESOLVED
-        }
+        // Superpairs is never blocked: the board can mark a pair collected when it was not.
+        if (solverView.type() == ExperimentType.SUPERPAIRS || !preventMisclicks.value()) return true
         // Future cells are informative. With protection enabled only the actual next click is legal.
         return visual.priority == Priority.CURRENT
     }

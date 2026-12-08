@@ -109,7 +109,7 @@ class DungeonMapProjection private constructor() {
         }
 
         /** Partitions hidden signatures into four-neighbor groups without crossing observed doors. */
-        private fun connectedTileGroups(tileIndices: List<Int>, doorEdges: Set<EdgeKey>): List<List<Int>> {
+        private fun connectedTileGroups(tileIndices: List<Int>, doorEdges: Set<DungeonGridEdge>): List<List<Int>> {
             val remaining = TreeSet<Int>()
             for (index in tileIndices) if (index in 0..35) remaining.add(index)
             val groups = ArrayList<List<Int>>()
@@ -131,7 +131,7 @@ class DungeonMapProjection private constructor() {
                         if (z < 5) current + 6 else -1,
                     )
                     for (neighbor in neighbors) {
-                        val edge = EdgeKey.of(current, neighbor)
+                        val edge = DungeonGridEdge.of(current, neighbor)
                         if (neighbor >= 0 && (edge == null || !doorEdges.contains(edge))
                             && remaining.remove(neighbor)) {
                             pending.add(neighbor)
@@ -149,11 +149,11 @@ class DungeonMapProjection private constructor() {
             source: DungeonMapGrid.ScanResult?,
             observedDoors: List<DungeonRoomOverlayGeometry.ObservedDoor>?,
         ): DoorEvidence {
-            val doors = LinkedHashMap<EdgeKey, DoorEdge>()
+            val doors = LinkedHashMap<DungeonGridEdge, DoorEdge>()
             if (source != null) {
                 for (door in source.doors()) {
                     if (door == null) continue
-                    val edge = EdgeKey.of(door.firstCell, door.secondCell) ?: continue
+                    val edge = DungeonGridEdge.of(door.firstCell, door.secondCell) ?: continue
                     val kind = when (door.type) {
                         DungeonMapGrid.DoorType.WITHER -> DungeonRoomOverlayGeometry.DoorKind.WITHER
                         DungeonMapGrid.DoorType.BLOOD -> DungeonRoomOverlayGeometry.DoorKind.BLOOD
@@ -165,13 +165,13 @@ class DungeonMapProjection private constructor() {
                 }
             }
             val mapPixelEdges = doors.size
-            val trackerDoors = LinkedHashMap<EdgeKey, DungeonRoomOverlayGeometry.ObservedDoor>()
+            val trackerDoors = LinkedHashMap<DungeonGridEdge, DungeonRoomOverlayGeometry.ObservedDoor>()
             var trackerInvalidRejected = 0
             val trackerInvalidExamples = ArrayList<String>(MAX_DIAGNOSTIC_EXAMPLES)
             if (observedDoors != null) {
                 for (door in observedDoors) {
                     if (door == null) continue
-                    val edge = EdgeKey.of(door.firstCell(), door.secondCell())
+                    val edge = DungeonGridEdge.of(door.firstCell(), door.secondCell())
                     if (edge == null) {
                         trackerInvalidRejected++
                         if (trackerInvalidExamples.size < MAX_DIAGNOSTIC_EXAMPLES) {
@@ -216,12 +216,6 @@ class DungeonMapProjection private constructor() {
                 && trackerKind != DungeonRoomOverlayGeometry.DoorKind.NORMAL
                 && trackerKind != DungeonRoomOverlayGeometry.DoorKind.UNKNOWN) return trackerKind
             return mapKind
-        }
-
-        private fun isBorderCell(index: Int): Boolean {
-            val x = index % 6
-            val z = index / 6
-            return x == 0 || x == 5 || z == 0 || z == 5
         }
 
         /** Only a complete catalog-shaped footprint is combined; partial groups remain tile-local. */
@@ -290,7 +284,7 @@ class DungeonMapProjection private constructor() {
 
         private fun exitsFor(
             segments: List<Int>,
-            doors: Map<EdgeKey, DoorEdge>,
+            doors: Map<DungeonGridEdge, DoorEdge>,
         ): List<DungeonRoomOverlayGeometry.ObservedExit> {
             val footprint = HashSet(segments)
             val exits = ArrayList<DungeonRoomOverlayGeometry.ObservedExit>()
@@ -300,15 +294,8 @@ class DungeonMapProjection private constructor() {
                 if (firstInside == secondInside) continue
                 val from = if (firstInside) door.firstCell else door.secondCell
                 val to = if (firstInside) door.secondCell else door.firstCell
-                val dx = to % 6 - from % 6
-                val dz = to / 6 - from / 6
-                if (kotlin.math.abs(dx) + kotlin.math.abs(dz) != 1) continue
-                val direction = when {
-                    dx > 0 -> DungeonRoomOverlayGeometry.Direction.EAST
-                    dx < 0 -> DungeonRoomOverlayGeometry.Direction.WEST
-                    dz > 0 -> DungeonRoomOverlayGeometry.Direction.SOUTH
-                    else -> DungeonRoomOverlayGeometry.Direction.NORTH
-                }
+                if (DungeonGridEdge.of(from, to) == null) continue
+                val direction = DungeonGridEdge.direction(from, to)
                 val x = from % 6
                 val z = from / 6
                 exits.add(
@@ -644,7 +631,7 @@ class DungeonMapProjection private constructor() {
                     if (firstOccupied != secondOccupied) {
                         doorOnlyRoomCreationBlocked++
                         val emptyTile = if (firstOccupied) edge.high else edge.low
-                        if (isBorderCell(emptyTile)) borderCandidatesRejected++
+                        if (DungeonGridEdge.isBorderTile(emptyTile)) borderCandidatesRejected++
                     }
                 } else {
                     doorEdgesWithoutRoomEvidence++
@@ -728,7 +715,7 @@ class DungeonMapProjection private constructor() {
     )
 
     private data class DoorEvidence(
-        val edges: Map<EdgeKey, DoorEdge>,
+        val edges: Map<DungeonGridEdge, DoorEdge>,
         val mapPixelEdges: Int,
         val trackerEdges: Int,
         val trackerMatchedEdges: Int,
@@ -742,18 +729,6 @@ class DungeonMapProjection private constructor() {
         val data: DungeonRoomCatalog.RoomData,
         val segments: List<Int>,
     )
-
-    private data class EdgeKey(val low: Int, val high: Int) {
-        companion object {
-            fun of(first: Int, second: Int): EdgeKey? {
-                if (first !in 0..35 || second !in 0..35) return null
-                val dx = kotlin.math.abs(first % 6 - second % 6)
-                val dz = kotlin.math.abs(first / 6 - second / 6)
-                if (dx + dz != 1) return null
-                return EdgeKey(minOf(first, second), maxOf(first, second))
-            }
-        }
-    }
 
     private data class RoomDataMatch(
         val data: DungeonRoomCatalog.RoomData?,

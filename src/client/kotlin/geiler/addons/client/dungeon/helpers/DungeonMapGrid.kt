@@ -259,14 +259,21 @@ object DungeonMapGrid {
         return unavailableLayout("map has no Odin-sized 16 or 18 pixel entrance run")
     }
 
-    @JvmStatic
-    fun mapRoomTypeFromMapColor(color: Int): DungeonMapGrid.MapRoomType? {
-        var result: DungeonMapGrid.MapRoomType? = null
-        for (type in DungeonMapGrid.MapRoomType.values()) {
-            if (type.mapColor() == color) result = type
-        }
-        return result
+    /** Color to room type; on shared colors the last enum entry wins (63 reads as RARE), as before. */
+    private val ROOM_TYPE_BY_COLOR: Array<DungeonMapGrid.MapRoomType?> by lazy {
+        val table = arrayOfNulls<DungeonMapGrid.MapRoomType>(256)
+        for (type in DungeonMapGrid.MapRoomType.entries) if (type.mapColor() in 0..255) table[type.mapColor()] = type
+        table
     }
+
+    @JvmStatic
+    fun mapRoomTypeFromMapColor(color: Int): DungeonMapGrid.MapRoomType? =
+        if (color in 0..255) ROOM_TYPE_BY_COLOR[color] else null
+
+    /** A shared scan is reused when it is from the same world and at most [maxAgeTicks] game ticks old. */
+    @JvmStatic
+    fun sharedScanReusable(sameLevel: Boolean, scannedAt: Long, now: Long, maxAgeTicks: Int): Boolean =
+        sameLevel && scannedAt != Long.MIN_VALUE && now >= scannedAt && now - scannedAt <= maxAgeTicks
 
     @JvmStatic
     fun checkmarkFromMapColor(color: Int): DungeonMapGrid.Checkmark = when (color) {

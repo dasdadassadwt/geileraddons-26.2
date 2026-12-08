@@ -93,6 +93,28 @@ public abstract class ItemAnimationsMixin {
 		pose.popPose();
 	}
 
+	/** Change Empty Hand: vanilla's only arm call here is the empty hand; it takes the Scale setting around its fist. */
+	@WrapOperation(method = "submitArmWithItem", at = @At(value = "INVOKE",
+		target = "Lnet/minecraft/client/renderer/ItemInHandRenderer;renderPlayerArm(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;IFFLnet/minecraft/world/entity/HumanoidArm;)V"))
+	private void geileraddons$scaleEmptyHand(ItemInHandRenderer renderer, PoseStack pose, SubmitNodeCollector collector,
+		int packedLight, float equipProgress, float swingProgress, HumanoidArm arm, Operation<Void> original) {
+		float scale = ItemAnimationsModule.INSTANCE.emptyHandScale();
+		if (scale == 1.0F) {
+			original.call(renderer, pose, collector, packedLight, equipProgress, swingProgress, arm);
+			return;
+		}
+		org.joml.Vector3f fist = ItemArmAnchor.fist(arm == HumanoidArm.RIGHT ? 1.0F : -1.0F);
+		pose.pushPose();
+		pose.translate(fist.x(), fist.y(), fist.z());
+		pose.scale(scale, scale, scale);
+		pose.translate(-fist.x(), -fist.y(), -fist.z());
+		try {
+			original.call(renderer, pose, collector, packedLight, equipProgress, swingProgress, arm);
+		} finally {
+			pose.popPose();
+		}
+	}
+
 	@Inject(method = "renderMap", at = @At(value = "INVOKE",
 		target = "Lnet/minecraft/client/renderer/SubmitNodeCollector;submitCustomGeometry(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/rendertype/RenderType;Lnet/minecraft/client/renderer/SubmitNodeCollector$CustomGeometryRenderer;)V",
 		ordinal = 0, shift = At.Shift.BEFORE))

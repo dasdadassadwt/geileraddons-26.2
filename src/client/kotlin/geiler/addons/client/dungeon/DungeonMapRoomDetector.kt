@@ -56,41 +56,6 @@ object DungeonMapRoomDetector {
         }
     }
 
-    /** Clones map pixels both on capture and read so the overlay sees a stable frame. */
-    class OverlaySnapshot(
-        colors: ByteArray?,
-        private val mapIdValue: MapId?,
-        private val calibrationValue: DungeonMapGeometry.Calibration?,
-        private val currentRoomValue: DungeonMapGeometry.RoomGeometry?,
-        private val currentCellValue: DungeonGridRules.Cell?,
-    ) {
-        private val colorValues: ByteArray = colors?.clone() ?: ByteArray(0)
-
-        fun colors(): ByteArray = colorValues.clone()
-        fun mapId(): MapId? = mapIdValue
-        fun calibration(): DungeonMapGeometry.Calibration? = calibrationValue
-        fun currentRoom(): DungeonMapGeometry.RoomGeometry? = currentRoomValue
-        fun currentCell(): DungeonGridRules.Cell? = currentCellValue
-
-        override fun equals(other: Any?): Boolean = other is OverlaySnapshot &&
-            colorValues === other.colorValues && mapIdValue == other.mapIdValue &&
-            calibrationValue == other.calibrationValue && currentRoomValue == other.currentRoomValue &&
-            currentCellValue == other.currentCellValue
-
-        override fun hashCode(): Int {
-            var result = colorValues.hashCode()
-            result = 31 * result + (mapIdValue?.hashCode() ?: 0)
-            result = 31 * result + (calibrationValue?.hashCode() ?: 0)
-            result = 31 * result + (currentRoomValue?.hashCode() ?: 0)
-            result = 31 * result + (currentCellValue?.hashCode() ?: 0)
-            return result
-        }
-
-        override fun toString(): String = "OverlaySnapshot[colors=${java.lang.String.valueOf(colorValues)}, " +
-            "mapId=$mapIdValue, calibration=$calibrationValue, currentRoom=$currentRoomValue, " +
-            "currentCell=$currentCellValue]"
-    }
-
     data class Reading(
         val status: Status?,
         val mapId: MapId?,
@@ -194,6 +159,9 @@ object DungeonMapRoomDetector {
             decorationMapId = null
             packetDecorations = emptyList()
             lastEntryScanNanos = 0L
+            sharedScan = SharedMapScan(null, null)
+            sharedScanLevel = null
+            sharedScanTime = Long.MIN_VALUE
             resetGeometryCache()
             current = readingUnavailable(
                 DungeonMapRoomDetector.Status.NO_CLIENT_WORLD,
@@ -419,21 +387,25 @@ object DungeonMapRoomDetector {
     @JvmStatic
     fun current(): DungeonMapRoomDetector.Reading = current
 
-    /** Returns a defensive client-thread snapshot from the already-saved map. */
+    /** One map read and decode shared by the Dungeon Map and Box Doors; colors are a private copy, do not mutate. */
+    class SharedMapScan(val colors: ByteArray?, val grid: geiler.addons.client.dungeon.helpers.DungeonMapGrid.ScanResult?)
+
+    private var sharedScan = SharedMapScan(null, null)
+    private var sharedScanLevel: ClientLevel? = null
+    private var sharedScanTime = Long.MIN_VALUE
+
+    /** Reads and decodes the saved map at most once per [maxAgeTicks] game ticks (0 = this tick). */
     @JvmStatic
-    fun overlaySnapshot(client: Minecraft?): DungeonMapRoomDetector.OverlaySnapshot? {
-        val level = client?.level
-        if (client == null || client.player == null || level == null) return null
-        val reading = current
-        if (!reading.calibrated() || reading.mapId == null || reading.currentCell == null) return null
-        val map = MapItem.getSavedData(reading.mapId, level)
-        val colors = map?.colors
-        if (map == null || colors == null || colors.size < DungeonMapGeometry.MAP_SIZE * DungeonMapGeometry.MAP_SIZE) {
-            return null
-        }
-        return DungeonMapRoomDetector.OverlaySnapshot(
-            colors.clone(), reading.mapId, reading.calibration, reading.geometry, reading.currentCell,
-        )
+    fun sharedMapScan(client: Minecraft?, maxAgeTicks: Int): SharedMapScan {
+        val level = client?.level ?: return SharedMapScan(null, null)
+        val now = level.gameTime
+        if (geiler.addons.client.dungeon.helpers.DungeonMapGrid.sharedScanReusable(
+                sharedScanLevel === level, sharedScanTime, now, maxAgeTicks)) return sharedScan
+        val colors = savedMapColors(client)
+        sharedScan = SharedMapScan(colors, colors?.let { geiler.addons.client.dungeon.helpers.DungeonMapGrid.scan(it) })
+        sharedScanLevel = level
+        sharedScanTime = now
+        return sharedScan
     }
 
     /** Returns saved map pixels without requiring the legacy map calibration. */

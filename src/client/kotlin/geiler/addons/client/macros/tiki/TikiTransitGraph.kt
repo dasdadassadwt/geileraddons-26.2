@@ -327,8 +327,16 @@ class TikiTransitGraph(val name: String) {
     fun shortestPath(fromNodeId: Int, toNodeId: Int): RouteResult? =
         shortestToAny(fromNodeId, setOf(toNodeId))
 
-    /** Single-source multi-target Dijkstra: returns the lowest-cost reachable target in [targetNodeIds]. */
-    fun shortestToAny(fromNodeId: Int, targetNodeIds: Set<Int>, extraPenalty: (Node) -> Double = { 0.0 }): RouteResult? {
+    /**
+     * Single-source multi-target Dijkstra: returns the lowest-cost reachable target in [targetNodeIds].
+     * [extraPenalty] applies to target nodes only; [viaPenalty] is added whenever a path enters a node.
+     */
+    fun shortestToAny(
+        fromNodeId: Int,
+        targetNodeIds: Set<Int>,
+        extraPenalty: (Node) -> Double = { 0.0 },
+        viaPenalty: (Node) -> Double = { 0.0 },
+    ): RouteResult? {
         if (!nodeMap.containsKey(fromNodeId) || targetNodeIds.isEmpty()) return null
         if (fromNodeId in targetNodeIds) {
             return RouteResult(nodeMap[fromNodeId]!!, emptyList(), extraPenalty(nodeMap[fromNodeId]!!))
@@ -362,7 +370,7 @@ class TikiTransitGraph(val name: String) {
                 if (edge.kind == EdgeKind.WALK && fromNode != null && destNode != null && !isWalkEdgePlausible(fromNode, destNode)) {
                     continue
                 }
-                val nd = d + edge.effectiveCost()
+                val nd = d + edge.effectiveCost() + (if (destNode != null) viaPenalty(destNode) else 0.0)
                 if (nd < (dist[edge.toId] ?: Double.POSITIVE_INFINITY)) {
                     dist[edge.toId] = nd
                     prevEdge[edge.toId] = edge
@@ -478,6 +486,9 @@ class TikiTransitGraph(val name: String) {
     companion object {
         const val FORMAT_VERSION = 1
         const val DEFAULT_MERGE_RADIUS = 2.5
+
+        /** Longest believable WALK edge; longer ones are warps or stale-anchor mistakes. */
+        const val MAX_WALK_BLOCKS = 30.0
         private const val MAX_NODES = 2_000
         private const val MAX_EDGES = 8_000
         private const val MAX_CURVE_POINTS = 64
@@ -491,9 +502,18 @@ class TikiTransitGraph(val name: String) {
         fun isWalkEdgePlausible(from: Node, to: Node): Boolean {
             val dy = to.y - from.y
             val flat = hypot(to.x - from.x, to.z - from.z)
+            if (sqrt(flat * flat + dy * dy) > MAX_WALK_BLOCKS) return false
             if (dy > 2.2 && flat < dy * 1.6) return false
             if (dy > 5.0 && flat < dy * 2.0) return false
             return true
+        }
+
+        /** Wraps a yaw (old recordings hold values like -12292) into [-180, 180). */
+        @JvmStatic
+        fun normalizeYaw(yaw: Float): Float {
+            if (!yaw.isFinite()) return 0f
+            val w = ((yaw + 180.0) % 360.0 + 360.0) % 360.0 - 180.0
+            return w.toFloat()
         }
 
         @JvmStatic
@@ -566,7 +586,7 @@ class TikiTransitGraph(val name: String) {
                             val cx = co.get("x")?.asDoubleOrNull() ?: continue
                             val cy = co.get("y")?.asDoubleOrNull() ?: continue
                             val cz = co.get("z")?.asDoubleOrNull() ?: continue
-                            val yaw = co.get("yaw")?.asDoubleOrNull()?.toFloat() ?: 0f
+                            val yaw = normalizeYaw(co.get("yaw")?.asDoubleOrNull()?.toFloat() ?: 0f)
                             val pitch = co.get("pitch")?.asDoubleOrNull()?.toFloat() ?: 0f
                             val dt = (co.get("dt")?.asLongOrNull() ?: 150L).coerceIn(20L, 2_000L)
                             curve.add(CurveSample(cx, cy, cz, yaw, pitch, dt))

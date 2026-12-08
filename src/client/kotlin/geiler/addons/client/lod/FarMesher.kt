@@ -73,11 +73,20 @@ object FarMesher {
     }
 
     /** [ao] is one brightness per vertex (vanilla smooth-lighting occlusion), or null for an unoccluded quad. */
-    private class Emit(val quad: QuadData, val x: Float, val y: Float, val z: Float, val tint: Int, val ao: FloatArray?)
+    private class Emit(val quad: QuadData, val x: Float, val y: Float, val z: Float, val tint: Int, val ao: FloatArray?, val faceShade: Boolean)
+
+    /** Island LODs settings baked into vertex colours: vanilla's per-direction face shade and corner shading (AO). */
+    data class MeshOptions(val faceShade: Boolean, val cornerShade: Boolean)
+
+    /** Set on the client thread from the module settings; the worker reads it at mesh time. */
+    @Volatile
+    @JvmStatic
+    var options = MeshOptions(faceShade = true, cornerShade = true)
 
     /** [records] are the region's chunks (any order, at most 16); positions are relative to the region origin. */
     @JvmStatic
-    fun mesh(regionX: Int, regionZ: Int, records: List<ChunkRecord>, quads: QuadSource): RegionMesh {
+    @JvmOverloads
+    fun mesh(regionX: Int, regionZ: Int, records: List<ChunkRecord>, quads: QuadSource, meshOptions: MeshOptions = options): RegionMesh {
         // buckets[layer][slot * 6 + dir]
         val buckets = Array(LAYERS) { arrayOfNulls<ArrayList<Emit>>(RANGES) }
         var minY = Int.MAX_VALUE
@@ -122,16 +131,16 @@ object FarMesher {
                     any = true
                     val faceQuads = quads.faceQuads(state, dir)
                     if (faceQuads.isEmpty()) continue
-                    val corners = occlusion.corners(bx, by, bz, dir)
-                    for (q in faceQuads) add(buckets, slot, q, x, y, z, tint, corners?.let { vertexAo(q, it) })
+                    val corners = if (meshOptions.cornerShade) occlusion.corners(bx, by, bz, dir) else null
+                    for (q in faceQuads) add(buckets, slot, q, x, y, z, tint, corners?.let { vertexAo(q, it) }, meshOptions.faceShade)
                 }
                 if (!any) continue
-                for (q in quads.looseQuads(state)) add(buckets, slot, q, x, y, z, tint, null)
+                for (q in quads.looseQuads(state)) add(buckets, slot, q, x, y, z, tint, null, meshOptions.faceShade)
                 if ((faces and (1 shl DIR_UP)) != 0) {
                     val fluid = quads.fluidTop(state)
                     if (fluid != null) {
                         val above = cells.get(cellKey(bx, by + 1, bz))
-                        if (above < 0 || quads.fluidTop(above) == null) add(buckets, slot, fluid, x, y, z, tint, null)
+                        if (above < 0 || quads.fluidTop(above) == null) add(buckets, slot, fluid, x, y, z, tint, null, meshOptions.faceShade)
                     }
                 }
                 if (by < minY) minY = by
@@ -147,10 +156,10 @@ object FarMesher {
         return RegionMesh(regionX, regionZ, layers, minY, maxY)
     }
 
-    private fun add(buckets: Array<Array<ArrayList<Emit>?>>, slot: Int, q: QuadData, x: Float, y: Float, z: Float, tint: Int, ao: FloatArray?) {
+    private fun add(buckets: Array<Array<ArrayList<Emit>?>>, slot: Int, q: QuadData, x: Float, y: Float, z: Float, tint: Int, ao: FloatArray?, faceShade: Boolean) {
         val index = slot * 6 + q.dir
         val list = buckets[q.layer][index] ?: ArrayList<Emit>().also { buckets[q.layer][index] = it }
-        list.add(Emit(q, x, y, z, tint, ao))
+        list.add(Emit(q, x, y, z, tint, ao, faceShade))
     }
 
     /** Region-local cell key: x and z in 0..63, y any world height in -2048..2047; outside the region is [OUTSIDE]. */
@@ -244,7 +253,7 @@ object FarMesher {
 
     private fun writeQuad(bytes: ByteBuffer, e: Emit) {
         val q = e.quad
-        val faceShade = if (q.shade) SHADE[q.dir] else 1f
+        val faceShade = if (q.shade && e.faceShade) SHADE[q.dir] else 1f
         val tint = if (q.tinted && e.tint != 0) e.tint else -1
         for (v in 0 until 4) {
             val shade = if (e.ao != null) faceShade * e.ao[v] else faceShade

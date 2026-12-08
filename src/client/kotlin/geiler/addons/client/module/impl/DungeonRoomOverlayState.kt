@@ -82,32 +82,10 @@ internal fun DungeonRoomOverlayModule.clearRasterTextTextures() {
     rasterTextureBytes = 0L
 }
 
-internal fun DungeonRoomOverlayModule.resetRunProgress() {
-    secretProgress.reset()
-    roomLifecycle.reset()
-    roomCoreScanner.reset()
-    playerMarkerRetention.clear()
-    lastGoodMapSnapshot = null
-    lastGoodMapTick = -1
-    currentMapRoomId = null
-    acceptedActionbarUpdates = 0
-    lastEnteredRoomId = null
-}
-
-internal fun DungeonRoomOverlayModule.refreshCurrentMapRoom(client: Minecraft?, mapGrid: DungeonMapGrid.ScanResult?) {
-    var playerCell: DungeonGridRules.Cell? = null
-    val player = client?.player
-    if (player != null) {
-        val worldCell = DungeonMapGeometry.physicalCellAt(player.x, player.z)
-        if (worldCell != null) playerCell = DungeonGridRules.cellAtOrigin(worldCell.baseX, worldCell.baseZ)
-    }
-    refreshCurrentMapRoom(client, mapGrid, playerCell)
-}
-
 internal fun DungeonRoomOverlayModule.refreshCurrentMapRoom(
     client: Minecraft?,
     mapGrid: DungeonMapGrid.ScanResult?,
-    playerCell: DungeonGridRules.Cell?,
+    playerCell: DungeonGridRules.Cell? = currentPlayerCell(client),
 ) {
     val roomId = resolveCurrentMapRoomId(client, mapGrid, snapshot, playerCell)
     if (Objects.equals(currentMapRoomId, roomId)) return
@@ -119,21 +97,7 @@ internal fun DungeonRoomOverlayModule.resolveCurrentMapRoomId(
     client: Minecraft?,
     mapGrid: DungeonMapGrid.ScanResult?,
     state: DungeonRoomOverlayGeometry.Snapshot?,
-): String? {
-    var playerCell: DungeonGridRules.Cell? = null
-    val player = client?.player
-    if (player != null) {
-        val worldCell = DungeonMapGeometry.physicalCellAt(player.x, player.z)
-        if (worldCell != null) playerCell = DungeonGridRules.cellAtOrigin(worldCell.baseX, worldCell.baseZ)
-    }
-    return resolveCurrentMapRoomId(client, mapGrid, state, playerCell)
-}
-
-internal fun DungeonRoomOverlayModule.resolveCurrentMapRoomId(
-    client: Minecraft?,
-    mapGrid: DungeonMapGrid.ScanResult?,
-    state: DungeonRoomOverlayGeometry.Snapshot?,
-    playerCell: DungeonGridRules.Cell?,
+    playerCell: DungeonGridRules.Cell? = currentPlayerCell(client),
 ): String? {
     val activeClient = client ?: return null
     if (activeClient.player == null || activeClient.level == null || !isActive() || inBossPhase()
@@ -371,6 +335,8 @@ internal fun DungeonRoomOverlayModule.reportAutomaticMapDiagnostics() {
         ", mapReadRejection=" + lastMapScanRejection +
         ", retainedSnapshot[ageTicks=" + retainedAge + ",cells=" + retainedCells +
         ",rooms=" + retainedRooms + ",fallbackActive=" + (retainedAge > 0) + "]" +
+        ", placeholderTiles=" + lastPlaceholderTiles +
+        ", mapPixelsFirstSeenTicks=" + mapPixelsFirstSeenTicks +
         ", mapData=" + DungeonMapRoomDetector.current().status +
         ", coreScanCoverage[tiles=" + scannedCores.size + "/" +
         (DungeonRoomOverlayLayout.GRID_CELLS * DungeonRoomOverlayLayout.GRID_CELLS) +

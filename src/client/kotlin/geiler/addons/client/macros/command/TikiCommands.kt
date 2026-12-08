@@ -8,6 +8,7 @@ import geiler.addons.client.config.ClickGuiState
 import geiler.addons.client.gui.ClickGuiStyle
 import geiler.addons.client.macros.module.TikiMacroModule
 import geiler.addons.client.macros.tiki.TikiMacro
+import geiler.addons.client.macros.tiki.TikiPairRoutes
 import geiler.addons.client.macros.tiki.TikiRouteRecorder
 import geiler.addons.client.macros.tiki.TikiRouteStore
 import geiler.addons.client.macros.tiki.TikiRouteTrainer
@@ -192,6 +193,11 @@ object TikiCommands {
             ),
         )
         route.then(
+            ClientCommands.literal("pairs")
+                .executes { ctx -> routePairs(ctx, false) }
+                .then(ClientCommands.literal("rebuild").executes { ctx -> routePairs(ctx, true) }),
+        )
+        route.then(
             ClientCommands.literal("clear")
                 .executes { ctx -> clearRoute(ctx, TikiMacroModule.INSTANCE.routeName()) }
                 .then(
@@ -231,8 +237,107 @@ object TikiCommands {
                 1
             },
         )
+        train.then(
+            ClientCommands.literal("restart").executes { ctx ->
+                ctx.source.sendFeedback(Component.literal("§6[Tiki] §e" + TikiRouteTrainer.restartCurrentPair()))
+                1
+            },
+        )
+        val all = ClientCommands.literal("all")
+            .executes { ctx -> trainAll(ctx, TikiMacroModule.INSTANCE.routeName()) }
+        all.then(
+            ClientCommands.literal("start")
+                .executes { ctx -> trainAll(ctx, TikiMacroModule.INSTANCE.routeName()) }
+                .then(
+                    ClientCommands.argument("name", StringArgumentType.word())
+                        .executes { ctx -> trainAll(ctx, StringArgumentType.getString(ctx, "name")) },
+                ),
+        )
+        all.then(
+            ClientCommands.literal("status").executes { ctx ->
+                ctx.source.sendFeedback(Component.literal("§6[Tiki] §f" + TikiRouteTrainer.statusAll()))
+                1
+            },
+        )
+        all.then(
+            ClientCommands.literal("reset").executes { ctx ->
+                ctx.source.sendFeedback(Component.literal("§6[Tiki] §e" + TikiRouteTrainer.resetAll(TikiMacroModule.INSTANCE.routeName())))
+                1
+            },
+        )
+        train.then(all)
+        val spawn = ClientCommands.literal("spawn")
+            .executes { ctx -> trainSpawn(ctx, TikiMacroModule.INSTANCE.routeName()) }
+        spawn.then(
+            ClientCommands.literal("status").executes { ctx ->
+                ctx.source.sendFeedback(Component.literal("§6[Tiki] §f" + TikiRouteTrainer.statusSpawn()))
+                1
+            },
+        )
+        spawn.then(
+            ClientCommands.argument("name", StringArgumentType.word())
+                .executes { ctx -> trainSpawn(ctx, StringArgumentType.getString(ctx, "name")) },
+        )
+        train.then(spawn)
+        val fix = ClientCommands.literal("fix")
+            .executes { ctx -> trainFix(ctx, TikiMacroModule.INSTANCE.routeName()) }
+        fix.then(
+            ClientCommands.literal("list").executes { ctx ->
+                for (line in TikiRouteTrainer.listFix(TikiMacroModule.INSTANCE.routeName())) {
+                    ctx.source.sendFeedback(Component.literal("§6[Tiki] §f$line"))
+                }
+                1
+            },
+        )
+        fix.then(
+            ClientCommands.literal("status").executes { ctx ->
+                ctx.source.sendFeedback(Component.literal("§6[Tiki] §f" + TikiRouteTrainer.statusFix(TikiMacroModule.INSTANCE.routeName())))
+                1
+            },
+        )
+        fix.then(
+            ClientCommands.argument("name", StringArgumentType.word())
+                .executes { ctx -> trainFix(ctx, StringArgumentType.getString(ctx, "name")) },
+        )
+        train.then(fix)
         root.then(train)
         return root
+    }
+
+    private fun trainSpawn(ctx: CommandContext<FabricClientCommandSource>, name: String): Int {
+        TikiRouteStore.clean(name)?.let { TikiMacroModule.INSTANCE.setRouteName(it) }
+        ctx.source.sendFeedback(Component.literal("§6[Tiki] §a" + TikiRouteTrainer.startSpawn(name)))
+        return 1
+    }
+
+    private fun routePairs(ctx: CommandContext<FabricClientCommandSource>, rebuild: Boolean): Int {
+        val name = TikiMacroModule.INSTANCE.routeName()
+        val graph = TikiRouteStore.get(name)
+        if (graph == null) {
+            ctx.source.sendError(Component.literal("Route '$name' not found."))
+            return 0
+        }
+        val r = TikiPairRoutes.backfill(name, graph, rebuild)
+        ctx.source.sendFeedback(
+            Component.literal(
+                "§6[Tiki] §fPair routes for '$name': ${r.kept} kept, ${r.derived} derived, ${r.unreachable} unreachable " +
+                    "(${TikiPairRoutes.count(name)} saved)." + if (rebuild) " Rebuilt from the graph." else "",
+            ),
+        )
+        return 1
+    }
+
+    private fun trainFix(ctx: CommandContext<FabricClientCommandSource>, name: String): Int {
+        TikiRouteStore.clean(name)?.let { TikiMacroModule.INSTANCE.setRouteName(it) }
+        for (line in TikiRouteTrainer.listFix(name).take(12)) ctx.source.sendFeedback(Component.literal("§6[Tiki] §f$line"))
+        ctx.source.sendFeedback(Component.literal("§6[Tiki] §a" + TikiRouteTrainer.startFix(name)))
+        return 1
+    }
+
+    private fun trainAll(ctx: CommandContext<FabricClientCommandSource>, name: String): Int {
+        TikiRouteStore.clean(name)?.let { TikiMacroModule.INSTANCE.setRouteName(it) }
+        ctx.source.sendFeedback(Component.literal("§6[Tiki] §a" + TikiRouteTrainer.startAll(name)))
+        return 1
     }
 
     private fun startRecording(ctx: CommandContext<FabricClientCommandSource>, routeName: String): Int {
