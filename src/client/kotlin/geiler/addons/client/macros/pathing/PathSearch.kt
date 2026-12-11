@@ -225,6 +225,19 @@ class PathSearch(
         if (end === nodes.get(start.key()) && reachedNode == null) return null
         if (reachedNode == null && best.h > startHeuristic - MIN_PARTIAL_GAIN * terrain.heuristicCostPerBlock()) return null
 
+        val chain = chainTo(end)
+        val began = System.nanoTime()
+        try {
+            return Path.build(terrain, chain, settings.pathRandomness(), settings.pathSeed(), settings.waypointSpacing(), settings.offCentre())
+        } finally {
+            totalBuildNanos += System.nanoTime() - began
+        }
+    }
+
+    /** The stands from the start to the goal, once it was reached; null before or without that. For callers that join legs into one route. */
+    fun chain(): List<PathNode>? = reached?.let { chainTo(it) }
+
+    private fun chainTo(end: PathNode): List<PathNode> {
         val chain = ArrayList<PathNode>()
         var node: PathNode? = end
         while (node != null) {
@@ -232,12 +245,7 @@ class PathSearch(
             node = node.parent
         }
         chain.reverse()
-        val began = System.nanoTime()
-        try {
-            return Path.build(terrain, chain, settings.pathRandomness(), settings.pathSeed(), settings.waypointSpacing(), settings.offCentre())
-        } finally {
-            totalBuildNanos += System.nanoTime() - began
-        }
+        return chain
     }
 
     companion object {

@@ -6,20 +6,9 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.module.TextSetting
 import geiler.addons.client.utility.PlayerAlerts
+import geiler.addons.client.gui.ContainerSurfaces.clickSlot
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.world.inventory.ContainerInput
-
-/** Clicks the container slot a rule chose, as a plain left click (or a middle click), and reports what happened. */
-private fun clickSlot(screen: AbstractContainerScreen<*>, slot: Int, middle: Boolean = false): Boolean {
-    val client = Minecraft.getInstance()
-    val player = client.player ?: return false
-    val gameMode = client.gameMode ?: return false
-    if (!client.isSameThread || slot !in screen.menu.slots.indices) return false
-    if (middle) gameMode.handleContainerInput(screen.menu.containerId, slot, 2, ContainerInput.CLONE, player)
-    else gameMode.handleContainerInput(screen.menu.containerId, slot, 0, ContainerInput.PICKUP, player)
-    return true
-}
 
 private fun key(setting: TextSetting): String = ContainerKeybindRules.normalize(setting.value())
 

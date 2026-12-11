@@ -167,6 +167,10 @@ public final class ProfitChecks {
 		require(ActivityRules.killsInGain(582L, 582L) == 1L && ActivityRules.killsInGain(1220L, 582L) == 2L
 			&& ActivityRules.killsInGain(210L, 582L) == 1L, "kills that arrive as one coin gain");
 		require("Fig".equals(ActivityRules.logTree("ENCHANTED_FIG_LOG")) && ActivityRules.logTree("OAK_LOG") == null, "log tree");
+		// Logs count only while tree gifts come in (not while hunting Tikis on the same island).
+		require(!ActivityRules.inGiftWindow(100_000L, 0L), "no gift yet: logs are not counted");
+		require(ActivityRules.inGiftWindow(100_000L, 20_000L), "a gift 80 s ago: logs count");
+		require(!ActivityRules.inGiftWindow(200_000L, 20_000L), "a gift 180 s ago: logs are not counted");
 		require(ActivityRules.spray("SPRAYONATOR! You sprayed Plot - 5 with Tasty Cheese!").getFirst().equals("CHEESE_FUEL"), "spray");
 		require("Wheat".equals(ActivityRules.crop("ENCHANTED_HAY_BALE")), "crop");
 		require("Cocoa Beans".equals(ActivityRules.crop("INK_SACK:3")), "damage id");

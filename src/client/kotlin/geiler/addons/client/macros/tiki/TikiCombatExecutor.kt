@@ -94,6 +94,11 @@ class TikiCombatExecutor(
     private var confirmedHits = 0
     private var lastHitMs = 0L
     private var blackHolePlacedMs = 0L
+
+    /** The last fight ended because its Tiki despawned; its capture chat may still arrive a few seconds later. */
+    private var endedByDespawn = false
+
+    fun endedByDespawn(): Boolean = endedByDespawn
     private var blackHoleRedeploys = 0
     private var wakeDeployMode = true
     private var bhAimPoint: Vec3? = null
@@ -132,6 +137,7 @@ class TikiCombatExecutor(
         confirmedHits = 0
         lastHitMs = 0L
         blackHolePlacedMs = 0L
+        endedByDespawn = false
         blackHoleRedeploys = 0
         bhAimPoint = null
         bhBlockedTicks = 0
@@ -157,7 +163,11 @@ class TikiCombatExecutor(
     fun onChatMessage(plain: String) {
         if (originCoord == null) return
         if (TikiTargetRules.isCaptureChat(plain)) {
-            captureChatSeen = true
+            if (TikiTargetRules.combatAcceptsCaptureChat(blackHolePlacedMs > 0L, confirmedHits)) {
+                captureChatSeen = true
+            } else {
+                log("capture chat ignored: this fight has no Black Hole or hit yet")
+            }
         }
         val lower = plain.lowercase(Locale.ROOT)
         if (lower.contains("currently hunting this monster")) {
@@ -322,6 +332,7 @@ class TikiCombatExecutor(
             // If we already placed the Black Hole or damaged the Tiki, its disappearance means capture/kill finished!
             return if (phase == Phase.AWAIT_CAPTURE || phase == Phase.FINISH || blackHolePlacedMs > 0L) {
                 log("combat entity despawned after engage totalMs=${now - combatStartedMs}")
+                endedByDespawn = true
                 Status.CAPTURED
             } else {
                 log("combat entity vanished prematurely")

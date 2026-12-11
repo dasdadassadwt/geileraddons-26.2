@@ -10,24 +10,17 @@ import java.io.IOException
 import java.io.StringReader
 import java.net.URI
 import java.nio.charset.StandardCharsets
-import java.security.MessageDigest
 import java.security.NoSuchAlgorithmException
 import java.util.Base64
-import java.util.HexFormat
-import java.util.LinkedHashSet
 import java.util.Locale
-import java.util.UUID
 
-/** Bounded, opt-in local observations for human-reviewed dungeon miniboss appearance profiles. */
+/** Bounded skin-texture identity parsing used to match profiles against the reviewed appearance catalog. */
 class MinibossAppearanceCapture {
     companion object {
-        const val MAX_RECORDS_PER_CLIENT_SESSION = 64
         private const val MAX_PROFILE_PROPERTY_CHARS = 32_768
         private const val MAX_JSON_DEPTH = 16
         private const val MAX_JSON_TOKENS = 2_048
         private const val MAX_JSON_STRING_CHARS = 4_096
-        private const val MAX_JSON_LINE_BYTES = 4_096
-        private const val MAX_FIELD_CHARS = 80
 
         @JvmStatic
         fun appearanceIdentity(profile: GameProfile?): AppearanceIdentity? {
@@ -138,165 +131,15 @@ class MinibossAppearanceCapture {
             }
         }
 
-        @JvmStatic
-        fun isExcludedPlayerProfile(
-            localPlayerId: UUID?, targetId: UUID?, targetName: String?, listedOnline: Boolean,
-            partyIds: Set<UUID?>?, partyNames: Set<String?>?,
-        ): Boolean {
-            if (targetId == null || listedOnline || targetId == localPlayerId) return true
-            if (partyIds != null && partyIds.contains(targetId)) return true
-            val normalized = normalizeName(targetName)
-            if (normalized.isEmpty() || partyNames == null) return false
-            for (partyName in partyNames) if (normalized == normalizeName(partyName)) return true
-            return false
-        }
-
-        private fun normalizeName(value: String?): String =
-            value?.let { JavaStringSemantics.trim(it).lowercase(Locale.ROOT) } ?: ""
-
-        @JvmStatic
-        fun shouldMarkAutomaticallyInspected(result: RecordResult?): Boolean =
-            result == RecordResult.QUEUED || result == RecordResult.DUPLICATE || result == RecordResult.LIMIT_REACHED
-
-        private fun jsonLine(
-            source: Source,
-            label: String,
-            profileName: String,
-            entityId: Int,
-            skinSignature: String,
-            skinModel: String,
-            gameTick: Long,
-        ): String = "{\"schema\":\"geileraddons-miniboss-appearance-v2\",\"source\":\"${source.name.lowercase(Locale.ROOT)}\"," +
-            "\"label\":\"${escape(label)}\",\"profileName\":\"${escape(profileName)}\"," +
-            "\"entityId\":$entityId,\"skinSignature\":\"$skinSignature\"," +
-            "\"skinModel\":\"$skinModel\",\"gameTick\":${gameTick.coerceAtLeast(0L)}}"
-
-        private fun recordKey(profileId: UUID, label: String, skinSignature: String, skinModel: String): String =
-            "$profileId|${label.lowercase(Locale.ROOT)}|$skinSignature|$skinModel"
-
         private fun objectMember(parent: JsonObject?, name: String): JsonObject? {
             if (parent == null) return null
             val child = parent.get(name)
             return if (child != null && child.isJsonObject) child.asJsonObject else null
         }
-
-        private fun boundedText(value: String?, maxChars: Int): String {
-            if (value == null) return ""
-            val trimmed = JavaStringSemantics.trim(value)
-            return if (trimmed.length <= maxChars) trimmed else trimmed.substring(0, maxChars)
-        }
-
-        private fun escape(value: String): String {
-            val result = StringBuilder(value.length + 8)
-            for (character in value) {
-                when (character) {
-                    '"' -> result.append("\\\"")
-                    '\\' -> result.append("\\\\")
-                    '\b' -> result.append("\\b")
-                    '\u000c' -> result.append("\\f")
-                    '\n' -> result.append("\\n")
-                    '\r' -> result.append("\\r")
-                    '\t' -> result.append("\\t")
-                    else -> if (character.code < 0x20) {
-                        result.append(String.format(Locale.ROOT, "\\u%04x", character.code))
-                    } else {
-                        result.append(character)
-                    }
-                }
-            }
-            return result.toString()
-        }
-
-        private fun isValidSignature(value: String?): Boolean =
-            value != null && value.matches(SHA256_SIGNATURE)
-
-        private fun isValidSkinModel(value: String?): Boolean = value == "classic" || value == "slim" || value == "unknown"
     }
-
-    private val recordedKeys = LinkedHashSet<String>()
-    private val inspectedAutomaticProfiles = LinkedHashSet<UUID>()
-
-    fun record(
-        source: Source?,
-        label: String?,
-        profile: GameProfile?,
-        entityId: Int,
-        skinSignature: String?,
-        skinModel: String?,
-        gameTick: Long,
-        jsonLineSink: JsonLineSink?,
-    ): RecordResult {
-        if (source == null || profile == null || profile.id() == null || jsonLineSink == null
-            || !isValidSignature(skinSignature) || !isValidSkinModel(skinModel)
-        ) return RecordResult.INVALID
-        val profileId = profile.id()!!
-        val cleanLabel = boundedText(label, MAX_FIELD_CHARS)
-        val profileName = boundedText(profile.name(), MAX_FIELD_CHARS)
-        if (JavaStringSemantics.isBlank(cleanLabel)
-            || JavaStringSemantics.isBlank(profileName)
-        ) return RecordResult.INVALID
-        val key = recordKey(profileId, cleanLabel, skinSignature!!, skinModel!!)
-        if (recordedKeys.contains(key)) return RecordResult.DUPLICATE
-        if (recordedKeys.size >= MAX_RECORDS_PER_CLIENT_SESSION) return RecordResult.LIMIT_REACHED
-        val line = jsonLine(source, cleanLabel, profileName, entityId, skinSignature, skinModel, gameTick)
-        if (line.toByteArray(StandardCharsets.UTF_8).size > MAX_JSON_LINE_BYTES) return RecordResult.INVALID
-        if (!jsonLineSink.enqueue(line)) return RecordResult.QUEUE_REJECTED
-        recordedKeys.add(key)
-        return RecordResult.QUEUED
-    }
-
-    fun recordedCount(): Int = recordedKeys.size
-
-    /** Releases an accepted queue reservation when the asynchronous log writer cannot flush it. */
-    fun forgetUnflushedRecord(profile: GameProfile?, label: String?, skinSignature: String?, skinModel: String?): Boolean {
-        if (profile == null || profile.id() == null || !isValidSignature(skinSignature)
-            || !isValidSkinModel(skinModel)
-        ) return false
-        val cleanLabel = boundedText(label, MAX_FIELD_CHARS)
-        if (JavaStringSemantics.isBlank(cleanLabel)) return false
-        return recordedKeys.remove(recordKey(profile.id()!!, cleanLabel, skinSignature!!, skinModel!!))
-    }
-
-    fun completeAsyncWrite(
-        profile: GameProfile?, label: String?, skinSignature: String?, skinModel: String?,
-        automaticCapture: Boolean, flushed: Boolean,
-    ) {
-        if (flushed) return
-        forgetUnflushedRecord(profile, label, skinSignature, skinModel)
-        if (automaticCapture && profile != null) forgetAutomaticallyInspected(profile.id())
-    }
-
-    fun wasAutomaticallyInspected(profileId: UUID?): Boolean =
-        profileId != null && inspectedAutomaticProfiles.contains(profileId)
-
-    fun markAutomaticallyInspected(profileId: UUID?) {
-        if (profileId == null) return
-        inspectedAutomaticProfiles.add(profileId)
-        while (inspectedAutomaticProfiles.size > MAX_RECORDS_PER_CLIENT_SESSION * 4) {
-            val iterator = inspectedAutomaticProfiles.iterator()
-            if (!iterator.hasNext()) return
-            iterator.next()
-            iterator.remove()
-        }
-    }
-
-    fun forgetAutomaticallyInspected(profileId: UUID?): Boolean =
-        profileId != null && inspectedAutomaticProfiles.remove(profileId)
 
     @JvmRecord
     data class AppearanceIdentity(val textureSignature: String, val model: String)
-
-    enum class Source {
-        CONFIRMED_PROFILE,
-        CONFIRMED_NAMEPLATE,
-        MANUAL_CONFIRMATION,
-    }
-
-    enum class RecordResult { QUEUED, QUEUE_REJECTED, DUPLICATE, LIMIT_REACHED, INVALID }
-
-    fun interface JsonLineSink {
-        fun enqueue(line: String): Boolean
-    }
 
     private class JsonBudget {
         private var tokens = 0
@@ -310,4 +153,3 @@ class MinibossAppearanceCapture {
 }
 
 private val TEXTURE_PATH = Regex("(?i)^/texture/[0-9a-f]{32,64}$")
-private val SHA256_SIGNATURE = Regex("^sha256:[0-9a-f]{64}$")

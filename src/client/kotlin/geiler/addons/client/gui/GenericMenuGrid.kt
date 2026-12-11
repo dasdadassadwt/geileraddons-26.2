@@ -52,12 +52,24 @@ object GenericMenuGrid {
         return Layout(cellW, cellH, itemScale, nameLines)
     }
 
-    /** Draws the panel, title and cards; returns the cards. The header's right side is left free for the caller's buttons. */
-    fun draw(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, title: String, mouseX: Int, mouseY: Int): List<Card> {
-        val font = Minecraft.getInstance().font
+    /** The chest's own stacks, without the player inventory; empty for other menus. */
+    @JvmStatic
+    fun chestItems(screen: AbstractContainerScreen<*>): List<ItemStack> {
         val rows = (screen.menu as? ChestMenu)?.rowCount ?: return emptyList()
-        val used = (0 until min(rows * 9, screen.menu.slots.size)).filter {
-            val s = screen.menu.slots[it].item
+        return (0 until min(rows * 9, screen.menu.slots.size)).map { screen.menu.slots[it].item }
+    }
+
+    /**
+     * Draws the panel, title and cards; returns the cards. The header's right side is left free for the caller's
+     * buttons. [items] may be an earlier menu's stacks; [frame] (x, y, w, h) fixes the panel instead of fitting it.
+     */
+    fun draw(
+        screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, title: String, mouseX: Int, mouseY: Int,
+        items: List<ItemStack> = chestItems(screen), frame: IntArray? = null,
+    ): List<Card> {
+        val font = Minecraft.getInstance().font
+        val used = items.indices.filter {
+            val s = items[it]
             !s.isEmpty && !BazaarMenus.isFiller(BuiltInRegistries.ITEM.getKey(s.item).toString(), SkyblockItems.realName(s))
         }
         val firstRow = used.minOfOrNull { it / 9 } ?: 0
@@ -66,19 +78,21 @@ object GenericMenuGrid {
         val lastCol = used.maxOfOrNull { it % 9 } ?: 0
         val cols = lastCol - firstCol + 1
         val shownRows = lastRow - firstRow + 1
-        val l = layout(screen.width, screen.height, cols, shownRows)
-        val w = max(cols * l.cellW + PANEL_PAD * 2, MIN_PANEL_W)
-        val h = shownRows * l.cellH + HEADER + PANEL_PAD
-        val x = (screen.width - w) / 2
-        val y = max(PANEL_MARGIN, (screen.height - h) / 2)
+        val l = if (frame == null) layout(screen.width, screen.height, cols, shownRows)
+        else layout(frame[2] + PANEL_MARGIN * 2, frame[3] + PANEL_MARGIN * 2, cols, shownRows)
+        val w = frame?.get(2) ?: max(cols * l.cellW + PANEL_PAD * 2, MIN_PANEL_W)
+        val h = frame?.get(3) ?: (shownRows * l.cellH + HEADER + PANEL_PAD)
+        val x = frame?.get(0) ?: ((screen.width - w) / 2)
+        val y = frame?.get(1) ?: max(PANEL_MARGIN, (screen.height - h) / 2)
         val gridX = x + (w - cols * l.cellW) / 2
+        val gridY = y + HEADER + max(0, h - HEADER - PANEL_PAD - shownRows * l.cellH) / 2
         panel = intArrayOf(x, y, w, h)
         GuiTheme.roundedRectBordered(graphics, x, y, w, h, GuiTheme.RADIUS_SMALL, GuiTheme.PANEL_TOP, GuiTheme.PANEL_BOTTOM, GuiTheme.BORDER)
         graphics.text(font, "§l" + GuiTheme.fit(font, title.replace("➜", "›"), w - 70), x + 8, y + 7, GuiTheme.TEXT_PRIMARY, false)
         val cards = ArrayList<Card>()
         for (slot in used) {
-            val s = screen.menu.slots[slot].item
-            val c = Card(gridX + (slot % 9 - firstCol) * l.cellW, y + HEADER + (slot / 9 - firstRow) * l.cellH, l.cellW - GAP, l.cellH - GAP, slot)
+            val s = items[slot]
+            val c = Card(gridX + (slot % 9 - firstCol) * l.cellW, gridY + (slot / 9 - firstRow) * l.cellH, l.cellW - GAP, l.cellH - GAP, slot)
             if (c.y + c.h > y + h) continue
             val hover = c.contains(mouseX.toDouble(), mouseY.toDouble())
             GuiTheme.roundedRect(graphics, c.x, c.y, c.w, c.h, 3, if (hover) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG)

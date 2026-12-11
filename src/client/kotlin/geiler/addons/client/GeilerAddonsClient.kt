@@ -891,6 +891,8 @@ class GeilerAddonsClient : ClientModInitializer {
             StorageOverlayModule.INSTANCE.flush()
             CollectionTrackerModule.INSTANCE.persistNow()
             ProfitTrackers.persist()
+            // Slot bindings and locks are written by a background thread; write them before the game exits.
+            PlayerInventoryControls.INSTANCE.flush()
             SpotifyModule.INSTANCE.shutdown()
             // Drain queued writes from feature-local stores and caches.
             ClientJsonFile.flush()

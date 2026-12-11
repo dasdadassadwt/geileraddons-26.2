@@ -36,7 +36,6 @@ public final class CrystalHollowsChecks {
 		require(rules.structureForArea(List.of("⏣ Khazad-dûm")) == CrystalHollowsRules.Structure.KHAZAD_DUM, "the accented sidebar area matches");
 		require(rules.structureForArea(List.of("⏣ Magma Fields")) == null, "a plain area has no structure");
 
-		require(CrystalHollowsRules.CHEST_MESSAGE.equals("You uncovered a treasure chest!"), "the chest spawn message");
 		require(rules.sameSpot(500, 100, 500, 520, 100, 520), "close points are one spot");
 		require(!rules.sameSpot(500, 100, 500, 600, 100, 500), "far points are two spots");
 

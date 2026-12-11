@@ -6,18 +6,7 @@ import java.util.UUID
 
 /** Pure policy for keeping reviewed skin matches separate from exact NPC profile names. */
 object MinibossProfileMatchPolicy {
-    private val RECOGNIZED_MINIBOSS_LABELS = setOf(
-        "Shadow Assassin", "Lost Adventurer", "Diamond Guy", "Angry Archaeologist", "Frozen Adventurer", "King Midas",
-    )
-
     enum class MatchSource { EXACT_PROFILE_NAME, REVIEWED_APPEARANCE }
-
-    enum class AutomaticCaptureEvidence {
-        EXACT_PROFILE_NAME,
-        UNIQUE_RECOGNIZED_NAMEPLATE,
-        REVIEWED_APPEARANCE,
-        MANUAL_CONFIRMATION,
-    }
 
     /** A short-lived snapshot made from the current client and verified party roster. */
     @ConsistentCopyVisibility
@@ -72,37 +61,6 @@ object MinibossProfileMatchPolicy {
     fun allowsShadowAssassinEquipmentFallback(
         profileId: UUID?, profileName: String?, identities: IdentitySnapshot?,
     ): Boolean = identities == null || !identities.identifies(profileId, profileName)
-
-    /** Only an exact recognized dungeon profile is independent evidence for automatic capture. */
-    @JvmStatic
-    fun shouldCaptureAutomatically(source: MatchSource?): Boolean = source == MatchSource.EXACT_PROFILE_NAME
-
-    @JvmStatic
-    fun shouldCaptureAppearanceAutomatically(
-        evidence: AutomaticCaptureEvidence?, label: String?, profileId: UUID?, profileName: String?,
-        identities: IdentitySnapshot?, alreadyInspected: Boolean,
-    ): Boolean = (evidence == AutomaticCaptureEvidence.EXACT_PROFILE_NAME
-        || evidence == AutomaticCaptureEvidence.UNIQUE_RECOGNIZED_NAMEPLATE)
-        && label != null && RECOGNIZED_MINIBOSS_LABELS.contains(label)
-        && profileId != null && !alreadyInspected
-        && allowsAutomaticCapture(profileId, profileName, identities)
-
-    @JvmStatic
-    fun allowsAutomaticCapture(profileId: UUID?, profileName: String?, identities: IdentitySnapshot?): Boolean =
-        identities == null || !identities.identifies(profileId, profileName)
-
-    /** Returns a label only when all confirmed sources agree on one recognized miniboss. */
-    @JvmStatic
-    fun uniqueRecognizedMinibossLabel(observedLabels: Iterable<String?>?): String? {
-        if (observedLabels == null) return null
-        var unique: String? = null
-        for (label in observedLabels) {
-            if (label == null || !RECOGNIZED_MINIBOSS_LABELS.contains(label)) return null
-            if (unique != null && unique != label) return null
-            unique = label
-        }
-        return unique
-    }
 
     private fun copyIds(values: Set<UUID?>?): Set<UUID> {
         if (values.isNullOrEmpty()) return emptySet()

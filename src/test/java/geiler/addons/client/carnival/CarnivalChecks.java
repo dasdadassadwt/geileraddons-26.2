@@ -154,7 +154,8 @@ public final class CarnivalChecks {
 	}
 
 	private static void checkModuleHelpers() {
-		require(CarnivalModule.sidebarInCarnival("Hub\n ⏣ Carnival\nPurse: 5") && !CarnivalModule.sidebarInCarnival("Carnival Tickets\n ⏣ Village"),
+		require(CarnivalModule.sidebarInCarnival("Hub\n  Carnival\nPurse: 5"), "Hypixel's glyph marker");
+		require(CarnivalModule.sidebarInCarnival("Hub\n ⏣ Carnival\nPurse: 5") &&!CarnivalModule.sidebarInCarnival("Carnival Tickets\n ⏣ Village"),
 			"only the location row decides the Carnival area");
 		require(CarnivalModule.timerColor(6_000L, 6_000L) == 0xFF55FF55 && CarnivalModule.timerColor(3_000L, 6_000L) == 0xFFFFFF55
 			&& CarnivalModule.timerColor(500L, 6_000L) == 0xFFFF5555, "timers go green, yellow, red by thirds");

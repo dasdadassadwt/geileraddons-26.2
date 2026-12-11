@@ -38,7 +38,16 @@ object PartyFinderEntries {
         val delist: Int,
         val yourParty: Party?,
         val empty: Boolean,
+        val back: Int,
     )
+
+    /** True: you can join. False: Hypixel names a requirement you miss. Null: neither (your own party). */
+    @JvmStatic
+    fun joinState(party: Party): Boolean? = when {
+        party.joinable -> true
+        party.blocked?.let { it.startsWith("Requires", ignoreCase = true) || it.contains("previous floor", ignoreCase = true) } == true -> false
+        else -> null
+    }
 
     private val NUMBER = Regex("(\\d+)")
 
@@ -138,6 +147,7 @@ object PartyFinderEntries {
         var create = -1
         var delist = -1
         var yours: SlotInfo? = null
+        var back = -1
         val bottom = (rows - 1) * 9
         val empty = slots.any { it.itemId == "minecraft:bedrock" }
         for (slot in slots) {
@@ -152,7 +162,11 @@ object PartyFinderEntries {
                 continue
             }
             when (slot.itemId) {
-                "minecraft:arrow" -> if (name.contains("previous")) previous = slot.index else if (name.contains("next")) next = slot.index
+                "minecraft:arrow" -> when {
+                    name.contains("previous") -> previous = slot.index
+                    name.contains("next") -> next = slot.index
+                    name.contains("go back") -> back = slot.index
+                }
                 "minecraft:emerald_block" -> refresh = slot.index
                 "minecraft:nether_star" -> settings = slot.index
                 "minecraft:redstone_block" -> create = slot.index
@@ -161,7 +175,7 @@ object PartyFinderEntries {
             }
         }
         val own = yours?.let { party(it.index, it.name, it.lore) }
-        return Page(parties, previous, next, refresh, settings, create, delist, own, empty)
+        return Page(parties, previous, next, refresh, settings, create, delist, own, empty, back)
     }
 
     /** Search over leader, note, floor and member names, case-insensitive. */

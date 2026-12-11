@@ -14,11 +14,19 @@ object RenameText {
         val obfuscated: Boolean,
     )
 
-    private val LEGACY = intArrayOf(
+    /** The 16 Minecraft chat colours, indexed by their `&0`..`&f` digit. */
+    @JvmField
+    val LEGACY = intArrayOf(
         0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
         0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF,
     )
-    private val RAINBOW = intArrayOf(0xFF0000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0xFF00FF)
+    @JvmField
+    val COLOR_NAMES = listOf(
+        "Black", "Dark Blue", "Dark Green", "Dark Aqua", "Dark Red", "Dark Purple", "Gold", "Gray",
+        "Dark Gray", "Blue", "Green", "Aqua", "Red", "Light Purple", "Yellow", "White",
+    )
+    @JvmField
+    val RAINBOW = intArrayOf(0xFF0000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0xFF00FF)
 
     private class Cell(val ch: Char, val rgb: Int, val flags: Int)
 
@@ -92,12 +100,27 @@ object RenameText {
         return s.toInt(16)
     }
 
-    private fun stops(gradient: String): IntArray {
-        val g = gradient.trim()
-        if (g.isEmpty()) return IntArray(0)
-        if (g.equals("rainbow", ignoreCase = true)) return RAINBOW
-        return g.split(',').map { parseHex(it) }.filter { it >= 0 }.toIntArray()
+    /** The code that colours text [rgb]: `&6` for a chat colour, `&#RRGGBB` otherwise. */
+    @JvmStatic
+    fun colorCode(rgb: Int): String {
+        val i = LEGACY.indexOf(rgb and 0xFFFFFF)
+        return if (i >= 0) "&" + Character.forDigit(i, 16) else "&#%06X".format(java.util.Locale.ROOT, rgb and 0xFFFFFF)
     }
+
+    /** The hex stops of [gradient]; `rainbow` and empty give none. */
+    @JvmStatic
+    fun gradientColors(gradient: String): List<Int> {
+        val g = gradient.trim()
+        if (g.isEmpty() || g.equals("rainbow", ignoreCase = true)) return emptyList()
+        return g.split(',').map { parseHex(it) }.filter { it >= 0 }
+    }
+
+    /** [colors] in the saved gradient format, `FF0000,0000FF`. */
+    @JvmStatic
+    fun gradientText(colors: List<Int>): String = colors.joinToString(",") { "%06X".format(java.util.Locale.ROOT, it) }
+
+    private fun stops(gradient: String): IntArray =
+        if (gradient.trim().equals("rainbow", ignoreCase = true)) RAINBOW else gradientColors(gradient).toIntArray()
 
     private fun sample(stops: IntArray, t: Double): Int {
         if (stops.size == 1) return stops[0]

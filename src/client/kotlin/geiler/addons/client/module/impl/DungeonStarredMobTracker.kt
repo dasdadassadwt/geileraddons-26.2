@@ -120,6 +120,8 @@ class DungeonStarredMobTracker {
         fun label(): String = labelText
         fun entityIdOffset(): Int = offset
         fun isFel(): Boolean = this == FEL
+        /** A Fel nameplate belongs only to its Dinnerbone enderman (skull state or awake), never to another mob. */
+        fun acceptsBody(isEnderMan: Boolean): Boolean = !isFel() || isEnderMan
         fun isShadowAssassin(): Boolean = this == SHADOW_ASSASSIN
         fun isMinibossNameplate(): Boolean = this == SHADOW_ASSASSIN || this == ADVENTURER
             || this == ANGRY_ARCHAEOLOGIST || this == KING_MIDAS

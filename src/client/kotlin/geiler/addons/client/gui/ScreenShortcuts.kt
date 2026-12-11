@@ -5,6 +5,7 @@ import geiler.addons.client.mixin.AbstractSignEditScreenAccessor
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.impl.GeneralModule
 import geiler.addons.client.module.impl.ModuleDiagnostics
+import geiler.addons.client.tree.ChatText
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
 import net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents
 import net.fabricmc.fabric.api.client.screen.v1.Screens
@@ -12,12 +13,21 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.components.AbstractWidget
 import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.screens.PauseScreen
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
 import net.minecraft.network.chat.Component
 
-/** General settings "Enter Confirms Signs" and "Quit To Desktop Button". */
+/** General settings "Enter Confirms Menus" (input signs and the confirm menus below) and "Quit To Desktop Button". */
 object ScreenShortcuts {
     private const val NAME = "Screen Shortcuts"
+
+    /** Menu title to the slot Enter clicks; read from captured Hypixel menus. */
+    private val CONFIRM_SLOTS = mapOf(
+        "Undersized party!" to 13,
+        "Confirm Instant Buy" to 13,
+        "Confirm Purchase" to 11,
+        "Confirm BIN Auction" to 11,
+    )
     private val diagnostics = ModuleDiagnostics(Category.MISCELLANEOUS, { NAME }, 8, 200L, 128)
     private var diagnosticsOn = false
     private var confirmed = 0
@@ -25,6 +35,7 @@ object ScreenShortcuts {
     fun register() {
         ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
             if (screen is AbstractSignEditScreen) bindEnter(screen)
+            if (screen is AbstractContainerScreen<*>) bindMenuEnter(screen)
             if (screen is PauseScreen && screen.showsPauseMenu()) addQuitButton(screen)
         }
     }
@@ -53,6 +64,22 @@ object ScreenShortcuts {
             confirmed++
             diagnostics.event("SIGN_ENTER typedLength=${lines.firstOrNull()?.length ?: 0}")
             target.onClose()
+            false
+        }
+    }
+
+    /** Enter clicks the confirm slot of a known menu, once its item has arrived; a focused text box keeps Enter. */
+    private fun bindMenuEnter(screen: AbstractContainerScreen<*>) {
+        ScreenKeyboardEvents.allowKeyPress(screen).register { target, event ->
+            val enter = event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER
+            if (!enter || !GeneralModule.INSTANCE.enterConfirmsSigns().value() || TextInputFocus.active(target)) return@register true
+            val menu = target as AbstractContainerScreen<*>
+            val title = ChatText.stripSection(menu.title.string)
+            val slot = CONFIRM_SLOTS[title] ?: return@register true
+            if (menu.menu.slots.getOrNull(slot)?.item?.isEmpty != false) return@register true
+            if (!ContainerSurfaces.clickSlot(menu, slot)) return@register true
+            confirmed++
+            diagnostics.event("MENU_ENTER title=$title slot=$slot")
             false
         }
     }

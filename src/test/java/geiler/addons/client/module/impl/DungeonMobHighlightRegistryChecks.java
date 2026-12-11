@@ -98,35 +98,29 @@ public final class DungeonMobHighlightRegistryChecks {
 
 	private static void checkSingleRenderGroupPrecedence() {
 		// Starred minibosses draw only as MINIBOSS when Minibosses are enabled (never double-drawn as STARRED).
-		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.MINIBOSS, true, true, true, false, true, true)
+		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.MINIBOSS, true, true, true, false)
 			== RenderGroup.MINIBOSS,
 			"starred miniboss renders in MINIBOSS group only when Minibosses are enabled");
-		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.MINIBOSS, true, true, true, true, true, true)
+		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.MINIBOSS, true, true, true, true)
 			== RenderGroup.MINIBOSS,
 			"starred miniboss passes Only Starred Minibosses filter");
-		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.MINIBOSS, false, true, true, true, true, true) == null,
+		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.MINIBOSS, false, true, true, true) == null,
 			"unstarred ordinary miniboss is filtered out when Only Starred Minibosses is on");
-		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.MINIBOSS, true, true, false, false, true, true)
+		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.MINIBOSS, true, true, false, false)
 			== RenderGroup.STARRED,
 			"starred miniboss falls back to STARRED when Minibosses are turned off");
 
 		// Shadow Assassin stays exempt from Only Starred Minibosses and never falls back to STARRED.
-		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.SHADOW_ASSASSIN, false, true, true, true, true, true)
+		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.SHADOW_ASSASSIN, false, true, true, true)
 			== RenderGroup.MINIBOSS,
 			"unstarred Shadow Assassin stays visible in MINIBOSS even with Only Starred Minibosses enabled");
-		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.SHADOW_ASSASSIN, true, true, false, false, true, true) == null,
+		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.SHADOW_ASSASSIN, true, true, false, false) == null,
 			"Shadow Assassin is hidden when Minibosses are disabled");
 
-		// Fels render only in FEL group when starred and enabled.
-		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.FEL, true, true, true, false, true, true) == RenderGroup.FEL
-			&& DungeonMobHighlightRegistry.resolveRenderGroup(Kind.FEL, false, true, true, false, true, true) == null
-			&& DungeonMobHighlightRegistry.resolveRenderGroup(Kind.FEL, true, true, true, false, false, true) == null,
-			"starred Fels render exclusively in the FEL group and respect toggles");
-
 		// Ordinary starred mobs render in STARRED only.
-		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.STARRED, true, true, true, false, true, true)
+		check(DungeonMobHighlightRegistry.resolveRenderGroup(Kind.STARRED, true, true, true, false)
 			== RenderGroup.STARRED
-			&& DungeonMobHighlightRegistry.resolveRenderGroup(Kind.STARRED, true, false, true, false, true, true) == null,
+			&& DungeonMobHighlightRegistry.resolveRenderGroup(Kind.STARRED, true, false, true, false) == null,
 			"ordinary starred mobs follow the Starred Group toggle");
 	}
 

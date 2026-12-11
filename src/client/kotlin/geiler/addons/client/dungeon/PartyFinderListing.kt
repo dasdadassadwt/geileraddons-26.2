@@ -47,12 +47,12 @@ object PartyFinderListing {
         return Member(name, DungeonClass.parse(rest.substringBefore(' ')), level)
     }
 
-    /** ARGB for a class level: red below 30, yellow below 40, green below 50, gold at 50. */
+    /** Chat colours in steps of five levels, 0-4 first; 45 and higher share the last one. */
+    private val LEVEL_COLORS = intArrayOf(
+        0xAAAAAA, 0x555555, 0x55FFFF, 0x0000AA, 0x55FF55, 0x00AA00, 0x5555FF, 0xFFAA00, 0xFF5555, 0xAA0000,
+    )
+
+    /** ARGB for a class or Catacombs level. */
     @JvmStatic
-    fun levelColor(level: Int): Int = when {
-        level >= 50 -> 0xFFFFAA00.toInt()
-        level >= 40 -> 0xFF55FF55.toInt()
-        level >= 30 -> 0xFFFFFF55.toInt()
-        else -> 0xFFFF5555.toInt()
-    }
+    fun levelColor(level: Int): Int = 0xFF000000.toInt() or LEVEL_COLORS[(level / 5).coerceIn(0, LEVEL_COLORS.lastIndex)]
 }

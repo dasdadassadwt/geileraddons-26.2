@@ -75,6 +75,20 @@ object ScoreboardSnapshotCapture {
         return rows
     }
 
+    /** Markers that start the sidebar's location row: the font glyph Hypixel uses now, the old one, and the Rift's. */
+    private val LOCATION_MARKERS = charArrayOf('', '⏣', 'ф')
+
+    /** The area name on the sidebar's location row (`Village`, `Restless Cave`), or null when no row has a marker. */
+    @JvmStatic
+    fun locationArea(sidebar: String?): String? {
+        for (line in sidebar?.lines().orEmpty()) {
+            val plain = ChatText.stripSection(line)
+            val marker = plain.indexOfAny(LOCATION_MARKERS)
+            if (marker >= 0) return ChatText.stripForMatch(plain.substring(marker + 1))
+        }
+        return null
+    }
+
     /** [sidebarRows] as plain text, one row per line; blank rows are dropped when [skipBlank]. */
     @JvmStatic
     @JvmOverloads

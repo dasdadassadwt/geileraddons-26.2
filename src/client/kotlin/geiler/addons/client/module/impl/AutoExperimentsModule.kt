@@ -6,23 +6,33 @@ import geiler.addons.client.enchanting.AutoExperimentAutomation
 import geiler.addons.client.enchanting.AutoExperimentDelayRange
 import geiler.addons.client.enchanting.ExperimentBoardGeometry
 import geiler.addons.client.enchanting.ExperimentPhase
+import geiler.addons.client.enchanting.ExperimentRun
 import geiler.addons.client.enchanting.ExperimentTier
 import geiler.addons.client.enchanting.ExperimentType
 import geiler.addons.client.enchanting.SolverView
 import geiler.addons.client.enchanting.UltrasequencerSequenceExecutor
+import geiler.addons.client.gui.ContainerSkins
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
+import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
+import geiler.addons.client.tree.ChatText
 import geiler.addons.client.utility.ChatNotice
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
+import net.minecraft.core.BlockPos
+import net.minecraft.core.component.DataComponents
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.inventory.Slot
+import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.HitResult
 import java.util.Optional
 import java.util.concurrent.ThreadLocalRandom
 
@@ -41,6 +51,8 @@ class AutoExperimentsModule private constructor(
 
         private const val DIAGNOSTIC_STATUS_INTERVAL_TICKS = 100L
         private const val MAX_DIAGNOSTIC_LINE_LENGTH = 512
+        private const val START_SLOT = 13
+        private const val START_LABEL = "Start"
 
         /** Safe recognition only; normal parsing still controls observation and click eligibility. */
         @JvmStatic
@@ -81,6 +93,10 @@ class AutoExperimentsModule private constructor(
             AutoExperimentDelayRange.DEFAULT_MAXIMUM_MILLIS.toFloat(),
             true,
         )
+        val chronomatronStake =
+            ChoiceSetting("Chronomatron Stake", ExperimentRun.HIGHEST, *ExperimentRun.STAKE_CHOICES)
+        val ultrasequencerStake =
+            ChoiceSetting("Ultrasequencer Stake", ExperimentRun.HIGHEST, *ExperimentRun.STAKE_CHOICES)
         val debug = BooleanSetting("Debug Automation", false)
 
         fun allSettings(): Array<Setting> = arrayOf(
@@ -89,6 +105,8 @@ class AutoExperimentsModule private constructor(
             firstClickDelay,
             minimumClickDelay,
             maximumClickDelay,
+            chronomatronStake,
+            ultrasequencerStake,
             debug,
         )
     }
@@ -98,7 +116,12 @@ class AutoExperimentsModule private constructor(
     private val firstClickDelay = settings.firstClickDelay
     private val minimumClickDelay = settings.minimumClickDelay
     private val maximumClickDelay = settings.maximumClickDelay
+    private val chronomatronStake = settings.chronomatronStake
+    private val ultrasequencerStake = settings.ultrasequencerStake
     private val debug = settings.debug
+    private var run: ExperimentRun? = null
+    private var tablePos: BlockPos? = null
+    private var dispatchingRunClick = false
     private val automation = AutoExperimentAutomation()
     private val ultrasequencerAutomation = UltrasequencerSequenceExecutor()
     private var reportedDecision = ""
@@ -107,7 +130,7 @@ class AutoExperimentsModule private constructor(
 
     init {
         group(
-            SettingGroup("Experiments", chronomatron, ultrasequencer),
+            SettingGroup("Experiments", chronomatron, ultrasequencer, chronomatronStake, ultrasequencerStake),
             SettingGroup("Timing", firstClickDelay, minimumClickDelay, maximumClickDelay),
             SettingGroup("Diagnostics", debug),
         )
@@ -156,6 +179,7 @@ class AutoExperimentsModule private constructor(
         if (diagnosticTick < Long.MAX_VALUE) diagnosticTick++
         val enabled = isEnabled()
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.ENCHANTING, name(), enabled || debug.value())
+        if (enabled) tickRun()
         if (!enabled) {
             automation.reset()
             ultrasequencerAutomation.reset()
@@ -452,9 +476,126 @@ class AutoExperimentsModule private constructor(
         if (shouldWriteDiagnostic(fingerprint)) writeDiagnostic(line)
     }
 
+    /** Draws the Start button over the empty middle slot of the table. */
+    fun renderStartButton(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor) {
+        if (!showsStartButton(screen)) return
+        val slot = screen.menu.slots[START_SLOT]
+        graphics.fill(slot.x - 1, slot.y - 1, slot.x + 17, slot.y + 17, 0xFF2E8B3A.toInt())
+        val font = Minecraft.getInstance().font
+        val scale = 16f / font.width(START_LABEL).coerceAtLeast(16)
+        graphics.pose().pushMatrix()
+        graphics.pose().translate(slot.x + 8f, slot.y + 8f)
+        graphics.pose().scale(scale, scale)
+        graphics.text(font, START_LABEL, -font.width(START_LABEL) / 2, -font.lineHeight / 2, -1)
+        graphics.pose().popMatrix()
+    }
+
+    /** Every slot click in a container; true swallows it because it pressed the Start button. */
+    fun onMenuClick(screen: AbstractContainerScreen<*>, slotId: Int): Boolean {
+        if (dispatchingRunClick || slotId < 0) return false
+        if (slotId == START_SLOT && showsStartButton(screen)) {
+            if (run == null) startRun()
+            return true
+        }
+        // Board clicks are judged by the automation itself: a correct manual step is not a takeover.
+        if (ExperimentType.fromTitle(screen.title.string).isEmpty) stopRun("you clicked in the menu")
+        return false
+    }
+
+    private fun showsStartButton(screen: AbstractContainerScreen<*>): Boolean =
+        isEnabled() && screen.menu.slots.size > START_SLOT
+            && ChatText.stripSection(screen.title.string).trim() == "Experimentation Table"
+
+    private fun startRun() {
+        // Pressing Start is as deliberate as the off-and-on toggle that clears an earlier manual-click pause.
+        automation.reset()
+        ultrasequencerAutomation.reset()
+        val wanted = listOf(ExperimentType.CHRONOMATRON, ExperimentType.ULTRASEQUENCER).filter(::supports).toSet()
+        run = ExperimentRun(
+            wanted,
+            mapOf(
+                ExperimentType.CHRONOMATRON to chronomatronStake.value(),
+                ExperimentType.ULTRASEQUENCER to ultrasequencerStake.value(),
+            ),
+        )
+        tablePos = lookedAtBlock()?.blockPos
+        writeDiagnostic(
+            "run: started, games=$wanted, stakes=${chronomatronStake.value()}/${ultrasequencerStake.value()}" +
+                ", table=${tablePos != null}",
+        )
+    }
+
+    /** [reason] is shown to the player; blank ends the run silently. */
+    private fun stopRun(reason: String) {
+        if (run == null) return
+        run = null
+        writeDiagnostic("run: ended, reason=${reason.ifBlank { "Superpairs opened" }}")
+        if (reason.isNotBlank()) ChatNotice.send("Auto Experiments stopped: $reason")
+    }
+
+    private fun tickRun() {
+        val active = run ?: return
+        val minecraft = Minecraft.getInstance()
+        val current = minecraft.gui.screen()
+        val screen = current as? AbstractContainerScreen<*>
+        if (minecraft.player == null || (current != null && screen == null)) {
+            stopRun("another screen was opened")
+            return
+        }
+        val items = screen?.menu?.slots.orEmpty()
+            .filter { it.container !is Inventory && !it.item.isEmpty }
+            .map { slot ->
+                ExperimentRun.Item(
+                    slot.index,
+                    ChatText.stripSection(slot.item.hoverName.string).trim(),
+                    slot.item.get(DataComponents.LORE)?.lines()?.map { ChatText.stripSection(it.string) }.orEmpty(),
+                )
+            }
+        val title = screen?.let { ChatText.stripSection(it.title.string) }.orEmpty()
+        val delayTicks = (firstClickDelay.intValue() / 50L).coerceAtLeast(2L)
+        val step = active.tick(diagnosticTick, screen?.menu, title, items, delayTicks)
+        if (step.action == ExperimentRun.Action.WAIT) return
+        writeDiagnostic("run: ${step.action} slot=${step.slot} screen=$title ${step.note}")
+        when (step.action) {
+            ExperimentRun.Action.CLICK -> {
+                // The lore of a skipped add-on is the evidence for what a finished game looks like.
+                if (title == "Experimentation Table") {
+                    items.filter { it.name == "Chronomatron" || it.name == "Ultrasequencer" }
+                        .forEach { writeDiagnostic("run: table ${it.name} lore=${it.lore.filter(String::isNotBlank)}") }
+                }
+                dispatchingRunClick = true
+                try {
+                    ContainerSkins.clickSlot(screen ?: return, step.slot)
+                } finally {
+                    dispatchingRunClick = false
+                }
+                if (step.ends) stopRun("")
+            }
+            ExperimentRun.Action.REOPEN -> reopenTable()
+            ExperimentRun.Action.STOP -> stopRun(step.note)
+            ExperimentRun.Action.WAIT -> Unit
+        }
+    }
+
+    private fun lookedAtBlock(): BlockHitResult? =
+        (Minecraft.getInstance().hitResult as? BlockHitResult)?.takeIf { it.type == HitResult.Type.BLOCK }
+
+    private fun reopenTable() {
+        val minecraft = Minecraft.getInstance()
+        val player = minecraft.player ?: return
+        val hit = lookedAtBlock()
+        if (hit == null || hit.blockPos != tablePos) {
+            stopRun("look at the Experimentation Table and press Start again")
+            return
+        }
+        minecraft.gameMode?.useItemOn(player, InteractionHand.MAIN_HAND, hit)
+        player.swing(InteractionHand.MAIN_HAND)
+    }
+
     /** Cancels a queued click and pauses until the user toggles the module off and on. */
     fun pauseAfterManualInput(screen: AbstractContainerScreen<*>?) {
         if (!isEnabled() || screen == null || !ExperimentController.INSTANCE.isAutoEligibleScreen(screen)) return
+        stopRun("you took over the board")
         val type = ExperimentType.fromTitle(screen.title.string).orElse(null)
         val explanation = if (type == ExperimentType.ULTRASEQUENCER) {
             ultrasequencerAutomation.pauseForManualInput(
@@ -521,6 +662,7 @@ class AutoExperimentsModule private constructor(
     }
 
     override fun onDisable() {
+        stopRun("module turned off")
         automation.reset()
         ultrasequencerAutomation.reset()
         ExperimentController.INSTANCE.onOwnerDisabled()
@@ -608,12 +750,14 @@ class AutoExperimentsModule private constructor(
         decision: AutoExperimentAutomation.Decision?,
     ) {
         showPause(decision)
+        if (decision?.action() == AutoExperimentAutomation.Action.PAUSED) stopRun("the automation paused")
         if (decision?.action() != AutoExperimentAutomation.Action.CLOSE_MENU) return
         val minecraft = Minecraft.getInstance()
         if (screen == null || expectedMenu == null || !minecraft.isSameThread()
             || minecraft.gui.screen() !== screen || screen.menu !== expectedMenu
             || !ExperimentController.INSTANCE.isAutoEligibleScreen(screen)
         ) return
+        run?.boardFinished()
         screen.onClose()
     }
 

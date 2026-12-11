@@ -30,8 +30,6 @@ class DungeonMobHighlightRegistry {
             starredEnabled: Boolean,
             minibossEnabled: Boolean,
             onlyStarredMinibosses: Boolean,
-            felsEnabled: Boolean,
-            highlightStarredFels: Boolean,
         ): RenderGroup? = when (kind) {
             Kind.SHADOW_ASSASSIN -> if (minibossEnabled) RenderGroup.MINIBOSS else null
             Kind.MINIBOSS -> when {
@@ -39,7 +37,6 @@ class DungeonMobHighlightRegistry {
                 !minibossEnabled && starredEnabled && starred -> RenderGroup.STARRED
                 else -> null
             }
-            Kind.FEL -> if (felsEnabled && highlightStarredFels && starred) RenderGroup.FEL else null
             Kind.STARRED -> if (starredEnabled && starred) RenderGroup.STARRED else null
             null -> null
         }
@@ -47,12 +44,11 @@ class DungeonMobHighlightRegistry {
 
     enum class Kind(val priority: Int) {
         STARRED(1),
-        FEL(2),
         MINIBOSS(3),
         SHADOW_ASSASSIN(4),
     }
 
-    enum class RenderGroup { STARRED, FEL, MINIBOSS }
+    enum class RenderGroup { STARRED, MINIBOSS }
 
     enum class LiveStatus { ALIVE, DEAD, MISSING_OR_MISMATCH }
 

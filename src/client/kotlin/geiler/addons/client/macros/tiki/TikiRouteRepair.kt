@@ -79,8 +79,38 @@ object TikiRouteRepairLogic {
 
     class Repair(val hop: Int, val offset: Offset)
 
-    /** [samples] null = the chain could not be repaired; [failedHop] is then the hop that stayed blocked. */
-    class Outcome(val samples: List<TikiTransitGraph.CurveSample>?, val repairs: List<Repair>, val failedHop: Int)
+    /**
+     * [samples] null = the chain could not be repaired; [failedHop] is then the hop that stayed blocked and [failNote]
+     * says how (planned vs travelled metres and where the trace stopped). [trustedHop] 0 = the first hop was kept as
+     * recorded although the live trace called it blocked.
+     */
+    class Outcome(
+        val samples: List<TikiTransitGraph.CurveSample>?,
+        val repairs: List<Repair>,
+        val failedHop: Int,
+        val failNote: String = "",
+        val trustedHop: Int = -1,
+    )
+
+    /** Trust distance: a start this close to the recorded launch point is the same spot the recording flew from. */
+    const val TRUST_LAUNCH_DISTANCE = 1.0
+
+    /**
+     * A recorded chain is trusted over the live trace for its first hop when the player stands at its recorded launch
+     * spot and the route has worked in game and never failed: the recording is the server's own answer for that line.
+     */
+    @JvmStatic
+    fun trustsRecordedLaunch(distToLaunch: Double, successCount: Int, failCount: Int): Boolean =
+        distToLaunch <= TRUST_LAUNCH_DISTANCE && successCount > 0 && failCount == 0
+
+    private fun failNote(hop: Hop?, aimX: Double, aimY: Double, aimZ: Double, reach: Double): String {
+        if (hop == null) return "no_hop"
+        val planned = min(sqrt(sq(aimX - hop.lx) + sq(aimY - hop.ly) + sq(aimZ - hop.lz)), reach)
+        val travelled = sqrt(sq(hop.nx - hop.lx) + sq(hop.ny - hop.ly) + sq(hop.nz - hop.lz))
+        return String.format(
+            java.util.Locale.ROOT, "planned=%.1f travelled=%.1f at=%.1f,%.1f,%.1f", planned, travelled, hop.nx, hop.ny, hop.nz,
+        )
+    }
 
     private fun hopClear(hop: Hop?, aimX: Double, aimY: Double, aimZ: Double, reach: Double): Boolean {
         if (hop == null) return false
@@ -98,15 +128,18 @@ object TikiRouteRepairLogic {
      * Walks [samples] from the start; for each blocked hop tries [OFFSETS] on that sample. A candidate is taken when its
      * hop is clear, lands within [LANDING_TOLERANCE] of the shifted point, and the next recorded hop still traces clear
      * from there (the last hop instead stays within 6.5 blocks of its recorded end). Hop count never changes.
-     * An unblocked chain is returned untouched.
+     * An unblocked chain is returned untouched. With [trustFirstHop] a blocked hop 0 is kept as recorded (see
+     * [trustsRecordedLaunch]); later hops are still traced from its recorded landing.
      */
     @JvmStatic
+    @JvmOverloads
     fun repairChain(
         startX: Double, startY: Double, startZ: Double,
         startAirborne: Boolean,
         samples: List<TikiTransitGraph.CurveSample>,
         reach: Double,
         tracer: HopTracer,
+        trustFirstHop: Boolean = false,
     ): Outcome {
         val out = ArrayList(samples)
         val repairs = ArrayList<Repair>(2)
@@ -116,6 +149,7 @@ object TikiRouteRepairLogic {
         var airborne = startAirborne
         var i = 0
         var reaim = false
+        var trusted = -1
         while (i < out.size) {
             val s = out[i]
             val hop = tracer.trace(cx, cy, cz, airborne, s.x, s.y, s.z)
@@ -126,7 +160,14 @@ object TikiRouteRepairLogic {
                 i++
                 continue
             }
-            if (repairs.size >= MAX_REPAIRS_PER_CHAIN) return Outcome(null, repairs, i)
+            if (i == 0 && trustFirstHop) {
+                trusted = 0
+                cx = s.x; cy = s.y; cz = s.z
+                airborne = true
+                i++
+                continue
+            }
+            if (repairs.size >= MAX_REPAIRS_PER_CHAIN) return Outcome(null, repairs, i, failNote(hop, s.x, s.y, s.z, reach))
             val dirX = s.x - cx
             val dirZ = s.z - cz
             var fixed = false
@@ -150,11 +191,11 @@ object TikiRouteRepairLogic {
                 fixed = true
                 break
             }
-            if (!fixed) return Outcome(null, repairs, i)
+            if (!fixed) return Outcome(null, repairs, i, failNote(hop, s.x, s.y, s.z, reach))
             i++
         }
-        if (!hopCountOk(samples.size, out.size)) return Outcome(null, repairs, out.size)
-        return Outcome(if (repairs.isEmpty()) samples else out, repairs, -1)
+        if (!hopCountOk(samples.size, out.size)) return Outcome(null, repairs, out.size, "hop_count")
+        return Outcome(if (repairs.isEmpty()) samples else out, repairs, -1, "", trusted)
     }
 
     /**
@@ -217,13 +258,14 @@ object TikiRouteRepairLogic {
     data class ExploreGoal(val index: Int, val unseen: Int)
 
     /**
-     * Ranked scouting goals. Far from the centre (>34 flat) or low (<138): the centre first, then the ring by unseen
-     * count. Otherwise only ring waypoints at least 16 blocks away, most unseen spots within 35 degrees first, then the
-     * closer angle to the first unseen spot, then the farther one.
+     * Scouting goals as one continuous circle: ring waypoints in increasing angle around the centre, starting at the
+     * first one ahead of the player's own bearing, skipping waypoints closer than 16 blocks. The centre column comes
+     * first only when the player is more than 24 blocks outside the ring. [ExploreGoal.unseen] counts the unseen spots
+     * within 35 degrees of each goal's direction, for the log.
      */
     @JvmStatic
-    fun rankExploreGoals(
-        fromX: Double, fromY: Double, fromZ: Double,
+    fun orbitGoalsAhead(
+        fromX: Double, fromZ: Double,
         centerX: Double, centerZ: Double,
         ringX: DoubleArray, ringZ: DoubleArray,
         unseenX: DoubleArray, unseenZ: DoubleArray,
@@ -240,22 +282,21 @@ object TikiRouteRepairLogic {
             }
             return n
         }
-        val ring = ArrayList<ExploreGoal>(ringX.size)
-        val firstUnseen = if (unseenX.isNotEmpty()) bearing(unseenX[0], unseenZ[0]) else 0.0
-        val keyed = ArrayList<Pair<Triple<Int, Double, Double>, ExploreGoal>>(ringX.size)
+        val twoPi = 2 * Math.PI
+        val playerAngle = Math.atan2(fromZ - centerZ, fromX - centerX)
+        val keyed = ArrayList<Pair<Double, Int>>(ringX.size)
+        var radius = 0.0
         for (i in ringX.indices) {
-            val d = hypot(ringX[i] - fromX, ringZ[i] - fromZ)
-            if (d < 16.0) continue
-            val g = ExploreGoal(i, facing(ringX[i], ringZ[i]))
-            var ang = abs(bearing(ringX[i], ringZ[i]) - firstUnseen)
-            if (ang > Math.PI) ang = 2 * Math.PI - ang
-            keyed.add(Triple(-g.unseen, ang, -d) to g)
+            radius += hypot(ringX[i] - centerX, ringZ[i] - centerZ)
+            if (hypot(ringX[i] - fromX, ringZ[i] - fromZ) < 16.0) continue
+            val ahead = ((Math.atan2(ringZ[i] - centerZ, ringX[i] - centerX) - playerAngle) % twoPi + twoPi) % twoPi
+            keyed.add(ahead to i)
         }
-        keyed.sortWith(compareBy({ it.first.first }, { it.first.second }, { it.first.third }))
-        for (k in keyed) ring.add(k.second)
-        val centre = ExploreGoal(-1, facing(centerX, centerZ))
-        val far = hypot(fromX - centerX, fromZ - centerZ) > 34.0 || fromY < 138.0
-        return if (far) listOf(centre) + ring else ring
+        if (ringX.isNotEmpty()) radius /= ringX.size
+        keyed.sortBy { it.first }
+        val ring = keyed.map { ExploreGoal(it.second, facing(ringX[it.second], ringZ[it.second])) }
+        val outside = hypot(fromX - centerX, fromZ - centerZ) > radius + 24.0
+        return if (outside) listOf(ExploreGoal(-1, facing(centerX, centerZ))) + ring else ring
     }
 
     // ------------------------------------------------------------------ Planner deadlines
@@ -281,7 +322,7 @@ object TikiRouteRepairLogic {
 
 /** Thin adapter: traces recorded AOTV chains on the live (hybrid LOD) probe and bends blocked hops. */
 object TikiRouteRepair {
-    class Result(val edges: List<TikiTransitGraph.Edge>, val repairs: List<String>, val failedHop: Int)
+    class Result(val edges: List<TikiTransitGraph.Edge>, val repairs: List<String>, val failedHop: Int, val failNote: String = "")
 
     /**
      * Re-traces every AOTV_CHAIN edge of [edges] against current terrain. Returns the (possibly bent) edges, or a
@@ -334,8 +375,14 @@ object TikiRouteRepair {
                 out.add(e)
                 continue
             }
-            val outcome = TikiRouteRepairLogic.repairChain(sx, sy, sz, false, e.curve, reach, tracer)
-            val fixed = outcome.samples ?: return Result(edges, notes, idx * 1000 + outcome.failedHop)
+            // Only the player's own launch is trusted; later edges start at a recorded node and keep the tree repair.
+            val launchDist = if (idx == 0 && startPos != null) from?.distanceTo(sx, sy, sz) ?: Double.MAX_VALUE else Double.MAX_VALUE
+            val trust = TikiRouteRepairLogic.trustsRecordedLaunch(launchDist, e.successCount, e.failCount)
+            val outcome = TikiRouteRepairLogic.repairChain(sx, sy, sz, false, e.curve, reach, tracer, trust)
+            val fixed = outcome.samples ?: return Result(
+                edges, notes, idx * 1000 + outcome.failedHop, "edge=${e.id} hop=${outcome.failedHop} ${outcome.failNote}",
+            )
+            if (outcome.trustedHop >= 0) notes.add("edge=${e.id} hop=${outcome.trustedHop} trust_recorded")
             for (r in outcome.repairs) notes.add("edge=${e.id} hop=${r.hop} offset=${r.offset.lateral},${r.offset.up}")
             out.add(if (outcome.repairs.isEmpty()) e else e.copy(curve = fixed))
         }

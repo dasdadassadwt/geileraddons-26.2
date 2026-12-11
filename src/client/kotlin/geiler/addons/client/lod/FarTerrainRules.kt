@@ -5,6 +5,14 @@ object FarTerrainRules {
     /** Far plane cap: an island diagonal is about 700 blocks, so 4096 leaves room without wrecking depth precision. */
     const val MAX_DEPTH_FAR = 4096f
 
+    /**
+     * Far terrain depth bias (reverse-Z, pushes back so real blocks win where both draw). No slope term: far away a
+     * grazing face's depth slope spans blocks per pixel, so a slope bias let hidden faces flicker through as the camera
+     * moved. The constant alone is 2^-23 of the depth per step, so -1000 pushes back about distance / 8400 blocks.
+     */
+    const val FAR_DEPTH_BIAS_SLOPE = 0f
+    const val FAR_DEPTH_BIAS_CONSTANT = -1000f
+
     /** Vanilla's [vanilla] far plane, raised to [wanted] when that is farther and valid; never lowered. */
     @JvmStatic
     fun extendDepthFar(vanilla: Float, wanted: Float): Float {
@@ -62,7 +70,7 @@ object FarTerrainRules {
         if (!fadeIn) 1f else (ageMs.toFloat() / FADE_MS).coerceIn(0f, 1f)
 
     /** How long vanilla must show a chunk without a break before its far terrain hides. */
-    const val HANDOFF_HOLD_MS = 750L
+    const val HANDOFF_HOLD_MS = 1000L
     /** [handoff] state of a chunk whose far terrain is hidden until it leaves the render distance or unloads. */
     const val HANDED_OFF = -1L
 

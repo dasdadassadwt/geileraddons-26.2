@@ -115,6 +115,7 @@ public abstract class AbstractContainerScreenMixin {
 	@Inject(method = "extractSlots", at = @At("TAIL"))
 	private void geileraddons$renderSlotIds(GuiGraphicsExtractor graphics, int mouseX, int mouseY,
 		CallbackInfo ci) {
+		AutoExperimentsModule.INSTANCE.renderStartButton((AbstractContainerScreen<?>) (Object) this, graphics);
 		if (SlotIdsModule.INSTANCE.isEnabled()) {
 			SlotIdOverlay.render((AbstractContainerScreen<?>) (Object) this, graphics);
 		}
@@ -246,6 +247,10 @@ public abstract class AbstractContainerScreenMixin {
 		}
 		if (PlayerInventoryControls.INSTANCE.blocksContainerInput(Minecraft.getInstance(), screen,
 			slot, slotId, button, input)) {
+			ci.cancel();
+			return;
+		}
+		if (AutoExperimentsModule.INSTANCE.onMenuClick(screen, slotId)) {
 			ci.cancel();
 			return;
 		}

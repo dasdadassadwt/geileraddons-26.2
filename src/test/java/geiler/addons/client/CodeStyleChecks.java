@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Ratchets from docs/engineering-style.md. The numbers may only go down: delete a screen or merge a
+ * Ratchets for the code rules in AGENTS.md ("Code rules"). The numbers may only go down: delete a screen or merge a
  * facade pair, then lower the baseline in the same change.
  */
 public final class CodeStyleChecks {
@@ -19,7 +19,7 @@ public final class CodeStyleChecks {
 		"BlockPickerScreen", "ClickGuiClassicScreen", "ClickGuiScreen", "ClickGuiScreenImpl", "ConfigResetScreen", "ConfigSyncFolderScreen", "ConfigTransferScreen", "CosmeticsScreen", "CustomCapeEditorScreen", "DiscordChatScreen",
 		"DungeonFloorPickerScreen", "DungeonGuideEditorScreen", "DungeonGuideStagesScreen", "FolderManagerScreen",
 		"GuiColorPickerScreen", "InventoryButtonPickerScreen", "InventoryButtonTextScreen", "MacroShareScreen", "MoveUiScreen",
-		"HuntingMethodsScreen", "PlayerSizeEditorScreen", "ProfileViewerScreen", "RenameScreen", "ScoreboardFontImportScreen", "ScratchMacroEditorScreen", "SearchPickerScreen", "SessionScreen", "ShardFusionScreen", "SpinWheelScreen",
+		"HuntingMethodsScreen", "PlayerSizeEditorScreen", "ProfileViewerScreen", "RenameScreen", "ScoreboardFontImportScreen", "ScratchMacroEditorScreen", "SearchPickerScreen", "ShardFusionScreen", "SpinWheelScreen",
 		"TikiCoordManagerScreen", "WaypointManagerScreen");
 	private static final int MAX_FACADE_PAIRS = 0;
 	private static final int MAX_FILE_LINES = 2000;

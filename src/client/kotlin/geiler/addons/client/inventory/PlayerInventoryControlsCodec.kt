@@ -51,7 +51,8 @@ object PlayerInventoryControlsCodec {
 
     @JvmStatic
     fun decode(json: String?): Optional<PlayerInventoryControlsData> {
-        if (json.isNullOrBlank() || json.length > MAX_JSON_CHARS) return Optional.empty()
+        // Same 4x ceiling as the store's write and file-size limits, so a file the store wrote always decodes.
+        if (json.isNullOrBlank() || json.length > MAX_JSON_CHARS * 4) return Optional.empty()
         try {
             val parsed = JsonParser.parseString(json)
             if (!parsed.isJsonObject) return Optional.empty()

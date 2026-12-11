@@ -29,6 +29,13 @@ public final class RecoveryChecks {
 		check(three > 7.0 * 2.0, "so a detour of two blocks to stairs is cheaper than jumping up three");
 		check(geiler.addons.client.macros.pathing.Terrain.jumpExtra(3.0, 2.0) == 2.0 * three, "the setting scales it");
 		check(geiler.addons.client.macros.pathing.Terrain.jumpExtra(0.5, 1.0) == one, "a step under a block costs a plain jump, not less");
+		// Step height comes from the player (Auto Step talisman: 1.0); odd values fall back to the plain 0.6.
+		check(geiler.addons.client.macros.pathing.Terrain.stepHeightFrom(1.0) == 1.0, "a talisman step height of 1 is used");
+		check(geiler.addons.client.macros.pathing.Terrain.stepHeightFrom(0.6) == 0.6, "the plain step height stays");
+		check(geiler.addons.client.macros.pathing.Terrain.stepHeightFrom(Double.NaN) == 0.6, "no value: plain step height");
+		check(geiler.addons.client.macros.pathing.Terrain.stepHeightFrom(0.0) == 0.6, "zero: plain step height");
+		check(geiler.addons.client.macros.pathing.Terrain.stepHeightFrom(5.0) == 0.6, "an absurd value: plain step height");
+		check(geiler.addons.client.macros.pathing.Terrain.stepHeightFrom(1.0004) == 1.0, "rounded to hundredths for the cache key");
 	}
 
 	private static void checkVerticalPlanning() {

@@ -52,9 +52,6 @@ public final class Audit2dChecks {
 		require(read(KT + "module/impl/CroesusModule.kt").contains("&& !wasOver) PlayerAlerts.alert("), "M-38 chest limit warns once");
 		String esp = read(KT + "module/impl/DungeonMobEspModule.kt");
 		require(!esp.contains("player!!.distanceToSqr"), "M-39 no player!! in the HUD path");
-		require(!esp.contains("Group.FEL_MOVING,\n                settings.starredStyle") && !esp.contains("Group.FEL_MOVING, partialTick,\n            settings.starredStyle")
-			&& !esp.contains("currentRoomFels(client), settings.starredStyle") && !esp.contains("currentRoomFels(client),\n                settings.starredStyle"),
-			"Q-12 moving Fels use the Fel settings");
 		require(read(KT + "module/impl/ForagingHighlightsModule.kt").contains("if (!state.`is`(block)) continue"), "M-41 harvested blocks draw no box");
 		require(read(KT + "module/impl/KingRelicModule.kt").contains("if (current == null) placeTick = -1"), "M-42 relic timing re-arms");
 		require(read(KT + "module/impl/MiningSolversModule.kt").contains("override fun hudIslands(): Set<Island> = DWARVEN_ONLY"), "M-43 Dwarven Mines only");
@@ -73,7 +70,8 @@ public final class Audit2dChecks {
 		require(read(KT + "module/impl/ThirdPersonCameraModule.kt").contains("Math.min(90.0f - vanillaPitch,"), "M-52 free-look clamps the sum");
 		require(read(KT + "presentation/PlayerNameGradientRenderState.kt").contains("(MARKER_PREFIX shl 16) or"), "M-53 markers stay in their block");
 		require(read(KT + "profileviewer/ProfileViewerScreen.kt").contains("loadingName == null &&"), "M-56 resize does not refire the lookup");
-		require(read(KT + "rename/RenameScreen.kt").contains("working.lore, MAX_LONG_FIELD)"), "M-57 lore and icon take 4096 characters");
+		String rename = read(KT + "rename/RenameScreen.kt");
+		require(rename.contains("working.icon, MAX_LONG_FIELD)") && rename.contains("lore.setCharacterLimit(MAX_LONG_FIELD)"), "M-57 lore and icon take 4096 characters");
 		require(read(KT + "slayer/SlayerBossTracker.kt").contains("nearby.sortedBy { it.distanceToSqr(player) }"), "M-59 nearest entities first");
 		require(read(KT + "scoreboard/ScoreboardHudElement.kt").contains("override fun previewWidth("), "M-60 live and preview sizes differ");
 		String panorama = read(KT + "render/PanoramaRenderer.kt");

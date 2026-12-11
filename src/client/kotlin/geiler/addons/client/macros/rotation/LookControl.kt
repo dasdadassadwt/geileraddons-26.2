@@ -237,15 +237,20 @@ class LookControl @JvmOverloads constructor(
 
     private fun wanted(player: LocalPlayer, partialTick: Float): SmoothRotation.LookAngles? {
         when (kind) {
-            Kind.ANGLES -> return SmoothRotation.LookAngles(yaw, pitch)
+            // Near vertical the current yaw is kept: turning it there only spins the view in circles. Etherwarp aims
+            // keep their exact yaw (a long warp lands metres off otherwise); only a point straight overhead is held.
+            Kind.ANGLES -> {
+                val held = if (warp) yaw else SmoothRotation.holdYawNearVertical(yaw, pitch, player.yRot)
+                return SmoothRotation.LookAngles(held, pitch)
+            }
             Kind.WARP_POINT -> {
                 val target = point ?: return null
                 val crouchEye = player.getPosition(partialTick).add(0.0, EtherwarpMath.SNEAK_EYE_HEIGHT, 0.0)
-                return SmoothRotation.lookAt(crouchEye, target)
+                return SmoothRotation.lookAtKeepingYaw(crouchEye, target, player.yRot, false)
             }
             Kind.POINT -> {
                 val target = point ?: return null
-                val angles = SmoothRotation.lookAt(player.getEyePosition(partialTick), target)
+                val angles = SmoothRotation.lookAtKeepingYaw(player.getEyePosition(partialTick), target, player.yRot)
                 if (exact) return angles
                 val falling = !player.onGround() && player.deltaMovement.y < -0.1
                 val limit = if (falling) FALL_PITCH_DOWN_LIMIT else WALK_PITCH_DOWN_LIMIT
@@ -267,7 +272,7 @@ class LookControl @JvmOverloads constructor(
                     Mth.lerp(heightFraction, shown.minY, shown.maxY),
                     center.z + sideZ * shown.zsize * 0.5,
                 )
-                return SmoothRotation.lookAt(player.getEyePosition(partialTick), spot)
+                return SmoothRotation.lookAtKeepingYaw(player.getEyePosition(partialTick), spot, player.yRot)
             }
             null -> return null
         }

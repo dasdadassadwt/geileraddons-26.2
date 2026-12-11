@@ -58,7 +58,7 @@ class DirectChase {
         var along = WATER_CHECK_STEP
         while (along <= ahead + 1.0E-6) {
             val next = terrain.standNear(player.x + unitX * along, feet, player.z + unitZ * along)
-            if (next == null || next.floorY - feet > Terrain.STEP_HEIGHT) return false
+            if (next == null || next.floorY - feet > terrain.stepHeight) return false
             feet = next.floorY
             along += WATER_CHECK_STEP
         }
@@ -117,7 +117,7 @@ class DirectChase {
             } else {
                 val x = player.x + dx / flat * ahead
                 val z = player.z + dz / flat * ahead
-                val floor = terrain.surfaceUnder(x, z, player.y, Terrain.STEP_HEIGHT)
+                val floor = terrain.surfaceUnder(x, z, player.y, terrain.stepHeight)
                 if (!floor.isFinite()) return Result.BLOCKED
                 if (!terrain.canWalkLine(player.position(), Vec3(x, floor, z))) return Result.BLOCKED
                 // The target is nearer than the slide is long: the ground is only needed as far as the mob, where the run stops.

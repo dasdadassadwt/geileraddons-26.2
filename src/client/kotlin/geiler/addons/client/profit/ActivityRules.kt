@@ -37,6 +37,14 @@ object ActivityRules {
     }
 
     /** The tree of a log item id (`ENCHANTED_FIG_LOG` is `Fig`), or null. */
+    /** How long after a tree gift sack logs still count as foraging. */
+    const val GIFT_WINDOW_MS = 90_000L
+
+    /** Whether logs gained at [nowMs] belong to foraging: a tree gift ([lastGiftMs], 0 = none) came in recently. */
+    @JvmStatic
+    fun inGiftWindow(nowMs: Long, lastGiftMs: Long): Boolean =
+        lastGiftMs > 0L && nowMs - lastGiftMs in 0L..GIFT_WINDOW_MS
+
     @JvmStatic
     fun logTree(id: String): String? = LOG_ID.matchEntire(id)?.groupValues?.get(2)?.takeIf { it in FORAGING_TREES }
         ?.let { it.substring(0, 1) + it.substring(1).lowercase(Locale.ROOT) }

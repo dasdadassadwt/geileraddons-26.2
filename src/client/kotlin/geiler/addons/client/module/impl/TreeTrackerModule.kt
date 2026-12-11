@@ -40,6 +40,9 @@ class TreeTrackerModule private constructor() : ProfitTrackerModule(
     private var unresolved = 0
     private var lastTree: String? = null
 
+    /** When the last tree gift came in (0 = none): logs only count shortly after one, not while hunting Tikis. */
+    private var lastGiftMs = 0L
+
     fun tracker(): TreeTracker = legacy
 
     /** Ends whatever session was restored from disk, crediting it to the totals. */
@@ -58,11 +61,13 @@ class TreeTrackerModule private constructor() : ProfitTrackerModule(
         whispers.reset()
         reading = null
         lastTree = null
+        lastGiftMs = 0L
         super.onEnable()
     }
 
     override fun onWorldChanged() {
         lastTree = null
+        lastGiftMs = 0L
         super.onWorldChanged()
     }
 
@@ -85,6 +90,7 @@ class TreeTrackerModule private constructor() : ProfitTrackerModule(
             return
         }
         gifts++
+        lastGiftMs = System.currentTimeMillis()
         val key = gift.tree.uppercase(Locale.ROOT)
         val name = title(gift.tree)
         lastTree = gift.tree
@@ -104,13 +110,20 @@ class TreeTrackerModule private constructor() : ProfitTrackerModule(
         }
     }
 
-    /** Beyond the gift block: logs reported by the sacks, and Stretching Sticks picked up once a tree is known. */
+    /**
+     * Beyond the gift block: logs reported by the sacks, and Stretching Sticks picked up once a tree is known - both only
+     * within [ActivityRules.GIFT_WINDOW_MS] of a tree gift, so logs gained while hunting Tikis are not foraging.
+     */
     override fun onGain(gain: ItemGainFeed.Gain) {
         val tree = when (gain.source) {
             ItemGainFeed.Source.SACK -> ActivityRules.logTree(gain.id)
             ItemGainFeed.Source.INVENTORY -> lastTree.takeIf { gain.id == STRETCHING_STICKS }
             else -> null
         } ?: return
+        if (!ActivityRules.inGiftWindow(System.currentTimeMillis(), lastGiftMs)) {
+            diagnostics.event("SKIP id=${gain.id} amount=${gain.amount} reason=no_recent_gift")
+            return
+        }
         record(tree.uppercase(Locale.ROOT), title(tree), gain.id, gain.amount, gain.source.name)
     }
 

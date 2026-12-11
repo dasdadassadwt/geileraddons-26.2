@@ -121,6 +121,9 @@ class Terrain @JvmOverloads constructor(
 
     /** How high the feet can be got with a jump: the plain 1.25, or more with a jump boost on. */
     private val jumpHeight = if (settings.useJumpBoost()) jumpHeightOf(player) else JUMP_HEIGHT
+
+    /** What the game lifts this player over without a jump: 0.6, or 1.0 with the Auto Step talisman. */
+    val stepHeight: Double = stepHeightFrom(player.maxUpStep().toDouble())
     private val cache: TerrainCache = TerrainCache.of(
         level, TerrainCache.Profile(halfWidth, height, standingEyeHeight, settings.allowWater(), settings.allowSwim()),
     )
@@ -130,6 +133,7 @@ class Terrain @JvmOverloads constructor(
         TerrainCache.Rules(
             settings.allowJumps(), settings.allowDiagonals(), settings.maxFallHeight(),
             Math.round(jumpHeight * 100.0) / 100.0, settings.sprint(), Math.round(settings.jumpCost() * 100.0).toInt(),
+            stepHeight,
         ),
     )
     private val bounded = region !== Region.UNBOUNDED
@@ -154,7 +158,7 @@ class Terrain @JvmOverloads constructor(
     fun graphSignature(): WalkGraph.Signature = WalkGraph.Signature(
         region, settings.allowJumps(), settings.allowDiagonals(), settings.allowWater(), settings.allowSwim(),
         settings.maxFallHeight(), Math.round(jumpHeight * 100.0) / 100.0, settings.sprint(),
-        Math.round(settings.jumpCost() * 100.0) / 100.0, settings.searchRadius(),
+        Math.round(settings.jumpCost() * 100.0) / 100.0, settings.searchRadius(), stepHeight,
     )
 
     fun eyeHeight(): Double = eyeHeight
@@ -248,7 +252,7 @@ class Terrain @JvmOverloads constructor(
         var y = from
         while (y >= to) {
             val stand = if (anywhere) standAnywhere(x, y, z) else standAt(x, y, z)
-            if (stand != null && stand.floorY <= feetY + STEP_HEIGHT) return stand
+            if (stand != null && stand.floorY <= feetY + stepHeight) return stand
             y--
         }
         return null
@@ -345,7 +349,7 @@ class Terrain @JvmOverloads constructor(
      * block up and walked onto, a block in the way is not.
      */
     private fun squeezeAt(x: Int, z: Int, floorY: Double): Double {
-        val low = floorY + STEP_HEIGHT + 0.05
+        val low = floorY + stepHeight + 0.05
         val high = floorY + height - EPSILON
         var squeeze = 0.0
         for (i in OFFSETS.indices) {
@@ -368,7 +372,7 @@ class Terrain @JvmOverloads constructor(
 
     private fun fallsAway(x: Int, z: Int, floorY: Double): Boolean {
         val low = floorY - EDGE_DEPTH
-        val high = floorY + STEP_HEIGHT + EPSILON
+        val high = floorY + stepHeight + EPSILON
         var y = Mth.floor(high)
         while (y >= Mth.floor(low) - 1) {
             val cell = cell(x, y, z)
@@ -473,7 +477,7 @@ class Terrain @JvmOverloads constructor(
                         continue
                     }
                     move = MoveType.SWIM
-                } else if (rise > STEP_HEIGHT + EPSILON) {
+                } else if (rise > stepHeight + EPSILON) {
                     if (rise <= STAIR_HEIGHT + EPSILON && climbs(from, to)) {
                         move = MoveType.STEP
                     } else if (settings.allowJumps()) {
@@ -482,7 +486,7 @@ class Terrain @JvmOverloads constructor(
                         y--
                         continue
                     }
-                } else if (rise < -STEP_HEIGHT) {
+                } else if (rise < -stepHeight) {
                     // Down a stair is a walk, a step at a time, not a fall off a ledge.
                     move = if (rise >= -STAIR_HEIGHT - EPSILON && climbs(to, from)) MoveType.WALK else MoveType.DROP
                 } else if (rise > EPSILON) {
@@ -531,7 +535,7 @@ class Terrain @JvmOverloads constructor(
             val t = i / samples.toDouble()
             val x = Mth.lerp(t, fromX, toX)
             val z = Mth.lerp(t, fromZ, toZ)
-            val floor = surfaceUnder(x, z, previous, STEP_HEIGHT)
+            val floor = surfaceUnder(x, z, previous, stepHeight)
             if (!floor.isFinite() || floor < previous - CLIMB_DIP) return false
             if (!clearBox(playerBox(x, floor, z, 0.0))) return false
             previous = floor
@@ -610,7 +614,7 @@ class Terrain @JvmOverloads constructor(
             // The floor under the box with its room around it, not under the feet alone: the room reaches over the edge
             // of the next step before the feet do, and a box set down on the lower step there is in the face of the higher.
             val clearance = PATH_CLEARANCE * t
-            val floor = surfaceUnder(x, z, previous, STEP_HEIGHT, clearance)
+            val floor = surfaceUnder(x, z, previous, stepHeight, clearance)
             if (!floor.isFinite()) return false
             if (!clearBox(playerBox(x, floor, z, clearance)) || dangerousAt(x, floor, z)) return false
             previous = floor
@@ -726,7 +730,7 @@ class Terrain @JvmOverloads constructor(
         while (moved <= max + EPSILON) {
             val x = at.x + dirX * moved
             val z = at.z + dirZ * moved
-            val floor = surfaceUnder(x, z, at.y, STEP_HEIGHT, CENTRE_SUPPORT - halfWidth)
+            val floor = surfaceUnder(x, z, at.y, stepHeight, CENTRE_SUPPORT - halfWidth)
             if (!floor.isFinite() || !clearBox(playerBox(x, floor, z, 0.0))) break
             reached = moved
             moved += 0.1
@@ -747,7 +751,7 @@ class Terrain @JvmOverloads constructor(
             val at = min(along, length)
             val x = from.x + dirX * at
             val z = from.z + dirZ * at
-            val under = surfaceUnder(x, z, floor, STEP_HEIGHT)
+            val under = surfaceUnder(x, z, floor, stepHeight)
             if (!under.isFinite()) {
                 // Nothing within a step: a wall, or a drop.
                 return if (clearBox(playerBox(x, floor, z, 0.0))) max(0.0, at - SLIDE_SAMPLE_STEP) else length
@@ -763,7 +767,7 @@ class Terrain @JvmOverloads constructor(
      * which no block is in the way, or -1 if not even the hitbox fits - or there is no floor under the spot.
      */
     fun room(feet: Vec3): Double {
-        val floor = surfaceUnder(feet.x, feet.z, feet.y, STEP_HEIGHT)
+        val floor = surfaceUnder(feet.x, feet.z, feet.y, stepHeight)
         if (!floor.isFinite() || abs(floor - feet.y) > 0.2) return -1.0
         var margin = ROOM_LIMIT
         while (margin >= -EPSILON) {
@@ -812,20 +816,20 @@ class Terrain @JvmOverloads constructor(
             // the floor under the box with its room, which reaches the next step before the feet do: set down on
             // the lower step, the box would be in the face of the higher one, and no line across a flight of
             // stairs at an angle would ever be walkable.
-            val floor = surfaceUnder(x, z, previousFloor, STEP_HEIGHT, clearance)
+            val floor = surfaceUnder(x, z, previousFloor, stepHeight, clearance)
             if (!floor.isFinite()) return false
             if (!clearBox(playerBox(x, floor, z, clearance))) return false
             // The middle of the body has to be over the floor too, or no more than a step above it. The game holds a player up
             // by the edge of their box, and so did this check: a line across the corner of a walkway one block wide, with
             // nothing under it but the drop, passed because a corner of the box was still over the walkway - and the walker,
             // which is never exactly on the line, went over the edge.
-            val middle = surfaceUnder(x, z, floor, STEP_HEIGHT, CENTRE_SUPPORT - halfWidth)
-            if (!middle.isFinite() || middle < floor - STEP_HEIGHT - EPSILON) return false
+            val middle = surfaceUnder(x, z, floor, stepHeight, CENTRE_SUPPORT - halfWidth)
+            if (!middle.isFinite() || middle < floor - stepHeight - EPSILON) return false
             if (dangerousAt(x, floor, z) || !insideRegion(x, floor, z)) return false
             previousFloor = floor
         }
         // The line also has to end where the route says it does, not a step above or below it.
-        return abs(previousFloor - to.y) <= STEP_HEIGHT
+        return abs(previousFloor - to.y) <= stepHeight
     }
 
     private fun playerBox(x: Double, floorY: Double, z: Double, clearance: Double): AABB {
@@ -1072,6 +1076,14 @@ class Terrain @JvmOverloads constructor(
 
         private val NO_STAND = Any()
         private val MOVE_TYPES = MoveType.values()
+
+        /**
+         * The step height to plan with from the player's own (the step height attribute, which the Auto Step
+         * talisman raises to 1.0), rounded to hundredths; anything missing or outside 0.5..1.5 counts as the plain 0.6.
+         */
+        @JvmStatic
+        fun stepHeightFrom(raw: Double): Double =
+            if (raw.isFinite() && raw in 0.5..1.5) Math.round(raw * 100.0) / 100.0 else STEP_HEIGHT
 
         /**
          * How high a jump of this player gets the feet, from the jump strength they have and the jump boost effect on them,

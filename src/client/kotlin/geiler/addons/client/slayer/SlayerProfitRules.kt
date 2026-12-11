@@ -2,6 +2,7 @@ package geiler.addons.client.slayer
 
 import geiler.addons.client.location.Island
 import geiler.addons.client.profit.ProfitText
+import geiler.addons.client.scoreboard.ScoreboardSnapshotCapture
 import geiler.addons.client.tree.ChatText
 import java.util.Locale
 
@@ -30,6 +31,13 @@ object SlayerProfitRules {
     fun rareDrop(line: String): ProfitText.Reward? = RARE_DROP.matchEntire(line.trim())?.let {
         ProfitText.Reward(it.groupValues[2].trim(), it.groupValues[1].replace(",", "").toLongOrNull() ?: 1L)
     }
+
+    // shortcut: Tier V drops missing from the downloaded list, kept here until SkyHanni's list has them.
+    private val EXTRA_DROPS = mapOf(Type.SVEN to setOf("PET_ITEM_FORAGING_SKILL_BOOST_RARE", "HOUND;0"))
+
+    /** A drop of [type] that the downloaded list does not know yet (Rare Foraging Growth Boost, the common Hound pet). */
+    @JvmStatic
+    fun extraDrop(type: Type, id: String): Boolean = EXTRA_DROPS[type]?.contains(id) == true
 
     /** SkyHanni ignores a quest cost above this; the dearest quest (Inferno IV) is 150k. */
     const val MAX_QUEST_COST = 350_000L
@@ -63,14 +71,7 @@ object SlayerProfitRules {
 
     /** The slayer fought where the sidebar's location row (`⏣ Graveyard`, `ф Oubliette`) says you are, or null. */
     @JvmStatic
-    fun areaType(sidebar: String?): Type? {
-        for (line in sidebar?.lines().orEmpty()) {
-            val plain = ChatText.stripForMatch(line)
-            val marker = plain.indexOfFirst { it == '⏣' || it == 'ф' }
-            if (marker >= 0) return AREAS[letters(plain.substring(marker + 1))]
-        }
-        return null
-    }
+    fun areaType(sidebar: String?): Type? = ScoreboardSnapshotCapture.locationArea(sidebar)?.let { AREAS[letters(it)] }
 
     // shortcut: the whole island counts when the location row names no listed area; narrow it once the logged
     // AREA_UNREAD rows show what Hypixel calls the place.
@@ -84,9 +85,14 @@ object SlayerProfitRules {
     )
     private const val PANEL_MS = 30_000L
 
-    /** Whether you are where [type] is fought: its area, or its island when the area is unread. */
+    /**
+     * Whether you are where [type] is fought: its area, or its island when no location row was read ([areaRead]
+     * false). A read row naming another place (`Village`) never counts, so an old quest left open does not track there.
+     */
     @JvmStatic
-    fun inPlace(type: Type, area: Type?, island: Island?): Boolean = area == type || (area == null && island in HOMES.getValue(type))
+    @JvmOverloads
+    fun inPlace(type: Type, area: Type?, island: Island?, areaRead: Boolean = false): Boolean =
+        area == type || (area == null && !areaRead && island in HOMES.getValue(type))
 
     /** The panel stays 30 s after the last gain; [lastGainMs] 0: nothing gained on this island yet. */
     @JvmStatic

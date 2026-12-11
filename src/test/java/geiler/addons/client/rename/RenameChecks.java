@@ -48,6 +48,14 @@ public final class RenameChecks {
 		check(RenameText.segments("", "FF0000", false, false, false, false, false).isEmpty(), "empty name has no runs");
 		check(RenameText.plain("&6A&lB&#112233C").equals("ABC"), "plain strips markup");
 		check(RenameText.parseHex("zz") == -1 && RenameText.parseHex("#ff0000") == 0xFF0000, "hex parser");
+
+		check(RenameText.colorCode(0xFFAA00).equals("&6"), "palette colour inserts its short code");
+		check(RenameText.colorCode(0x12ABEF).equals("&#12ABEF"), "custom colour inserts a hex code");
+		check(RenameText.LEGACY.length == RenameText.COLOR_NAMES.size(), "every palette colour has a name");
+		check(RenameText.gradientColors("FF0000, 0000ff").equals(List.of(0xFF0000, 0x0000FF)), "gradient chips parse");
+		check(RenameText.gradientColors("rainbow").isEmpty() && RenameText.gradientColors("").isEmpty(),
+			"rainbow and empty have no chips");
+		check(RenameText.gradientText(List.of(0xFF0000, 0x0000FF)).equals("FF0000,0000FF"), "chips save in the old format");
 	}
 
 	private static void checkStore() {

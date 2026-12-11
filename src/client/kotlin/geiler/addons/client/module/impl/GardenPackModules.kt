@@ -6,6 +6,7 @@ import com.mojang.blaze3d.platform.InputConstants
 import geiler.addons.client.farming.GardenBazaarRules
 import geiler.addons.client.farming.GardenCurrentPlotParser
 import geiler.addons.client.farming.GardenKeybindRules
+import geiler.addons.client.farming.GardenPlotGrid
 import geiler.addons.client.farming.GreenhouseRules
 import geiler.addons.client.farming.PestWidgetReader
 import geiler.addons.client.farming.VisitorRules
@@ -70,6 +71,7 @@ class GardenKeybindsModule private constructor() : Module(
     private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 300)
     private var active = false
     private var plot: String? = null
+    private var gridPlot: Int? = null
     private var ticks = 0
     private var overrides = 0L
     private var activations = 0
@@ -89,6 +91,13 @@ class GardenKeybindsModule private constructor() : Module(
         setActive(false)
     }
 
+    override fun onWorldChanged() {
+        plot = null
+        gridPlot = null
+        ticks = 0
+        setActive(false)
+    }
+
     fun tick() {
         if (!isEnabled()) return
         diagnostics.advance()
@@ -99,10 +108,11 @@ class GardenKeybindsModule private constructor() : Module(
             setActive(false)
         } else {
             if (ticks++ % PLOT_TICKS == 0) plot = GardenCurrentPlotParser.parse(SlayerSidebar.read(level.scoreboard)).orElse(null)
+            gridPlot = GardenPlotGrid.plotAt(player.x, player.y, player.z).map { it.id }.orElse(null)
             val tool = !requireTool.value() || geiler.addons.client.farming.HeldTools.isFarmingTool(skyblockId(player.mainHandItem))
-            setActive(client.gui.screen() == null && tool && !(excludeBarn.value() && GardenKeybindRules.isExcludedPlot(plot)))
+            setActive(client.gui.screen() == null && tool && !(excludeBarn.value() && GardenKeybindRules.isExcluded(plot, gridPlot)))
         }
-        diagnostics.status { "enabled=true active=$active plot=$plot overrides=$overrides activations=$activations suppressedEvents=$it" }
+        diagnostics.status { "enabled=true active=$active plot=$plot gridPlot=$gridPlot overrides=$overrides activations=$activations suppressedEvents=$it" }
     }
 
     private fun setActive(now: Boolean) {
@@ -111,7 +121,7 @@ class GardenKeybindsModule private constructor() : Module(
         wasHeld.clear()
         noted.clear()
         if (now) activations++
-        diagnostics.event(if (now) "ACTIVE plot=$plot" else "INACTIVE")
+        diagnostics.event(if (now) "ACTIVE plot=$plot gridPlot=$gridPlot" else "INACTIVE")
         KeyMapping.releaseAll()
     }
 

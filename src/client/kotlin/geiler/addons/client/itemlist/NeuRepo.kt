@@ -28,7 +28,7 @@ import geiler.addons.client.utility.AtomicFiles
  * larger than the 1 MB limit of [geiler.addons.client.utility.ClientJsonFile], so it is written here directly.
  */
 object NeuRepo {
-    const val VERSION = 1
+    const val VERSION = 2
     const val MAX_ITEMS = 60_000
     private const val MAX_ZIP_BYTES = 200L * 1024 * 1024
     private const val MAX_ENTRY_BYTES = 1 shl 20
@@ -48,15 +48,19 @@ object NeuRepo {
     fun parse(stream: InputStream): Repo {
         val entries = ArrayList<Entry>()
         val recipes = ArrayList<ItemRecipe>()
+        var petNums: String? = null
         ZipInputStream(geiler.addons.client.utility.HttpFetch.CappedInputStream(stream, MAX_ZIP_BYTES)).use { zip ->
             while (true) {
                 val file = zip.nextEntry ?: break
                 val name = file.name
                 if (file.isDirectory || !name.endsWith(".json")) continue
                 val item = name.contains("/items/")
-                if (!item && !name.endsWith("/constants/essencecosts.json")) continue
+                val pets = name.endsWith("/constants/petnums.json")
+                if (!item && !pets && !name.endsWith("/constants/essencecosts.json")) continue
                 val text = String(zip.readNBytes(MAX_ENTRY_BYTES), Charsets.UTF_8)
-                if (item) {
+                if (pets) {
+                    petNums = text
+                } else if (item) {
                     if (entries.size >= MAX_ITEMS) continue
                     ItemListData.parseItem(text)?.let {
                         entries.add(it.entry)
@@ -67,6 +71,9 @@ object NeuRepo {
                 }
             }
         }
+        // The zip order is not fixed, so pet numbers are applied once everything is read.
+        val nums = petNums?.let { ItemListData.parsePetNums(it) }
+        if (!nums.isNullOrEmpty()) entries.replaceAll { ItemListData.withPetStats(it, nums) }
         return Repo(entries, recipes)
     }
 

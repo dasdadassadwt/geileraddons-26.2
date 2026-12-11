@@ -22,6 +22,7 @@ import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.scoreboard.ScoreboardSnapshotCapture
 import geiler.addons.client.slayer.SlayerSidebar
 import geiler.addons.client.tree.ChatText
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
@@ -676,10 +677,9 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
         @JvmField
         val INSTANCE = CarnivalModule(Settings())
 
-        /** The sidebar location row (the one with the ⏣ marker) names the Carnival. */
+        /** The sidebar location row names the Carnival. */
         @JvmStatic
-        fun sidebarInCarnival(sidebar: String): Boolean =
-            sidebar.lineSequence().any { it.contains('⏣') && it.contains("Carnival") }
+        fun sidebarInCarnival(sidebar: String): Boolean = ScoreboardSnapshotCapture.locationArea(sidebar)?.contains("Carnival") == true
 
         @JvmStatic
         fun percent(value: Double): String = String.format(java.util.Locale.ROOT, "%.1f%%", value * 100)

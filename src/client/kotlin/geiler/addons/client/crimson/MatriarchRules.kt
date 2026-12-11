@@ -1,6 +1,6 @@
 package geiler.addons.client.crimson
 
-import geiler.addons.client.tree.ChatText
+import geiler.addons.client.scoreboard.ScoreboardSnapshotCapture
 
 /** Heavy Pearl run facts, after SkyHanni's Matriarch Helper (LGPL-2.1, behavior only, rewritten here). */
 object MatriarchRules {
@@ -11,8 +11,7 @@ object MatriarchRules {
     const val MAX_PEARLS = 3
 
     /** Whether the sidebar's location row names the pearl cave. */
-    fun inBelly(sidebar: String): Boolean =
-        sidebar.lineSequence().map { ChatText.stripForMatch(it) }.any { '⏣' in it && AREA in it }
+    fun inBelly(sidebar: String): Boolean = ScoreboardSnapshotCapture.locationArea(sidebar)?.contains(AREA) == true
 
     fun byHeight(pearls: List<Point>): List<Point> = pearls.sortedBy { it.y }
 

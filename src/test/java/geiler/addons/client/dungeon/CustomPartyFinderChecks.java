@@ -74,6 +74,14 @@ public final class CustomPartyFinderChecks {
 		equal(48, page.getSettings(), "settings");
 		equal(50, page.getCreate(), "create");
 		equal(-1, page.getDelist(), "no delist");
+		equal(-1, page.getBack(), "no Go Back button yet");
+		slots.set(49, new PartyFinderEntries.SlotInfo(49, "minecraft:arrow", "Go Back", List.of("To Catacombs Gate")));
+		equal(49, PartyFinderEntries.page(slots, 6).getBack(), "Go Back");
+		equal(Boolean.TRUE, PartyFinderEntries.joinState(party), "joinable is green");
+		equal(Boolean.FALSE, PartyFinderEntries.joinState(blocked), "a missed requirement is red");
+		List<String> ownLore = new ArrayList<>(LORE);
+		ownLore.set(ownLore.size() - 1, "Click to view!");
+		equal(null, PartyFinderEntries.joinState(PartyFinderEntries.party(48, "Steve's Party", ownLore)), "other status lines are not marked");
 		equal(Boolean.FALSE, page.getEmpty(), "not empty");
 
 		slots.set(22, new PartyFinderEntries.SlotInfo(22, "minecraft:bedrock", "No Parties!", List.of()));

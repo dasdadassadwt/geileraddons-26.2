@@ -151,4 +151,40 @@ object TikiTargetRules {
     @JvmStatic
     fun isReadyToCapture(hpFraction: Double, thresholdPercent: Double = 10.0): Boolean =
         !hpFraction.isNaN() && hpFraction <= thresholdPercent / 100.0
+
+    /** How long after a fight ended by its Tiki despawning the capture chat for it may still arrive. */
+    const val PENDING_CAPTURE_MS = 5_000L
+
+    /** Whether a capture chat at [nowMs] belongs to the fight that ended by despawn at [pendingSinceMs] (0 = none). */
+    @JvmStatic
+    fun captureChatIsPrevious(nowMs: Long, pendingSinceMs: Long): Boolean =
+        pendingSinceMs > 0L && nowMs - pendingSinceMs in 0L..PENDING_CAPTURE_MS
+
+    /** A fight can only have captured its Tiki once its Black Hole is out or it has landed hits. */
+    @JvmStatic
+    fun combatAcceptsCaptureChat(blackHolePlaced: Boolean, confirmedHits: Int): Boolean =
+        blackHolePlaced || confirmedHits > 0
+
+    /** Largest angle between a player's view and the Tiki that still counts as looking at it. */
+    const val CONTEST_LOOK_DEG = 25.0
+
+    /**
+     * Why a player near a live Tiki is hunting it, or null when they are only nearby (flying past, standing around).
+     * [lookAngleDeg] is the angle between their view and the Tiki (NaN when unknown).
+     */
+    @JvmStatic
+    fun contestReason(
+        lookAngleDeg: Double,
+        holdsHuntaxe: Boolean,
+        holdsBlackHole: Boolean,
+        swinging: Boolean,
+        blackHoleHologramNear: Boolean,
+    ): String? = when {
+        holdsHuntaxe -> "huntaxe"
+        holdsBlackHole -> "blackhole"
+        blackHoleHologramNear -> "hologram"
+        swinging -> "swing"
+        !lookAngleDeg.isNaN() && lookAngleDeg <= CONTEST_LOOK_DEG -> "look"
+        else -> null
+    }
 }

@@ -10,6 +10,7 @@ import geiler.addons.client.profit.ProfitItems
 import geiler.addons.client.profit.ProfitRules
 import geiler.addons.client.profit.ProfitSettings
 import geiler.addons.client.profit.ProfitTrackerModule
+import geiler.addons.client.scoreboard.ScoreboardSnapshotCapture
 import geiler.addons.client.slayer.SlayerProfitRules
 import geiler.addons.client.slayer.SlayerProfitRules.Type
 import geiler.addons.client.slayer.SlayerSidebar
@@ -37,6 +38,8 @@ class SlayerProfitTrackerModule private constructor() : ProfitTrackerModule(
     private var areaLogged = false
     private var quest: Type? = null
     private var area: Type? = null
+    /** The sidebar's location row, null while none is read. */
+    private var place: String? = null
     private var costPendingUntilMs = 0L
     private var tickCount = 0L
     private var ignored = 0
@@ -48,6 +51,7 @@ class SlayerProfitTrackerModule private constructor() : ProfitTrackerModule(
         areaLogged = false
         quest = null
         area = null
+        place = null
         costPendingUntilMs = 0L
     }
 
@@ -75,6 +79,7 @@ class SlayerProfitTrackerModule private constructor() : ProfitTrackerModule(
             val level = Minecraft.getInstance().level ?: return
             val sidebar = SlayerSidebar.read(level.scoreboard)
             quest = SlayerProfitRules.questType(sidebar)
+            place = ScoreboardSnapshotCapture.locationArea(sidebar)
             area = SlayerProfitRules.areaType(sidebar)
             if (!areaLogged && area == null && quest?.let(::inPlace) == true) {
                 areaLogged = true
@@ -89,7 +94,7 @@ class SlayerProfitTrackerModule private constructor() : ProfitTrackerModule(
         if (quest == type && inPlace(type)) ledger.activity(type.name, title(type), nowMs)
     }
 
-    private fun inPlace(type: Type): Boolean = SlayerProfitRules.inPlace(type, area, HypixelModApi.currentIsland())
+    private fun inPlace(type: Type): Boolean = SlayerProfitRules.inPlace(type, area, HypixelModApi.currentIsland(), place != null)
 
     override fun shown(nowMs: Long): Boolean = isEnabled() && SlayerProfitRules.panelShown(lastGainMs, nowMs)
 
@@ -129,7 +134,7 @@ class SlayerProfitTrackerModule private constructor() : ProfitTrackerModule(
     override fun onGain(gain: ItemGainFeed.Gain) {
         val type = current ?: return
         if (quest != type || !inPlace(type)) {
-            diagnostics.event("IGNORED type=${type.name} id=${gain.id.take(48)} reason=quest_${quest?.name}_area_${area?.name}_island_${HypixelModApi.currentIsland()}")
+            diagnostics.event("IGNORED type=${type.name} id=${gain.id.take(48)} reason=quest_${quest?.name}_area_${area?.name}_place_${place?.take(24)}_island_${HypixelModApi.currentIsland()}")
             return
         }
         val allowed = if (gain.source == ItemGainFeed.Source.COINS) gain.amount < MAX_KILL_COINS
@@ -142,7 +147,8 @@ class SlayerProfitTrackerModule private constructor() : ProfitTrackerModule(
         counted(type, gain.id, gain.amount, gain.source.name)
     }
 
-    private fun listed(type: Type, id: String): Boolean = id in DropLists.ids(LIST, "slayers/${type.listName}")
+    private fun listed(type: Type, id: String): Boolean =
+        id in DropLists.ids(LIST, "slayers/${type.listName}") || SlayerProfitRules.extraDrop(type, id)
 
     private fun counted(type: Type, id: String, amount: Long, source: String) {
         record(type.name, title(type), id, amount, source)
@@ -177,7 +183,7 @@ class SlayerProfitTrackerModule private constructor() : ProfitTrackerModule(
     }
 
     override fun diagnosticState(): String =
-        "type=${current?.name ?: "none"} quest=${quest?.name} area=${area?.name} ignored=$ignored list=${DropLists.get(LIST) != null}"
+        "type=${current?.name ?: "none"} quest=${quest?.name} area=${area?.name} place=${place?.take(24)} ignored=$ignored list=${DropLists.get(LIST) != null}"
 
     companion object {
         private const val LIST = "SlayerProfitTrackerItems"

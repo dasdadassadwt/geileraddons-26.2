@@ -11,6 +11,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Observes the server ping packet stream separately from local END_CLIENT_TICK events. */
 @Mixin(ClientCommonPacketListenerImpl.class)
 public abstract class ClientCommonPacketListenerMixin {
+	/** Minecraft.getCurrentServer() is null while configuring (no player yet), which is when Hypixel pushes its pack. */
+	@org.spongepowered.asm.mixin.Shadow @org.spongepowered.asm.mixin.Final
+	protected net.minecraft.client.multiplayer.ServerData serverData;
+
 	/**
 	 * Terminal Simulator firewall: while a simulator screen is open, container packets are dropped before they are
 	 * sent, so the server can never see a simulator click or close.
@@ -30,10 +34,15 @@ public abstract class ClientCommonPacketListenerMixin {
 		shift = At.Shift.AFTER), cancellable = true)
 	private void geileraddons$declineServerPack(net.minecraft.network.protocol.common.ClientboundResourcePackPushPacket packet,
 		CallbackInfo ci) {
-		net.minecraft.client.multiplayer.ServerData server = net.minecraft.client.Minecraft.getInstance().getCurrentServer();
+		net.minecraft.client.multiplayer.ServerData server = this.serverData;
 		String address = server == null ? null : server.ip;
 		geiler.addons.client.module.impl.LegacyTexturesModule legacy = geiler.addons.client.module.impl.LegacyTexturesModule.INSTANCE;
-		if (!legacy.shouldBlockPack(address)) return;
+		boolean block = legacy.shouldBlockPack(address);
+		// No Loading Screen: same early answer, but vanilla still downloads and applies the pack.
+		boolean early = geiler.addons.client.module.impl.NoLoadingScreenModule.INSTANCE.answerPackEarly(packet.id(),
+			block ? null : address,
+			server != null && server.getResourcePackStatus() == net.minecraft.client.multiplayer.ServerData.ServerPackStatus.ENABLED);
+		if (!block && !early) return;
 		ClientCommonPacketListenerImpl self = (ClientCommonPacketListenerImpl) (Object) this;
 		for (net.minecraft.network.protocol.common.ServerboundResourcePackPacket.Action action : new net.minecraft.network.protocol.common.ServerboundResourcePackPacket.Action[] {
 			net.minecraft.network.protocol.common.ServerboundResourcePackPacket.Action.ACCEPTED,
@@ -41,6 +50,7 @@ public abstract class ClientCommonPacketListenerMixin {
 			net.minecraft.network.protocol.common.ServerboundResourcePackPacket.Action.SUCCESSFULLY_LOADED }) {
 			self.send(new net.minecraft.network.protocol.common.ServerboundResourcePackPacket(packet.id(), action));
 		}
+		if (!block) return;
 		legacy.notePackBlocked(packet.id(), address);
 		ci.cancel();
 	}

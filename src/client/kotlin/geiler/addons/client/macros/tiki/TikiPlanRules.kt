@@ -1006,6 +1006,21 @@ object TikiLivePlannerLogic {
         return samePlatform && distToOther <= 8.5 && distToOther + 5.0 < distToCurrent
     }
 
+    /** With unseen spots left, a lobby hop waits until scouting has found no plan for this long. */
+    const val SCOUT_BEFORE_HOP_MS = 25_000L
+
+    /**
+     * Whether to lobby hop for lack of targets: never in the first 15 s of a lobby; with no live Tikis only once the
+     * unseen spots are scouted or scouting found no plan for [SCOUT_BEFORE_HOP_MS]; with live but unreachable Tikis
+     * after 12 s without a target. [noTargetMs] is how long no plan has been found.
+     */
+    @JvmStatic
+    fun shouldLobbyHopEmpty(hopEnabled: Boolean, msInLobby: Long, noLive: Boolean, unseen: Int, noTargetMs: Long): Boolean {
+        if (!hopEnabled || msInLobby < 15_000L) return false
+        if (!noLive) return noTargetMs >= 12_000L
+        return unseen <= 0 || noTargetMs >= SCOUT_BEFORE_HOP_MS
+    }
+
     /**
      * Exploration/approach yield to the hunt. An uncommitted explore yields on any new or directly reachable loaded
      * Tiki; a committed approach leg yields only once its own target is loaded.
@@ -1030,6 +1045,38 @@ object TikiLivePlannerLogic {
         if (missedHitTicks >= 4) return distanceToMob > 2.15
         if (inMeleeRange && distanceToMob <= 3.15) return false
         return distanceToMob > 2.85 || !inMeleeRange
+    }
+
+    /** Paths at least this long also try the wide and high arcs, which the player prefers to a tight line. */
+    const val BIG_CURVE_MIN_DIST = 45.0
+
+    /** How much slower (seconds) a wider arc may be and still be picked over the cheapest one. */
+    const val BIG_CURVE_SLACK_S = 0.4
+
+    @JvmStatic
+    fun wantsBigCurves(distance: Double): Boolean = distance >= BIG_CURVE_MIN_DIST
+
+    /** Lateral bend (blocks) of an arc, from its arc label or a `curve-<label>(n)` plan label; 0 for unknown arcs. */
+    @JvmStatic
+    fun arcBend(label: String): Double {
+        val name = label.removePrefix("curve-").substringBefore('(')
+        return EXTENDED_ARC_SPECS.firstOrNull { it.first == name }?.let { abs(it.third) } ?: 0.0
+    }
+
+    /**
+     * Index of the curve to fly: the cheapest one, except on long paths, where the widest bend within
+     * [BIG_CURVE_SLACK_S] of the cheapest wins; [tie] picks among equally wide bends (left or right).
+     */
+    @JvmStatic
+    fun pickPreferringBends(costs: DoubleArray, bends: DoubleArray, distance: Double, tie: Int): Int {
+        var best = 0
+        for (i in costs.indices) if (costs[i] < costs[best]) best = i
+        if (!wantsBigCurves(distance)) return best
+        val limit = costs[best] + BIG_CURVE_SLACK_S
+        var widest = -1.0
+        for (i in costs.indices) if (costs[i] <= limit && bends[i] > widest) widest = bends[i]
+        val pool = costs.indices.filter { costs[it] <= limit && bends[it] == widest }
+        return pool[Math.floorMod(tie, pool.size)]
     }
 
     private val CANONICAL_ARC_SPECS = listOf(

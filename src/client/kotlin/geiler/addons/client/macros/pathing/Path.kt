@@ -263,7 +263,7 @@ class Path private constructor(private val steps: List<Step>, private val length
                     val pieces = ceil(length / spacing).toInt()
                     for (piece in 1 until pieces) {
                         val along = previous.position.lerp(step.position, piece / pieces.toDouble())
-                        val floor = terrain.surfaceUnder(along.x, along.z, along.y, Terrain.STEP_HEIGHT)
+                        val floor = terrain.surfaceUnder(along.x, along.z, along.y, terrain.stepHeight)
                         if (floor.isFinite()) out.add(Step(Vec3(along.x, floor, along.z), step.move, 0.0))
                     }
                 }
@@ -306,7 +306,7 @@ class Path private constructor(private val steps: List<Step>, private val length
                 for (scale in CENTRE_SCALES) {
                     val x = at.x + sideX * shift * scale
                     val z = at.z + sideZ * shift * scale
-                    val floor = terrain.surfaceUnder(x, z, at.y, Terrain.STEP_HEIGHT)
+                    val floor = terrain.surfaceUnder(x, z, at.y, terrain.stepHeight)
                     if (!floor.isFinite()) continue
                     val candidate = Vec3(x, floor, z)
                     if (terrain.canWalkLine(before, candidate) && terrain.canWalkLine(candidate, after)) {
@@ -344,8 +344,8 @@ class Path private constructor(private val steps: List<Step>, private val length
                 for (scale in OFF_CENTRE_SCALES) {
                     val x = at.x + moveX * scale
                     val z = at.z + moveZ * scale
-                    val floor = terrain.surfaceUnder(x, z, at.y, Terrain.STEP_HEIGHT)
-                    if (!floor.isFinite() || abs(floor - at.y) > Terrain.STEP_HEIGHT) continue
+                    val floor = terrain.surfaceUnder(x, z, at.y, terrain.stepHeight)
+                    if (!floor.isFinite() || abs(floor - at.y) > terrain.stepHeight) continue
                     val candidate = Vec3(x, floor, z)
                     if (terrain.room(candidate) >= needed &&
                         terrain.canWalkLine(out[i - 1].position, candidate) && terrain.canWalkLine(candidate, next.position)
@@ -397,7 +397,7 @@ class Path private constructor(private val steps: List<Step>, private val length
             return out
         }
 
-        private fun floorNear(terrain: Terrain, x: Double, z: Double, y: Double): Double = terrain.surfaceUnder(x, z, y, Terrain.STEP_HEIGHT)
+        private fun floorNear(terrain: Terrain, x: Double, z: Double, y: Double): Double = terrain.surfaceUnder(x, z, y, terrain.stepHeight)
 
         /** A smooth value between -1 and 1 that changes over a few blocks: the lattice, blended between its corners. */
         @JvmStatic

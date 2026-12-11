@@ -294,6 +294,21 @@ object FarTerrainRenderer {
     }
 
     /**
+     * Whether far terrain covers the chunk holding block column [blockX], [blockZ]. Vanilla then skips its fade-in
+     * there (mixin): the fade starts in fog colour in front of the far terrain and flashed white. Render thread only.
+     */
+    @JvmStatic
+    fun coversSection(blockX: Int, blockZ: Int): Boolean {
+        if (failure != null || regions.isEmpty() || !IslandLodModule.INSTANCE.isEnabled()) return false
+        val chunkX = blockX shr 4
+        val chunkZ = blockZ shr 4
+        val region = regions.get(pack(RegionGrid.regionOf(chunkX), RegionGrid.regionOf(chunkZ))) ?: return false
+        val slot = RegionGrid.slotOf(chunkX, chunkZ)
+        for (layer in region.mesh.layers) if (layer != null && layer.counts.sliceSum(slot) > 0) return true
+        return false
+    }
+
+    /**
      * Rule 4: hide a chunk's far terrain only where vanilla really shows it: loaded, inside the render distance, and
      * vanilla has drawn sections there with none still fading in ([FarTerrainRules.chunkShown]). Chunks at the edge of
      * what the server sent are often loaded but never compiled (a neighbour is missing), and a fresh one fades in from
@@ -526,8 +541,8 @@ object FarTerrainRenderer {
     /**
      * Vanilla's solid, cutout and translucent terrain pipelines (same snippet, shaders and defines as
      * `RenderPipelines`) with a depth bias that pushes far terrain behind real blocks at the same spot: while a chunk
-     * waits for its handoff both are drawn, and without the bias they z-fight. Reverse-Z (26.2): vanilla's decal
-     * pipelines pull forward with (+1, +10), so (-1, -10) pushes back.
+     * waits for its handoff both are drawn, and without the bias they z-fight. Reverse-Z (26.2): a negative bias
+     * pushes back. Constant only, no slope term: see [FarTerrainRules.FAR_DEPTH_BIAS_SLOPE].
      */
     private val PIPELINES: Array<RenderPipeline> = arrayOf(
         farPipeline("solid", RenderPipeline.builder(RenderPipelines.TERRAIN_SNIPPET)),
@@ -542,7 +557,10 @@ object FarTerrainRenderer {
 
     private fun farPipeline(name: String, builder: RenderPipeline.Builder): RenderPipeline = RenderPipelines.register(
         builder.withLocation("pipeline/geileraddons_far_terrain_$name")
-            .withDepthStencilState(DepthStencilState(DepthStencilState.DEFAULT.depthTest(), true, -1f, -10f))
+            .withDepthStencilState(DepthStencilState(
+                DepthStencilState.DEFAULT.depthTest(), true,
+                FarTerrainRules.FAR_DEPTH_BIAS_SLOPE, FarTerrainRules.FAR_DEPTH_BIAS_CONSTANT,
+            ))
             .build(),
     )
     private val OPAQUE_LAYERS = intArrayOf(FarMesher.LAYER_SOLID, FarMesher.LAYER_CUTOUT)

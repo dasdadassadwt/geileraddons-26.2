@@ -8,7 +8,6 @@ import java.util.Locale
  * Hollows, coordinates shared in chat and the sidebar area. Skyblocker's server sharing is not ported.
  */
 object CrystalHollowsRules {
-    const val CHEST_MESSAGE = "You uncovered a treasure chest!"
     const val NUCLEUS_X = 513
     const val NUCLEUS_Y = 107
     const val NUCLEUS_Z = 513

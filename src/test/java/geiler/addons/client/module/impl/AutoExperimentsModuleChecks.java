@@ -80,7 +80,8 @@ public final class AutoExperimentsModuleChecks {
 		check(module.groups().stream().map(SettingGroup::name).toList()
 			.equals(List.of("Experiments", "Timing", "Diagnostics")),
 			"the settings GUI keeps its three sections and their order");
-		check(settingNames(module.groups().get(0)).equals(List.of("Chronomatron", "Ultrasequencer"))
+		check(settingNames(module.groups().get(0)).equals(List.of("Chronomatron", "Ultrasequencer",
+				"Chronomatron Stake", "Ultrasequencer Stake"))
 			&& settingNames(module.groups().get(1)).equals(List.of(
 				"First Click Delay (ms)", "Minimum Click Delay (ms)", "Maximum Click Delay (ms)"))
 			&& settingNames(module.groups().get(2)).equals(List.of("Debug Automation")),

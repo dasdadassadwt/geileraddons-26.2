@@ -512,7 +512,8 @@ object HopPlanner {
         return hit.type == HitResult.Type.BLOCK && hit.blockPos == floor
     }
 
-    private fun findAim(level: ClientLevel, player: LocalPlayer, origin: Vec3, range: Double, floor: BlockPos): Vec3? {
+    /** A point on [floor] the warp from [origin] lands on, or null when none can be seen. */
+    fun findAim(level: ClientLevel, player: LocalPlayer, origin: Vec3, range: Double, floor: BlockPos): Vec3? {
         val shape = level.getBlockState(floor).getShape(level, floor)
         if (shape.isEmpty) return null
         val top = floor.y + shape.max(Direction.Axis.Y)

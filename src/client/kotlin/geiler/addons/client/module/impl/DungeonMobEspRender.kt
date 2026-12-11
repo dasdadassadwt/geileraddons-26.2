@@ -242,7 +242,6 @@ internal fun DungeonMobEspModule.shouldRenderRememberedRoom(
     val currentRoomOnly = when (target.group()) {
         DungeonMobTargetMemory.Group.STARRED -> settings.starredOnlyRoom.value()
         DungeonMobTargetMemory.Group.MINIBOSS -> settings.minibossOnlyRoom.value()
-        DungeonMobTargetMemory.Group.FEL_SKULL, DungeonMobTargetMemory.Group.FEL_MOVING -> true
     }
     return !currentRoomOnly || java.util.Objects.equals(currentRoomKey(client), target.roomKey())
 }

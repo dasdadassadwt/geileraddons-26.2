@@ -72,7 +72,7 @@ class AccountDropdown(private val screen: Screen) {
         widgets.remove(selected)
     }
 
-    private fun showSelected() {
+    fun showSelected() {
         val user = Minecraft.getInstance().user
         selected.show(user.name, user.profileId)
     }

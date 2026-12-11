@@ -634,7 +634,7 @@ Reads your last hotbar slot to display remaining bait count and icon, firing tit
 <details>
 <summary><b>Crystal Hollows Helper, Powder Chests & Metal Detector</b> — Crystal Hollows suite</summary>
 
-* **Crystal Hollows Helper:** Detects structures from loaded chunks and sidebar, marks Nucleus/chests, prompts to save chat coordinates, adds a movable Hollows map, and supports `/ga hollows`.
+* **Crystal Hollows Helper:** Detects structures from loaded chunks and sidebar, marks the Nucleus, prompts to save chat coordinates, adds a movable Hollows map, and supports `/ga hollows`.
 * **Powder Chests:** Boxes your nearby powder chests with age/time-left coloring and a connecting line.
 * **Metal Detector:** Solves Mines of Divan treasure locations from your readings.
 
@@ -695,7 +695,7 @@ Shows separate customizable titles and sounds for tree gifts and `TIMBER!`/`PETA
 * **Foraging Highlights:** Boxes Sea Lumies (configurable minimum pickles), Ruby Veilshrooms, and full Honeyhives (with distance labels) on their respective islands.
 * **Temple Puzzles:** Shows click counts for the Forest Temple terracotta floor and button press order + statue arrows for the Desert Temple.
 * **Tuner Solver:** Displays click counts (`+3` right, `-2` left) on Tune Frequency color, speed, and pitch buttons.
-* **Foraging Profit Tracker:** Tracks tree gifts, logs, Stretching Sticks, whispers, and trees/hr.
+* **Foraging Profit Tracker:** Tracks tree gifts, logs, Stretching Sticks, whispers, and trees/hr. Logs only count while tree gifts come in.
 
 </details>
 
@@ -884,7 +884,7 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 <details>
 <summary><b>Any Rename, Item Rarity Backgrounds, Armor Transparency, Legacy Textures & Trail</b> — item & player visuals</summary>
 
-* **Any Rename (`/ga rename`):** Client-side editor for item names (color codes/gradients), icons/heads, lore, enchant glint, and armor/potion dye.
+* **Any Rename (`/ga rename`):** Client-side editor for item names, icons/heads, lore, enchant glint, and armor/potion dye. Pick colors from swatches or a color picker, build gradients from color squares, pick icons from the item list, and see a live tooltip preview.
 * **Item Rarity Backgrounds:** Draws square or circular rarity colors behind SkyBlock items, pets, Jacob medals, and attribute items.
 * **Armor Transparency:** Per-piece opacity sliders (0–100%) for your own and other players' armor.
 * **Legacy Textures:** Declines the Hypixel server resource pack and renders SkyBlock items as plain vanilla models.
@@ -950,7 +950,7 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 <details>
 <summary><b>General Settings</b> — mod-wide switches, autofill & menu QoL</summary>
 
-Controls **Check for Updates** & **Auto Update**, **Island Detection API**, **Chat Triggers In Text Screens**, **Show Availability Notices**, **Custom Window Icon**, **Friends Autofill** (merges `/fl` friends into command Tab suggestions), **Call Autofill** (Abiphone `/call` contacts), **Enter Confirms Signs**, **Quit To Desktop Button**, **Pet Candy Number**, and **Skill Level Number**.
+Controls **Check for Updates** & **Auto Update**, **Island Detection API**, **Chat Triggers In Text Screens**, **Show Availability Notices**, **Custom Window Icon**, **Friends Autofill** (merges `/fl` friends into command Tab suggestions), **Call Autofill** (Abiphone `/call` contacts), **Enter Confirms Menus** (Enter confirms Hypixel input signs and clicks confirm in the Undersized party, Confirm Instant Buy, Confirm Purchase and Confirm BIN Auction menus), **Quit To Desktop Button**, **Pet Candy Number**, and **Skill Level Number**.
 
 </details>
 
@@ -1113,7 +1113,7 @@ Syncs `config/geileraddons` (plus any other instance folders you pick up to 7 MB
 <summary><b>Account Switcher & Session Login</b> — multi-account tools</summary>
 
 * **Account Switcher:** Lists launcher accounts from `accounts.json` on the title/multiplayer screen for quick switching outside worlds.
-* **Session Login:** Adds a **Session** button to the title screen to fetch or sign in with an in-memory session token. *(Never share your session token.)*
+* **Session Login:** Adds a **Session** button to the title screen; it drops down a box to paste a session token and log in, or fetch your current token. In memory only. *(Never share your session token.)*
 
 </details>
 
@@ -1168,6 +1168,8 @@ Plays Force, Stamina, Mastery, Discipline, Swiftness, Control, and Tenacity auto
 <summary><b>Tiki Macro ⚠️</b> — automated Torrhus Canyon Tiki hunting</summary>
 
 Combines 3D multi-modal pathfinding (walking, AOTV chains, Etherwarps, Island LOD scouting) with optional recorded route/pair training (`/ga tiki record`, `/ga tiki train all|spawn|fix`), automatic Tiki puzzle solving, Black Hole/Huntaxe combat, player avoidance, and auto lobby hopping. Controlled via `/ga tiki`.
+
+Scouting flies one continuous circle in the air. A Tiki only counts as taken when a nearby player is looking at it, holds a Huntaxe or Black Hole, is hitting there, or has a Black Hole at it. Long flights prefer wide curves, and the Auto Step talisman's higher step is used when walking.
 
 </details>
 

@@ -44,11 +44,20 @@ public final class ItemListChecks {
 	private static final String ESSENCE = """
 		{"HYPERION":{"type":"Wither","1":50,"2":100,"items":{"1":["WITHER_CATALYST:1"]}}}""";
 
+	private static final String DRAGON = """
+		{"internalname":"GOLDEN_DRAGON;4","itemid":"minecraft:skull","displayname":"\\u00a77[Lvl {LVL}] \\u00a76Golden Dragon",
+		"lore":["\\u00a78Combat Pet","","\\u00a77Strength: \\u00a7c+{STRENGTH}","\\u00a77Attack Speed: \\u00a7e+{ATTACK_SPEED}%","","\\u00a77by \\u00a7a{0}%\\u00a77.",
+		"\\u00a77per \\u00a7b5 \\u00a7c+{1}% \\u00a78(Max +{2}%)","\\u00a77{4}% {3}% {9}% {NOPE}","","\\u00a76\\u00a7lLEGENDARY"]}""";
+	private static final String PET_NUMS = """
+		{"GOLDEN_DRAGON":{"LEGENDARY":{"1":{"otherNums":[5.05,0.25,2.5,0.125,126.2],"statNums":{"ATTACK_SPEED":25.0,"STRENGTH":25.0}},
+		"100":{"otherNums":[10,0.5,5.0,0.125,250],"statNums":{"ATTACK_SPEED":50.0,"STRENGTH":50.0}}}}}""";
+
 	public static void main(String[] args) {
 		run();
 	}
 
 	public static void run() {
+		checkPetNums();
 		checkParsers();
 		checkIndex();
 		checkSearch();
@@ -314,6 +323,29 @@ public final class ItemListChecks {
 		} catch (java.io.IOException exception) {
 			throw new AssertionError(exception);
 		}
+	}
+
+	/** Pet lore placeholders (`{STAT}`, `{n}`) become the level 100 numbers of the pet's rarity; unknown ones stay. */
+	private static void checkPetNums() {
+		Entry dragon = parsed(DRAGON).getEntry();
+		require(dragon.getCategory().equals("PET"), "dragon is a pet");
+		Entry filled = ItemListData.withPetStats(dragon, ItemListData.parsePetNums(PET_NUMS));
+		require(filled.getLore().get(2).equals("§7Strength: §c+50") && filled.getLore().get(3).equals("§7Attack Speed: §e+50%"), "pet stats filled");
+		require(filled.getLore().get(5).equals("§7by §a10%§7.") && filled.getLore().get(6).equals("§7per §b5 §c+0.5% §8(Max +5%)"), "pet perk numbers filled");
+		require(filled.getLore().get(7).equals("§7250% 0.13% {9}% {NOPE}"), "decimals rounded, unknown index and stat stay");
+		require(filled.getName().equals(dragon.getName()) && filled.getId().equals(dragon.getId()) && filled.getCategory().equals("PET"), "other fields kept");
+		Entry same = ItemListData.withPetStats(dragon, ItemListData.parsePetNums("{}"));
+		require(same.getLore().equals(dragon.getLore()), "pet without numbers keeps its lore");
+		Entry sword = parsed(HYPERION).getEntry();
+		require(ItemListData.withPetStats(sword, ItemListData.parsePetNums(PET_NUMS)) == sword, "non-pet untouched");
+		require(ItemListData.parsePetNums("nope").isEmpty() && ItemListData.parsePetNums("[]").isEmpty(), "bad pet numbers json");
+		NeuRepo.Repo repo = NeuRepo.INSTANCE.parse(new ByteArrayInputStream(zip(Map.of(
+			"REPO-master/items/GOLDEN_DRAGON;4.json", DRAGON,
+			"REPO-master/constants/petnums.json", PET_NUMS))));
+		require(repo.getEntries().size() == 1 && repo.getEntries().get(0).getLore().get(2).equals("§7Strength: §c+50"), "zip pass fills pets");
+		String saved = NeuRepo.INSTANCE.encode(repo).toString();
+		require(NeuRepo.INSTANCE.decode(com.google.gson.JsonParser.parseString(saved.replace("\"version\":2", "\"version\":1")).getAsJsonObject()) == null,
+			"cache made before pet numbers is refused");
 	}
 
 	private static void checkRepo() {

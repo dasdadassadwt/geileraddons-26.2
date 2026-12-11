@@ -148,6 +148,59 @@ object ItemListData {
         return Entry(e.id, e.name, e.lore, e.mcId, e.damage, e.nbt, e.rarity, e.type, category, e.wikiUrl)
     }
 
+    /** A pet's level 100 numbers: perk numbers (`{0}`, `{1}`...) and stat values (`{STRENGTH}`...). */
+    class PetNums(val other: List<Double>, val stats: Map<String, Double>)
+
+    /** `constants/petnums.json` reduced to the level 100 entry of each pet and rarity, keyed `PET:RARITY`. */
+    @JvmStatic
+    fun parsePetNums(json: String): Map<String, PetNums> {
+        val root = try {
+            JsonParser.parseString(json)
+        } catch (_: RuntimeException) {
+            return emptyMap()
+        }
+        if (!root.isJsonObject) return emptyMap()
+        val result = HashMap<String, PetNums>()
+        for ((pet, rarities) in root.asJsonObject.entrySet()) {
+            if (!rarities.isJsonObject) continue
+            for ((rarity, levels) in rarities.asJsonObject.entrySet()) {
+                val top = levels.takeIf { it.isJsonObject }?.asJsonObject?.get(PET_LEVEL)?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                val other = top.get("otherNums")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { number(it) } ?: emptyList()
+                val stats = LinkedHashMap<String, Double>()
+                top.get("statNums")?.takeIf { it.isJsonObject }?.asJsonObject?.entrySet()?.forEach { (k, v) -> number(v)?.let { stats[k] = it } }
+                result["$pet:$rarity"] = PetNums(other, stats)
+            }
+        }
+        return result
+    }
+
+    private const val PET_LEVEL = "100"
+    private val PLACEHOLDER = Regex("\\{([A-Z_0-9]+)}")
+
+    private fun number(element: JsonElement): Double? =
+        element.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
+
+    private fun formatNumber(value: Double): String =
+        java.math.BigDecimal(value).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+
+    /**
+     * The pet [entry] with its `{STAT}` and `{n}` lore placeholders replaced by the level 100 numbers of its rarity; a placeholder
+     * with no number stays as written. Other entries come back unchanged.
+     */
+    @JvmStatic
+    fun withPetStats(entry: Entry, nums: Map<String, PetNums>): Entry {
+        if (entry.category != CAT_PET) return entry
+        val pet = nums["${entry.id.substringBefore(';')}:${entry.rarity}"] ?: return entry
+        val lore = entry.lore.map { line ->
+            PLACEHOLDER.replace(line) { match ->
+                val key = match.groupValues[1]
+                val value = key.toIntOrNull()?.let { pet.other.getOrNull(it) } ?: pet.stats[key]
+                if (value == null) match.value else formatNumber(value)
+            }
+        }
+        return Entry(entry.id, entry.name, lore, entry.mcId, entry.damage, entry.nbt, entry.rarity, entry.type, entry.category, entry.wikiUrl)
+    }
+
     /** "LEGENDARY DUNGEON SWORD" gives ("LEGENDARY", "DUNGEON SWORD"); a line that is no rarity gives two blanks. */
     @JvmStatic
     fun rarityAndType(line: String): Pair<String, String> {

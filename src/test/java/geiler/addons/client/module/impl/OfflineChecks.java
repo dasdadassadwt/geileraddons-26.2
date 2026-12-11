@@ -102,8 +102,6 @@ import java.util.UUID;
 
 /** Small no-server checks for the state boundaries that are easy to regress. */
 public final class OfflineChecks {
-	private static final String FEL_HEAD_TEXTURE_FOR_CHECKS = "ewogICJ0aW1lc3RhbXAiIDogMTcyMDAyNTQ4Njg2MywKICAicHJvZmlsZUlkIiA6ICIzZDIxZTYyMTk2NzQ0Y2QwYjM3NjNkNTU3MWNlNGJlZSIsCiAgInByb2ZpbGVOYW1lIiA6ICJTcl83MUJsYWNrYmlyZCIsCiAgInNpZ25hdHVyZVJlcXVpcmVkIiA6IHRydWUsCiAgInRleHR1cmVzIiA6IHsKICAgICJTS0lOIiA6IHsKICAgICAgInVybCIgOiAiaHR0cDovL3RleHR1cmVzLm1pbmVjcmFmdC5uZXQvdGV4dHVyZS9jMjg2ZGFjYjBmMjE0NGQ3YTQxODdiZTM2YmJhYmU4YTk4ODI4ZjdjNzlkZmY1Y2UwMTM2OGI2MzAwMTU1NjYzIiwKICAgICAgIm1ldGFkYXRhIiA6IHsKICAgICAgICAibW9kZWwiIDogInNsaW0iCiAgICAgIH0KICAgIH0KICB9Cn0=";
-
 	private OfflineChecks() {
 	}
 
@@ -319,6 +317,7 @@ public final class OfflineChecks {
 		step("DungeonDoorBlockReplacementModuleChecks.run", () -> DungeonDoorBlockReplacementModuleChecks.run());
 		step("BoxDoorsChecks.run", () -> BoxDoorsChecks.run());
 		step("ExperimentSolverModuleChecks.run", () -> ExperimentSolverModuleChecks.run());
+		step("ExperimentRunChecks.run", () -> geiler.addons.client.enchanting.ExperimentRunChecks.run());
 		step("SecretRoutesChecks.run", () -> SecretRoutesChecks.run());
 		step("DungeonRoomFootprintChecks.run", () -> DungeonRoomFootprintChecks.run());
 		step("DungeonFeatureContextChecks.run", () -> DungeonFeatureContextChecks.run());
@@ -375,11 +374,9 @@ public final class OfflineChecks {
 		step("SequenceSolverChecks.run", () -> SequenceSolverChecks.run());
 		step("checkDungeonMobEspOutlineWidthMigration", () -> checkDungeonMobEspOutlineWidthMigration());
 		step("checkDungeonRoomOverlayLegacySettings", () -> checkDungeonRoomOverlayLegacySettings());
-		step("checkFelTrackingRules", () -> checkFelTrackingRules());
-		step("checkFelSkullTextureClassification", () -> checkFelSkullTextureClassification());
+		step("checkShadowAssassinNameRules", () -> checkShadowAssassinNameRules());
 		step("checkDungeonMobLabelGrammar", () -> checkDungeonMobLabelGrammar());
 		step("checkShadowAssassinPacketOrder", () -> checkShadowAssassinPacketOrder());
-		step("checkFelSkullMarkerGeometry", () -> checkFelSkullMarkerGeometry());
 		step("checkDungeonMobTargetMemory", () -> checkDungeonMobTargetMemory());
 		step("checkDungeonMobEspGroupControls", () -> checkDungeonMobEspGroupControls());
 		step("checkAutoExperiments", () -> checkAutoExperiments());
@@ -456,6 +453,7 @@ public final class OfflineChecks {
 		step("TeleportItemChecks.run", () -> geiler.addons.client.macros.sim.TeleportItemChecks.run());
 		step("ClusterChecks.run", () -> geiler.addons.client.macros.killer.ClusterChecks.run());
 		step("HopWaitChecks.run", () -> geiler.addons.client.macros.navigation.HopWaitChecks.run());
+		step("TeleportEngineChecks.run", () -> geiler.addons.client.macros.navigation.TeleportEngineChecks.run());
 		step("HopRulesChecks.run", () -> geiler.addons.client.macros.navigation.HopRulesChecks.run());
 		step("ScanCutChecks.run", () -> geiler.addons.client.macros.killer.ScanCutChecks.run());
 		step("SelectionChecks.run", () -> geiler.addons.client.macros.killer.SelectionChecks.run());
@@ -490,6 +488,7 @@ public final class OfflineChecks {
 		step("GardenPlotMenuChecks.run", () -> geiler.addons.client.farming.GardenPlotMenuChecks.run());
 		step("Sha256Checks.run", () -> geiler.addons.client.utility.Sha256Checks.run());
 		step("SoundHooksChecks.run", () -> geiler.addons.client.utility.SoundHooksChecks.run());
+		step("ShutdownReloadChecks.run", () -> geiler.addons.client.utility.ShutdownReloadChecks.run());
 		step("SearchPickerChecks.run", () -> geiler.addons.client.gui.SearchPickerChecks.run());
 		step("HuntingMethodsChecks.run", () -> geiler.addons.client.hunting.HuntingMethodsChecks.run());
 		step("ItemPullOutChecks.run", () -> ItemPullOutChecks.run());
@@ -506,6 +505,7 @@ public final class OfflineChecks {
 		step("IslandLodChecks.run", () -> geiler.addons.client.lod.IslandLodChecks.run());
 		step("ProfileViewerParserChecks.run", () -> geiler.addons.client.profileviewer.ProfileViewerParserChecks.run());
 		step("CustomPartyFinderChecks.run", () -> geiler.addons.client.dungeon.CustomPartyFinderChecks.run());
+		step("PartyMemberStatsChecks.run", () -> geiler.addons.client.dungeon.PartyMemberStatsChecks.run());
 		step("FancyAuctionChecks.run", () -> geiler.addons.client.bazaar.FancyAuctionChecks.run());
 		step("EquipmentInInventoryChecks.run", () -> EquipmentInInventoryChecks.run());
 		step("BundledDefaultsChecks.run", () -> geiler.addons.client.config.BundledDefaultsChecks.run());
@@ -936,23 +936,7 @@ public final class OfflineChecks {
 		}
 	}
 
-	private static void checkFelTrackingRules() {
-		assertTrue(DungeonMobEspSupport.isFelName("Fel"),
-			"the singular nameplate on the spawned Enderman is recognized as a Fel");
-		assertTrue(DungeonMobEspSupport.isFelName("✯ Fel 100,000❤"),
-			"a starred Fel nameplate is classified before generic starred scanning");
-		assertTrue(DungeonMobEspSupport.isFelName("Fels"),
-			"the plural Fel label remains supported for older nameplate variants");
-		assertFalse(DungeonMobEspSupport.isFelName("Enderman"),
-			"ordinary Endermen do not become Fel targets from entity type alone");
-		assertTrue(DungeonMobEspSupport.shouldHighlightFel(true, true),
-			"a starred Fel is highlighted as soon as its body is detected");
-		assertFalse(DungeonMobEspSupport.shouldHighlightFel(true, false),
-			"an unstarred Fel is never added to starred highlights");
-		assertFalse(DungeonMobEspSupport.shouldHighlightFel(false, true),
-			"disabling Fel highlighting removes starred Fels from Fel highlights");
-		assertTrue(DungeonMobEspSupport.shouldClassifyFelsForStarFilter(true, false),
-			"Starred ESP keeps classifying Fel bodies so disabling the Fel group cannot re-label starred Fels");
+	private static void checkShadowAssassinNameRules() {
 		assertTrue(DungeonMobEspSupport.isShadowAssassin("✯ Shadow Assassin 100,000❤"),
 			"a starred Shadow Assassin nameplate normalizes to the miniboss target");
 		assertTrue(DungeonMobEspSupport.isShadowAssassinProfileName("Shadow Assassin"),
@@ -1004,19 +988,6 @@ public final class OfflineChecks {
 			"walking outside the retained footprint confirms room exit and clears targets");
 		assertFalse(DungeonMobEspSupport.shouldRetainRoomFootprint(false, true),
 			"a world change never carries the previous room footprint forward");
-	}
-
-	private static void checkFelSkullTextureClassification() {
-		assertTrue(DungeonMobEspSupport.isFelSkullMarker(true, true, FEL_HEAD_TEXTURE_FOR_CHECKS),
-			"a marker with a head carrying the exact Skyblocker HeadTextures.FEL value is classified");
-		assertFalse(DungeonMobEspSupport.isFelSkullMarker(true, true, FEL_HEAD_TEXTURE_FOR_CHECKS + "x"),
-			"a partial Fel texture value does not match");
-		assertFalse(DungeonMobEspSupport.isFelSkullMarker(true, true, null),
-			"a missing texture is unavailable rather than a Fel skull");
-		assertFalse(DungeonMobEspSupport.isFelSkullMarker(false, true, FEL_HEAD_TEXTURE_FOR_CHECKS),
-			"an ordinary armor stand is not a Fel marker even with the matching head texture");
-		assertFalse(DungeonMobEspSupport.isFelSkullMarker(true, false, FEL_HEAD_TEXTURE_FOR_CHECKS),
-			"a marker without a head item is not a Fel skull");
 	}
 
 	private static void checkDungeonMobLabelGrammar() {
@@ -1071,22 +1042,6 @@ public final class OfflineChecks {
 		assertEquals(0, tracker.trackedCount(), "disconnect and world reset clear every tracked NPC body");
 	}
 
-	private static void checkFelSkullMarkerGeometry() {
-		var bounds = FelSkullMarkerGeometry.bounds(4.0, 70.0, -3.0);
-		assertTrue(Math.abs((bounds.maxX() - bounds.minX()) - 0.6) < 0.0001,
-			"Fel waypoint uses the upstream 0.6-block X width");
-		assertTrue(Math.abs((bounds.maxY() - bounds.minY()) - 0.6) < 0.0001,
-			"Fel waypoint uses the upstream 0.6-block Y height");
-		assertTrue(Math.abs((bounds.maxZ() - bounds.minZ()) - 0.6) < 0.0001,
-			"Fel waypoint uses the upstream 0.6-block Z width");
-		assertTrue(Math.abs(bounds.centerX() - 4.0) < 0.0001,
-			"Fel waypoint remains horizontally centered on the base entity");
-		assertTrue(Math.abs(bounds.centerY() - 71.27) < 0.0001,
-			"Fel waypoint uses the skull anchor one block above the base entity");
-		assertTrue(Math.abs(bounds.centerZ() - -3.0) < 0.0001,
-			"Fel waypoint remains centered in the base entity's block");
-	}
-
 	private static void checkDungeonMobTargetMemory() {
 		DungeonMobTargetMemory memory = new DungeonMobTargetMemory();
 		var bounds = new DungeonMobTargetMemory.Bounds(1, 2, 3, 2, 4, 5);
@@ -1101,8 +1056,7 @@ public final class OfflineChecks {
 			"a loaded anchor with no living matching entity clears the remembered target");
 		assertEquals(0, memory.size(), "confirmed loaded absence does not leave a hidden ghost entry");
 		memory.clear();
-		for (DungeonMobTargetMemory.Group group : List.of(DungeonMobTargetMemory.Group.STARRED,
-			DungeonMobTargetMemory.Group.FEL_SKULL, DungeonMobTargetMemory.Group.FEL_MOVING)) {
+		for (DungeonMobTargetMemory.Group group : List.of(DungeonMobTargetMemory.Group.STARRED)) {
 			memory.clear();
 			var grouped = DungeonMobTargetMemory.Target.of(java.util.UUID.randomUUID(), 9, group,
 				"minecraft:mob", group.name(), bounds, "F7:room-a", 500);
@@ -1118,19 +1072,12 @@ public final class OfflineChecks {
 
 	private static void checkDungeonMobEspGroupControls() {
 		DungeonMobEspModule module = DungeonMobEspModule.INSTANCE;
-		for (String name : List.of("Starred Group Enabled", "Minibosses Enabled", "Fels Enabled",
-			"Starred Only Current Room", "Miniboss Only Current Room", "Fels Only Current Room",
-			"Highlight Hidden Fel Skulls")) {
+		for (String name : List.of("Starred Group Enabled", "Minibosses Enabled",
+			"Starred Only Current Room", "Miniboss Only Current Room")) {
 			assertTrue(module.booleanSettings().stream().anyMatch(setting -> setting.name().equals(name)),
 				"Dungeon Mob ESP exposes an independent group/current-room control: " + name);
 		}
-		assertTrue(module.choiceSettings().stream().anyMatch(setting -> setting.name().equals("Fel Style")),
-			"stationary Fels expose their own ESP style selector");
-		for (String name : List.of("Fel Outline Color", "Fel Fill Color", "Fel Tracer Color")) {
-			assertTrue(module.colorSettings().stream().anyMatch(setting -> setting.name().equals(name)),
-				"stationary Fels expose independent color control: " + name);
-		}
-		for (String heading : List.of("Starred Mobs", "Minibosses", "Fels")) {
+		for (String heading : List.of("Starred Mobs", "Minibosses")) {
 			assertTrue(module.groups().stream().anyMatch(group -> heading.equals(group.name()) && group.toggle() != null),
 				"Dungeon Mob ESP presents the group enable setting directly on its header: " + heading);
 		}

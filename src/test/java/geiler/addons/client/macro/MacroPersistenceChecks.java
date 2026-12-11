@@ -208,7 +208,12 @@ public final class MacroPersistenceChecks {
 		check(Files.size(FilesSupport.child(config.getParent(), "macros", macroFiles.get(0))) <= MAX_RECORD_BYTES,
 			"a saved macro record remains within its 1 MiB read/write bound");
 
+		Field loadBlocked = ModConfig.class.getDeclaredField("separatedMacroLoadBlocked");
+		loadBlocked.setAccessible(true);
+		loadBlocked.setBoolean(null, true);
 		ModConfig.Data reloaded = loadMacroCatalog();
+		check(!loadBlocked.getBoolean(null),
+			"a successful macro load clears an earlier failed load's save block (macro edits are saved again)");
 		check(reloaded.macros != null && reloaded.macros.size() == 2
 			&& reloaded.macroFunctions != null && reloaded.macroFunctions.size() == 2,
 			"the version-1 index reloads both split libraries in manifest order");

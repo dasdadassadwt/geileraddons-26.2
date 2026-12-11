@@ -6,25 +6,27 @@ import com.mojang.blaze3d.vertex.PoseStack
 import geiler.addons.GeilerAddons
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.dungeon.DungeonContextTracker
-import geiler.addons.client.dungeon.DungeonMapRoomDetector
 import geiler.addons.client.dungeon.DungeonRoomTracker
 import geiler.addons.client.farming.PestAnimation
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.ChoiceSetting
+import geiler.addons.client.module.ClientKeyMappingRegistrar
 import geiler.addons.client.module.ColorSetting
+import geiler.addons.client.module.KeyMappingMirror
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
-import geiler.addons.client.module.TextSetting
 import geiler.addons.client.party.PartyListBackend
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
 import geiler.addons.client.utility.JavaStringSemantics
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
+import com.mojang.blaze3d.platform.InputConstants
+import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.multiplayer.ClientLevel
@@ -36,6 +38,7 @@ import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket
 import net.minecraft.world.entity.EntityTypes
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
+import net.minecraft.world.entity.monster.EnderMan
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.EntityHitResult
@@ -49,19 +52,12 @@ import java.util.IdentityHashMap
 import java.util.Locale
 import java.util.UUID
 
-/** Pure readiness gate for manual capture; inputs are snapshots, not Minecraft client objects. */
-object DungeonMobEspCaptureReadiness {
-    @JvmStatic
-    fun isReady(levelPresent: Boolean, playerPresent: Boolean, inDungeon: Boolean): Boolean =
-        levelPresent && playerPresent && inDungeon
-}
-
 /** Independent starred-mob and miniboss highlights collected under one dungeon module. */
 class DungeonMobEspModule private constructor(
     internal val settings: Settings,
 ) : Module(
     "Dungeon Mob ESP",
-    "Highlights starred dungeon mobs, minibosses, and Fels.",
+    "Highlights starred dungeon mobs and minibosses.",
     Category.F7,
     false,
     settings.starredEnabled,
@@ -93,28 +89,20 @@ class DungeonMobEspModule private constructor(
     settings.minibossRingRadius,
     settings.minibossRingSpeed,
     settings.minibossRingLineWidth,
-    settings.appearanceCapture,
-    settings.manualAppearanceLabel,
-    settings.captureCrosshairAppearance,
-    settings.felsEnabled,
-    settings.felOnlyRoom,
-    settings.highlightFels,
-    settings.highlightFelSkulls,
-    settings.felStyle,
-    settings.felOutline,
-    settings.felFill,
-    settings.felLineWidth,
-    settings.felRingCount,
-    settings.felRingHeight,
-    settings.felRingRadius,
-    settings.felRingSpeed,
-    settings.felRingLineWidth,
-    settings.felSkullTracer,
-    settings.felTracerColor,
-    settings.felTracerWidth,
+    settings.captureRadius,
+    settings.captureKey.setting,
+    settings.captureLookTarget,
     settings.debug,
 ) {
     companion object {
+        // Declared before INSTANCE: Settings() mirrors this mapping during companion init.
+        private val CAPTURE_KEY: KeyMapping = ClientKeyMappingRegistrar.register(
+            KeyMapping(
+                "key.geileraddons.dungeon_mob_esp.capture_entities", InputConstants.Type.KEYSYM,
+                InputConstants.UNKNOWN.value, KeyMapping.Category.GAMEPLAY,
+            ),
+        )
+
         @JvmField
         val INSTANCE = DungeonMobEspModule(Settings())
 
@@ -155,32 +143,19 @@ class DungeonMobEspModule private constructor(
         MINIBOSS_DEFAULT_LINE_WIDTH, settings.minibossTracer, settings.minibossTracerColor,
         settings.minibossTracerWidth,
     )
-    internal val felLook = GroupStyle(
-        settings.felStyle, settings.depthCheck, settings.felOutline, settings.felFill,
-        settings.felLineWidth, settings.felRingCount, settings.felRingHeight,
-        settings.felRingRadius, settings.felRingSpeed, settings.felRingLineWidth,
-        STARRED_DEFAULT_LINE_WIDTH,
-    )
-
     @Volatile internal var starredMatches: List<LivingEntity> = emptyList()
     @Volatile internal var minibossMatches: List<LivingEntity> = emptyList()
     @Volatile internal var shadowAssassinMatches: List<LivingEntity> = emptyList()
-    @Volatile internal var stationaryFelSkulls: List<LivingEntity> = emptyList()
-    @Volatile internal var movingFelMatches: List<LivingEntity> = emptyList()
     @Volatile internal var rememberedTargets: List<DungeonMobTargetMemory.Target> = emptyList()
     internal val mobHighlights = DungeonMobHighlightRegistry()
     internal val targetMemory = DungeonMobTargetMemory()
     internal val minibossProfileTracker = DungeonMinibossProfileTracker()
     internal val devonianMobTracker = DungeonStarredMobTracker()
-    internal val appearanceCapture = MinibossAppearanceCapture()
     internal var appearanceCatalog = MinibossAppearanceCatalog.empty()
     internal var appearanceCatalogLoaded = false
     internal var activeRoomFootprint: DungeonRoomTracker.MapRoomFootprint? = null
     internal var lastLevel: ClientLevel? = null
     internal var lastRoomKey: String? = null
-    internal var lastClearedRoomKey: String? = null
-    internal var lastFelScanTick = Long.MIN_VALUE
-    internal var lastFelSkullCandidates: List<LivingEntity> = emptyList()
     internal var packetDungeonWasActive = false
     internal var lastDiagnostic = ""
     internal var lastDiagnosticTick = Long.MIN_VALUE
@@ -190,19 +165,10 @@ class DungeonMobEspModule private constructor(
     internal var lastHudDiagnosticTick = Long.MIN_VALUE
     internal var lastEntityCensusSummary = "not-sampled"
     internal var lastEntityCensusTick = Long.MIN_VALUE
-    internal var appearanceCaptureFailureReported = false
 
     init {
         group(
             SettingGroup(null, settings.depthCheck, settings.debug),
-            SettingGroup.switched(
-                "Fels", settings.felsEnabled, settings.felOnlyRoom,
-                settings.highlightFels, settings.highlightFelSkulls, settings.felStyle,
-                settings.felOutline, settings.felFill, settings.felLineWidth, settings.felRingCount,
-                settings.felRingHeight, settings.felRingRadius, settings.felRingSpeed,
-                settings.felRingLineWidth, settings.felSkullTracer, settings.felTracerColor,
-                settings.felTracerWidth,
-            ),
             SettingGroup.switched(
                 "Starred Mobs", settings.starredEnabled, settings.starredOnlyRoom,
                 settings.starredRange, settings.starredStyle, settings.starredOutline,
@@ -218,9 +184,9 @@ class DungeonMobEspModule private constructor(
                 settings.minibossRingCount, settings.minibossRingHeight, settings.minibossRingRadius,
                 settings.minibossRingSpeed, settings.minibossRingLineWidth,
             ),
-            SettingGroup.switched(
-                "Automatic miniboss appearance capture", settings.appearanceCapture,
-                settings.manualAppearanceLabel, settings.captureCrosshairAppearance,
+            SettingGroup(
+                "Entity Capture", settings.captureRadius, settings.captureKey.setting,
+                settings.captureLookTarget,
             ),
         )
     }
@@ -234,22 +200,10 @@ class DungeonMobEspModule private constructor(
             setting === settings.minibossRingRadius || setting === settings.minibossRingSpeed ||
             setting === settings.minibossRingLineWidth
         ) return settings.minibossStyle.value() == "Ring"
-        if (setting === settings.felRingCount || setting === settings.felRingHeight ||
-            setting === settings.felRingRadius || setting === settings.felRingSpeed ||
-            setting === settings.felRingLineWidth
-        ) return settings.felStyle.value() == "Ring"
         if (setting === settings.starredLineWidth) return settings.starredStyle.value() != "Ring"
         if (setting === settings.minibossLineWidth) return settings.minibossStyle.value() != "Ring"
-        if (setting === settings.felLineWidth) return settings.felStyle.value() != "Ring"
         if (setting === settings.minibossTracerColor || setting === settings.minibossTracerWidth) {
             return settings.minibossTracer.value()
-        }
-        if (setting === settings.felSkullTracer) return settings.highlightFelSkulls.value()
-        if (setting === settings.felTracerColor || setting === settings.felTracerWidth) {
-            return settings.highlightFelSkulls.value() && settings.felSkullTracer.value()
-        }
-        if (setting === settings.manualAppearanceLabel || setting === settings.captureCrosshairAppearance) {
-            return settings.appearanceCapture.value()
         }
         return true
     }
@@ -270,6 +224,10 @@ class DungeonMobEspModule private constructor(
     fun tick() {
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.F7, name(), isEnabled())
         val client = Minecraft.getInstance()
+        settings.captureKey.sync()
+        while (CAPTURE_KEY.consumeClick()) {
+            if (client.gui.screen() == null) captureLookTarget()
+        }
         val level = client.level
         val player = client.player
         val dungeonPresent = DungeonContextTracker.inDungeon()
@@ -283,15 +241,10 @@ class DungeonMobEspModule private constructor(
             starredMatches = emptyList()
             minibossMatches = emptyList()
             shadowAssassinMatches = emptyList()
-            stationaryFelSkulls = emptyList()
-            movingFelMatches = emptyList()
             rememberedTargets = emptyList()
-            lastFelSkullCandidates = emptyList()
-            lastFelScanTick = Long.MIN_VALUE
             mobHighlights.clear()
             targetMemory.clear()
             lastRoomKey = null
-            lastClearedRoomKey = null
             activeRoomFootprint = null
             if (level == null) {
                 minibossProfileTracker.clear()
@@ -312,14 +265,9 @@ class DungeonMobEspModule private constructor(
             starredMatches = emptyList()
             minibossMatches = emptyList()
             shadowAssassinMatches = emptyList()
-            stationaryFelSkulls = emptyList()
-            movingFelMatches = emptyList()
-            lastFelSkullCandidates = emptyList()
-            lastFelScanTick = Long.MIN_VALUE
             targetMemory.clear()
             rememberedTargets = emptyList()
             lastRoomKey = null
-            lastClearedRoomKey = null
             activeRoomFootprint = null
             lastTracerDiagnostic = ""
             lastTracerDiagnosticTick = Long.MIN_VALUE
@@ -332,8 +280,6 @@ class DungeonMobEspModule private constructor(
             starredMatches = emptyList()
             minibossMatches = emptyList()
             shadowAssassinMatches = emptyList()
-            stationaryFelSkulls = emptyList()
-            movingFelMatches = emptyList()
             reportDebug { "inactive; enabled=" + isEnabled() + ", player=" + (player != null) }
             return
         }
@@ -342,9 +288,6 @@ class DungeonMobEspModule private constructor(
             starredMatches = emptyList()
             minibossMatches = emptyList()
             shadowAssassinMatches = emptyList()
-            stationaryFelSkulls = emptyList()
-            movingFelMatches = emptyList()
-            lastFelSkullCandidates = emptyList()
             rememberedTargets = emptyList()
             reportDebug {
                 "inactive; enabled=true, dungeon=true, mobEspPhase=false, trackedNameplates=" +
@@ -352,23 +295,8 @@ class DungeonMobEspModule private constructor(
             }
             return
         }
-        val gameTick = level.getGameTime()
         activeRoomFootprint = updateRoomFootprint(client)
-        val roomKey = currentRoomKey(client)
-        val roomChanged = roomKey != lastRoomKey
-        if (roomChanged) {
-            if (roomKey != null) lastFelScanTick = Long.MIN_VALUE
-            lastRoomKey = roomKey
-        }
-        val roomCleared = DungeonMapRoomDetector.currentRoomCleared()
-        if (roomCleared) {
-            if (roomKey != null && roomKey != lastClearedRoomKey) {
-                lastFelSkullCandidates = emptyList()
-                lastClearedRoomKey = roomKey
-            }
-        } else {
-            lastClearedRoomKey = null
-        }
+        lastRoomKey = currentRoomKey(client)
 
         // O(latched) liveness check: keep every latched mob until the mob body itself dies or despawns.
         mobHighlights.prune { entry ->
@@ -442,56 +370,16 @@ class DungeonMobEspModule private constructor(
                     packetResolvedMinibosses++
                     DungeonMobHighlightRegistry.Kind.MINIBOSS
                 }
-                mobClass.isFel() -> DungeonMobHighlightRegistry.Kind.FEL
+                // Starred Fels highlight their enderman body, which is invisible but on the floor while in skull state.
+                !mobClass.acceptsBody(body is EnderMan) -> continue
                 else -> DungeonMobHighlightRegistry.Kind.STARRED
             }
             mobHighlights.latch(body.getId(), body.getUUID(), kind, association.starred(), mobClass.label())
         }
 
-        // Periodic nearby fallback for Fel skull markers and un-packet-matched Fels (every 5 ticks).
-        val felFallbackDue = lastFelScanTick == Long.MIN_VALUE ||
-            gameTick < lastFelScanTick || gameTick - lastFelScanTick >= 5L
-        if (felFallbackDue) {
-            lastFelScanTick = gameTick
-            val scanForFelBodies = DungeonMobEspSupport.shouldClassifyFelsForStarFilter(
-                settings.starredEnabled.value(), settings.felsEnabled.value(),
-            )
-            if (scanForFelBodies) {
-                val scannedFels = DungeonMobEspSupport.findFels(
-                    client, settings.starredRange.intValue(), false, activeRoomFootprint,
-                )
-                for (candidate in scannedFels) {
-                    val entity = candidate.entity()
-                    mobHighlights.latch(
-                        entity.getId(), entity.getUUID(),
-                        DungeonMobHighlightRegistry.Kind.FEL, candidate.starred(), "Fels",
-                    )
-                }
-            }
-            lastFelSkullCandidates = if (!roomCleared && settings.felsEnabled.value() && settings.highlightFelSkulls.value()) {
-                DungeonMobEspSupport.findFelSkullMarkers(
-                    client, settings.starredRange.intValue(), false, activeRoomFootprint,
-                ).map { marker -> marker as LivingEntity }
-            } else {
-                emptyList()
-            }
-        }
-        stationaryFelSkulls = if (!roomCleared && settings.felsEnabled.value() && settings.highlightFelSkulls.value()) {
-            val felRangeSq = settings.starredRange.intValue().toDouble() * settings.starredRange.intValue()
-            lastFelSkullCandidates.filter { marker ->
-                marker is ArmorStand && !marker.isRemoved() && marker.isAlive() &&
-                    DungeonMobEspSupport.isFelSkullMarker(marker) &&
-                    marker.distanceToSqr(player) <= felRangeSq &&
-                    (!settings.felOnlyRoom.value() || isInCurrentRoom(client, marker))
-            }
-        } else {
-            emptyList()
-        }
-
-        if (settings.minibossEnabled.value() || settings.appearanceCapture.value()) {
-            val profileRange = if (settings.appearanceCapture.value()) 128 else settings.minibossRange.intValue()
+        if (settings.minibossEnabled.value()) {
             for (candidate in minibossProfileTracker.resolve(
-                client, profileRange, activeRoomFootprint, false, captureIdentities,
+                client, settings.minibossRange.intValue(), activeRoomFootprint, false, captureIdentities,
             )) {
                 val profileLabel = minibossProfileTracker.minibossLabel(candidate.getId()) ?: continue
                 if (profileLabel == "Shadow Assassin" && candidate is Player &&
@@ -500,12 +388,6 @@ class DungeonMobEspModule private constructor(
                     shadowAssassinIdentityRejected++
                     continue
                 }
-                if (settings.appearanceCapture.value() && candidate is Player &&
-                    minibossProfileTracker.shouldCaptureKnownAppearance(candidate.getId())
-                ) {
-                    captureKnownAppearance(candidate, profileLabel, gameTick, captureIdentities)
-                }
-                if (!settings.minibossEnabled.value()) continue
                 val kind = if (profileLabel == "Shadow Assassin") {
                     DungeonMobHighlightRegistry.Kind.SHADOW_ASSASSIN
                 } else {
@@ -543,30 +425,13 @@ class DungeonMobEspModule private constructor(
             }
         }
 
-        val minibossScan = if (settings.appearanceCapture.value()) {
-            DungeonMobEspSupport.scan(
-                client, settings.minibossRange.intValue(), false, { false }, false,
-                debug.value(), activeRoomFootprint, null, true,
-            )
-        } else {
-            DungeonMobEspSupport.ScanResult.empty("appearance capture disabled")
-        }
-        if (settings.appearanceCapture.value()) {
-            captureConfirmedNameplateAppearances(
-                minibossScan.confirmedMinibossNameplates(), captureIdentities, gameTick,
-            )
-        }
-
         // Single-pass view filtering over the latched registry: every mob enters at most one render group.
         val starred = ArrayList<LivingEntity>()
         val minibosses = ArrayList<LivingEntity>()
         val shadowAssassins = ArrayList<LivingEntity>()
-        val movingFels = ArrayList<LivingEntity>()
         val starredIdentityForCensus = Collections.newSetFromMap(IdentityHashMap<LivingEntity, Boolean>())
         var shadowAssassinStarFilterBypassed = 0
         var shadowAssassinRoomFilterRejected = 0
-        val felRangeSq = settings.starredRange.intValue().toDouble() * settings.starredRange.intValue()
-        val felsActive = !roomCleared && settings.felsEnabled.value()
         for (entry in mobHighlights.entries()) {
             val body = level.getEntity(entry.entityId) as? LivingEntity ?: continue
             if (body.isRemoved() || !body.isAlive()) continue
@@ -577,8 +442,6 @@ class DungeonMobEspModule private constructor(
                 settings.starredEnabled.value(),
                 settings.minibossEnabled.value(),
                 settings.minibossOnlyStarred.value(),
-                felsActive,
-                settings.highlightFels.value(),
             ) ?: continue
             when (group) {
                 DungeonMobHighlightRegistry.RenderGroup.STARRED -> {
@@ -600,17 +463,11 @@ class DungeonMobEspModule private constructor(
                     minibosses.add(body)
                     if (entry.fullShadowAssassin()) shadowAssassins.add(body)
                 }
-                DungeonMobHighlightRegistry.RenderGroup.FEL -> {
-                    if (body.distanceToSqr(player) > felRangeSq) continue
-                    if (settings.felOnlyRoom.value() && !isInCurrentRoom(client, body)) continue
-                    movingFels.add(body)
-                }
             }
         }
         starredMatches = starred.toList()
         minibossMatches = minibosses.toList()
         shadowAssassinMatches = shadowAssassins.toList()
-        movingFelMatches = movingFels.toList()
         rememberedTargets = emptyList()
 
         reportDebug {
@@ -619,7 +476,7 @@ class DungeonMobEspModule private constructor(
             )
             "latched{" + mobHighlights.diagnostics() + "}" +
                 "; starredPacket{" + devonianMobTracker.packetDiagnostics() + "}; minibossPacket=" +
-                minibosses.size + "; appearanceScan{" + minibossScan.summary() + "}" +
+                minibosses.size +
                 "; fullShadowAssassins=" + shadowAssassinMatches.size +
                 " (nameplateCandidates=" + shadowAssassinNameplateCandidates +
                 ", packet-label/profile-associated=" + packetResolvedMinibosses +
@@ -637,7 +494,6 @@ class DungeonMobEspModule private constructor(
                 ",depth=" + settings.depthCheck.value() + "}" +
                 "; exact miniboss profiles{" + minibossProfileTracker.packetDiagnostics() + "}" +
                 "; profile resolve{" + minibossProfileTracker.resolveDiagnostics() + "}" +
-                "; starredFels=" + movingFels.size + ", felHeadMarkers=" + stationaryFelSkulls.size +
                 "; depth=" + settings.depthCheck.value() + ", minibossTracer=" +
                 settings.minibossTracer.value() + ", minibossStyle=" + settings.minibossStyle.value() +
                 "; " + entityCensus
@@ -648,17 +504,12 @@ class DungeonMobEspModule private constructor(
         starredMatches = emptyList()
         minibossMatches = emptyList()
         shadowAssassinMatches = emptyList()
-        stationaryFelSkulls = emptyList()
-        movingFelMatches = emptyList()
-        lastFelSkullCandidates = emptyList()
-        lastFelScanTick = Long.MIN_VALUE
         mobHighlights.clear()
         targetMemory.clear()
         rememberedTargets = emptyList()
         minibossProfileTracker.clear()
         devonianMobTracker.clear()
         lastRoomKey = null
-        lastClearedRoomKey = null
         activeRoomFootprint = null
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.F7, name(), false)
     }
@@ -744,9 +595,6 @@ class DungeonMobEspModule private constructor(
         starredMatches = starredMatches.filter { entity -> !removedIds.contains(entity.getId()) }
         minibossMatches = minibossMatches.filter { entity -> !removedIds.contains(entity.getId()) }
         shadowAssassinMatches = shadowAssassinMatches.filter { entity -> !removedIds.contains(entity.getId()) }
-        movingFelMatches = movingFelMatches.filter { entity -> !removedIds.contains(entity.getId()) }
-        stationaryFelSkulls = stationaryFelSkulls.filter { entity -> !removedIds.contains(entity.getId()) }
-        lastFelSkullCandidates = lastFelSkullCandidates.filter { entity -> !removedIds.contains(entity.getId()) }
         rememberedTargets = rememberedTargets.filter { target -> !removedIds.contains(target.entityId()) }
     }
 
@@ -756,9 +604,7 @@ class DungeonMobEspModule private constructor(
 
     fun render(context: LevelRenderContext) {
         if (!isActive()) return
-        if (starredMatches.isEmpty() && minibossMatches.isEmpty() && movingFelMatches.isEmpty() &&
-            stationaryFelSkulls.isEmpty() && rememberedTargets.isEmpty()
-        ) {
+        if (starredMatches.isEmpty() && minibossMatches.isEmpty() && rememberedTargets.isEmpty()) {
             reportTracerDiagnostic(
                 TracerRenderDiagnostics(
                     settings.minibossTracer.value(), settings.minibossTracerColor.argb(),
@@ -783,13 +629,6 @@ class DungeonMobEspModule private constructor(
         var drew = renderWorldGroup(
             client, pose, buffers, camera, elapsedTicks, partialTick, starredMatches, starredLook, null, emptyList(),
         )
-        val felRoomClear = DungeonMapRoomDetector.currentRoomCleared()
-        if (!felRoomClear && settings.felsEnabled.value() && settings.highlightFels.value()) {
-            drew = drew or renderWorldGroup(
-                client, pose, buffers, camera, elapsedTicks, partialTick, currentRoomFels(client), felLook, null,
-                emptyList(),
-            )
-        }
         val tracerDiagnostics = TracerRenderDiagnostics(
             settings.minibossTracer.value(), settings.minibossTracerColor.argb(),
             settings.minibossTracerColor.alpha(), settings.minibossTracerWidth.value(),
@@ -807,52 +646,13 @@ class DungeonMobEspModule private constructor(
         drew = drew or renderRememberedGroup(
             client, pose, buffers, camera, elapsedTicks, partialTick, DungeonMobTargetMemory.Group.MINIBOSS, minibossLook,
         )
-        if (!felRoomClear && settings.felsEnabled.value() && settings.highlightFels.value()) {
-            drew = drew or renderRememberedGroup(
-                client, pose, buffers, camera, elapsedTicks, partialTick, DungeonMobTargetMemory.Group.FEL_MOVING, felLook,
-            )
-        }
         if (drew) GeilerAddonsRenderTypes.endBatches(buffers)
         reportTracerDiagnostic(tracerDiagnostics, drew)
-        if (!felRoomClear && stationaryFelSkulls.isNotEmpty()) {
-            val forward = client.gameRenderer.mainCamera().forwardVector()
-            for (entity in stationaryFelSkulls) {
-                if (entity.isRemoved() || !entity.isAlive() ||
-                    settings.felOnlyRoom.value() && !isInCurrentRoom(client, entity) ||
-                    entity.distanceToSqr(player) >
-                    settings.starredRange.intValue().toDouble() * settings.starredRange.intValue()
-                ) continue
-                renderFelSkullMarker(
-                    pose, buffers, camera, forward, FelSkullMarkerGeometry.bounds(entity), elapsedTicks,
-                )
-            }
-            GeilerAddonsRenderTypes.endBatches(buffers)
-        }
-        if (!felRoomClear && settings.felsEnabled.value() && settings.highlightFelSkulls.value()) {
-            var drewFelGhost = false
-            val forward = client.gameRenderer.mainCamera().forwardVector()
-            val currentRoom = currentRoomKey(client)
-            val felRangeSquared = settings.starredRange.intValue().toDouble() * settings.starredRange.intValue()
-            for (target in rememberedTargets) {
-                if (target.group() != DungeonMobTargetMemory.Group.FEL_SKULL ||
-                    !java.util.Objects.equals(currentRoom, target.roomKey())
-                ) continue
-                val bounds = target.bounds()
-                if (player.distanceToSqr(bounds.centerX(), bounds.centerY(), bounds.centerZ()) > felRangeSquared) {
-                    continue
-                }
-                renderFelSkullMarker(pose, buffers, camera, forward, bounds, elapsedTicks)
-                drewFelGhost = true
-            }
-            if (drewFelGhost) GeilerAddonsRenderTypes.endBatches(buffers)
-        }
     }
 
     fun renderHud(graphics: GuiGraphicsExtractor) {
         if (!isActive()) return
         val client = Minecraft.getInstance()
-        val player = client.player
-        val felRoomClear = DungeonMapRoomDetector.currentRoomCleared()
         val camera = client.gameRenderer.mainCamera()
         val partialTick = client.getDeltaTracker().getGameTimeDeltaPartialTick(true)
         val hudDiagnostics = HudRenderDiagnostics(
@@ -861,26 +661,6 @@ class DungeonMobEspModule private constructor(
             settings.minibossStyle.value(), settings.depthCheck.value(),
         )
         renderHudGroup(client, graphics, camera, partialTick, starredMatches, starredLook, emptyList(), null)
-        if (!felRoomClear && settings.felsEnabled.value() && settings.highlightFels.value()) {
-            renderHudGroup(client, graphics, camera, partialTick, currentRoomFels(client), felLook, emptyList(), null)
-        }
-        if (!felRoomClear && settings.felsEnabled.value() && settings.highlightFelSkulls.value() &&
-            settings.felStyle.value() == "2D Box"
-        ) {
-            for (entity in stationaryFelSkulls) {
-                if (entity.isRemoved() || !entity.isAlive() ||
-                    settings.depthCheck.value() && !DungeonMobEspSupport.visibleFromPlayer(
-                        client, Vec3(entity.getX(), FelSkullMarkerGeometry.bounds(entity).centerY(), entity.getZ()),
-                    )
-                ) continue
-                val bounds = FelSkullMarkerGeometry.bounds(entity)
-                val box = AABB(bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ())
-                DungeonMobEspSupport.draw2dBox(
-                    graphics, camera, entity, box, settings.felFill.argb(), settings.felOutline.argb(),
-                    maxOf(1, Math.round(settings.felLineWidth.value())),
-                )
-            }
-        }
         renderHudGroup(
             client, graphics, camera, partialTick, minibossMatches, minibossLook, shadowAssassinMatches, hudDiagnostics,
         )
@@ -890,32 +670,6 @@ class DungeonMobEspModule private constructor(
         renderRememberedHudGroup(
             client, graphics, camera, DungeonMobTargetMemory.Group.MINIBOSS, partialTick, minibossLook, hudDiagnostics,
         )
-        renderRememberedHudGroup(
-            client, graphics, camera, DungeonMobTargetMemory.Group.FEL_MOVING, partialTick, felLook, null,
-        )
-        if (player != null && !felRoomClear && settings.felsEnabled.value() && settings.highlightFelSkulls.value() &&
-            settings.felStyle.value() == "2D Box"
-        ) {
-            val roomKey = currentRoomKey(client)
-            val maxRangeSquared =
-                settings.starredRange.intValue().toDouble() * settings.starredRange.intValue()
-            for (target in rememberedTargets) {
-                if (target.group() != DungeonMobTargetMemory.Group.FEL_SKULL ||
-                    !java.util.Objects.equals(roomKey, target.roomKey())
-                ) continue
-                val bounds = target.bounds()
-                if (player.distanceToSqr(bounds.centerX(), bounds.centerY(), bounds.centerZ()) > maxRangeSquared ||
-                    settings.depthCheck.value() && !DungeonMobEspSupport.visibleFromPlayer(
-                        client, Vec3(bounds.centerX(), bounds.centerY(), bounds.centerZ()),
-                    )
-                ) continue
-                val box = AABB(bounds.minX(), bounds.minY(), bounds.minZ(), bounds.maxX(), bounds.maxY(), bounds.maxZ())
-                DungeonMobEspSupport.draw2dBox(
-                    graphics, camera, null, box, settings.felFill.argb(), settings.felOutline.argb(),
-                    maxOf(1, Math.round(settings.felLineWidth.value())),
-                )
-            }
-        }
         reportHudDiagnostic(hudDiagnostics)
     }
 
@@ -978,32 +732,14 @@ class DungeonMobEspModule private constructor(
         val minibossRingRadius = NumberSetting("Miniboss Ring Radius", 0.1f, 3.5f, 0.8f)
         val minibossRingSpeed = NumberSetting("Miniboss Ring Speed", 0.1f, 5.0f, 0.8f)
         val minibossRingLineWidth = NumberSetting("Miniboss Ring Line Width", 0.5f, 5.0f, 1.5f)
-        val appearanceCapture = BooleanSetting("Capture Miniboss Appearances", false)
-        val manualAppearanceLabel = TextSetting("Optional Manual Appearance Label", "", 80)
-        val captureCrosshairAppearance = ModuleAction(
-            "Capture Crosshair Player Profile",
-            "Optional manual fallback. Automatic capture does not require a crosshair or entered label.",
-            Runnable { INSTANCE.captureCrosshairAppearance() },
-        )
         val debug = BooleanSetting("Debug Target Matching", false)
-        val felsEnabled = BooleanSetting("Fels Enabled", true)
-        val felOnlyRoom = BooleanSetting("Fels Only Current Room", false)
-        val highlightFels = BooleanSetting("Highlight Starred Fels", true)
-        val highlightFelSkulls = BooleanSetting(
-            "Highlight Hidden Fel Skulls", "Highlight Stationary Fels", true,
+        val captureRadius = NumberSetting("Capture Radius", 1f, 8f, 4f, true)
+        val captureKey = KeyMappingMirror(CAPTURE_KEY, "Capture Key")
+        val captureLookTarget = ModuleAction(
+            "Capture Entities At Look Target",
+            "Writes every entity near the block you look at (up to 64 blocks away) to a capture file.",
+            Runnable { INSTANCE.captureLookTarget() },
         )
-        val felStyle = ChoiceSetting("Fel Style", "Chams", "Chams", "3D Box", "2D Box", "Ring")
-        val felOutline = ColorSetting("Fel Outline Color", 255, 255, 255, 255)
-        val felFill = ColorSetting("Fel Fill Color", 255, 255, 255, 255)
-        val felLineWidth = NumberSetting("Fel Outline Width", 0.5f, 25.0f, 5.0f)
-        val felRingCount = NumberSetting("Fel Ring Count", 1f, 8f, 3f, true)
-        val felRingHeight = NumberSetting("Fel Ring Height", 0.4f, 6.0f, 2.0f)
-        val felRingRadius = NumberSetting("Fel Ring Radius", 0.1f, 3.5f, 0.65f)
-        val felRingSpeed = NumberSetting("Fel Ring Speed", 0.1f, 5.0f, 0.8f)
-        val felRingLineWidth = NumberSetting("Fel Ring Line Width", 0.5f, 5.0f, 1.5f)
-        val felSkullTracer = BooleanSetting("Fel Skull Tracer", true)
-        val felTracerColor = ColorSetting("Fel Tracer Color", 255, 255, 255, 220)
-        val felTracerWidth = NumberSetting("Fel Tracer Width", 0.5f, 5.0f, 1.5f)
     }
 
     internal class TracerRenderDiagnostics(

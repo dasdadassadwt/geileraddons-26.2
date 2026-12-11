@@ -110,7 +110,8 @@ class GeneralModule private constructor(private val settings: Settings) : Module
             "Forget every remembered friend name.",
             Runnable { geiler.addons.client.friends.FriendsAutofill.clear() },
         )
-        val enterConfirmsSigns = BooleanSetting("Enter Confirms Signs", true)
+        // Label renamed; the saved key stays "Enter Confirms Signs" so existing configs keep the value.
+        val enterConfirmsSigns = BooleanSetting("Enter Confirms Signs", "Enter Confirms Menus", true)
         val quitToDesktopButton = BooleanSetting("Quit To Desktop Button", true)
         val petCandyNumber = BooleanSetting("Pet Candy Number", true)
         val skillLevelNumber = BooleanSetting("Skill Level Number", true)

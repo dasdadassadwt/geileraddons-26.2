@@ -42,10 +42,12 @@ public final class PartyFinderListingChecks {
 		require(PartyFinderListing.read(List.of("Dungeon: The Catacombs", "Floor: VII")) == null, "no Members header is not a listing");
 		require(PartyFinderListing.read(List.of()) == null, "empty lore is not a listing");
 
-		require(PartyFinderListing.levelColor(12) == 0xFFFF5555, "below 30 is red");
-		require(PartyFinderListing.levelColor(30) == 0xFFFFFF55 && PartyFinderListing.levelColor(39) == 0xFFFFFF55, "30 to 39 is yellow");
-		require(PartyFinderListing.levelColor(40) == 0xFF55FF55, "40 to 49 is green");
-		require(PartyFinderListing.levelColor(50) == 0xFFFFAA00, "50 is gold");
+		int[] bands = {0xFFAAAAAA, 0xFF555555, 0xFF55FFFF, 0xFF0000AA, 0xFF55FF55, 0xFF00AA00, 0xFF5555FF, 0xFFFFAA00, 0xFFFF5555, 0xFFAA0000};
+		for (int i = 0; i < bands.length; i++) {
+			require(PartyFinderListing.levelColor(i * 5) == bands[i], "colour band starting at " + i * 5);
+			require(PartyFinderListing.levelColor(i * 5 + 4) == bands[i], "colour band ending at " + (i * 5 + 4));
+		}
+		require(PartyFinderListing.levelColor(50) == 0xFFAA0000, "45 and higher is dark red");
 		System.out.println("Party Finder listing checks passed");
 	}
 

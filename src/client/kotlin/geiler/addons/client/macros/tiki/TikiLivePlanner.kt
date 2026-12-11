@@ -580,7 +580,7 @@ object TikiLivePlanner {
         if (rankedVantages.isNotEmpty()) {
             // Pure right-click AOTV exploration (center first, then clockwise sky orbit; zero Etherwarps!).
             if (params.canInstant) {
-                TikiPrePlanner.planExploreOrbitWithAotv(level, player, region, params, unseenCoords, 0, deadlineNanos)?.let { return it }
+                TikiPrePlanner.planExploreOrbitWithAotv(level, player, region, params, unseenCoords, deadlineNanos)?.let { return it }
                 if (TikiRouteRepairLogic.expired(deadlineNanos)) {
                     noteDeadline("planToExplore", startedNanos)
                     return null
@@ -700,7 +700,7 @@ object TikiLivePlanner {
     ): LivePlan? {
         if (!params.canInstant) return null
         val fromPos = player.position()
-        val openStart = level.canSeeSky(BlockPos.containing(fromPos.x, fromPos.y + 1.8, fromPos.z)) ||
+        val openStart = !player.onGround() || level.canSeeSky(BlockPos.containing(fromPos.x, fromPos.y + 1.8, fromPos.z)) ||
             TikiTerrainProbes.isOpenAirWaypoint(level, BlockPos.containing(fromPos.x, fromPos.y + 1.0, fromPos.z))
         if (!openStart) return null
         val center = TikiLivePlannerLogic.computeIslandCenter(TikiCoords.all().map { intArrayOf(it.x, it.y, it.z) })
@@ -1366,19 +1366,25 @@ object TikiLivePlanner {
         }
         }
 
-        // The recorded travel style goes first; the old lateral arcs only run when it fails physics.
+        // The recorded travel style goes first; the old lateral arcs run when it fails physics, and on long paths the
+        // wide/high arcs are tried too, since a big curve is preferred there.
         evalArcs(listOf(TikiLivePlannerLogic.buildUserProfileArc(
             TikiTransitGraph.Point3(fromPos.x, fromPos.y, fromPos.z),
             TikiTransitGraph.Point3(targetStand.x, targetStand.y, targetStand.z),
         )))
         if (validCandidates.isEmpty()) evalArcs(arcs)
+        else if (TikiLivePlannerLogic.wantsBigCurves(totalDist)) evalArcs(arcs.filter { TikiLivePlannerLogic.arcBend(it.label) >= 18.0 })
         if (validCandidates.isEmpty()) {
             if (TikiRouteRepairLogic.expired(stopNanos)) return null
             return TikiPrePlanner.planOverhangEscapeAotv(
                 level, player, region, terrain, sharedConfig, fromPos, tikiCoord, goalFloors, params, totalDist, startAirborne,
             )
         }
-        return validCandidates.minBy { it.first }.second
+        return validCandidates[TikiLivePlannerLogic.pickPreferringBends(
+            DoubleArray(validCandidates.size) { validCandidates[it].first },
+            DoubleArray(validCandidates.size) { TikiLivePlannerLogic.arcBend(validCandidates[it].second.option.label) },
+            totalDist, java.util.concurrent.ThreadLocalRandom.current().nextInt(),
+        )].second
     }
 
     // ------------------------------------------------------------------ Tier 1.5: Dedicated 2-hop Etherwarp solver
@@ -1578,7 +1584,12 @@ object TikiLivePlanner {
             val repaired = TikiRouteRepair.repairEdges(
                 level, player, region, graph, if (entryEdges.isEmpty()) fromPos else null, edgesIn, params.instantReach,
             )
-            if (repaired.failedHop >= 0) return rejectRecorded("hop_blocked")
+            if (repaired.failedHop >= 0) {
+                if (TikiPairRoutes.shouldLog("blocked|$key", now)) {
+                    TikiMacro.diagnostics("trained_pair hop_blocked key=$key ${repaired.failNote}")
+                }
+                return rejectRecorded("hop_blocked")
+            }
             if (repaired.repairs.isNotEmpty() && TikiPairRoutes.shouldLog("repair|$key", now)) {
                 TikiMacro.diagnostics("trained_pair repaired key=$key ${repaired.repairs.take(4).joinToString(" | ")} count=${repaired.repairs.size}")
             }
@@ -1924,9 +1935,8 @@ object TikiLivePlanner {
         region: GateArea,
         params: TikiCurveRunner.TravelParams,
         unseenCoords: List<BlockPos>,
-        orbitIndex: Int,
         deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
-    ): LivePlan? = TikiPrePlanner.planExploreOrbitWithAotv(level, player, region, params, unseenCoords, orbitIndex, deadlineNanos)
+    ): LivePlan? = TikiPrePlanner.planExploreOrbitWithAotv(level, player, region, params, unseenCoords, deadlineNanos)
 
     fun planApproachUnloadedWithLod(
         level: ClientLevel,

@@ -55,6 +55,12 @@ import kotlin.math.sqrt
  * pushed through - the caller replans, which is cheap, instead of grinding against a wall, which never resolves.
  */
 class PathWalker {
+    /**
+     * Kept exactly to the line, for routes recorded by a player: the keys always push along the heading (never along the view),
+     * no sprint-jump hops, and the steering point stays close, so corners and narrow ledges are walked as drawn.
+     */
+    var exact = false
+
     enum class Status {
         /** Following the route. */
         WALKING,
@@ -255,7 +261,7 @@ class PathWalker {
         val push = speed * (if (player.isSprinting) SPRINT_FACTOR else 1.0) * INPUT
         val stride = kept + push
 
-        val hop = sprint && settings.sprintJump() && player.onGround() && hops(player, yaw, remaining, toSpecial)
+        val hop = !exact && sprint && settings.sprintJump() && player.onGround() && hops(player, yaw, remaining, toSpecial)
         val jump = decideJump(player, upcoming, toSpecial, yaw, kept, push, stride, settings.pathRandomness(), hop)
         // A jump is made as the player is moving: the sprint is not taken away in the tick the key goes down, which would
         // mean letting go of forward for that tick - a jump with nothing behind it, that comes down short of the block.
@@ -272,7 +278,7 @@ class PathWalker {
             if (steerTight && kept > KEPT_WHERE_TIGHT * (1.0 + (stretch - 1.0) * TIGHT_SPEED_SHARE)) sprint = false
             // A line that needs the exact heading - a tight passage, an edge, a jump close ahead - keeps the sideways keys; any other is
             // walked with the view leading and the keys pushing forward, the way a person runs where they look.
-            val precise = steerTight || dropping || (upcoming != null && toSpecial <= PRECISE_NEAR_SPECIAL * min(stretch, PRECISE_MAX_STRETCH))
+            val precise = exact || steerTight || dropping || (upcoming != null && toSpecial <= PRECISE_NEAR_SPECIAL * min(stretch, PRECISE_MAX_STRETCH))
             input.walk(yaw, sprint, jump, stepping, precise)
         }
 
@@ -317,6 +323,7 @@ class PathWalker {
         val route = path!!
         var far = min(MAX_STEER_FAR, (if (sprinting) STEER_FAR_SPRINTING else STEER_FAR_WALKING) * stretch)
         far = min(remaining, far)
+        if (exact) far = min(far, EXACT_STEER_FAR)
         if (upcoming != null) {
             // Steer at the edge itself when one is close, so the player meets it square instead of at an angle that carries
             // them off the side of the block they were supposed to land on.
@@ -435,14 +442,14 @@ class PathWalker {
             val t = piece / pieces.toDouble()
             val x = Mth.lerp(t, feet.x, landing.x)
             val z = Mth.lerp(t, feet.z, landing.z)
-            val under = terrain.surfaceUnder(x, z, floor, Terrain.STEP_HEIGHT)
+            val under = terrain.surfaceUnder(x, z, floor, terrain.stepHeight)
             if (!under.isFinite()) return false
             floor = under
             // Ground to both sides as well: a jump lands a little off its line, and a walkway one block wide is walked.
             val sideX = -lineZ / lineLength * HOP_SIDE_GROUND
             val sideZ = lineX / lineLength * HOP_SIDE_GROUND
-            if (!terrain.floorAtPoint(x + sideX, z + sideZ, floor, Terrain.STEP_HEIGHT + 0.1).isFinite() ||
-                !terrain.floorAtPoint(x - sideX, z - sideZ, floor, Terrain.STEP_HEIGHT + 0.1).isFinite()
+            if (!terrain.floorAtPoint(x + sideX, z + sideZ, floor, terrain.stepHeight + 0.1).isFinite() ||
+                !terrain.floorAtPoint(x - sideX, z - sideZ, floor, terrain.stepHeight + 0.1).isFinite()
             ) {
                 return false
             }
@@ -658,7 +665,7 @@ class PathWalker {
                 along += 0.1
                 continue
             }
-            if (floor - feet <= Terrain.STEP_HEIGHT + 0.02) return false
+            if (floor - feet <= terrain.stepHeight + 0.02) return false
             if (along > jumpLead(player, floor - feet, kept, push) + early) return false
             // The body has to fit on top, a little further in, and the jump has to be free over the player's head.
             val half = front - 0.01
@@ -711,7 +718,7 @@ class PathWalker {
         val radians = (yaw * Mth.DEG_TO_RAD).toDouble()
         val x = player.x - sin(radians) * FREE_PROBE
         val z = player.z + cos(radians) * FREE_PROBE
-        val floor = terrain.surfaceUnder(x, z, player.y, Terrain.STEP_HEIGHT)
+        val floor = terrain.surfaceUnder(x, z, player.y, terrain.stepHeight)
         return floor.isFinite() && terrain.canWalkFrom(player.position(), Vec3(x, floor, z), false)
     }
 
@@ -728,7 +735,7 @@ class PathWalker {
         for (side in floatArrayOf(sign, -sign)) {
             val radians = ((yaw + side * SIDESTEP_DEGREES) * Mth.DEG_TO_RAD).toDouble()
             val to = player.position().add(-sin(radians) * 1.0, 0.0, cos(radians) * 1.0)
-            val floor = terrain.surfaceUnder(to.x, to.z, player.y, Terrain.STEP_HEIGHT)
+            val floor = terrain.surfaceUnder(to.x, to.z, player.y, terrain.stepHeight)
             if (floor.isFinite() && terrain.canWalkFrom(player.position(), Vec3(to.x, floor, to.z), false)) return side
         }
         return sign
@@ -747,6 +754,9 @@ class PathWalker {
 
         /** The plain walking speed, which the distances below are for; a faster player has them stretched. */
         private const val PLAIN_SPEED = 0.1
+
+        /** How far ahead an [exact] walk steers at most: close enough that a corner is walked round, not cut. */
+        private const val EXACT_STEER_FAR = 1.5
         private const val MAX_STRETCH = 5.0
 
         /** What the sprint adds to the speed, the push a tick in the air gives, and what a sprinting jump adds at once. */

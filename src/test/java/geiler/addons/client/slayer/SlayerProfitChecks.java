@@ -38,12 +38,21 @@ public final class SlayerProfitChecks {
 		require(SlayerProfitRules.areaType(" Early Winter 1st\n \u23e3 Graveyard\n Purse: 5") == SlayerProfitRules.Type.REVENANT, "graveyard");
 		require(SlayerProfitRules.areaType(" \u23e3 Arachne's \ud83c\udf83Burrow") == SlayerProfitRules.Type.TARANTULA, "junk inside the row");
 		require(SlayerProfitRules.areaType(" \u23e3 The End") == SlayerProfitRules.Type.VOIDGLOOM, "no named area in The End");
+		require(SlayerProfitRules.extraDrop(SlayerProfitRules.Type.SVEN, "HOUND;0") && SlayerProfitRules.extraDrop(SlayerProfitRules.Type.SVEN, "PET_ITEM_FORAGING_SKILL_BOOST_RARE"), "new Sven drops are listed");
+		require(!SlayerProfitRules.extraDrop(SlayerProfitRules.Type.REVENANT, "HOUND;0"), "only for Sven");
 		require(SlayerProfitRules.areaType(" \u23e3 Restless Cave") == SlayerProfitRules.Type.SVEN, "Tier V wolf fights in the Restless Cave");
 		require(SlayerProfitRules.areaType(" \u0444 Stillgore Ch\u00e2teau") == SlayerProfitRules.Type.VAMPIRE, "rift marker");
 		require(SlayerProfitRules.areaType(" \u23e3 Dragon's Nest") == null, "the nest is not Voidgloom");
 		require(SlayerProfitRules.areaType(" \u23e3 Ruins of Ashfang") == null, "only the whole area name");
 		require(SlayerProfitRules.areaType("Revenant Cave quest") == null, "no location row");
 		require(SlayerProfitRules.inPlace(SlayerProfitRules.Type.REVENANT, null, Island.HUB), "unread area falls back to the island");
+		// Hypixel's location row now starts with a font glyph (U+E067) instead of the old marker.
+		require(SlayerProfitRules.areaType(" 6:30am\n  Restless Cave\n Purse: 5") == SlayerProfitRules.Type.SVEN, "glyph marker");
+		require("Village".equals(geiler.addons.client.scoreboard.ScoreboardSnapshotCapture.locationArea(" 6:30am\n  Village\n Purse: 5")),
+			"the location row's area name");
+		require(geiler.addons.client.scoreboard.ScoreboardSnapshotCapture.locationArea("Slayer Quest\n Purse: 5") == null, "no location row");
+		require(!SlayerProfitRules.inPlace(SlayerProfitRules.Type.SVEN, null, Island.HUB, true),
+			"a read location that is no slayer area does not fall back to the island");
 		require("Revenant Horror".equals(SlayerProfitRules.Type.REVENANT.getListName()) && "Inferno Demonlord".equals(SlayerProfitRules.Type.BLAZE.getListName()),
 			"drop list keys have spaces");
 		ProfitText.Reward rare = SlayerProfitRules.rareDrop("RARE DROP! Enchanted Gold Ingot (+121 Magic Find)");

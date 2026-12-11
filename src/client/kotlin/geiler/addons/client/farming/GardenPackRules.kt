@@ -9,6 +9,12 @@ object GardenKeybindRules {
     fun isExcludedPlot(plotName: String?): Boolean =
         plotName != null && (plotName.equals("The Barn", true) || plotName.contains("greenhouse", true))
 
+    /** The barn is grid plot 0, known from the position at once; the sidebar plot name updates up to a second late. */
+    @JvmStatic
+    fun isExcluded(plotName: String?, gridPlotId: Int?): Boolean = gridPlotId == BARN_PLOT_ID || isExcludedPlot(plotName)
+
+    private const val BARN_PLOT_ID = 0
+
     /** A click is a rise from released to held. */
     @JvmStatic
     fun edge(wasHeld: Boolean, isHeld: Boolean): Boolean = !wasHeld && isHeld

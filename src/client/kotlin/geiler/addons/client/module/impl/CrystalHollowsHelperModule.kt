@@ -7,7 +7,6 @@ import geiler.addons.client.mining.CrystalHollowsRules
 import geiler.addons.client.mining.MiningContext
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
-import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.SettingGroup
@@ -31,8 +30,6 @@ import net.minecraft.network.chat.HoverEvent
 import net.minecraft.resources.Identifier
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
-import net.minecraft.world.level.block.Blocks
-import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.level.chunk.ChunkAccess
 import net.minecraft.world.level.chunk.status.ChunkStatus
 import net.minecraft.world.phys.Vec3
@@ -42,15 +39,14 @@ import geiler.addons.client.mining.CrystalHollowsScan
  * Crystal Hollows waypoints, after Skyblocker's locations manager (LGPL-3.0) without its server sharing: a structure
  * is marked when a few blocks of chunks you already have loaded show its block column ([CrystalHollowsScan]), where
  * you stand when the sidebar names it, or where you accept coordinates a chat message shared (the mod asks what they
- * are); `/ga hollows` adds, removes and shares markers; the Crystal Nucleus is always marked; and a treasure chest you
- * uncover is boxed through walls.
+ * are); `/ga hollows` adds, removes and shares markers; and the Crystal Nucleus is always marked.
  */
 class CrystalHollowsHelperModule private constructor(settings: Settings) : Module(
     "Crystal Hollows Helper",
-    "Waypoints for Crystal Hollows structures and the Nucleus, and a box on uncovered treasure chests.",
+    "Waypoints for Crystal Hollows structures and the Nucleus.",
     Category.MINING,
     false,
-    settings.structures, settings.scan, settings.chatCoordinates, settings.nucleus, settings.labels, settings.chests, settings.chestColor,
+    settings.structures, settings.scan, settings.chatCoordinates, settings.nucleus, settings.labels,
     settings.map, settings.mapSize, settings.mapImage, settings.mapBackground,
 ), HudElement {
     private val scan = settings.scan
@@ -58,8 +54,6 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
     private val chatCoordinates = settings.chatCoordinates
     private val nucleus = settings.nucleus
     private val labels = settings.labels
-    private val chests = settings.chests
-    private val chestColor = settings.chestColor
     private val map = settings.map
     private val mapSize = settings.mapSize
     private val mapImage = settings.mapImage
@@ -69,9 +63,6 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
 
     private val diagnostics = moduleDiagnostics(Category.MINING, 8, 100L, 400)
     private val waypoints = LinkedHashMap<String, Waypoint>()
-    private val chestSpots = LinkedHashSet<BlockPos>()
-    private var waitingForChest = 0
-    private var waitingSinceTick = 0L
     private var tickCount = 0L
     private var chatHits = 0L
     private var customCount = 0
@@ -96,13 +87,13 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
     }
 
     init {
-        group(SettingGroup("Waypoints", structures, scan, chatCoordinates, nucleus, labels), SettingGroup("Treasure Chests", chests, chestColor), SettingGroup("Map", map, mapSize, mapImage, mapBackground))
+        group(SettingGroup("Waypoints", structures, scan, chatCoordinates, nucleus, labels), SettingGroup("Map", map, mapSize, mapImage, mapBackground))
     }
 
     private fun block(id: String?): Block? = id?.let { Identifier.tryParse(it) }?.let(BuiltInRegistries.BLOCK::getValue)
 
     private fun settingsText(): String =
-        "structures=${structures.value()};map=${map.value()}@${mapSize.intValue()};image=${mapImage.value()};background=${mapBackground.value()};scan=${scan.value()};chat=${chatCoordinates.value()};nucleus=${nucleus.value()};chests=${chests.value()}"
+        "structures=${structures.value()};map=${map.value()}@${mapSize.intValue()};image=${mapImage.value()};background=${mapBackground.value()};scan=${scan.value()};chat=${chatCoordinates.value()};nucleus=${nucleus.value()}"
 
     override fun onEnable() {
         reset()
@@ -116,14 +107,12 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
 
     private fun reset() {
         waypoints.clear()
-        chestSpots.clear()
         prompted.clear()
         scanTries.clear()
         scannedChunks = 0L
         bestDepth.clear()
         scanNanos = 0L
         scanWorstNanos = 0L
-        waitingForChest = 0
         customCount = 0
         lastAdded = null
     }
@@ -139,12 +128,6 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
         val mc = Minecraft.getInstance()
         if (!ClientThread.here { onChatMessage(plain) }) return
         if (!MiningContext.on(Island.CRYSTAL_HOLLOWS)) return
-        if (chests.value() && plain == CrystalHollowsRules.CHEST_MESSAGE) {
-            waitingForChest = minOf(waitingForChest + 1, MAX_WAITING_CHESTS)
-            waitingSinceTick = tickCount
-            diagnostics.event("CHEST_MESSAGE waiting=$waitingForChest")
-            return
-        }
         if (!chatCoordinates.value()) return
         val colon = plain.indexOf(':')
         if (colon < 0) return
@@ -238,8 +221,8 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
             scanLevel = level
         }
         if (level == null || player == null || !MiningContext.on(Island.CRYSTAL_HOLLOWS)) {
-            if (waypoints.isNotEmpty() || chestSpots.isNotEmpty() || scannedChunks > 0) {
-                diagnostics.event("LEFT_HOLLOWS waypoints=${waypoints.size} chests=${chestSpots.size} scanned=$scannedChunks")
+            if (waypoints.isNotEmpty() || scannedChunks > 0) {
+                diagnostics.event("LEFT_HOLLOWS waypoints=${waypoints.size} scanned=$scannedChunks")
                 reset()
             }
             diagnostics.statusOnChange { "state=outside-hollows" }
@@ -255,7 +238,7 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
         if (tickCount % NPC_TICKS == 0L && structures.value()) scanNpcs(level)
         if (tickCount % SCAN_TICKS == 0L && scan.value() && structures.value()) scanVisible(mc, level, player.blockX shr 4, player.blockZ shr 4)
         diagnostics.statusOnChange {
-            "state=ready waypoints=${waypoints.size} chests=${chestSpots.size} waiting=$waitingForChest chatHits=$chatHits " +
+            "state=ready waypoints=${waypoints.size} chatHits=$chatHits " +
                 "scanned=$scannedChunks scanMs=${scanNanos / 1_000_000} worstMs=${scanWorstNanos / 1_000_000}"
         }
     }
@@ -352,26 +335,6 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
 
     private fun close(w: Waypoint, x: Int, y: Int, z: Int): Boolean = CrystalHollowsRules.sameSpot(w.x, w.y, w.z, x, y, z)
 
-    /** `handleBlockUpdate` and section updates: a chest appearing near you after the uncover message is the treasure. */
-    fun onBlockChange(pos: BlockPos, new: BlockState) {
-        if (!isEnabled() || !chests.value()) return
-        val mc = Minecraft.getInstance()
-        if (!mc.isSameThread || !MiningContext.on(Island.CRYSTAL_HOLLOWS)) return
-        val player = mc.player ?: return
-        if (waitingForChest > 0 && tickCount - waitingSinceTick > CHEST_WAIT_TICKS) {
-            diagnostics.event("CHEST_WAIT_EXPIRED waiting=$waitingForChest")
-            waitingForChest = 0
-        }
-        if (waitingForChest > 0 && new.`is`(Blocks.CHEST)) {
-            if (player.distanceToSqr(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5) > CHEST_RANGE_SQ || chestSpots.size >= MAX_CHEST_SPOTS) return
-            chestSpots.add(pos.immutable())
-            waitingForChest--
-            diagnostics.event("CHEST_BOXED x=${pos.x} y=${pos.y} z=${pos.z} boxed=${chestSpots.size}")
-        } else if (new.isAir && chestSpots.remove(pos)) {
-            diagnostics.event("CHEST_GONE x=${pos.x} y=${pos.y} z=${pos.z}")
-        }
-    }
-
     fun render(context: LevelRenderContext) {
         if (!isEnabled() || !MiningContext.on(Island.CRYSTAL_HOLLOWS)) return
         val client = Minecraft.getInstance()
@@ -389,15 +352,6 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
                 pose, buffer, CrystalHollowsRules.NUCLEUS_X - 0.5 - cam.x, CrystalHollowsRules.NUCLEUS_Y - cam.y,
                 CrystalHollowsRules.NUCLEUS_Z - 0.5 - cam.z, 1.0, 1.0, 1.0, (NUCLEUS_COLOR and 0x00FFFFFF) or FILL_ALPHA, NUCLEUS_COLOR, LINE_WIDTH,
             )
-        }
-        if (chests.value()) {
-            val color = chestColor.opaqueArgb()
-            for (spot in chestSpots) {
-                EspRenderer.renderBox(
-                    pose, buffer, spot.x - cam.x, spot.y - cam.y, spot.z - cam.z, 1.0, 1.0, 1.0,
-                    (color and 0x00FFFFFF) or FILL_ALPHA, color, LINE_WIDTH,
-                )
-            }
         }
         GeilerAddonsRenderTypes.endBatches(buffer)
     }
@@ -490,8 +444,6 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
         val chatCoordinates = BooleanSetting("Ask About Chat Coordinates", true)
         val nucleus = BooleanSetting("Crystal Nucleus", true)
         val labels = BooleanSetting("Labels", true)
-        val chests = BooleanSetting("Highlight Treasure Chests", true)
-        val chestColor = ColorSetting("Chest Color", 255, 170, 0, 255)
         val map = BooleanSetting("Show Map", true)
         val mapSize = NumberSetting("Map Size", 60f, 200f, 110f, true)
         val mapImage = BooleanSetting("Map Image", true)
@@ -508,10 +460,6 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
         private const val NPC_TICKS = 20L
         private const val MAX_WAYPOINTS = 12
         private const val MAX_PROMPTED = 20
-        private const val CHEST_RANGE_SQ = 100.0
-        private const val MAX_WAITING_CHESTS = 4
-        private const val MAX_CHEST_SPOTS = 64
-        private const val CHEST_WAIT_TICKS = 1200L
         private const val FILL_ALPHA = 0x40000000
         private const val LINE_WIDTH = 3.0f
         private const val WHITE = 0xFFFFFFFF.toInt()

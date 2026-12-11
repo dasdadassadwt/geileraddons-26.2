@@ -18,7 +18,7 @@ internal class DungeonMobTargetMemory {
         fun isPersistent(group: Group?): Boolean = DungeonMobTargetMemoryRules.isPersistent(group)
     }
 
-    enum class Group { STARRED, MINIBOSS, FEL_SKULL, FEL_MOVING }
+    enum class Group { STARRED, MINIBOSS }
     enum class Presence { LOADED_ALIVE, LOADED_GONE, UNLOADED }
 
     data class Bounds(

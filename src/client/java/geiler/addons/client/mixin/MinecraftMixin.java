@@ -1,5 +1,7 @@
 package geiler.addons.client.mixin;
 
+import java.util.concurrent.CompletableFuture;
+import org.slf4j.LoggerFactory;
 import geiler.addons.client.module.impl.SafariFloorDropsModule;
 import geiler.addons.client.module.impl.TikiHelperModule;
 import geiler.addons.client.module.impl.SpiritLeapPovRenderer;
@@ -49,6 +51,17 @@ public abstract class MinecraftMixin {
 		SpiritLeapPovRenderer.INSTANCE.onWorldChanged(level, null);
 		if (client.isSameThread())
 			geiler.addons.client.dungeon.DungeonDoorBlockOverlayController.restoreAndClear(level);
+	}
+
+	/**
+	 * Quitting on a server pops its resource pack, which starts a reload. Its font threads then run
+	 * into FreeType being destroyed and the JVM dies in freetype.dll. Nothing needs that reload.
+	 */
+	@Inject(method = "reloadResourcePacks()Ljava/util/concurrent/CompletableFuture;", at = @At("HEAD"), cancellable = true)
+	private void geileraddons$skipReloadDuringShutdown(CallbackInfoReturnable<CompletableFuture<Void>> cir) {
+		if (((Minecraft) (Object) this).isRunning()) return;
+		LoggerFactory.getLogger("GeilerAddons").info("Skipped resource reload during shutdown");
+		cir.setReturnValue(CompletableFuture.completedFuture(null));
 	}
 
 	@Inject(method = "startAttack", at = @At("HEAD"))

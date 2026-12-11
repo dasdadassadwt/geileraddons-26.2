@@ -496,7 +496,8 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
 
         /**
          * Plans pure right-click AOTV exploration (zero Etherwarps): launches toward island center first when far/low,
-         * then orbits clockwise around the Torrhus sky ring using Island LOD terrain to clear caps & hills.
+         * then circles the Torrhus sky ring in one direction (next waypoint ahead first) using Island LOD terrain to
+         * clear caps & hills. Every ring goal is tried in order before giving up, so the circle does not pause.
          */
         fun planExploreOrbitWithAotv(
             level: ClientLevel,
@@ -504,31 +505,29 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
             region: GateArea,
             params: TikiCurveRunner.TravelParams,
             unseenCoords: List<BlockPos>,
-            orbitIndex: Int,
             deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
         ): TikiLivePlanner.LivePlan? {
             if (!params.canInstant) return null
             val fromPos = player.position()
-            val openStart = level.canSeeSky(BlockPos.containing(fromPos.x, fromPos.y + 1.8, fromPos.z)) ||
-                TikiTerrainProbes.isOpenAirWaypoint(level, BlockPos.containing(fromPos.x, fromPos.y + 1.0, fromPos.z))
-            if (!openStart) return null
+            // Only a note for the log: a covered start is still tried, the chain's own hop traces reject a roof.
+            val closedStart = player.onGround() &&
+                !level.canSeeSky(BlockPos.containing(fromPos.x, fromPos.y + 1.8, fromPos.z)) &&
+                !TikiTerrainProbes.isOpenAirWaypoint(level, BlockPos.containing(fromPos.x, fromPos.y + 1.0, fromPos.z))
 
             val allCoords = TikiCoords.all().map { intArrayOf(it.x, it.y, it.z) }
             val center = TikiLivePlannerLogic.computeIslandCenter(allCoords)
             val skyY = TikiLodTerrain.recommendedOrbitSkyY(center.x.toInt(), center.z.toInt(), 56, max(158.0, center.y))
-            val orbitPts = TikiLivePlannerLogic.buildExploreOrbitWaypoints(allCoords, 46.0, 6, skyY)
-            if (orbitPts.isEmpty()) return null
-            val startIdx = ((orbitIndex % orbitPts.size) + orbitPts.size) % orbitPts.size
-            val ring = List(orbitPts.size) { k -> orbitPts[(startIdx + k) % orbitPts.size] }
+            val ring = TikiLivePlannerLogic.buildExploreOrbitWaypoints(allCoords, 46.0, 6, skyY)
+            if (ring.isEmpty()) return null
             val unseen = unseenCoords.take(32)
-            val ranked = TikiRouteRepairLogic.rankExploreGoals(
-                fromPos.x, fromPos.y, fromPos.z, center.x, center.z,
+            val ranked = TikiRouteRepairLogic.orbitGoalsAhead(
+                fromPos.x, fromPos.z, center.x, center.z,
                 DoubleArray(ring.size) { ring[it].x }, DoubleArray(ring.size) { ring[it].z },
                 DoubleArray(unseen.size) { unseen[it].x + 0.5 }, DoubleArray(unseen.size) { unseen[it].z + 0.5 },
             )
             var tried = 0
             for (goal in ranked) {
-                if (tried >= 3 || TikiRouteRepairLogic.expired(deadlineNanos)) break
+                if (TikiRouteRepairLogic.expired(deadlineNanos)) break
                 tried++
                 val target = if (goal.index == -1) TikiTransitGraph.Point3(center.x, skyY, center.z) else ring[goal.index]
                 val label = if (goal.index == -1) "explore-center-aotv" else "explore-orbit-aotv"
@@ -539,6 +538,13 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
                         "goal=${if (goal.index == -1) "centre" else "ring(${goal.index})"} unseen=${goal.unseen}",
                 )
                 return plan
+            }
+            if (TikiPairRoutes.shouldLog("explore-none", Util.getMillis())) {
+                val reason = if (tried < ranked.size) "deadline" else "no_chain"
+                TikiMacro.diagnostics(
+                    "explore none reason=$reason goals=${ranked.size} tried=$tried closed=$closedStart air=${!player.onGround()} " +
+                        "y=${"%.1f".format(Locale.ROOT, fromPos.y)} skyY=${"%.1f".format(Locale.ROOT, skyY)}",
+                )
             }
             return null
         }

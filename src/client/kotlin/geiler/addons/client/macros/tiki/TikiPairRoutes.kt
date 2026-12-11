@@ -32,6 +32,10 @@ object TorrhusSpawn {
 
 /** Minecraft-free rules for the per-pair route store, so offline checks run them directly. */
 object TikiPairRoutesLogic {
+    /** Whether a bounded log line is due: never logged ([lastMs] null), or last logged 5 s or more ago. */
+    @JvmStatic
+    fun logDue(lastMs: Long?, nowMs: Long): Boolean = lastMs == null || nowMs - lastMs >= 5_000L
+
     const val SPAWN_PREFIX = "spawn->"
     private const val REJECT_MS = 20_000L
     private const val TIKI_ORIGIN_RADIUS = 5.5
@@ -353,8 +357,7 @@ object TikiPairRoutes {
     /** True when [id] was not logged in the last 5 s: keeps per-tick planner logs bounded. */
     @JvmStatic
     fun shouldLog(id: String, nowMs: Long): Boolean {
-        val last = lastLogged[id] ?: Long.MIN_VALUE
-        if (nowMs - last < 5_000L) return false
+        if (!TikiPairRoutesLogic.logDue(lastLogged[id], nowMs)) return false
         lastLogged[id] = nowMs
         if (lastLogged.size > 256) lastLogged.clear()
         return true

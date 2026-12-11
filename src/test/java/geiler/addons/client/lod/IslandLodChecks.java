@@ -36,6 +36,23 @@ public final class IslandLodChecks {
 		meshOptions();
 		handoff();
 		range();
+		vanillaFadeSkipped();
+	}
+
+	/** Vanilla fades new sections in from fog colour (white by day) in front of the far terrain; covered chunks skip it. */
+	private static void vanillaFadeSkipped() {
+		check(FarTerrainRules.HANDOFF_HOLD_MS >= 1000L, "far terrain stays at least 1 second after vanilla shows the chunk");
+		try {
+			String mixin = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "java", "geiler", "addons",
+				"client", "mixin", "RenderSectionLodFadeMixin.java"));
+			String registry = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "resources",
+				"geileraddons.client.mixins.json"));
+			check(mixin.contains("\"getVisibility\"") && mixin.contains("FarTerrainRenderer.coversSection("),
+				"section fade-in is skipped where far terrain covers the chunk");
+			check(registry.contains("\"RenderSectionLodFadeMixin\""), "the fade-skip mixin is registered");
+		} catch (java.io.IOException error) {
+			check(false, "fade-skip mixin sources readable: " + error);
+		}
 	}
 
 	/** Face Shading and Corner Shading settings: off leaves the colour at full tint. */
@@ -576,6 +593,12 @@ public final class IslandLodChecks {
 			"an invalid request is ignored");
 		check(FarTerrainRules.extendDepthFar(512f, 1e7f) == FarTerrainRules.MAX_DEPTH_FAR,
 			"the far plane is capped so depth precision survives");
+		// A slope bias pushes grazing far faces back by blocks of depth, so hidden faces flicker through (distant jitter).
+		check(FarTerrainRules.FAR_DEPTH_BIAS_SLOPE == 0f, "far terrain depth bias has no slope term");
+		// Float reverse-Z: one constant step is 2^-23 of the depth value, so the push is a fixed fraction of distance.
+		double step = Math.abs(FarTerrainRules.FAR_DEPTH_BIAS_CONSTANT) * Math.pow(2, -23);
+		check(FarTerrainRules.FAR_DEPTH_BIAS_CONSTANT < 0f && step * 256 >= 0.001 && step * 1024 <= 0.25,
+			"constant bias pushes far terrain back by 0.001 to 0.25 blocks across its range");
 	}
 
 	private static void fog() {

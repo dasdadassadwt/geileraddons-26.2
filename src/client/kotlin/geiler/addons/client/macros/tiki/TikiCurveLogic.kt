@@ -244,6 +244,47 @@ object TikiCurveLogic {
         return true
     }
 
+    /** Aim error under which the chain counts as aimed for the stall watchdog. */
+    private const val CHAIN_AIMED_DEG = 12.0
+
+    /** Stall points above this fail the chain. */
+    private const val CHAIN_STALL_LIMIT = 24
+
+    /**
+     * Stall points one idle tick adds (no click fired, nothing in flight): 1 while still turning, 2 once aimed, 4 when
+     * aimed and the live trace is blocked (a floor or wall right in front). Turning is no longer free: a chain that never
+     * gets its aim fails after ~1.25 s instead of hanging in the air until the 10 s cap.
+     */
+    @JvmStatic
+    fun chainStallWeight(aimErrorDeg: Double, traceBlocked: Boolean): Int = when {
+        aimErrorDeg > CHAIN_AIMED_DEG -> 1
+        traceBlocked -> 4
+        else -> 2
+    }
+
+    @JvmStatic
+    fun chainStalled(stallPoints: Int): Boolean = stallPoints > CHAIN_STALL_LIMIT
+
+    /** The first hop from the ground fires only this well aimed: a loose first aim lands in walls. */
+    const val FIRST_GROUND_CLICK_DEG = 5.0
+
+    /** Aim tolerance for the next AOTV click ([configured] = the Curve Aim Tolerance setting). */
+    @JvmStatic
+    fun clickToleranceDeg(onGround: Boolean, clicksSent: Int, configured: Double, maxPipe: Int): Double = when {
+        onGround && clicksSent == 0 -> min(configured, FIRST_GROUND_CLICK_DEG)
+        onGround -> configured
+        else -> min(configured, if (maxPipe >= 2) 10.0 else 7.5)
+    }
+
+    /**
+     * Whether the player may sprint toward the first hop before it fires. Only when the trace from a block ahead is
+     * clear, the floor ahead is level and the aim is not steeply down: otherwise the sprint runs along a bridge or into
+     * the floor while the aimed hop cannot fire.
+     */
+    @JvmStatic
+    fun shouldSprintBeforeLaunch(traceAheadClear: Boolean, floorAheadLevel: Boolean, aimPitchDeg: Double): Boolean =
+        traceAheadClear && floorAheadLevel && aimPitchDeg < 20.0
+
     /** Whether the player has drifted too far off the active curve segment to safely keep spamming. */
     @JvmStatic
     fun isOffCorridor(

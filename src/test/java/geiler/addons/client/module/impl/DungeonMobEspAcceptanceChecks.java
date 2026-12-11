@@ -1,6 +1,5 @@
 package geiler.addons.client.module.impl;
 
-import com.mojang.authlib.GameProfile;
 import geiler.addons.client.dungeon.DungeonRoomTracker;
 import net.minecraft.core.BlockPos;
 
@@ -24,17 +23,16 @@ public final class DungeonMobEspAcceptanceChecks {
 		DungeonMobEspModuleKotlinChecks.run();
 		MinibossProfileMatchPolicyChecks.run();
 		checkConfirmedRoomFootprints();
-		checkFelMarkerAnchor();
 		checkShadowAssassinIdentityAndRendering();
 		checkDevonianMobClassificationAndPacketTracking();
-		checkManualCaptureReadiness();
-		checkAppearanceCaptureBoundaries();
+		checkAppearanceIdentityParsing();
+		checkEntityCaptureText();
 		checkJavaStringSemantics();
 		checkReviewedAppearanceMatching();
 		checkLoadedEntityMemory();
 	}
 
-	private static void checkAppearanceCaptureBoundaries() {
+	private static void checkAppearanceIdentityParsing() {
 		String url = "http://textures.minecraft.net/texture/0123456789abcdef0123456789abcdef";
 		String firstValue = texturePropertyValue(100L, url, "slim");
 		String renewedValue = texturePropertyValue(200L, url, "slim");
@@ -54,7 +52,7 @@ public final class DungeonMobEspAcceptanceChecks {
 			"model metadata is normalized to classic, slim, or unknown without preserving arbitrary values");
 		check(MinibossAppearanceCapture.skinSignatureFromTexturePropertyValue(
 			texturePropertyValue(300L, "https://example.com/texture/0123456789abcdef0123456789abcdef", "slim")) == null,
-			"appearance capture rejects non-Mojang texture URLs");
+			"appearance identity rejects non-Mojang texture URLs");
 		check(MinibossAppearanceCapture.skinSignatureFromTexturePropertyValue("not-base64") == null,
 			"malformed profile texture data fails closed");
 		String deepJson = "{\"textures\":{\"SKIN\":{\"url\":\"" + url + "\"}},\"extra\":"
@@ -65,154 +63,19 @@ public final class DungeonMobEspAcceptanceChecks {
 			+ "0,".repeat(2_300) + "0]}";
 		check(MinibossAppearanceCapture.skinSignatureFromTexturePropertyValue(encodeJson(flatJson)) == null,
 			"flat profile arrays exceeding the token budget are rejected before Gson tree parsing");
-
-		UUID localId = UUID.randomUUID();
-		UUID partyId = UUID.randomUUID();
-		UUID npcId = UUID.randomUUID();
-		check(MinibossAppearanceCapture.isExcludedPlayerProfile(localId, localId, "Local", false,
-			Set.of(), Set.of()), "manual appearance capture excludes the local player");
-		check(MinibossAppearanceCapture.isExcludedPlayerProfile(localId, partyId, "PartyMate", false,
-			Set.of(partyId), Set.of()), "manual appearance capture excludes party-member UUIDs");
-		check(MinibossAppearanceCapture.isExcludedPlayerProfile(localId, UUID.randomUUID(), "PartyMate", false,
-			Set.of(), Set.of("partymate")), "manual appearance capture excludes party names case-insensitively");
-		check(MinibossAppearanceCapture.isExcludedPlayerProfile(localId, UUID.randomUUID(), "OnlinePlayer", true,
-			Set.of(), Set.of()), "manual appearance capture excludes profiles listed as online players");
-		check(!MinibossAppearanceCapture.isExcludedPlayerProfile(localId, npcId, "Lost Adventurer", false,
-			Set.of(partyId), Set.of("PartyMate")), "unlisted non-party NPC profile remains eligible for manual review");
-		var currentIdentities = MinibossProfileMatchPolicy.IdentitySnapshot.of(localId, "LocalPlayer",
-			Set.of(partyId), Set.of("PartyMate"));
-		check(!MinibossProfileMatchPolicy.allowsAutomaticCapture(localId, "Shadow Assassin", currentIdentities)
-			&& !MinibossProfileMatchPolicy.allowsAutomaticCapture(partyId, "Shadow Assassin", currentIdentities)
-			&& MinibossProfileMatchPolicy.allowsAutomaticCapture(npcId, "NPC-42", currentIdentities),
-			"automatic capture excludes local and party identities even when the recognized label looks like a miniboss");
-
-		MinibossAppearanceCapture capture = new MinibossAppearanceCapture();
-		List<String> output = new ArrayList<>();
-		GameProfile profile = new GameProfile(UUID.randomUUID(), "Lost Adventurer");
-		var recorded = capture.record(MinibossAppearanceCapture.Source.MANUAL_CONFIRMATION,
-			"Lost \"Adventurer\"\nmanual", profile, 71, firstSignature, "slim", 123L, output::add);
-		check(recorded == MinibossAppearanceCapture.RecordResult.QUEUED && output.size() == 1,
-			"manual confirmation queues one bounded JSON observation without claiming it is flushed");
-		String row = output.getFirst();
-		check(row.contains("\"schema\":\"geileraddons-miniboss-appearance-v2\"")
-			&& row.contains("\\\"Adventurer\\\"") && row.contains("\\n") && !row.contains(firstValue)
-			&& !row.contains(url) && row.contains(firstSignature) && row.contains("\"skinModel\":\"slim\"")
-			&& !row.contains(profile.id().toString()) && !row.contains("profileId"),
-			"output escapes labels, keeps safe texture/model identity, and omits URL, payload, and profile UUID");
-		check(capture.record(MinibossAppearanceCapture.Source.MANUAL_CONFIRMATION,
-			"Lost \"Adventurer\"\nmanual", profile, 71, firstSignature, "slim", 124L, output::add)
-			== MinibossAppearanceCapture.RecordResult.DUPLICATE && output.size() == 1,
-			"same confirmed profile, skin hash, and model is deduplicated while queued or flushed");
-		check(capture.record(MinibossAppearanceCapture.Source.MANUAL_CONFIRMATION,
-			"Lost \"Adventurer\"\nmanual", profile, 71, firstSignature, "classic", 125L, output::add)
-			== MinibossAppearanceCapture.RecordResult.QUEUED && output.size() == 2,
-			"the same texture with a different model variant remains a distinct appearance observation");
-		check(capture.forgetUnflushedRecord(profile, "Lost \"Adventurer\"\nmanual", firstSignature, "slim")
-			&& capture.recordedCount() == 1
-			&& capture.record(MinibossAppearanceCapture.Source.MANUAL_CONFIRMATION,
-				"Lost \"Adventurer\"\nmanual", profile, 71, firstSignature, "slim", 126L, output::add)
-			== MinibossAppearanceCapture.RecordResult.QUEUED && output.size() == 3,
-			"a failed asynchronous write releases its reservation so an explicit retry can be queued");
-		GameProfile rejectedProfile = new GameProfile(UUID.randomUUID(), "Lost Adventurer");
-		check(capture.record(MinibossAppearanceCapture.Source.MANUAL_CONFIRMATION,
-			"retry", rejectedProfile, 72, firstSignature, "slim", 127L, line -> false)
-			== MinibossAppearanceCapture.RecordResult.QUEUE_REJECTED && capture.recordedCount() == 2
-			&& capture.record(MinibossAppearanceCapture.Source.MANUAL_CONFIRMATION,
-				"retry", rejectedProfile, 72, firstSignature, "slim", 128L, output::add)
-			== MinibossAppearanceCapture.RecordResult.QUEUED && output.size() == 4,
-			"a rejected queue attempt consumes no dedup or session-cap slot and can be retried");
-		check(!MinibossAppearanceCapture.shouldMarkAutomaticallyInspected(
-				MinibossAppearanceCapture.RecordResult.QUEUE_REJECTED)
-			&& !MinibossAppearanceCapture.shouldMarkAutomaticallyInspected(
-				MinibossAppearanceCapture.RecordResult.INVALID)
-			&& MinibossAppearanceCapture.shouldMarkAutomaticallyInspected(
-				MinibossAppearanceCapture.RecordResult.QUEUED)
-			&& MinibossAppearanceCapture.shouldMarkAutomaticallyInspected(
-				MinibossAppearanceCapture.RecordResult.DUPLICATE)
-			&& MinibossAppearanceCapture.shouldMarkAutomaticallyInspected(
-				MinibossAppearanceCapture.RecordResult.LIMIT_REACHED),
-			"automatic capture retries queue-rejected or invalid profiles but suppresses queued, duplicate, and capped results");
-		MinibossAppearanceCapture loggerRecoveryRetry = new MinibossAppearanceCapture();
-		GameProfile recoveryProfile = new GameProfile(UUID.randomUUID(), "Lost Adventurer");
-		List<String> recoveredOutput = new ArrayList<>();
-		boolean[] loggerRecovered = {false};
-		MinibossAppearanceCapture.JsonLineSink recoveredSink = line -> {
-			if (!loggerRecovered[0]) return false;
-			recoveredOutput.add(line);
-			return true;
-		};
-		var unavailable = loggerRecoveryRetry.record(MinibossAppearanceCapture.Source.CONFIRMED_PROFILE,
-			"Shadow Assassin", recoveryProfile, 73, firstSignature, "slim", 129L, recoveredSink);
-		check(unavailable == MinibossAppearanceCapture.RecordResult.QUEUE_REJECTED
-			&& !MinibossAppearanceCapture.shouldMarkAutomaticallyInspected(unavailable)
-			&& !loggerRecoveryRetry.wasAutomaticallyInspected(recoveryProfile.id())
-			&& loggerRecoveryRetry.recordedCount() == 0,
-			"automatic capture keeps the profile retryable while diagnostics are unavailable");
-		loggerRecovered[0] = true;
-		var acceptedAfterRecovery = loggerRecoveryRetry.record(MinibossAppearanceCapture.Source.CONFIRMED_PROFILE,
-			"Shadow Assassin", recoveryProfile, 73, firstSignature, "slim", 130L, recoveredSink);
-		if (MinibossAppearanceCapture.shouldMarkAutomaticallyInspected(acceptedAfterRecovery)) {
-			loggerRecoveryRetry.markAutomaticallyInspected(recoveryProfile.id());
-		}
-		check(acceptedAfterRecovery == MinibossAppearanceCapture.RecordResult.QUEUED
-			&& loggerRecoveryRetry.wasAutomaticallyInspected(recoveryProfile.id())
-			&& loggerRecoveryRetry.recordedCount() == 1 && recoveredOutput.size() == 1,
-			"the same automatic profile queues after logger recovery and becomes inspected");
-
-		MinibossAppearanceCapture automaticRetry = new MinibossAppearanceCapture();
-		GameProfile autoProfile = new GameProfile(UUID.randomUUID(), "Lost Adventurer");
-		String autoLabel = "Shadow Assassin";
-		List<String> retryOutput = new ArrayList<>();
-		check(automaticRetry.record(MinibossAppearanceCapture.Source.CONFIRMED_PROFILE, autoLabel,
-			autoProfile, 73, firstSignature, "slim", 129L, retryOutput::add)
-			== MinibossAppearanceCapture.RecordResult.QUEUED,
-			"automatic capture reserves its first asynchronous record");
-		automaticRetry.markAutomaticallyInspected(autoProfile.id());
-		check(automaticRetry.wasAutomaticallyInspected(autoProfile.id()),
-			"a queued automatic capture suppresses duplicate scanning while its write is pending");
-		automaticRetry.completeAsyncWrite(autoProfile, autoLabel, firstSignature, "slim", true, false);
-		check(!automaticRetry.wasAutomaticallyInspected(autoProfile.id()) && automaticRetry.recordedCount() == 0,
-			"a failed automatic flush releases both dedupe and inspected reservations");
-		check(automaticRetry.record(MinibossAppearanceCapture.Source.CONFIRMED_PROFILE, autoLabel,
-			autoProfile, 73, firstSignature, "slim", 130L, retryOutput::add)
-			== MinibossAppearanceCapture.RecordResult.QUEUED,
-			"a failed automatic flush allows the same profile to be retried");
-		automaticRetry.markAutomaticallyInspected(autoProfile.id());
-		automaticRetry.completeAsyncWrite(autoProfile, autoLabel, firstSignature, "slim", true, true);
-		check(automaticRetry.wasAutomaticallyInspected(autoProfile.id())
-			&& automaticRetry.record(MinibossAppearanceCapture.Source.CONFIRMED_PROFILE, autoLabel,
-				autoProfile, 73, firstSignature, "slim", 131L, retryOutput::add)
-			== MinibossAppearanceCapture.RecordResult.DUPLICATE && retryOutput.size() == 2,
-			"a successful retry retains dedupe and automatic-inspection state");
-
-		MinibossAppearanceCapture bounded = new MinibossAppearanceCapture();
-		List<String> boundedOutput = new ArrayList<>();
-		for (int index = 0; index < MinibossAppearanceCapture.MAX_RECORDS_PER_CLIENT_SESSION; index++) {
-			String signature = "sha256:" + String.format(java.util.Locale.ROOT, "%064x", index);
-			var result = bounded.record(MinibossAppearanceCapture.Source.CONFIRMED_PROFILE,
-				"profile-" + index, new GameProfile(UUID.randomUUID(), "Shadow Assassin"),
-				index, signature, "classic", index, boundedOutput::add);
-			check(result == MinibossAppearanceCapture.RecordResult.QUEUED,
-				"capture queues records up to its session bound");
-		}
-		check(boundedOutput.size() == MinibossAppearanceCapture.MAX_RECORDS_PER_CLIENT_SESSION
-			&& bounded.recordedCount() == MinibossAppearanceCapture.MAX_RECORDS_PER_CLIENT_SESSION
-			&& bounded.record(MinibossAppearanceCapture.Source.CONFIRMED_PROFILE, "overflow",
-				new GameProfile(UUID.randomUUID(), "Shadow Assassin"), 999,
-				"sha256:" + "f".repeat(64), "classic", 999, boundedOutput::add)
-			== MinibossAppearanceCapture.RecordResult.LIMIT_REACHED
-			&& boundedOutput.size() == MinibossAppearanceCapture.MAX_RECORDS_PER_CLIENT_SESSION,
-			"capture output stops at the fixed per-client-session record limit");
 	}
 
-	private static void checkManualCaptureReadiness() {
-		check(!DungeonMobEspCaptureReadiness.isReady(true, false, true),
-			"manual appearance capture requires a player even when the level and dungeon are present");
-		check(!DungeonMobEspCaptureReadiness.isReady(false, true, true)
-			&& !DungeonMobEspCaptureReadiness.isReady(true, true, false),
-			"manual appearance capture still requires a level and dungeon context");
-		check(DungeonMobEspCaptureReadiness.isReady(true, true, true),
-			"manual appearance capture is ready only when level, player, and dungeon context are present");
+	private static void checkEntityCaptureText() {
+		check(EntityCaptureText.field("name", "a\nb|c").equals("name=a b\\|c"),
+			"capture fields flatten newlines and escape the field separator");
+		check(EntityCaptureText.field("x", null).equals("x=-"), "a missing capture value prints as -");
+		String longValue = EntityCaptureText.field("v", "z".repeat(500));
+		check(longValue.length() == 2 + EntityCaptureText.MAX_VALUE_CHARS && longValue.endsWith("..."),
+			"long capture values are cut to the bounded length");
+		check(EntityCaptureText.insideSphere(3, 0, 4, 5) && !EntityCaptureText.insideSphere(3, 1, 4, 5),
+			"the capture radius is a sphere around the look point, not a box");
+		check(EntityCaptureText.line(java.util.List.of("a=1", "b=2")).equals("a=1 | b=2"),
+			"capture fields join with a visible separator");
 	}
 
 	private static void checkJavaStringSemantics() {
@@ -226,19 +89,6 @@ public final class DungeonMobEspAcceptanceChecks {
 			&& !JavaStringSemantics.isBlank(nonBreakingSpace)
 			&& JavaStringSemantics.isBlank(emSpace),
 			"shared whitespace helpers match Java trim and isBlank boundaries");
-
-		UUID localId = UUID.randomUUID();
-		UUID targetId = UUID.randomUUID();
-		check(!MinibossAppearanceCapture.isExcludedPlayerProfile(localId, targetId,
-			nonBreakingSpace + "Alice" + nonBreakingSpace, false, Set.of(), Set.of("alice")),
-			"profile-name normalization preserves Java trim and does not remove NBSP");
-
-		MinibossAppearanceCapture capture = new MinibossAppearanceCapture();
-		var result = capture.record(MinibossAppearanceCapture.Source.MANUAL_CONFIRMATION,
-			nonBreakingSpace, new GameProfile(UUID.randomUUID(), nonBreakingSpace), 1,
-			"sha256:" + "0".repeat(64), "classic", 1L, line -> true);
-		check(result == MinibossAppearanceCapture.RecordResult.QUEUED,
-			"appearance capture retains Java isBlank treatment of NBSP labels and profile names");
 	}
 
 	private static String texturePropertyValue(long timestamp, String url, String model) {
@@ -281,8 +131,7 @@ public final class DungeonMobEspAcceptanceChecks {
 		exactNameWins.onPlayerInfo(profileId, "Diamond Guy", knownAppearance, profileConflict, matchingIdentity);
 		exactNameWins.onPlayerSpawn(profileId, 88, true);
 		check("Diamond Guy".equals(exactNameWins.minibossLabel(88))
-			&& "Diamond Guy".equals(exactNameWins.profileName(88))
-			&& exactNameWins.shouldCaptureKnownAppearance(88),
+			&& "Diamond Guy".equals(exactNameWins.profileName(88)),
 			"an exact recognized player-profile name takes precedence over a conflicting reviewed skin mapping");
 
 		UUID mappedProfile = UUID.randomUUID();
@@ -292,9 +141,8 @@ public final class DungeonMobEspAcceptanceChecks {
 		signatureTracker.onPlayerSpawn(mappedProfile, 89, true);
 		check("Frozen Adventurer".equals(signatureTracker.minibossLabel(89))
 			&& "NPC-4821".equals(signatureTracker.profileName(89))
-			&& !signatureTracker.shouldCaptureKnownAppearance(89)
 			&& signatureTracker.packetDiagnostics().contains("reviewedAppearanceProfiles=1"),
-			"a reviewed skin mapping provides the label but is not captured as independent confirmed-profile evidence");
+			"a reviewed skin mapping provides the label for an unnamed NPC profile");
 
 		UUID partyProfile = UUID.randomUUID();
 		var currentParty = MinibossProfileMatchPolicy.IdentitySnapshot.of(UUID.randomUUID(), "LocalPlayer",
@@ -343,37 +191,6 @@ public final class DungeonMobEspAcceptanceChecks {
 			"duplicate JSON object fields are rejected instead of using last-field-wins behavior");
 		check(!MinibossAppearanceCatalog.parse(" ".repeat(MinibossAppearanceCatalog.MAX_BYTES + 1)).valid(),
 			"catalog input is bounded before parsing");
-
-		MinibossAppearanceCapture capture = new MinibossAppearanceCapture();
-		List<String> captureRecords = new ArrayList<>();
-		capture.record(MinibossAppearanceCapture.Source.MANUAL_CONFIRMATION, "Frozen Adventurer",
-			new GameProfile(UUID.randomUUID(), "NPC-9999"), 90, knownAppearance.textureSignature(),
-			knownAppearance.model(), 500L, captureRecords::add);
-		check(captureRecords.size() == 1 && !MinibossAppearanceCatalog.parse(captureRecords.getFirst()).valid(),
-			"capture-session JSON does not conform to the reviewed catalog schema and is never auto-trusted");
-
-		String confirmedLabel = MinibossProfileMatchPolicy.uniqueRecognizedMinibossLabel(
-			List.of("Frozen Adventurer", "Frozen Adventurer"));
-		MinibossAppearanceCapture automaticCapture = new MinibossAppearanceCapture();
-		List<String> automaticRecords = new ArrayList<>();
-		GameProfile nameplateProfile = new GameProfile(UUID.randomUUID(), "Dungeon-NPC-42");
-		var automaticResult = automaticCapture.record(MinibossAppearanceCapture.Source.CONFIRMED_NAMEPLATE,
-			confirmedLabel, nameplateProfile, 91, knownAppearance.textureSignature(), knownAppearance.model(),
-			501L, automaticRecords::add);
-		if (MinibossAppearanceCapture.shouldMarkAutomaticallyInspected(automaticResult)) {
-			automaticCapture.markAutomaticallyInspected(nameplateProfile.id());
-		}
-		check("Frozen Adventurer".equals(confirmedLabel)
-			&& automaticResult == MinibossAppearanceCapture.RecordResult.QUEUED
-			&& automaticCapture.wasAutomaticallyInspected(nameplateProfile.id())
-			&& automaticRecords.size() == 1 && automaticRecords.getFirst().contains("\"source\":\"confirmed_nameplate\"")
-			&& !MinibossAppearanceCatalog.parse(automaticRecords.getFirst()).valid(),
-			"a unique recognized nameplate queues one shareable candidate record and cannot promote itself into the active catalog");
-		check(automaticCapture.record(MinibossAppearanceCapture.Source.CONFIRMED_NAMEPLATE,
-			confirmedLabel, nameplateProfile, 91, knownAppearance.textureSignature(), knownAppearance.model(),
-			502L, automaticRecords::add) == MinibossAppearanceCapture.RecordResult.DUPLICATE
-			&& automaticRecords.size() == 1,
-			"repeated nameplate observations for one profile are exact-once within a client session");
 	}
 
 	private static String catalogJson(String profiles) {
@@ -400,20 +217,10 @@ public final class DungeonMobEspAcceptanceChecks {
 		int roomZ = geiler.addons.client.dungeon.DungeonGridRules.GRID_MIN
 			+ cell.z() * geiler.addons.client.dungeon.DungeonGridRules.CELL_STRIDE;
 		check(DungeonMobEspSupport.isAllowedByRoomFilter(true, footprint,
-			new BlockPos(roomX + 8, 70, roomZ + 8)), "a target in the local physical room passes the strict Fel room filter");
+			new BlockPos(roomX + 8, 70, roomZ + 8)), "a target in the local physical room passes the strict room filter");
 		check(!DungeonMobEspSupport.isAllowedByRoomFilter(true, footprint,
 			new BlockPos(roomX + geiler.addons.client.dungeon.DungeonGridRules.CELL_STRIDE + 8, 70, roomZ + 8)),
-			"a target in the adjacent physical cell is excluded when Fels are limited to this room");
-	}
-
-	private static void checkFelMarkerAnchor() {
-		var bounds = FelSkullMarkerGeometry.bounds(4.0, 70.0, -3.0);
-		check(Math.abs(bounds.centerY() - 71.27) < 0.0001,
-			"the Fel skull marker is rendered one block above the armor-stand entity anchor");
-		check(Math.abs(bounds.centerX() - 4.0) < 0.0001 && Math.abs(bounds.centerZ() + 3.0) < 0.0001,
-			"raising the marker preserves its horizontal position");
-		check(Math.abs((bounds.maxY() - bounds.minY()) - 0.6) < 0.0001,
-			"raising the marker preserves the source 0.6-block geometry");
+			"a target in the adjacent physical cell is excluded when targets are limited to this room");
 	}
 
 	private static void checkShadowAssassinIdentityAndRendering() {
@@ -476,6 +283,14 @@ public final class DungeonMobEspAcceptanceChecks {
 			&& DungeonStarredMobTracker.classifyStarredNameplate("[Lv 100] ✯ Skeleton Master 80,000❤")
 			== DungeonStarredMobTracker.MobClass.SKELETON_MASTER,
 			"Devonian's Shadow Assassin, Fel, and Skeleton Master nameplate classes are recognized");
+		var fel = DungeonStarredMobTracker.classifyStarredNameplate("[Lv 100] ✯ Speedy Fels 1.5M❤");
+		check(fel == DungeonStarredMobTracker.MobClass.FEL
+			&& DungeonStarredMobTracker.bodyEntityId(742967, fel) == 742966
+			&& DungeonStarredMobTracker.classifyStarredNameplate("Healthy Fels 4.7M❤") == null,
+			"a captured starred Fel nameplate points at the enderman one id below; unstarred Fels are not tracked");
+		check(fel.acceptsBody(true) && !fel.acceptsBody(false)
+			&& DungeonStarredMobTracker.MobClass.SKELETON_MASTER.acceptsBody(false),
+			"Fel nameplates only latch onto an enderman body; other classes keep any body");
 		check(DungeonStarredMobTracker.classifyStarredNameplate("[Lv 100] ✯ Withermancer 80,000❤")
 			== DungeonStarredMobTracker.MobClass.WITHERMANCER
 			&& DungeonStarredMobTracker.classifyStarredNameplate("[Lv 100] ✯ Zombie Lord 80,000❤")
@@ -517,9 +332,8 @@ public final class DungeonMobEspAcceptanceChecks {
 			1_000_000_000.0, 8)
 			&& !DungeonMobEspSupport.isOutsideRememberedHudRange(DungeonMobTargetMemory.Group.MINIBOSS,
 				1_000_000_000.0, 8)
-			&& DungeonMobEspSupport.isOutsideRememberedHudRange(DungeonMobTargetMemory.Group.FEL_MOVING,
-				1_000_000_000.0, 8),
-			"retained Starred and Miniboss HUD targets bypass range while Fel remains range-limited");
+			&& DungeonMobEspSupport.isOutsideRememberedHudRange(null, 1_000_000_000.0, 8),
+			"retained Starred and Miniboss HUD targets bypass range while an unknown group remains range-limited");
 
 		Object firstWorld = new Object();
 		DungeonStarredMobTracker tracker = new DungeonStarredMobTracker();
@@ -597,8 +411,6 @@ public final class DungeonMobEspAcceptanceChecks {
 	private static void checkLoadedEntityMemory() {
 		check(DungeonMobTargetMemory.isPersistent(DungeonMobTargetMemory.Group.STARRED)
 			&& DungeonMobTargetMemory.isPersistent(DungeonMobTargetMemory.Group.MINIBOSS)
-			&& !DungeonMobTargetMemory.isPersistent(DungeonMobTargetMemory.Group.FEL_SKULL)
-			&& !DungeonMobTargetMemory.isPersistent(DungeonMobTargetMemory.Group.FEL_MOVING)
 			&& !DungeonMobTargetMemory.isPersistent(null),
 			"only starred/miniboss snapshots persist across unloads; transient and missing groups do not");
 		UUID normalizedId = UUID.randomUUID();
@@ -679,16 +491,6 @@ public final class DungeonMobEspAcceptanceChecks {
 		check(memory.update(List.of(), laterTick + 9,
 			ignored -> DungeonMobTargetMemory.Presence.UNLOADED, ignored -> null).equals(List.of(starred)),
 			"starred UUIDs remain remembered across chunk unloads like miniboss UUIDs");
-
-		memory.clear();
-		var felSkull = target(UUID.randomUUID(), "F7:fel-room", laterTick + 10,
-			DungeonMobTargetMemory.Group.FEL_SKULL);
-		memory.update(List.of(felSkull), laterTick + 10,
-			ignored -> DungeonMobTargetMemory.Presence.LOADED_ALIVE, ignored -> felSkull);
-		check(memory.update(List.of(), laterTick + 11,
-			ignored -> DungeonMobTargetMemory.Presence.UNLOADED, ignored -> null).isEmpty()
-			&& memory.size() == 0,
-			"transient Fel skull snapshots are discarded when their entity unloads");
 	}
 
 	private static DungeonMobTargetMemory.Target target(UUID uuid, String roomKey, long tick) {
@@ -703,7 +505,6 @@ public final class DungeonMobEspAcceptanceChecks {
 		String label = switch (group) {
 			case STARRED -> "Crypt Dreadlord";
 			case MINIBOSS -> "Shadow Assassin";
-			case FEL_SKULL, FEL_MOVING -> "Fel";
 		};
 		return DungeonMobTargetMemory.Target.of(uuid, 7, group, type, label,
 			new DungeonMobTargetMemory.Bounds(1, 2, 3, 2, 4, 5), roomKey, tick, miniboss);

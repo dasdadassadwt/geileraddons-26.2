@@ -23,7 +23,7 @@ import java.util.Locale
 object ItemListRepository {
     private const val RETRY_MILLIS = 5L * 60_000L
     private const val UPDATE_CHECK_MILLIS = 6L * 3_600_000L
-    private const val STACK_FORMAT = 2
+    private const val STACK_FORMAT = 3
     private val STACKS_PATH: java.nio.file.Path by lazy {
         ModPaths.dir().resolve("neu-item-stacks.nbt.gz")
     }

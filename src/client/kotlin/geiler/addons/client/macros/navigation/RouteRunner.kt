@@ -101,9 +101,6 @@ class RouteRunner(private val config: AreaKillerConfig) {
     private var wetTicks = 0
     private var exitWaitTicks = 0
     private var sneakTicks = 0
-    private var clickedFrom: Vec3? = null
-    private var expectedMove = 0.0
-    private var waitedTicks = 0
     private var plannedProgress = 0.0
     private var lastLandingMillis = 0L
 
@@ -116,17 +113,8 @@ class RouteRunner(private val config: AreaKillerConfig) {
     private var teleportDisabled = false
     private var note: String? = null
 
-    /** Where the click in flight is expected to put the player, for the line that says how near it came. */
-    private var expectedLanding: Vec3? = null
-
-    /** Teleports that landed more than [LANDING_ERROR] blocks from where they were worked out to, in this trip. */
-    private var landingErrors = 0
-
     /** Whether the number of hops the stretch needs has been written to the log for the hop being made. */
     private var hopCounted = false
-
-    /** What share of the item's reach is relied on: it shrinks when landings keep falling short of the plan. */
-    private var reachScale = 1.0
 
     /**
      * Whether the stretch of route between these two distances along it is better walked: the owner knows of something to do on it
@@ -145,8 +133,18 @@ class RouteRunner(private val config: AreaKillerConfig) {
     /** Diagnostics sink of the macro that owns this runner. */
     var log: (String) -> Unit = {}
 
+    /** The shared teleport core: gap, click, landing wait and reach trim. */
+    private val engine = TeleportEngine { text -> log(text) }
+
+    /** How the teleports are made; [TeleportProfile.DEFAULT] unless the owner asks for another. */
+    var profile: TeleportProfile
+        get() = engine.profile
+        set(value) {
+            engine.profile = value
+        }
+
     /** The reach the plans are worked out for: the item's, less what the trip has shown it falls short by. */
-    private fun reach(): Double = config.teleportDistance * reachScale
+    private fun reach(): Double = config.teleportDistance * engine.reachScale
 
     init {
         drawPause()
@@ -244,8 +242,10 @@ class RouteRunner(private val config: AreaKillerConfig) {
             if (step == Step.HOPPING) return step
             direct = false
             directHop = null
-            sneaking = false
-            input.sneak(false)
+            if (!engine.profile.keepCrouchAfterLanding) {
+                sneaking = false
+                input.sneak(false)
+            }
             // Landed, or the item did nothing: the latter is a failure like any other teleport's.
             return if (failures > failuresBefore || teleportDisabled != before) Step.NO_PATH else Step.WALKING
         }
@@ -263,13 +263,14 @@ class RouteRunner(private val config: AreaKillerConfig) {
             warp = null
             return failDirect(input)
         }
+        if (sneakTicks == 0) sneakTicks = engine.startingSneakTicks(player)
         input.sneak(true)
         sneaking = true
         sneakTicks++
         viewHeld = true
         val angles = SmoothRotation.lookAt(origin, plan.aimPoint)
         look.lookAlong(angles.yaw, angles.pitch, true)
-        if (sneakTicks < ETHER_SNEAK_TICKS || !player.isShiftKeyDown || !warpAimed(level, player, look, origin)) {
+        if (!engine.crouchReady(sneakTicks, player) || !warpAimed(level, player, look, origin)) {
             return if (gaveUpWaiting(warpWaitReason(player, look))) failDirect(input) else Step.HOPPING
         }
         if (!gapPassed(true)) return Step.HOPPING
@@ -285,8 +286,7 @@ class RouteRunner(private val config: AreaKillerConfig) {
     /** Starts a trip with teleporting allowed again, even if an earlier one switched it off. */
     fun resetHops() {
         teleportDisabled = false
-        reachScale = 1.0
-        landingErrors = 0
+        engine.resetTrip()
         failures = 0
         drawPause()
         nextPlanMillis = 0L
@@ -313,6 +313,13 @@ class RouteRunner(private val config: AreaKillerConfig) {
     fun progress(): Double = walker.progress()
 
     fun cameraPoint(): Vec3? = walker.cameraPoint()
+
+    /** Walks kept exactly to the line (see [PathWalker.exact]); off by default. */
+    var exactWalk: Boolean
+        get() = walker.exact
+        set(value) {
+            walker.exact = value
+        }
 
     /** The least route left for a warp along it that the macro asks for, 0 for none; and whether a planned warp is worth taking (remaining route, flight, route gain). */
     @JvmField
@@ -547,7 +554,7 @@ class RouteRunner(private val config: AreaKillerConfig) {
         viewHeld = true
         val angles = SmoothRotation.lookAt(origin, plan.aimPoint)
         look.lookAlong(angles.yaw, angles.pitch, true)
-        if (sneakTicks < ETHER_SNEAK_TICKS || !player.isShiftKeyDown || !warpAimed(level, player, look, origin)) {
+        if (!engine.crouchReady(sneakTicks, player) || !warpAimed(level, player, look, origin)) {
             waitReason = warpWaitReason(player, look)
             return Step.HOPPING
         }
@@ -644,13 +651,8 @@ class RouteRunner(private val config: AreaKillerConfig) {
     private var waitReason: String? = null
     private var hopWaitTicks = 0
 
-    /** When the last teleport click went out, the random drawn for the gap after it, and whether it was a warp. */
-    private var lastClickMillis = 0L
-    private var gapJitter = 0.0
-    private var firedWarp = false
-
     private fun warpWaitReason(player: LocalPlayer, look: LookControl): String = when {
-        sneakTicks < ETHER_SNEAK_TICKS -> "crouching ticks=$sneakTicks"
+        sneakTicks < engine.profile.sneakTicks -> "crouching ticks=$sneakTicks"
         !player.isShiftKeyDown -> "not crouched"
         else -> "aim residual=${fmt(look.residualDegrees(player).toDouble())}"
     }
@@ -728,95 +730,60 @@ class RouteRunner(private val config: AreaKillerConfig) {
     }
 
     /** Whether enough time has passed since the last teleport click for another of this kind (see [TeleportGap]). */
-    private fun gapPassed(warp: Boolean): Boolean =
-        Util.getMillis() - lastClickMillis >= TeleportGap.minMillis(warp, config.hopGapTicks, config.warpGapTicks, gapJitter)
+    private fun gapPassed(warp: Boolean): Boolean = engine.gapPassed(warp, config.hopGapTicks, config.warpGapTicks)
 
     private fun fire(client: Minecraft, player: LocalPlayer, progress: Double, distance: Double, landing: Vec3?, warp: Boolean) {
-        expectedLanding = landing
         hopWaitTicks = 0
-        val now = Util.getMillis()
-        log("teleport click kind=${if (warp) "warp" else "hop"} sinceLastMs=${if (lastClickMillis == 0L) -1 else now - lastClickMillis} distance=${fmt(distance)}")
-        lastClickMillis = now
-        gapJitter = ThreadLocalRandom.current().nextDouble()
-        firedWarp = warp
-        // A click, not a hold: the button goes down and up in the same tick, so it can never be down across one.
-        SimulatedMouse.press(client, SimulatedMouse.Button.RIGHT)
-        SimulatedMouse.release(client, SimulatedMouse.Button.RIGHT)
+        engine.fire(client, player, distance, landing, warp)
         clickHeld = false
-        clickedFrom = player.position()
         plannedProgress = progress
-        expectedMove = distance
-        waitedTicks = 0
         hop = Hop.WAITING_FOR_LANDING
     }
 
     private fun awaitLanding(client: Minecraft, player: LocalPlayer, input: WalkInput): Step {
         input.stand(false)
-        waitedTicks++
-
-        // Moved a fair way: a landing that fell short of the plan (a block in the way the plan did not see) is a landing all the same,
-        // and waiting out the rest of the time for a distance it will never cover is a pause for nothing.
-        if (player.position().distanceTo(clickedFrom!!) >= min(expectedMove * 0.5, MIN_LANDED_MOVE)) {
-            val planned = expectedLanding
-            if (planned != null) {
-                val error = player.position().distanceTo(planned)
-                log(
-                    "teleport landed kind=${if (firedWarp) "warp" else "hop"} predicted=${fmt(planned.x)},${fmt(planned.y)},${fmt(planned.z)} " +
-                        "actual=${fmt(player.x)},${fmt(player.y)},${fmt(player.z)} err=${fmt(error)} ticks=$waitedTicks",
-                )
-                // Landings that keep falling more than a block off the plan: the item goes less far than it is believed to.
-                if (error > LANDING_ERROR && ++landingErrors >= 2 && reachScale > MIN_REACH_SCALE) {
-                    reachScale = max(MIN_REACH_SCALE, reachScale * 0.9)
-                    landingErrors = 0
-                    log("teleport reach trimmed scale=${fmt(reachScale)} reach=${fmt(reach())}")
+        when (engine.awaitLanding(client, player, config.teleportDistance)) {
+            TeleportEngine.Landing.LANDED -> {
+                hopCounted = false
+                hop = Hop.IDLE
+                viewHeld = false
+                warp = null
+                failures = 0
+                lastLandingMillis = Util.getMillis()
+                drawPause()
+                walker.seek(plannedProgress, player.position())
+                return Step.WALKING
+            }
+            TeleportEngine.Landing.TIMED_OUT -> {
+                hop = Hop.IDLE
+                viewHeld = false
+                warp = null
+                hopCounted = false
+                nextPlanMillis = Util.getMillis() + FAILURE_PAUSE_MILLIS
+                nextWarpPlanMillis = nextPlanMillis
+                if (++failures >= MAX_FAILURES) {
+                    teleportDisabled = true
+                    note = "The teleport item did not move you - teleporting is off for this trip. Check the teleport slot."
                 }
+                return Step.WALKING
             }
-            expectedLanding = null
-            hopCounted = false
-            hop = Hop.IDLE
-            viewHeld = false
-            warp = null
-            failures = 0
-            lastLandingMillis = Util.getMillis()
-            drawPause()
-            walker.seek(plannedProgress, player.position())
-            return Step.WALKING
+            TeleportEngine.Landing.FLYING -> return Step.HOPPING
         }
-        if (waitedTicks > LANDING_TIMEOUT_TICKS + 2 * pingTicks(client, player)) {
-            hop = Hop.IDLE
-            viewHeld = false
-            warp = null
-            expectedLanding = null
-            hopCounted = false
-            nextPlanMillis = Util.getMillis() + FAILURE_PAUSE_MILLIS
-            nextWarpPlanMillis = nextPlanMillis
-            if (++failures >= MAX_FAILURES) {
-                teleportDisabled = true
-                note = "The teleport item did not move you - teleporting is off for this trip. Check the teleport slot."
-            }
-            return Step.WALKING
-        }
-        return Step.HOPPING
     }
 
     companion object {
         /** How close to the planned direction the view must be before the click: at 12 blocks 0.35 degrees is 7 cm. */
         private const val AIM_TOLERANCE_DEGREES = 0.35
 
-        /** A click has gone off once the player is this far from where it was made, if the plan was for less than twice as much. */
-        private const val MIN_LANDED_MOVE = 1.5
         private const val SHORTCUT_PAUSE_MILLIS = 500L
         private const val SKIP_LOG_MILLIS = 3000L
 
         /** A hop along a route has to gain at least this share of the item's reach along it. */
         private const val MIN_GAIN_SHARE = 0.6
-        private const val LANDING_ERROR = 1.5
-        private const val MIN_REACH_SCALE = 0.6
         private fun fmt(value: Double): String = String.format(java.util.Locale.ROOT, "%.1f", value)
 
         /** A hop is a click along the view, not a point to land on: this near the way is aim enough (about a block at the item's length). */
         private const val HOP_AIM_TOLERANCE_DEGREES = 5.0
-        private const val LANDING_TIMEOUT_TICKS = 30
         private const val REPLAN_PAUSE_MILLIS = 400L
 
         /**
@@ -840,13 +807,6 @@ class RouteRunner(private val config: AreaKillerConfig) {
 
         /** The last stretch of a route before its end is walked, not warped, whatever the range. */
         private const val ETHER_STAND_OFF = 3.0
-
-        /**
-         * Ticks of crouching before the warp may be fired. The item branches on whether the player is sneaking and the
-         * server only learns of it from the input packet of the tick the key went down, so the pose has to be in place
-         * on the server before the click, not applied with it.
-         */
-        private const val ETHER_SNEAK_TICKS = 3
         private const val MAX_FAILURES = 2
 
         /** Ticks the player still counts as being in water after they last were: the surface bobs them in and out of it. */
@@ -859,11 +819,6 @@ class RouteRunner(private val config: AreaKillerConfig) {
         /** How long the player waits in the water for the teleport out of it before swimming on: three seconds. */
         private const val EXIT_PATIENCE_TICKS = 60
 
-        /** The round trip to the server in ticks, which is how much later than the click it acts on it. */
-        private fun pingTicks(client: Minecraft, player: LocalPlayer): Int {
-            val connection = client.connection ?: return 0
-            val info = connection.getPlayerInfo(player.uuid)
-            return if (info == null) 0 else Math.round(info.latency / 50.0).toInt()
-        }
+        private fun pingTicks(client: Minecraft, player: LocalPlayer): Int = TeleportEngine.pingTicks(client, player)
     }
 }

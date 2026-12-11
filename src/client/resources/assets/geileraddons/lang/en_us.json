@@ -6,6 +6,7 @@
   "key.geileraddons.tiki_train_restart": "Tiki Train All: Restart Current Pair",
   "key.geileraddons.pest_finder_teleport": "Pest Finder: Teleport to Nearest Infested Plot",
   "key.geileraddons.pest_trap_release_all": "Pest Trap: Release All",
+  "key.geileraddons.dungeon_mob_esp.capture_entities": "Dungeon Mob ESP: Capture Entities At Look Target",
   "key.geileraddons.lock_hovered_inventory_slot": "Lock Hovered Inventory Slot",
   "key.geileraddons.bind_inventory_slots": "Bind Inventory Slots",
   "key.geileraddons.secret_routes.next_secret": "Secret Routes: Next Secret",

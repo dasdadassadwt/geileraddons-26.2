@@ -4,7 +4,6 @@ import geiler.addons.client.dungeon.DungeonDoorTracker
 import geiler.addons.client.dungeon.helpers.DungeonLividHighlight
 import geiler.addons.client.macros.tiki.TikiMacro
 import geiler.addons.client.macros.tiki.TikiRouteRecorder
-import geiler.addons.client.module.impl.CrystalHollowsHelperModule
 import geiler.addons.client.module.impl.DungeonAssistModule
 import geiler.addons.client.module.impl.I4HelperModule
 import geiler.addons.client.module.impl.PowderChestModule
@@ -37,7 +36,6 @@ object BlockChangeBus {
         WitherDragonsModule.INSTANCE.onBlockUpdate(pos.x, pos.y, pos.z, newState.isAir)
         TerracottaTimerModule.INSTANCE.onBlockChange(pos, newState)
         PowderChestModule.INSTANCE.onBlockChange(pos, oldState, newState)
-        CrystalHollowsHelperModule.INSTANCE.onBlockChange(pos, newState)
         SecretRoutesModule.INSTANCE.onServerBlockUpdate(pos, oldState, newState)
         DungeonAssistModule.INSTANCE.onPuzzleBlockChange(puzzleBeforePos, oldState, pos, newState)
     }

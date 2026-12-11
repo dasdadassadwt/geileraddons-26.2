@@ -94,6 +94,13 @@ public final class WindowIconLinkChecks {
 		check(module.name().equals("No Loading Screen") && module.category() == Category.MISCELLANEOUS
 			&& !module.defaultEnabled() && !module.hasSettings(), "No Loading Screen is a disabled-by-default module with no settings");
 		check(!module.shouldSkip(), "a disabled module never skips the loading screen");
+		java.util.UUID pack = java.util.UUID.randomUUID();
+		check(!module.answerPackEarly(pack, "mc.hypixel.net", true) && !module.dropsPackReport(pack),
+			"a disabled module never answers a server pack early");
+		module.serverPackReload(true);
+		module.onLoadingOverlay(pack);
+		module.serverPackReload(false);
+		check(!module.isHidden(pack) && !module.isHidden(null), "a disabled module never hides the reload overlay");
 	}
 
 	private static void check(boolean condition, String message) {

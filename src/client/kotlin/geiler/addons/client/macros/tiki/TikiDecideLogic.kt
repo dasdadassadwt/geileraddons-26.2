@@ -33,6 +33,32 @@ object TikiDecideLogic {
     @JvmStatic
     fun tpOffRoute(errMeters: Double): Boolean = errMeters > OFF_ROUTE_ERR
 
+    /**
+     * Off-route by the click ray from (fx,fy,fz) through the predicted landing (px,py,pz): the real landing (ax,ay,az)
+     * is off route when it is more than 2.5 m to the side of that ray, or stopped more than 2.5 m short of the
+     * prediction. Flying further along the ray (the server passed something the client trace stopped on) is on route.
+     */
+    @JvmStatic
+    fun tpOffRay(fx: Double, fy: Double, fz: Double, px: Double, py: Double, pz: Double, ax: Double, ay: Double, az: Double): Boolean {
+        val dx = px - fx
+        val dy = py - fy
+        val dz = pz - fz
+        val len = Math.sqrt(dx * dx + dy * dy + dz * dz)
+        if (len < 1.0E-6) return tpOffRoute(Math.sqrt((ax - px) * (ax - px) + (ay - py) * (ay - py) + (az - pz) * (az - pz)))
+        val ux = dx / len
+        val uy = dy / len
+        val uz = dz / len
+        val rx = ax - fx
+        val ry = ay - fy
+        val rz = az - fz
+        val along = rx * ux + ry * uy + rz * uz
+        val sx = rx - along * ux
+        val sy = ry - along * uy
+        val sz = rz - along * uz
+        val side = Math.sqrt(sx * sx + sy * sy + sz * sz)
+        return side > OFF_ROUTE_ERR || along < len - OFF_ROUTE_ERR
+    }
+
     /** Decisions go to chat at most once per 150 ms; status and per-tick noise never do. */
     @JvmStatic
     fun shouldEchoToChat(line: String, lastMs: Long, nowMs: Long): Boolean {
@@ -93,9 +119,10 @@ class TikiPlanThrottle {
 
     fun backingOff(nowMs: Long): Boolean = nowMs < nextAllowedMs
 
-    /** A full pass found no plan: wait 400 ms, doubling to 2000 ms. Returns the wait. */
-    fun noPlan(nowMs: Long): Long {
-        stepMs = if (stepMs == 0L) BACKOFF_FIRST_MS else minOf(BACKOFF_MAX_MS, stepMs * 2)
+    /** A full pass found no plan: wait 400 ms, doubling to [capMs] (2000 ms by default). Returns the wait. */
+    @JvmOverloads
+    fun noPlan(nowMs: Long, capMs: Long = BACKOFF_MAX_MS): Long {
+        stepMs = if (stepMs == 0L) BACKOFF_FIRST_MS else minOf(capMs, stepMs * 2)
         nextAllowedMs = nowMs + stepMs
         phase = 0
         index = 0

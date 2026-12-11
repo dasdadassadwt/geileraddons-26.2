@@ -135,11 +135,11 @@ public final class ModuleLifecycleCleanupChecks {
 
 		// S23-02, S23-10
 		String pf = read(KT + "module/impl/CustomPartyFinderModule.kt");
-		String pfReq = between(pf, "private fun requestStats(", "\n    }");
-		require(pfReq.indexOf("requested.size >= MAX_LOOKUPS") < pfReq.indexOf("requested.add(key)"),
-			"CustomPartyFinderModule checks MAX_LOOKUPS before adding to requested (S23-02)");
+		String lookups = read(KT + "dungeon/PartyMemberStats.kt");
+		require(lookups.contains("size > MAX_ENTRIES") && lookups.contains("queue.size < MAX_QUEUE"),
+			"PartyMemberStats bounds its remembered answers and its queue (S23-02)");
 		String pfDisable = between(pf, "override fun onDisable()", "\n    }");
-		require(pfDisable.contains("targets.clear()") && pfDisable.contains("page = null")
+		require(pfDisable.contains("targets.clear()") && pfDisable.contains("view = null") && pfDisable.contains("lookup.drop()")
 			&& pfDisable.contains("hovered = null") && pfDisable.contains("searchFocused = false")
 			&& pfDisable.contains("bypassContainer = -1"),
 			"CustomPartyFinderModule.onDisable() clears transient state (S23-10)");

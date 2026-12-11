@@ -67,6 +67,9 @@ class AccountSwitcherModule private constructor() : Module(
         "Switching failed (${failure.javaClass.simpleName}). Restart the game if anything behaves oddly."
     }
 
+    /** Shows the signed-in account again on [screen]'s dropdown after something else switched it. */
+    fun refreshSelected(screen: Screen) = attachments.current(screen)?.showSelected()
+
     fun registerScreenEvents() {
         // Screens that keep widgets across repositionElements() (JoinMultiplayerScreen) lose per-screen Fabric events
         // in beforeInit; detaching first prevents stale header buttons from stacking and eating clicks.

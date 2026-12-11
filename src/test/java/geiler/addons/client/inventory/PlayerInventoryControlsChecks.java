@@ -51,7 +51,65 @@ public final class PlayerInventoryControlsChecks {
 		}
 	}
 
+	/** A background write that hits a locked or missing folder must be retried, not dropped (bindings reset on restart). */
+	private static void checkFailedBackgroundWriteIsRetried() {
+		Path dir = null;
+		try {
+			dir = Files.createTempDirectory("geiler-slotlock-retry");
+			Path blocker = dir.resolve("geileraddons");
+			Files.writeString(blocker, "not a folder");
+			PlayerInventoryControlsStoreSession session = new PlayerInventoryControlsStoreSession(dir);
+			PlayerInventoryControlsData data = PlayerInventoryControlsData.defaults().withLink(18, 0).withLink(19, 1);
+			session.saveLater(data);
+			Thread.sleep(300);
+			Files.delete(blocker);
+			check(session.awaitIdle(10000), "the background writer finishes its retries");
+			check(new PlayerInventoryControlsStoreSession(dir).load().equals(data),
+				"a write that failed once is retried and the bindings reach disk");
+		} catch (IOException | InterruptedException exception) {
+			throw new AssertionError("retry check could not use a temp directory", exception);
+		} finally {
+			try {
+				if (dir != null) deleteTree(dir);
+			} catch (IOException exception) {
+				throw new AssertionError("retry check could not clean up", exception);
+			}
+		}
+	}
+
+	/** Anything the store writes must decode on the next launch; a file the decoder rejects resets every binding. */
+	private static void checkLargeSettingsReload() {
+		Path dir = null;
+		try {
+			dir = Files.createTempDirectory("geiler-slotlock-large");
+			PlayerInventoryControlsData data = PlayerInventoryControlsData.defaults();
+			for (int profile = 0; profile < 2; profile++) {
+				data = data.createProfile("Set" + profile);
+				for (int inventory = 9; inventory < 41; inventory++) {
+					for (int hotbar = 0; hotbar < 9; hotbar++) data = data.withLink(inventory, hotbar);
+				}
+			}
+			check(PlayerInventoryControlsCodec.encode(data).length() > PlayerInventoryControlsCodec.MAX_JSON_CHARS,
+				"the large settings check really exceeds one codec page");
+			PlayerInventoryControlsStoreSession session = new PlayerInventoryControlsStoreSession(dir);
+			check(session.save(data), "large settings are written");
+			PlayerInventoryControlsStoreSession reloaded = new PlayerInventoryControlsStoreSession(dir);
+			check(reloaded.readForReload().success() && reloaded.load().equals(data),
+				"every file the store writes decodes again on the next launch");
+		} catch (IOException exception) {
+			throw new AssertionError("large settings check could not use a temp directory", exception);
+		} finally {
+			try {
+				if (dir != null) deleteTree(dir);
+			} catch (IOException exception) {
+				throw new AssertionError("large settings check could not clean up", exception);
+			}
+		}
+	}
+
 	public static void run() {
+		checkFailedBackgroundWriteIsRetried();
+		checkLargeSettingsReload();
 		checkRuntimeAdapterAbi();
 		checkStoreAdapterAbi();
 		checkHotbarLinkColors();

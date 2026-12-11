@@ -21,6 +21,7 @@ public final class RotatorChecks {
 		checkLevelStaysLevel();
 		checkOvershoot();
 		checkPursuit();
+		checkPreciseJumps();
 		checkActivitySwitch();
 		checkCoast();
 		checkFrameRate();
@@ -209,6 +210,17 @@ public final class RotatorChecks {
 			if (i > 90) worst = Math.max(worst, Math.abs(want - yaw));
 		}
 		check(worst < 6.0, "a target moving at 40 degrees a second is kept up with (worst lag " + worst + ")");
+	}
+
+	private static void checkPreciseJumps() {
+		// Teleport and etherwarp aims jump a few degrees at each landing: that is a new smooth turn, not a target to chase
+		// at the speed of the jump. Mobs (not precise) keep pursuit below the new-turn size.
+		check(Rotator.startsNewTurn(3.0, 10.0, true), "a 3 degree jump of a precise aim is a new turn");
+		check(!Rotator.startsNewTurn(3.0, 10.0, false), "a 3 degree jump of a mob is followed");
+		check(!Rotator.startsNewTurn(1.0, 10.0, true), "a 1 degree drift of a precise aim is followed");
+		check(Rotator.startsNewTurn(12.0, 10.0, false), "past the new-turn size it is a new turn for anything");
+		check(Rotator.capPursuit(500.0, true) == 360.0 && Rotator.capPursuit(-500.0, true) == -360.0, "precise pursuit is capped");
+		check(Rotator.capPursuit(500.0, false) == 500.0, "mob pursuit is not capped");
 	}
 
 	private static void checkActivitySwitch() {

@@ -16,6 +16,7 @@ public final class MatriarchRulesChecks {
 	private static void checkArea() {
 		require(MatriarchRules.INSTANCE.inBelly("Crimson Isle\n ⏣ Belly of the Beast\n"), "belly row");
 		require(!MatriarchRules.INSTANCE.inBelly(" ⏣ Stronghold\nBelly of the Beast"), "only the location row counts");
+		require(MatriarchRules.INSTANCE.inBelly("Crimson Isle\n  Belly of the Beast\n"), "Hypixel's glyph marker");
 	}
 
 	private static void checkOrder() {

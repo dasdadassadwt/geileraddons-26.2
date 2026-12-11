@@ -41,51 +41,6 @@ public final class MinibossProfileMatchPolicyChecks {
 		check(MinibossProfileMatchPolicy.allows(appearance, localId, "NPC-4",
 			MinibossProfileMatchPolicy.IdentitySnapshot.empty()),
 			"an unavailable roster contributes no stale persisted identity exclusions");
-		check(!MinibossProfileMatchPolicy.allowsAutomaticCapture(localId, "NPC-5", identities)
-			&& !MinibossProfileMatchPolicy.allowsAutomaticCapture(otherId, "localplayer", identities)
-			&& !MinibossProfileMatchPolicy.allowsAutomaticCapture(partyId, "NPC-6", identities)
-			&& !MinibossProfileMatchPolicy.allowsAutomaticCapture(otherId, "PartyMate", identities)
-			&& MinibossProfileMatchPolicy.allowsAutomaticCapture(otherId, "DungeonNpc", identities),
-			"automatic capture excludes local and current-party UUIDs or names");
-		check("Frozen Adventurer".equals(MinibossProfileMatchPolicy.uniqueRecognizedMinibossLabel(
-			java.util.List.of("Frozen Adventurer", "Frozen Adventurer")))
-			&& MinibossProfileMatchPolicy.uniqueRecognizedMinibossLabel(
-				java.util.List.of("Frozen Adventurer", "King Midas")) == null
-			&& MinibossProfileMatchPolicy.uniqueRecognizedMinibossLabel(
-				java.util.List.of("Unrecognized Mob")) == null
-			&& MinibossProfileMatchPolicy.uniqueRecognizedMinibossLabel(
-				java.util.Arrays.asList("Frozen Adventurer", null)) == null,
-			"only one unanimous recognized miniboss nameplate label can confirm an appearance");
-		check(MinibossProfileMatchPolicy.shouldCaptureAutomatically(exactName)
-			&& !MinibossProfileMatchPolicy.shouldCaptureAutomatically(appearance),
-			"only exact profile-name matches can be recorded as confirmed-profile evidence");
-		var confirmedNameplate = MinibossProfileMatchPolicy.AutomaticCaptureEvidence.UNIQUE_RECOGNIZED_NAMEPLATE;
-		var reviewedSkin = MinibossProfileMatchPolicy.AutomaticCaptureEvidence.REVIEWED_APPEARANCE;
-		var manual = MinibossProfileMatchPolicy.AutomaticCaptureEvidence.MANUAL_CONFIRMATION;
-		check(MinibossProfileMatchPolicy.shouldCaptureAppearanceAutomatically(confirmedNameplate,
-			"Frozen Adventurer", otherId, "DungeonNpc", identities, false)
-			&& MinibossProfileMatchPolicy.shouldCaptureAppearanceAutomatically(
-				MinibossProfileMatchPolicy.AutomaticCaptureEvidence.EXACT_PROFILE_NAME,
-				"King Midas", otherId, "King Midas", identities, false),
-			"a recognized, confirmed nameplate or exact profile can begin one automatic appearance capture");
-		check(!MinibossProfileMatchPolicy.shouldCaptureAppearanceAutomatically(confirmedNameplate,
-			"Unknown Mob", otherId, "DungeonNpc", identities, false)
-			&& !MinibossProfileMatchPolicy.shouldCaptureAppearanceAutomatically(reviewedSkin,
-				"Frozen Adventurer", otherId, "DungeonNpc", identities, false)
-			&& !MinibossProfileMatchPolicy.shouldCaptureAppearanceAutomatically(manual,
-				"Frozen Adventurer", otherId, "DungeonNpc", identities, false),
-			"unknown labels, catalog-derived matches, and manual captures cannot enter the automatic path");
-		check(!MinibossProfileMatchPolicy.shouldCaptureAppearanceAutomatically(confirmedNameplate,
-			"Frozen Adventurer", localId, "DungeonNpc", identities, false)
-			&& !MinibossProfileMatchPolicy.shouldCaptureAppearanceAutomatically(confirmedNameplate,
-				"Frozen Adventurer", partyId, "DungeonNpc", identities, false)
-			&& !MinibossProfileMatchPolicy.shouldCaptureAppearanceAutomatically(confirmedNameplate,
-				"Frozen Adventurer", otherId, "PartyMate", identities, false),
-			"nameplate-based capture excludes local and current-party identities by UUID or name");
-		check(!MinibossProfileMatchPolicy.shouldCaptureAppearanceAutomatically(confirmedNameplate,
-			"Frozen Adventurer", otherId, "DungeonNpc", identities, true),
-			"an automatically inspected profile cannot trigger a second capture attempt during the session");
-
 		checkCatalogStorePersistence();
 	}
 

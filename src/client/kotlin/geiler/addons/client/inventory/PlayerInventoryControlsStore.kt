@@ -1,5 +1,6 @@
 package geiler.addons.client.inventory
 
+import geiler.addons.GeilerAddons
 import geiler.addons.client.utility.AtomicFiles
 import java.io.IOException
 import java.nio.charset.StandardCharsets
@@ -8,6 +9,7 @@ import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.jvm.JvmName
 import kotlin.jvm.JvmRecord
@@ -42,6 +44,9 @@ object PlayerInventoryControlsStore {
     fun awaitIdle(timeoutMillis: Long): Boolean = session.awaitIdle(timeoutMillis)
 }
 
+private const val WRITE_ATTEMPTS = 8
+private const val RETRY_DELAY_MILLIS = 250L
+
 /** One path-bound Inventory Controls store, used by the runtime and isolated persistence checks. */
 internal class PlayerInventoryControlsStoreSession(configDirectory: Path) {
     private val directory: Path = configDirectory
@@ -60,7 +65,8 @@ internal class PlayerInventoryControlsStoreSession(configDirectory: Path) {
     /** Queues the newest state for a background write so a lock toggle never touches the disk on the game thread. */
     fun saveLater(data: PlayerInventoryControlsData?) {
         if (data == null) return
-        if (pending.getAndSet(data) == null) writer.execute { pending.getAndSet(null)?.let(::save) }
+        pending.set(data)
+        if (scheduled.compareAndSet(false, true)) writer.execute(::drain)
         if (!shutdownHookAdded) {
             shutdownHookAdded = true
             Runtime.getRuntime().addShutdownHook(Thread { pending.getAndSet(null)?.let(::save) })
@@ -69,6 +75,37 @@ internal class PlayerInventoryControlsStoreSession(configDirectory: Path) {
 
     @Volatile
     private var shutdownHookAdded = false
+    private val scheduled = AtomicBoolean(false)
+
+    /** Writes the newest queued state. A failed write stays queued and is retried, so a briefly locked file never drops a binding. */
+    private fun drain() {
+        var failures = 0
+        while (true) {
+            val next = pending.get()
+            if (next == null) {
+                scheduled.set(false)
+                // A saveLater may have queued between the read and the reset; take the slot back if so.
+                if (pending.get() == null || !scheduled.compareAndSet(false, true)) return
+                continue
+            }
+            if (save(next)) {
+                pending.compareAndSet(next, null)
+                failures = 0
+                continue
+            }
+            if (persistenceBlocked || ++failures >= WRITE_ATTEMPTS) {
+                scheduled.set(false)
+                GeilerAddons.LOGGER.warn("[Inventory Controls] save failed after {} tries; kept in memory", failures)
+                return
+            }
+            try {
+                Thread.sleep(RETRY_DELAY_MILLIS)
+            } catch (_: InterruptedException) {
+                scheduled.set(false)
+                return
+            }
+        }
+    }
 
     /** Waits until queued writes finish; used by flushes and checks. */
     fun awaitIdle(timeoutMillis: Long): Boolean = try {

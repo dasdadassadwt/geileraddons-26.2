@@ -46,6 +46,8 @@ public final class TikiMacroChecks {
 		checkWp1LookWallFreecam();
 		checkWp2RouteRepairExploreDeadline();
 		checkWp3PlanBudgetNearbyEchoSimpleGraph();
+		checkVerticalAimKeepsYaw();
+		checkChainStallWatchdog();
 	}
 
 	/** A chosen Tiki is finished: no mid-route switch/yield, retry after recover, real-time pair cost. */
@@ -120,6 +122,11 @@ public final class TikiMacroChecks {
 
 	/** Per-pair trained routes: key format, chain validation, derivation, via penalty and the fixed Torrhus spawn. */
 	private static void checkTikiPairRoutes() {
+		// Bounded planner logs: the first one prints (a missing time must not overflow), then once per 5 s.
+		require(TikiPairRoutesLogic.logDue(null, 1_000L), "never logged: log now");
+		require(TikiPairRoutesLogic.logDue(null, Long.MIN_VALUE + 5L), "never logged at any clock value: log now");
+		require(!TikiPairRoutesLogic.logDue(1_000L, 3_000L), "logged 2 s ago: wait");
+		require(TikiPairRoutesLogic.logDue(1_000L, 6_000L), "logged 5 s ago: log again");
 		int[] a = {10, 130, 20};
 		int[] b = {50, 140, 25};
 		require("spawn->50,140,25".equals(TikiPairRoutesLogic.spawnKey(b)), "spawn key format");
@@ -332,6 +339,22 @@ public final class TikiMacroChecks {
 
 	private static void checkTargetRules() {
 		// Exact nameplate observed in game: "[Lv71] <icon> Sneaky Tiki 50,000/50,000❤"
+		// Capture chat: the previous fight's late message is not the new fight's capture.
+		require(TikiTargetRules.captureChatIsPrevious(12_000L, 10_000L), "a capture 2 s after a despawn belongs to that fight");
+		require(!TikiTargetRules.captureChatIsPrevious(16_000L, 10_000L), "after 5 s it is not pending any more");
+		require(!TikiTargetRules.captureChatIsPrevious(12_000L, 0L), "nothing pending: the current fight");
+		require(!TikiTargetRules.combatAcceptsCaptureChat(false, 0), "a fight with no Black Hole and no hit was not captured");
+		require(TikiTargetRules.combatAcceptsCaptureChat(true, 0), "Black Hole placed: the capture is this fight's");
+		require(TikiTargetRules.combatAcceptsCaptureChat(false, 2), "hits dealt: the capture is this fight's");
+		// Contest: a nearby player only counts while hunting this Tiki.
+		require(TikiTargetRules.contestReason(90.0, false, false, false, false) == null, "a player flying past does not contest");
+		require("look".equals(TikiTargetRules.contestReason(20.0, false, false, false, false)), "looking at the Tiki contests");
+		require(TikiTargetRules.contestReason(30.0, false, false, false, false) == null, "looking 30 degrees away does not");
+		require("huntaxe".equals(TikiTargetRules.contestReason(90.0, true, false, false, false)), "holding a Huntaxe contests");
+		require("blackhole".equals(TikiTargetRules.contestReason(90.0, false, true, false, false)), "holding a Black Hole contests");
+		require("swing".equals(TikiTargetRules.contestReason(90.0, false, false, true, false)), "hitting near it contests");
+		require("hologram".equals(TikiTargetRules.contestReason(90.0, false, false, false, true)), "a Black Hole at the Tiki contests");
+		require(TikiTargetRules.contestReason(Double.NaN, false, false, false, false) == null, "no view angle: no look reason");
 		require(TikiTargetRules.isTikiName("[Lv71] \uE001 Sneaky Tiki 50,000/50,000\u2764"), "Sneaky Tiki nameplate matches");
 		require(TikiTargetRules.isTikiName("[Lv71] Shrieky Tiki 25,000/50,000\u2764"), "Shrieky Tiki nameplate matches");
 		require(TikiTargetRules.isTikiName("[Lv71] Cheeky Tiki 1/50,000\u2764"), "Cheeky Tiki nameplate matches");
@@ -1470,6 +1493,20 @@ public final class TikiMacroChecks {
 		require(clean.getSamples() == chain && clean.getRepairs().isEmpty(), "an unblocked chain is returned untouched");
 		TikiRouteRepairLogic.Outcome wall = TikiRouteRepairLogic.repairChain(0.0, 70.0, 0.0, false, chain, 12.0, treeTracer(15.0, 0.0, 30.0));
 		require(wall.getSamples() == null && wall.getFailedHop() == 0, "no offset clears a wide wall: the first blocked hop is reported");
+		require(wall.getFailNote().startsWith("no_hop") || wall.getFailNote().contains("planned="), "a failed hop carries a note for the log");
+
+		// A clean recording launched from its own start spot keeps its first hop even when the live trace disagrees.
+		TikiRouteRepairLogic.HopTracer startBlocked = (px, py, pz, airborne, ax, ay, az) -> {
+			if (Math.abs(px) < 1.0E-9 && Math.abs(pz) < 1.0E-9) return null;
+			return new TikiRouteRepairLogic.Hop(px, py, pz, ax, ay, az, 0f, 0f);
+		};
+		TikiRouteRepairLogic.Outcome trusted = TikiRouteRepairLogic.repairChain(0.0, 70.0, 0.0, false, chain, 12.0, startBlocked, true);
+		require(trusted.getSamples() == chain && trusted.getTrustedHop() == 0, "trusted first hop: the recording is kept as is");
+		TikiRouteRepairLogic.Outcome distrusted = TikiRouteRepairLogic.repairChain(0.0, 70.0, 0.0, false, chain, 12.0, startBlocked, false);
+		require(distrusted.getSamples() == null && distrusted.getFailedHop() == 0 && distrusted.getTrustedHop() == -1, "without trust the hop stays blocked");
+		require(TikiRouteRepairLogic.trustsRecordedLaunch(0.6, 3, 0) && !TikiRouteRepairLogic.trustsRecordedLaunch(1.2, 3, 0)
+			&& !TikiRouteRepairLogic.trustsRecordedLaunch(0.2, 3, 1) && !TikiRouteRepairLogic.trustsRecordedLaunch(0.2, 0, 0),
+			"trust needs the recorded launch spot (1 block) and a route that worked and never failed");
 
 		// Joining a recorded route part-way.
 		require(TikiRouteRepairLogic.joinRouteAtNode(5, k -> k >= 2) == 2, "join at the first reachable node");
@@ -1489,15 +1526,34 @@ public final class TikiMacroChecks {
 			ringX[i] = -650.0 + Math.cos(2 * Math.PI * i / 6) * 46.0;
 			ringZ[i] = 218.0 + Math.sin(2 * Math.PI * i / 6) * 46.0;
 		}
-		List<TikiRouteRepairLogic.ExploreGoal> far = TikiRouteRepairLogic.rankExploreGoals(
-			-720.0, 94.0, 141.0, -650.0, 218.0, ringX, ringZ, new double[]{-600.0}, new double[]{218.0});
-		require(far.get(0).getIndex() == -1, "far from the centre: the centre column comes first");
-		List<TikiRouteRepairLogic.ExploreGoal> near = TikiRouteRepairLogic.rankExploreGoals(
-			-650.0, 160.0, 218.0, -650.0, 218.0, ringX, ringZ,
-			new double[]{-650.0, -650.0, -650.0, -600.0}, new double[]{158.0, 157.0, 156.0, 218.0});
-		require(near.get(0).getIndex() == 4 || near.get(0).getIndex() == 5, "near the centre: the ring side facing most unseen spots");
-		require(near.get(0).getUnseen() == 3, "that side faces three unseen spots");
-		for (TikiRouteRepairLogic.ExploreGoal g : near) require(g.getIndex() != -1, "no centre goal when already central");
+		List<TikiRouteRepairLogic.ExploreGoal> far = TikiRouteRepairLogic.orbitGoalsAhead(
+			-760.0, 94.0, -650.0, 218.0, ringX, ringZ, new double[]{-600.0}, new double[]{218.0});
+		require(far.get(0).getIndex() == -1, "far outside the ring: the centre column comes first");
+		// On the ring at waypoint 0: the circle goes on to 1, 2, ... in one direction; the waypoint underfoot is skipped.
+		List<TikiRouteRepairLogic.ExploreGoal> onRing = TikiRouteRepairLogic.orbitGoalsAhead(
+			ringX[0], ringZ[0], -650.0, 218.0, ringX, ringZ, new double[0], new double[0]);
+		require(onRing.size() == 5 && onRing.get(0).getIndex() == 1 && onRing.get(4).getIndex() == 5, "on the ring: next waypoints in order");
+		for (TikiRouteRepairLogic.ExploreGoal g : onRing) require(g.getIndex() != -1, "no centre goal while on the ring");
+		// Between waypoints 0 and 1: 1 is next, 0 comes last (the full way round), never back.
+		double bx = -650.0 + Math.cos(Math.PI / 6) * 46.0;
+		double bz = 218.0 + Math.sin(Math.PI / 6) * 46.0;
+		List<TikiRouteRepairLogic.ExploreGoal> between = TikiRouteRepairLogic.orbitGoalsAhead(
+			bx, bz, -650.0, 218.0, ringX, ringZ, new double[]{-650.0}, new double[]{264.0});
+		require(between.get(0).getIndex() == 1 && between.get(between.size() - 1).getIndex() == 0, "the circle keeps one direction");
+		require(between.get(0).getUnseen() == 1, "the log still counts the unseen spots a waypoint faces");
+
+		// Long paths prefer big curves: within 0.4 s of the best, the widest bend wins; short paths keep the cheapest.
+		require(TikiLivePlannerLogic.arcBend("curve-curve_wide_left(5)") == 28.0, "wide arc bend read from the plan label");
+		require(TikiLivePlannerLogic.arcBend("curve_high_right") == 18.0, "high arc bend read from the arc label");
+		require(TikiLivePlannerLogic.arcBend("curve-user(4)") == 0.0, "the user arc has no lateral bend");
+		double[] costs = {2.0, 2.3, 2.35, 3.0};
+		double[] bends = {0.0, 18.0, 28.0, 28.0};
+		require(TikiLivePlannerLogic.pickPreferringBends(costs, bends, 30.0, 0) == 0, "short path: cheapest");
+		require(TikiLivePlannerLogic.pickPreferringBends(costs, bends, 60.0, 0) == 2, "long path: widest bend within 0.4 s");
+		require(TikiLivePlannerLogic.pickPreferringBends(new double[]{2.0, 2.2, 2.2}, new double[]{0.0, 28.0, 28.0}, 60.0, 1) == 2,
+			"equal bends: the tie number picks the side");
+		require(TikiLivePlannerLogic.pickPreferringBends(new double[]{2.0, 2.2, 2.2}, new double[]{0.0, 28.0, 28.0}, 60.0, -3) == 2,
+			"a negative tie number still picks a valid side");
 
 		// Hop cap and aim candidates.
 		require(TikiRouteRepairLogic.exploreHopCap(5.0, 12.0) == 3 && TikiRouteRepairLogic.exploreHopCap(100.0, 12.0) == 10
@@ -1519,6 +1575,49 @@ public final class TikiMacroChecks {
 		require(TikiRouteRepairLogic.deadlineAfterMs(3L, 7L) == 3_000_007L, "deadline is now plus the milliseconds");
 	}
 
+	/** Teleporting straight up: a near-vertical aim keeps the current yaw so the view does not spin. */
+	private static void checkVerticalAimKeepsYaw() {
+		geiler.addons.client.macros.rotation.SmoothRotation.LookAngles up =
+			geiler.addons.client.macros.rotation.SmoothRotation.lookAtKeepingYaw(0.05, 12.0, -0.03, 123.0f);
+		require(up.yaw() == 123.0f && up.pitch() < -85.0f, "straight up: yaw held, pitch up");
+		geiler.addons.client.macros.rotation.SmoothRotation.LookAngles side =
+			geiler.addons.client.macros.rotation.SmoothRotation.lookAtKeepingYaw(10.0, 0.0, 0.0, 123.0f);
+		require(Math.abs(side.yaw() - (-90.0f)) < 1.0E-4 && Math.abs(side.pitch()) < 1.0E-4, "a level aim turns yaw as usual");
+		geiler.addons.client.macros.rotation.SmoothRotation.LookAngles steep =
+			geiler.addons.client.macros.rotation.SmoothRotation.lookAtKeepingYaw(1.0, 9.0, 0.0, 40.0f);
+		require(steep.yaw() == 40.0f, "pitch beyond 82 degrees holds yaw even with a metre of offset");
+		require(geiler.addons.client.macros.rotation.SmoothRotation.lookAtKeepingYaw(1.0, 9.0, 0.0, 40.0f, false).yaw() != 40.0f,
+			"without the pitch rule (etherwarp) the exact yaw stays");
+		require(geiler.addons.client.macros.rotation.SmoothRotation.holdYawNearVertical(10.0f, -88.0f, 55.0f) == 55.0f
+			&& geiler.addons.client.macros.rotation.SmoothRotation.holdYawNearVertical(10.0f, -60.0f, 55.0f) == 10.0f,
+			"bare angles: yaw is held only near vertical");
+	}
+
+	/** AOTV chain watchdog: every idle tick counts, an aimed tick double, an aimed tick into a wall or floor four times. */
+	private static void checkChainStallWatchdog() {
+		require(TikiCurveLogic.chainStallWeight(30.0, false) == 1, "still turning: counts once");
+		// Click tolerance: the first hop from the ground needs a tight aim; later ground hops the setting; air 10 / 7.5.
+		require(TikiCurveLogic.clickToleranceDeg(true, 0, 12.0, 3) == 5.0, "first ground click: 5 degrees");
+		require(TikiCurveLogic.clickToleranceDeg(true, 0, 4.0, 3) == 4.0, "a tighter setting wins");
+		require(TikiCurveLogic.clickToleranceDeg(true, 2, 12.0, 3) == 12.0, "later ground clicks: the setting");
+		require(TikiCurveLogic.clickToleranceDeg(false, 2, 12.0, 3) == 10.0 && TikiCurveLogic.clickToleranceDeg(false, 2, 12.0, 1) == 7.5,
+			"in the air: 10 with a pipeline, else 7.5");
+		require(TikiCurveLogic.chainStallWeight(5.0, false) == 2, "aimed but not firing: counts double");
+		require(TikiCurveLogic.chainStallWeight(5.0, true) == 4, "aimed into a wall or floor: counts four times");
+		require(TikiCurveLogic.chainStallWeight(30.0, true) == 1, "a blocked trace while still turning is not judged yet");
+		int s = 0;
+		int ticks = 0;
+		while (!TikiCurveLogic.chainStalled(s)) { s += TikiCurveLogic.chainStallWeight(5.0, true); ticks++; }
+		require(ticks == 7, "aimed into the floor fails after 7 ticks (~0.35 s), was " + ticks);
+		s = 0;
+		ticks = 0;
+		while (!TikiCurveLogic.chainStalled(s)) { s += TikiCurveLogic.chainStallWeight(40.0, false); ticks++; }
+		require(ticks == 25, "never aimed fails after 25 ticks (~1.25 s), was " + ticks);
+		require(TikiCurveLogic.shouldSprintBeforeLaunch(true, true, 2.0) && !TikiCurveLogic.shouldSprintBeforeLaunch(false, true, 2.0)
+			&& !TikiCurveLogic.shouldSprintBeforeLaunch(true, false, 2.0) && !TikiCurveLogic.shouldSprintBeforeLaunch(true, true, 35.0),
+			"sprint before the first hop only when the trace ahead is clear, the floor ahead level and the aim not steeply down");
+	}
+
 	/** WP3: plan budget cursor and back-off, nearby Tiki, off-route threshold, chat echo filter, simple route graph. */
 	private static void checkWp3PlanBudgetNearbyEchoSimpleGraph() {
 		// Nearby Tiki.
@@ -1530,6 +1629,11 @@ public final class TikiMacroChecks {
 
 		// Off-route threshold.
 		require(TikiDecideLogic.tpOffRoute(2.6) && !TikiDecideLogic.tpOffRoute(2.5) && !TikiDecideLogic.tpOffRoute(0.4), "off-route above 2.5 m");
+		// Off-route by the click ray: flying further along it than the client trace said is still on route.
+		require(!TikiDecideLogic.tpOffRay(0, 0, 0, 4.4, 0, 0, 11.5, 0.5, 0), "further along the same ray: on route");
+		require(TikiDecideLogic.tpOffRay(0, 0, 0, 12, 0, 0, 5, 0, 0), "stopped well short of the prediction: off route");
+		require(TikiDecideLogic.tpOffRay(0, 0, 0, 10, 0, 0, 10, 4, 0), "4 m to the side of the ray: off route");
+		require(!TikiDecideLogic.tpOffRay(0, 0, 0, 10, 0, 0, 9.5, 1, 0), "close to the prediction: on route");
 
 		// Chat echo filter.
 		require(TikiDecideLogic.shouldEchoToChat("HUNT mode=x tiki=1,2,3", 0L, 1_000L), "HUNT is echoed");
@@ -1574,6 +1678,16 @@ public final class TikiMacroChecks {
 		require(!t.backingOff(8_001L) && t.noPlan(9_000L) == 400L, "context change clears the back-off");
 		t.planFound();
 		require(!t.backingOff(9_001L) && t.noPlan(9_002L) == 400L, "a found plan clears the back-off");
+		require(t.noPlan(10_000L, 400L) == 400L && t.noPlan(11_000L, 400L) == 400L, "while scouting is possible the back-off stays at 400 ms");
+
+		// Lobby hop: with unseen spots left, scout for 25 s of no plan first.
+		require(!TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 20_000L, true, 12, 10_000L), "unseen spots and 10 s of no plan: keep scouting");
+		require(TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 40_000L, true, 12, 26_000L), "25 s of no plan with unseen spots: hop");
+		require(TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 20_000L, true, 0, 0L), "nothing live, nothing unseen: hop");
+		require(!TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 10_000L, true, 0, 0L), "the first 15 s in a lobby never hop");
+		require(!TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 20_000L, false, 0, 5_000L), "live Tikis: hop only after 12 s without a target");
+		require(TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 20_000L, false, 0, 13_000L), "live Tikis, 13 s without a target: hop");
+		require(!TikiLivePlannerLogic.shouldLobbyHopEmpty(false, 99_000L, true, 0, 99_000L), "hopping off: never");
 
 		// Plan throttle: failure cache (coord + 2-block cell, 3 s).
 		t.observe(8, 3, 6.0, 70.0, 0.0);

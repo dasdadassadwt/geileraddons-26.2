@@ -950,6 +950,8 @@ object ModConfig {
 
     /** Loads separated records when available; otherwise the inline legacy lists remain the source. */
     private fun loadSeparatedMacroData(data: ModConfig.Data) {
+        // Every load decides afresh; a block left from an earlier failed load would drop all later macro saves.
+        separatedMacroLoadBlocked = false
         if (!Files.isRegularFile(MACRO_INDEX_PATH)) return
         try {
             if (Files.size(MACRO_INDEX_PATH) > MAX_MACRO_INDEX_BYTES) throw IOException("macro index exceeds the size limit")

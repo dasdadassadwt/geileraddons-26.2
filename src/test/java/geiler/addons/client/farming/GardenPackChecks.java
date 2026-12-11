@@ -53,6 +53,9 @@ public final class GardenPackChecks {
 			"a sword, a word merely containing HOE and no item are not farming tools");
 		check(GardenKeybindRules.isExcludedPlot("The Barn") && GardenKeybindRules.isExcludedPlot("Greenhouse") && !GardenKeybindRules.isExcludedPlot("12") && !GardenKeybindRules.isExcludedPlot(null),
 			"the barn and the greenhouse are the excluded plots");
+		check(GardenKeybindRules.isExcluded(null, 0) && GardenKeybindRules.isExcluded("Greenhouse", 5)
+				&& !GardenKeybindRules.isExcluded("3", 3) && !GardenKeybindRules.isExcluded(null, null),
+			"standing on the barn plot excludes at once, before the sidebar names it");
 		check(GardenKeybindRules.edge(false, true) && !GardenKeybindRules.edge(true, true) && !GardenKeybindRules.edge(true, false), "a click is a rise from released to held");
 		check(GardenKeybindRules.isControl("key.forward") && GardenKeybindRules.isControl("key.attack") && GardenKeybindRules.isControl("key.sneak") && !GardenKeybindRules.isControl("key.sprint"),
 			"the eight remappable controls");

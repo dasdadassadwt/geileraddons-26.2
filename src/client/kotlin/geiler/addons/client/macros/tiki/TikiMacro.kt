@@ -35,6 +35,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.gizmos.GizmoStyle
 import net.minecraft.gizmos.Gizmos
 import net.minecraft.util.Util
+import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
@@ -170,8 +171,10 @@ object TikiMacro : MacroFailsafeHub.Listener {
     private var walkInSettleTriedFor: BlockPos? = null
     private var moveBeforePos: Vec3? = null
     private var waitLogTick = 0
+
+    /** When a fight ended by its Tiki despawning (0 = none): the next capture chat within 5 s is that fight's. */
+    private var pendingCaptureSinceMs = 0L
     private var scanTick = 0
-    private var exploreOrbitIndex = 0
     private val planThrottle = TikiPlanThrottle()
     private var planTickLogMs = 0L
     private var offRouteStreak = 0
@@ -186,6 +189,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
 
     // Optional manual overlay view (even while stopped) controlled via `/ga tiki route show|hide`.
     private var overlayRouteName: String? = null
+    private var missingOverlayRoute: String? = null
 
     @JvmField
     var diagnostics: (String) -> Unit = {}
@@ -319,6 +323,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
         }
 
         activeGraph = graph
+        missingOverlayRoute = null
         startLevel = level
         val now = Util.getMillis()
         lastWorldChangeMs = now
@@ -345,7 +350,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
         moveBeforePos = null
         scanTick = 0
         waitLogTick = 0
-        exploreOrbitIndex = 0
+        pendingCaptureSinceMs = 0L
         planThrottle.reset()
         TikiLodTerrain.ensureLoadedAsync { log(it) }
         sessionStartMs = now
@@ -368,7 +373,8 @@ object TikiMacro : MacroFailsafeHub.Listener {
         DojoInputWatch.begin(client)
         MacroFailsafeHub.attach("Tiki Macro", this)
 
-        log("START route='$routeKey' nodes=${graph.nodes().size} edges=${graph.edges().size} coords=${TikiCoords.size()} live=${lobby.liveSpots().size}")
+        log("START route='$routeKey' nodes=${graph.nodes().size} edges=${graph.edges().size} coords=${TikiCoords.size()} live=${lobby.liveSpots().size} " +
+            "stepHeight=${geiler.addons.client.macros.pathing.Terrain.stepHeightFrom(player.maxUpStep().toDouble())}")
         log("pairs loaded=${TikiPairRoutes.count(graph.name)} route='${graph.name}'")
         val modeInfo = if (graph.nodes().isEmpty()) {
             "live 3D teleport planner (no recorded guidelines)"
@@ -449,6 +455,12 @@ object TikiMacro : MacroFailsafeHub.Listener {
             sessionShards += shards
             onTikiCaptured(shards)
             log("captured chat shards=$shards totalSession=$sessionHunted")
+            // A late message for the fight that already ended must not end the fight now running.
+            if (TikiTargetRules.captureChatIsPrevious(Util.getMillis(), pendingCaptureSinceMs)) {
+                pendingCaptureSinceMs = 0L
+                log("capture chat -> previous fight")
+                return
+            }
         }
         combatExecutor.onChatMessage(plain)
     }
@@ -892,23 +904,22 @@ object TikiMacro : MacroFailsafeHub.Listener {
                     return
                 }
                 val callDeadline = planThrottle.deadlineFor(TikiPlanThrottle.PHASE_ORBIT, 0, planDeadline)
-                orbitPlan = TikiLivePlanner.planExploreOrbitWithAotv(level, player, region, resolved.travel, rankedUnseen, exploreOrbitIndex, callDeadline)
+                orbitPlan = TikiLivePlanner.planExploreOrbitWithAotv(level, player, region, resolved.travel, rankedUnseen, callDeadline)
                 if (orbitPlan == null && TikiRouteRepairLogic.expired(callDeadline)) {
                     planThrottle.save(TikiPlanThrottle.PHASE_ORBIT, 0)
                     return
                 }
             }
             if (orbitPlan != null && orbitPlan.option.edges.isNotEmpty()) {
-                exploreOrbitIndex = (exploreOrbitIndex + 1) % 6
                 activeTikiCoord = rankedUnseen.firstOrNull()
                 activeTargetNode = activeTikiCoord?.let { graph?.nodeForTiki(it.x, it.y, it.z) }
                 activeRoute = orbitPlan.option.edges
                 travelingToExplore = true
                 liveCountAtExploreStart = loadedLiveCount
                 exploreStartedMs = now
-                curveRunner.start(graph, orbitPlan.option.edges, client, null, orbitPlan.syntheticNodes)
+                curveRunner.start(graph, orbitPlan.option.edges, client, null, orbitPlan.syntheticNodes, endMidAir = true)
                 state = State.TRAVEL_EDGE
-                log("EXPLORE mode=${orbitPlan.option.label} unseen=${unseenSpots.size} orbit=${exploreOrbitIndex} cost=${fmt(orbitPlan.option.costSeconds)}s")
+                log("EXPLORE mode=${orbitPlan.option.label} unseen=${unseenSpots.size} air=${!player.onGround()} cost=${fmt(orbitPlan.option.costSeconds)}s")
                 return
             }
             val clusterSlice = rankedUnseen.take(3)
@@ -929,7 +940,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
                     travelingToExplore = true
                     liveCountAtExploreStart = loadedLiveCount
                     exploreStartedMs = now
-                    curveRunner.start(graph, plan.option.edges, client, null, plan.syntheticNodes)
+                    curveRunner.start(graph, plan.option.edges, client, null, plan.syntheticNodes, endMidAir = true)
                     state = State.TRAVEL_EDGE
                     log("EXPLORE mode=${plan.option.label} unseen=${unseenSpots.size} toward=${clusterTarget.x},${clusterTarget.y},${clusterTarget.z} cost=${fmt(plan.option.costSeconds)}s")
                     return
@@ -963,21 +974,23 @@ object TikiMacro : MacroFailsafeHub.Listener {
                 liveCountAtExploreStart = loadedLive.size
                 exploreStartedMs = now
                 noTargetSinceMs = 0L
-                curveRunner.start(graph, centerPlan.option.edges, client, null, centerPlan.syntheticNodes)
+                curveRunner.start(graph, centerPlan.option.edges, client, null, centerPlan.syntheticNodes, endMidAir = true)
                 state = State.TRAVEL_EDGE
                 log("EXPLORE mode=${centerPlan.option.label} unseen=${unseenSpots.size} toward-center cost=${fmt(centerPlan.option.costSeconds)}s")
                 return
             }
         }
 
+        // While spots are still unseen, scouting is retried quickly instead of backing off to 2 s.
+        val scoutable = if (cfg.exploreUnloaded()) unseenSpots.size else 0
         if (!backoffActive) {
-            val waitMs = planThrottle.noPlan(now)
+            val waitMs = planThrottle.noPlan(now, if (scoutable > 0) TikiPlanThrottle.BACKOFF_FIRST_MS else TikiPlanThrottle.BACKOFF_MAX_MS)
             log("plan backoff ms=$waitMs reason=no-plan")
         }
         if (noTargetSinceMs == 0L) noTargetSinceMs = now
-        val canHopEmpty = cfg.lobbyHopEnabled() &&
-            now - lobbyEnteredMs >= 15_000L &&
-            (liveSpots.isEmpty() || now - noTargetSinceMs >= 12_000L)
+        val canHopEmpty = TikiLivePlannerLogic.shouldLobbyHopEmpty(
+            cfg.lobbyHopEnabled(), now - lobbyEnteredMs, liveSpots.isEmpty(), scoutable, now - noTargetSinceMs,
+        )
         if (canHopEmpty) {
             beginLobbyHop(client, "no reachable live or unseen Tikis (live=${liveSpots.size} unseen=${unseenSpots.size})")
         } else {
@@ -1444,6 +1457,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
         when (combatExecutor.tick(client, player, level, painted, walk, look, items, params, holdClicks)) {
             TikiCombatExecutor.Status.FIGHTING -> Unit
             TikiCombatExecutor.Status.CAPTURED -> {
+                pendingCaptureSinceMs = if (combatExecutor.endedByDespawn()) now else 0L
                 combatExecutor.clear(client)
                 if (coord != null) {
                     spotFailCounts.remove(coord.asLong())
@@ -1570,12 +1584,33 @@ object TikiMacro : MacroFailsafeHub.Listener {
                 val cx = coord.x + 0.5
                 val cy = coord.y + 1.5
                 val cz = coord.z + 0.5
-                val contester = others.firstOrNull { it.distanceToSqr(cx, cy, cz) <= avoidSq }
+                var reason: String? = null
+                var hologramNear: Boolean? = null
+                val contester = others.firstOrNull { other ->
+                    if (other.distanceToSqr(cx, cy, cz) > avoidSq) return@firstOrNull false
+                    val hand = other.mainHandItem
+                    val name = if (hand.isEmpty) null else SkyblockItems.realName(hand)
+                    val id = if (hand.isEmpty) null else SkyblockItems.skyBlockIdOrNull(hand)
+                    val toTiki = Vec3(cx, cy, cz).subtract(other.eyePosition)
+                    val look = if (toTiki.lengthSqr() < 1.0E-6) 0.0
+                    else Math.toDegrees(kotlin.math.acos(other.getViewVector(1f).dot(toTiki.normalize()).coerceIn(-1.0, 1.0)))
+                    val near = hologramNear ?: level.getEntitiesOfClass(ArmorStand::class.java, AABB(coord).inflate(4.0)) {
+                        TikiTargetRules.isBlackHoleHologram(it.customName?.string)
+                    }.isNotEmpty().also { hologramNear = it }
+                    reason = TikiTargetRules.contestReason(
+                        look,
+                        TikiTargetRules.isHuntaxeItem(name, id),
+                        TikiTargetRules.isBlackHoleItem(name, id),
+                        other.swinging,
+                        near,
+                    )
+                    reason != null
+                }
                 if (contester != null) {
                     val wasContested = lobby.statusOf(coord.x, coord.y, coord.z) == TikiLobbyState.SpotStatus.CONTESTED
                     lobby.markContested(coord.x, coord.y, coord.z, now + contestCd, now)
                     if (!wasContested) {
-                        log("spot contested by '${contester.name.string}' at=${coord.x},${coord.y},${coord.z}")
+                        log("spot contested by '${contester.name.string}' at=${coord.x},${coord.y},${coord.z} reason=$reason")
                         if (activeTikiCoord == coord) {
                             val hitHop = contention.record(now, cfg.contentionWindowSec() * 1_000L, cfg.contentionHopCount())
                             PlayerAlerts.chat("§6[Tiki Macro] §e${contester.name.string} is at this Tiki — skipping spot.")
@@ -1670,6 +1705,15 @@ object TikiMacro : MacroFailsafeHub.Listener {
 
     // ------------------------------------------------------------------ 3D Gizmos Overlay
 
+    /** The configured route for the simple graph; a missing file is remembered so it is not looked up every tick. */
+    private fun configuredRouteGraph(name: String): TikiTransitGraph? {
+        val key = TikiRouteStore.clean(name) ?: return null
+        if (key == missingOverlayRoute) return null
+        val graph = TikiRouteStore.get(key)
+        missingOverlayRoute = if (graph == null) key else null
+        return graph
+    }
+
     private fun renderOverlay(client: Minecraft) {
         val player = client.player ?: return
         if (client.level == null) return
@@ -1682,6 +1726,8 @@ object TikiMacro : MacroFailsafeHub.Listener {
             isTraining -> null
             recordingName != null -> TikiRouteStore.get(recordingName)
             overlayRouteName != null -> TikiRouteStore.get(overlayRouteName!!)
+            // The simple graph also shows on its own: the running route, else the configured one.
+            cfg?.simpleRouteGraph() == true -> activeGraph?.takeIf { running } ?: configuredRouteGraph(cfg.routeName())
             else -> null
         }
 

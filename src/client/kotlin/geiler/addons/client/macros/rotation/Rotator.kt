@@ -137,7 +137,7 @@ class Rotator @JvmOverloads constructor(private val random: RandomGenerator? = n
         val kindSwitch = this.activity != null && activity != this.activity
         val cause = when {
             !hasTurn -> "first"
-            jump > settings.newTurnDegrees -> "jump"
+            startsNewTurn(jump, settings.newTurnDegrees, activity.precise) -> "jump"
             kindSwitch && (activity.precise || this.activity?.precise == true) -> "precise"
             else -> null
         }
@@ -147,8 +147,8 @@ class Rotator @JvmOverloads constructor(private val random: RandomGenerator? = n
             if (kindSwitch) this.activity = activity
             // Pursuit: the target's own angular speed, smoothed, is what the view adds to keep up with it.
             val blend = 1.0 - exp(-dt / TARGET_SPEED_SECONDS)
-            targetVelocityYaw += (jumpYaw / dt - targetVelocityYaw) * blend
-            targetVelocityPitch += (jumpPitch / dt - targetVelocityPitch) * blend
+            targetVelocityYaw = capPursuit(targetVelocityYaw + (jumpYaw / dt - targetVelocityYaw) * blend, activity.precise)
+            targetVelocityPitch = capPursuit(targetVelocityPitch + (jumpPitch / dt - targetVelocityPitch) * blend, activity.precise)
         }
         lastWantYaw = wantYaw
         lastWantPitch = wantPitch
@@ -368,6 +368,22 @@ class Rotator @JvmOverloads constructor(private val random: RandomGenerator? = n
     }
 
     companion object {
+        /** A precise aim (teleport, etherwarp) that jumps more than this in one frame starts a new turn. */
+        const val PRECISE_JUMP_DEGREES = 1.5
+
+        /** The most a precise aim's pursuit adds, in degrees a second: its jumps are landings, not motion. */
+        const val PRECISE_PURSUIT_MAX = 360.0
+
+        /** Whether a jump of the wanted angles in one frame is a new turn rather than a target to follow. */
+        @JvmStatic
+        fun startsNewTurn(jump: Double, newTurnDegrees: Double, precise: Boolean): Boolean =
+            jump > if (precise) min(newTurnDegrees, PRECISE_JUMP_DEGREES) else newTurnDegrees
+
+        /** Pursuit speed for one axis, capped for precise aims. */
+        @JvmStatic
+        fun capPursuit(speed: Double, precise: Boolean): Double =
+            if (precise) speed.coerceIn(-PRECISE_PURSUIT_MAX, PRECISE_PURSUIT_MAX) else speed
+
         /** A minimum-jerk move's peak speed is this many times its mean speed. */
         private const val MIN_JERK_PEAK = 1.875
         private const val MAX_PEAK_SPEED = 1600.0

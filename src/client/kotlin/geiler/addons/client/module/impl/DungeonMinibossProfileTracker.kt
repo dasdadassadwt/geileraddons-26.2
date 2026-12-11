@@ -302,8 +302,6 @@ class DungeonMinibossProfileTracker {
     fun isTrackedEntity(entityId: Int): Boolean = trackedEntities.containsKey(entityId)
     fun profileName(entityId: Int): String? = trackedEntities[entityId]?.profileName
     fun minibossLabel(entityId: Int): String? = trackedEntities[entityId]?.minibossLabel
-    fun shouldCaptureKnownAppearance(entityId: Int): Boolean =
-        trackedEntities[entityId]?.let { MinibossProfileMatchPolicy.shouldCaptureAutomatically(it.matchSource) } == true
     fun trackedCount(): Int = trackedEntities.size
 
     fun packetDiagnostics(): String = "playerInfoPackets=$playerInfoPackets, addPlayerPackets=$addPlayerInfoPackets" +

@@ -52,6 +52,7 @@ class WalkGraph private constructor(
         /** Jump cost weighs the graph's edges (Terrain.cost); straightness only shapes the A* walk, not the graph. */
         val jumpCost: Double,
         val searchRadius: Int,
+        val stepHeight: Double = Terrain.STEP_HEIGHT,
     )
 
     private val radius = radiusOf(signature)

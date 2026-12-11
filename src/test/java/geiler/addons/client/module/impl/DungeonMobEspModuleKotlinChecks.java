@@ -83,15 +83,6 @@ public final class DungeonMobEspModuleKotlinChecks {
 			boolean.class, boolean.class, String.class);
 
 		checkRecord(DungeonMobEspSupport.WorldPosition.class, "x", "y", "z");
-		checkRecord(DungeonMobEspSupport.FelCandidate.class, "entity", "starred");
-		checkRecord(DungeonMobEspSupport.MinibossNameplateMatch.class, "body", "label");
-		checkRecord(DungeonMobEspSupport.ScanResult.class, "matches", "nearbyEntities", "namedCandidates",
-			"resolvedBodies", "unresolvedBodies", "rangeRejected", "roomRejected", "nameSamples",
-			"shadowAssassins", "confirmedMinibossNameplates", "reason", "shadowAssassinDiagnostics");
-		checkRecord(DungeonMobEspSupport.ShadowAssassinScanDiagnostics.class, "profilePathEnabled", "labels",
-			"labelBodyAssociations", "labelRejections", "exactProfiles", "exactProfileAccepted",
-			"exactProfileRangeRejections", "exactProfileRoomRejections", "exactProfileDeadRejections",
-			"lastLabelRejection", "lastProfileRejection", "earlyExitReason");
 		check(!DungeonMobTargetMemory.Bounds.class.isRecord()
 			&& Modifier.isFinal(DungeonMobTargetMemory.Bounds.class.getModifiers()),
 			"bounds stay a final Kotlin value type with Java-facing constructor/accessors");
@@ -121,29 +112,6 @@ public final class DungeonMobEspModuleKotlinChecks {
 		checkRecord(MinibossAppearanceCatalog.ParseResult.class, "valid", "error", "catalog", "entryCount", "unreviewedCount");
 		checkRecord(MinibossAppearanceCatalogStore.LoadResult.class, "catalog", "status");
 
-		checkStaticMethod(DungeonMobEspSupport.class, "scan", DungeonMobEspSupport.ScanResult.class,
-			Minecraft.class, int.class, boolean.class, Predicate.class, boolean.class, boolean.class);
-		checkStaticMethod(DungeonMobEspSupport.class, "scan", DungeonMobEspSupport.ScanResult.class,
-			Minecraft.class, int.class, boolean.class, Predicate.class, boolean.class, boolean.class,
-			DungeonRoomTracker.MapRoomFootprint.class);
-		checkStaticMethod(DungeonMobEspSupport.class, "scan", DungeonMobEspSupport.ScanResult.class,
-			Minecraft.class, int.class, boolean.class, Predicate.class, boolean.class, boolean.class,
-			DungeonRoomTracker.MapRoomFootprint.class, Predicate.class);
-		checkStaticMethod(DungeonMobEspSupport.class, "scan", DungeonMobEspSupport.ScanResult.class,
-			Minecraft.class, int.class, boolean.class, Predicate.class, boolean.class, boolean.class,
-			DungeonRoomTracker.MapRoomFootprint.class, Predicate.class, boolean.class);
-		checkStaticMethod(DungeonMobEspSupport.class, "findFelSkullMarkers", List.class,
-			Minecraft.class, int.class, boolean.class, DungeonRoomTracker.MapRoomFootprint.class);
-		checkStaticMethod(DungeonMobEspSupport.class, "findFels", List.class,
-			Minecraft.class, int.class, boolean.class);
-		checkStaticMethod(DungeonMobEspSupport.class, "findFels", List.class,
-			Minecraft.class, int.class, boolean.class, DungeonRoomTracker.MapRoomFootprint.class);
-		checkStaticMethod(DungeonMobEspSupport.class, "isFelSkullMarker", boolean.class,
-			boolean.class, boolean.class, String.class);
-		checkStaticMethod(DungeonMobEspSupport.ScanResult.class, "empty",
-			DungeonMobEspSupport.ScanResult.class, String.class);
-		checkStaticMethod(DungeonMobEspSupport.ShadowAssassinScanDiagnostics.class, "empty",
-			DungeonMobEspSupport.ShadowAssassinScanDiagnostics.class, String.class);
 		checkStaticMethod(DungeonMobTargetMemory.class, "isPersistent", boolean.class,
 			DungeonMobTargetMemory.Group.class);
 		check(Modifier.isFinal(DungeonMobTargetMemory.class.getModifiers())
@@ -174,10 +142,6 @@ public final class DungeonMobEspModuleKotlinChecks {
 			String.class);
 		checkStaticMethod(MinibossAppearanceCatalogStore.class, "load",
 			MinibossAppearanceCatalogStore.LoadResult.class);
-		checkStaticMethod(FelSkullMarkerGeometry.class, "bounds", DungeonMobTargetMemory.Bounds.class,
-			net.minecraft.world.entity.LivingEntity.class);
-		checkStaticMethod(FelSkullMarkerGeometry.class, "bounds", DungeonMobTargetMemory.Bounds.class,
-			double.class, double.class, double.class);
 
 		checkInstanceMethod(DungeonMobTargetMemory.Target.class, "uuid", java.util.UUID.class);
 		checkInstanceMethod(DungeonMobTargetMemory.Target.class, "entityId", int.class);
@@ -288,33 +252,28 @@ public final class DungeonMobEspModuleKotlinChecks {
 
 	private static void checkIdentityAndGroups(DungeonMobEspModule module) {
 		check(module.name().equals("Dungeon Mob ESP") && module.configName().equals("Dungeon Mob ESP")
-			&& module.description().equals("Highlights starred dungeon mobs, minibosses, and Fels.")
+			&& module.description().equals("Highlights starred dungeon mobs and minibosses.")
 			&& module.category() == Category.F7 && !module.defaultEnabled() && module.hasSettings(),
 			"module identity, F7 category, disabled default, and stable config key are preserved");
 
 		List<SettingGroup> groups = module.groups();
-		check(groups.size() == 5 && groups.get(0).name() == null,
-			"the module keeps its shared settings row and four named setting groups");
+		check(groups.size() == 4 && groups.get(0).name() == null,
+			"the module keeps its shared settings row and three named setting groups");
 		checkGroup(groups.get(0), null, null, List.of("Depth Check", "Debug Target Matching"));
-		checkGroup(groups.get(1), "Fels", "Fels Enabled", List.of(
-			"Fels Only Current Room", "Highlight Starred Fels", "Highlight Hidden Fel Skulls", "Fel Style",
-			"Fel Outline Color", "Fel Fill Color", "Fel Outline Width", "Fel Ring Count", "Fel Ring Height",
-			"Fel Ring Radius", "Fel Ring Speed", "Fel Ring Line Width", "Fel Skull Tracer", "Fel Tracer Color",
-			"Fel Tracer Width"));
-		checkGroup(groups.get(2), "Starred Mobs", "Starred Group Enabled", List.of(
+		checkGroup(groups.get(1), "Starred Mobs", "Starred Group Enabled", List.of(
 			"Starred Only Current Room", "Starred Range", "Starred Style", "Starred Outline Color",
 			"Starred Fill Color", "Starred Outline Width", "Starred Ring Count", "Starred Ring Height",
 			"Starred Ring Radius", "Starred Ring Speed", "Starred Ring Line Width"));
-		checkGroup(groups.get(3), "Minibosses", "Minibosses Enabled", List.of(
+		checkGroup(groups.get(2), "Minibosses", "Minibosses Enabled", List.of(
 			"Miniboss Range", "Miniboss Only Current Room", "Only Starred Minibosses", "Miniboss Style",
 			"Miniboss Outline Color", "Miniboss Fill Color", "Miniboss Outline Width", "Miniboss Tracer",
 			"Miniboss Tracer Color", "Miniboss Tracer Width", "Miniboss Ring Count", "Miniboss Ring Height",
 			"Miniboss Ring Radius", "Miniboss Ring Speed", "Miniboss Ring Line Width"));
-		checkGroup(groups.get(4), "Automatic miniboss appearance capture", "Capture Miniboss Appearances",
-			List.of("Optional Manual Appearance Label", "Capture Crosshair Player Profile"));
+		checkGroup(groups.get(3), "Entity Capture", null,
+			List.of("Capture Radius", "Capture Key", "Capture Entities At Look Target"));
 		check(module.actions().size() == 1
-			&& module.actions().getFirst().label().equals("Capture Crosshair Player Profile"),
-			"the manual appearance capture action remains available in the module settings list");
+			&& module.actions().getFirst().label().equals("Capture Entities At Look Target"),
+			"the look-target entity capture action is available in the module settings list");
 	}
 
 	private static void checkGroup(SettingGroup group, String expectedName, String expectedToggle,
@@ -331,21 +290,17 @@ public final class DungeonMobEspModuleKotlinChecks {
 	private static void checkSettings(DungeonMobEspModule module) {
 		check(settingNames(module.booleanSettings()).equals(List.of(
 			"Starred Group Enabled", "Starred Only Current Room", "Depth Check", "Minibosses Enabled",
-			"Miniboss Only Current Room", "Only Starred Minibosses", "Miniboss Tracer", "Capture Miniboss Appearances",
-			"Fels Enabled", "Fels Only Current Room", "Highlight Starred Fels", "Highlight Hidden Fel Skulls",
-			"Fel Skull Tracer", "Debug Target Matching")),
+			"Miniboss Only Current Room", "Only Starred Minibosses", "Miniboss Tracer", "Debug Target Matching")),
 			"all persisted boolean setting IDs remain present in declaration order");
 		check(module.booleanSettings().stream().map(BooleanSetting::rawValue).toList().equals(List.of(
-			true, false, false, true, false, false, true, false, true, false, true, true, true, false)),
+			true, false, false, true, false, false, true, false)),
 			"all boolean setting defaults remain unchanged");
 
 		check(settingNames(module.numberSettings()).equals(List.of(
 			"Starred Range", "Starred Outline Width", "Starred Ring Count", "Starred Ring Height",
 			"Starred Ring Radius", "Starred Ring Speed", "Starred Ring Line Width", "Miniboss Range",
 			"Miniboss Outline Width", "Miniboss Tracer Width", "Miniboss Ring Count", "Miniboss Ring Height",
-			"Miniboss Ring Radius", "Miniboss Ring Speed", "Miniboss Ring Line Width", "Fel Outline Width",
-			"Fel Ring Count", "Fel Ring Height", "Fel Ring Radius", "Fel Ring Speed", "Fel Ring Line Width",
-			"Fel Tracer Width")),
+			"Miniboss Ring Radius", "Miniboss Ring Speed", "Miniboss Ring Line Width", "Capture Radius")),
 			"all persisted number setting IDs remain present in declaration order");
 		checkNumber(module, "Starred Range", 8, 128, 128, true);
 		checkNumber(module, "Starred Outline Width", 0.5f, 25, 5, false);
@@ -362,18 +317,12 @@ public final class DungeonMobEspModuleKotlinChecks {
 		checkNumber(module, "Miniboss Ring Radius", 0.1f, 3.5f, 0.8f, false);
 		checkNumber(module, "Miniboss Ring Speed", 0.1f, 5, 0.8f, false);
 		checkNumber(module, "Miniboss Ring Line Width", 0.5f, 5, 1.5f, false);
-		checkNumber(module, "Fel Outline Width", 0.5f, 25, 5, false);
-		checkNumber(module, "Fel Ring Count", 1, 8, 3, true);
-		checkNumber(module, "Fel Ring Height", 0.4f, 6, 2, false);
-		checkNumber(module, "Fel Ring Radius", 0.1f, 3.5f, 0.65f, false);
-		checkNumber(module, "Fel Ring Speed", 0.1f, 5, 0.8f, false);
-		checkNumber(module, "Fel Ring Line Width", 0.5f, 5, 1.5f, false);
-		checkNumber(module, "Fel Tracer Width", 0.5f, 5, 1.5f, false);
+		checkNumber(module, "Capture Radius", 1, 8, 4, true);
 
-		check(settingNames(module.choiceSettings()).equals(List.of("Starred Style", "Miniboss Style", "Fel Style")),
-			"all three rendering-style setting IDs remain stable");
+		check(settingNames(module.choiceSettings()).equals(List.of("Starred Style", "Miniboss Style")),
+			"both rendering-style setting IDs remain stable");
 		List<String> styles = List.of("Chams", "3D Box", "2D Box", "Ring");
-		for (String name : List.of("Starred Style", "Miniboss Style", "Fel Style")) {
+		for (String name : List.of("Starred Style", "Miniboss Style")) {
 			ChoiceSetting setting = choice(module, name);
 			check(setting.value().equals("Chams") && setting.choices().equals(styles),
 				"default style and available render choices remain unchanged for " + name);
@@ -381,20 +330,16 @@ public final class DungeonMobEspModuleKotlinChecks {
 
 		check(settingNames(module.colorSettings()).equals(List.of(
 			"Starred Outline Color", "Starred Fill Color", "Miniboss Outline Color", "Miniboss Fill Color",
-			"Miniboss Tracer Color", "Fel Outline Color", "Fel Fill Color", "Fel Tracer Color")),
+			"Miniboss Tracer Color")),
 			"all color setting IDs remain present in declaration order");
 		check(colorHex(module).equals(List.of(
 			"Starred Outline Color=FFFFFFFF", "Starred Fill Color=000000FF", "Miniboss Outline Color=000000FF",
-			"Miniboss Fill Color=FFFFFFFF", "Miniboss Tracer Color=FFFFFFDC", "Fel Outline Color=FFFFFFFF",
-			"Fel Fill Color=FFFFFFFF", "Fel Tracer Color=FFFFFFDC")),
+			"Miniboss Fill Color=FFFFFFFF", "Miniboss Tracer Color=FFFFFFDC")),
 			"all color defaults and alpha values remain unchanged");
 
 		check(module.textSettings().size() == 1
-			&& module.textSettings().getFirst().name().equals("Optional Manual Appearance Label")
-			&& module.textSettings().getFirst().displayName().equals("Optional Manual Appearance Label")
-			&& module.textSettings().getFirst().value().isEmpty()
-			&& module.textSettings().getFirst().maxLength() == 80,
-			"manual appearance label key, label, empty default, and 80-character limit are preserved");
+			&& module.textSettings().getFirst().name().equals("Capture Key"),
+			"the capture hotkey row is the module's only text setting");
 
 		try {
 			ChoiceSetting starredStyle = choice(module, "Starred Style");
@@ -410,20 +355,6 @@ public final class DungeonMobEspModuleKotlinChecks {
 			check(!module.isSettingVisible(color(module, "Miniboss Tracer Color"))
 				&& !module.isSettingVisible(number(module, "Miniboss Tracer Width")),
 				"miniboss tracer settings follow the tracer switch");
-			BooleanSetting felSkulls = bool(module, "Highlight Hidden Fel Skulls");
-			felSkulls.setValue(false);
-			check(!module.isSettingVisible(bool(module, "Fel Skull Tracer"))
-				&& !module.isSettingVisible(color(module, "Fel Tracer Color"))
-				&& !module.isSettingVisible(number(module, "Fel Tracer Width")),
-				"Fel tracer controls follow the hidden-skull switch");
-			BooleanSetting capture = bool(module, "Capture Miniboss Appearances");
-			check(!module.isSettingVisible(module.textSettings().getFirst())
-				&& !module.isSettingVisible(module.actions().getFirst()),
-				"manual capture controls start hidden while automatic appearance capture is off");
-			capture.setValue(true);
-			check(module.isSettingVisible(module.textSettings().getFirst())
-				&& module.isSettingVisible(module.actions().getFirst()),
-				"enabling appearance capture reveals its label and manual action");
 		} finally {
 			resetSettings(module);
 		}

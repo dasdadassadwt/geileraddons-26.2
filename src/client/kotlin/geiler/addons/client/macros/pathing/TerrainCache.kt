@@ -31,6 +31,7 @@ class TerrainCache private constructor(private val level: ClientLevel, private v
      */
     data class Rules(
         val jumps: Boolean, val diagonals: Boolean, val maxFall: Double, val jumpHeight: Double, val sprint: Boolean, val jumpCost: Int = 100,
+        val stepHeight: Double = Terrain.STEP_HEIGHT,
     )
 
     /** One 16 x 16 x 16 piece of the world's worth of blocks and stands, and the moves from those stands. */

@@ -2,8 +2,6 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.DungeonRoomTracker
-import geiler.addons.client.entity.ClientEntitySnapshot
-import geiler.addons.client.entity.Nameplates
 import geiler.addons.client.pricing.SkyblockItemIds
 import geiler.addons.client.utility.JavaStringSemantics
 import geiler.addons.client.utility.SkyblockItems
@@ -12,15 +10,12 @@ import geiler.addons.client.tree.ChatText
 import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.multiplayer.ClientLevel
-import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.LivingEntity
-import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.entity.player.Player
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.component.DyedItemColor
@@ -28,17 +23,11 @@ import net.minecraft.world.level.ClipContext
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
-import java.util.ArrayList
-import java.util.Collections
-import java.util.IdentityHashMap
 import java.util.Locale
-import java.util.function.Predicate
 import java.util.regex.Pattern
 
 /** Shared client-thread scanning and projected 2D boxes for dungeon mob ESP modules. */
 internal object DungeonMobEspSupport {
-    // Skyblocker HeadTextures.FEL, verified in dc1176a HeadTextures.java.
-    private const val FEL_HEAD_TEXTURE = "ewogICJ0aW1lc3RhbXAiIDogMTcyMDAyNTQ4Njg2MywKICAicHJvZmlsZUlkIiA6ICIzZDIxZTYyMTk2NzQ0Y2QwYjM3NjNkNTU3MWNlNGJlZSIsCiAgInByb2ZpbGVOYW1lIiA6ICJTcl83MUJsYWNrYmlyZCIsCiAgInNpZ25hdHVyZVJlcXVpcmVkIiA6IHRydWUsCiAgInRleHR1cmVzIiA6IHsKICAgICJTS0lOIiA6IHsKICAgICAgInVybCIgOiAiaHR0cDovL3RleHR1cmVzLm1pbmVjcmFmdC5uZXQvdGV4dHVyZS9jMjg2ZGFjYjBmMjE0NGQ3YTQxODdiZTM2YmJhYmU4YTk4ODI4ZjdjNzlkZmY1Y2UwMTM2OGI2MzAwMTU1NjYzIiwKICAgICAgIm1ldGFkYXRhIiA6IHsKICAgICAgICAibW9kZWwiIDogInNsaW0iCiAgICAgIH0KICAgIH0KICB9Cn0="
     private val MINIBOSS_NAMES = listOf(
         "shadow assassin", "lost adventurer", "diamond guy", "angry archaeologist", "frozen adventurer", "king midas",
     )
@@ -57,304 +46,10 @@ internal object DungeonMobEspSupport {
     )
 
     @JvmStatic
-    @JvmOverloads
-    fun scan(
-        client: Minecraft?,
-        range: Int,
-        currentRoomOnly: Boolean,
-        nameFilter: Predicate<String>?,
-        starredLabel: Boolean,
-        captureNameSamples: Boolean,
-        roomFootprint: DungeonRoomTracker.MapRoomFootprint? = currentConfirmedRoomFootprint(),
-        bodyFilter: Predicate<LivingEntity>? = null,
-        collectConfirmedMinibossNameplates: Boolean = false,
-    ): ScanResult {
-        if (client == null) return ScanResult.empty("dungeon context unavailable")
-        val level: ClientLevel = client.level ?: return ScanResult.empty("dungeon context unavailable")
-        val player: LocalPlayer = client.player ?: return ScanResult.empty("dungeon context unavailable")
-        if (nameFilter == null || !DungeonContextTracker.inDungeon()) return ScanResult.empty("dungeon context unavailable")
-        val boundedRange = range.coerceIn(1, 128)
-        val room = if (currentRoomOnly) resolveRoomFootprint(roomFootprint) else null
-        if (currentRoomOnly && room == null) return ScanResult.empty("room occupancy unavailable")
-        val nearby = ClientEntitySnapshot.nearby(level, player, boundedRange.toDouble())
-        val bodies = nearby.mapNotNull { entity ->
-            val living = entity as? LivingEntity
-            if (living != null && living !is ArmorStand) living else null
-        }
-        val unique: MutableSet<Entity> = Collections.newSetFromMap(IdentityHashMap<Entity, Boolean>())
-        val matches = ArrayList<LivingEntity>()
-        val shadowAssassins = ArrayList<LivingEntity>()
-        val confirmedMinibossNameplates = ArrayList<MinibossNameplateMatch>()
-        var namedCandidates = 0
-        var resolvedBodies = 0
-        var unresolvedBodies = 0
-        var rangeRejected = 0
-        var roomRejected = 0
-        var shadowAssassinLabels = 0
-        var shadowAssassinLabelBodies = 0
-        var shadowAssassinLabelRejects = 0
-        var exactProfileBodies = 0
-        var exactProfileAccepted = 0
-        var exactProfileRangeRejects = 0
-        var exactProfileRoomRejects = 0
-        var exactProfileDeadRejects = 0
-        var lastLabelRejection = "no-label-found"
-        val shadowAssassinProfilePathEnabled = nameFilter.test("Shadow Assassin")
-        var lastProfileRejection = if (shadowAssassinProfilePathEnabled) "no-exact-profile-found" else "profile-path-disabled"
-        val nameSamples = ArrayList<String>(8)
-
-        for (nameSource in nearby) {
-            if (nameSource === player || !nameSource.isAlive()) continue
-            val name = plainName(nameSource)
-            val displayMatch = nameFilter.test(name)
-            val confirmedMinibossLabel = if (collectConfirmedMinibossNameplates) recognizedMinibossLabel(name) else null
-            if (captureNameSamples && nameSamples.size < 8 && !JavaStringSemantics.isBlank(name)
-                && (nameSource is ArmorStand || nameSource.hasCustomName())
-            ) {
-                val sample = "${nameSource.javaClass.simpleName}#${nameSource.getId()}=\"$name\""
-                nameSamples.add(if (sample.length <= 96) sample else sample.substring(0, 93) + "...")
-            }
-            if (!displayMatch && confirmedMinibossLabel == null) continue
-            namedCandidates++
-            val shadowAssassinName = isShadowAssassin(name)
-            val shadowAssassinLabel = nameSource is ArmorStand && shadowAssassinName
-            if (shadowAssassinLabel) {
-                shadowAssassinLabels++
-                lastLabelRejection = "awaiting-body-association"
-            }
-            // Hypixel uses a separate armor-stand label. Reject unrelated nameplates at room scale and
-            // associate Shadow Assassins only through Devonian's named-label ID - 1 relationship.
-            if (nameSource !is ArmorStand && nameSource !is LivingEntity) continue
-            var body: Entity? = null
-            if ((starredLabel || shadowAssassinName) && nameSource is ArmorStand) {
-                // Devonian's BoxStarMob associates a named armor-stand label with the body at ID - 1;
-                // Withermancer labels use -3. Shadow Assassin labels must not fall back to proximity,
-                // which could attach a nearby unrelated miniboss in a crowded room.
-                val offset = if (name.lowercase(Locale.ROOT).contains("withermancer")) 3 else 1
-                val byProtocolOrder = level.getEntity(nameSource.getId() - offset)
-                if (shadowAssassinLabel) {
-                    val association = shadowAssassinAssociationReason(
-                        name, nameSource.getId(), byProtocolOrder?.getId() ?: -1,
-                        byProtocolOrder is LivingEntity, byProtocolOrder is ArmorStand,
-                        byProtocolOrder?.distanceToSqr(nameSource) ?: Double.NaN,
-                    )
-                    if (association == "associated") {
-                        body = byProtocolOrder
-                        shadowAssassinLabelBodies++
-                        lastLabelRejection = "none"
-                    } else {
-                        shadowAssassinLabelRejects++
-                        lastLabelRejection = association
-                    }
-                } else if (byProtocolOrder is LivingEntity && byProtocolOrder !is ArmorStand
-                    && byProtocolOrder.distanceToSqr(nameSource) <= 9.0
-                ) {
-                    body = byProtocolOrder
-                }
-            }
-            // Prefer the source's adjacent entity ID. If that association is unavailable, require a
-            // clearly closer body so a crowded nameplate cannot paint a neighboring mob.
-            if (body == null && !shadowAssassinName) body = Nameplates.resolveUnambiguousBody(nameSource, bodies, true)
-            val living = body as? LivingEntity
-            if (living == null || living === player || !living.isAlive()) {
-                unresolvedBodies++
-                if (shadowAssassinLabel && lastLabelRejection == "none") {
-                    lastLabelRejection = when {
-                        body == null -> "associated-body-unavailable"
-                        body === player -> "body-is-local-player"
-                        else -> "associated-body-not-alive"
-                    }
-                    shadowAssassinLabelRejects++
-                }
-                continue
-            }
-            if (bodyFilter != null && !bodyFilter.test(living)) continue
-            resolvedBodies++
-            if (living.distanceToSqr(player) > boundedRange.toDouble() * boundedRange) {
-                rangeRejected++
-                if (shadowAssassinLabel) {
-                    shadowAssassinLabelRejects++
-                    lastLabelRejection = "body-out-of-range"
-                }
-                continue
-            }
-            if (!isAllowedByRoomFilter(currentRoomOnly, room, living.blockPosition())) {
-                roomRejected++
-                if (shadowAssassinLabel) {
-                    shadowAssassinLabelRejects++
-                    lastLabelRejection = roomFilterRejection(currentRoomOnly, room, living.blockPosition())
-                }
-                continue
-            }
-            if (confirmedMinibossLabel != null) {
-                confirmedMinibossNameplates.add(MinibossNameplateMatch(living, confirmedMinibossLabel))
-            }
-            if (!displayMatch) continue
-            if (!unique.add(living)) {
-                if (shadowAssassinLabel) lastLabelRejection = "already-added-by-another-shadow-assassin-source"
-                continue
-            }
-            matches.add(living)
-            if (shadowAssassinLabel) shadowAssassins.add(living)
-        }
-
-        // Hypixel's invisible Shadow Assassin can be represented by a player entity whose exact profile
-        // name is the NPC name, even when its separate armor-stand label is absent. Resolve that body
-        // directly; unrelated party members cannot match this exact profile identity.
-        if (shadowAssassinProfilePathEnabled) for (entity in nearby) {
-            val playerEntity = entity as? Player ?: continue
-            if (playerEntity === player || !isShadowAssassinProfile(playerEntity)) continue
-            exactProfileBodies++
-            lastProfileRejection = "exact-profile-found"
-            if (!playerEntity.isAlive()) {
-                exactProfileDeadRejects++
-                lastProfileRejection = "profile-body-not-alive"
-                continue
-            }
-            if (playerEntity.distanceToSqr(player) > boundedRange.toDouble() * boundedRange) {
-                rangeRejected++
-                exactProfileRangeRejects++
-                lastProfileRejection = "profile-body-out-of-range"
-                continue
-            }
-            if (!isAllowedByRoomFilter(currentRoomOnly, room, playerEntity.blockPosition())) {
-                roomRejected++
-                exactProfileRoomRejects++
-                lastProfileRejection = roomFilterRejection(currentRoomOnly, room, playerEntity.blockPosition())
-                continue
-            }
-            exactProfileAccepted++
-            namedCandidates++
-            if (!unique.add(playerEntity)) {
-                lastProfileRejection = "already-added-by-nameplate"
-                continue
-            }
-            resolvedBodies++
-            matches.add(playerEntity)
-            shadowAssassins.add(playerEntity)
-            lastProfileRejection = "matched"
-        }
-        return ScanResult(
-            java.util.List.copyOf(matches), nearby.size, namedCandidates, resolvedBodies,
-            unresolvedBodies, rangeRejected, roomRejected, java.util.List.copyOf(nameSamples),
-            java.util.List.copyOf(shadowAssassins), java.util.List.copyOf(confirmedMinibossNameplates), "",
-            ShadowAssassinScanDiagnostics(
-                shadowAssassinProfilePathEnabled, shadowAssassinLabels, shadowAssassinLabelBodies,
-                shadowAssassinLabelRejects, exactProfileBodies, exactProfileAccepted,
-                exactProfileRangeRejects, exactProfileRoomRejects, exactProfileDeadRejects,
-                lastLabelRejection, lastProfileRejection, "",
-            ),
-        )
-    }
-
-    /** Finds Fel marker armor stands by the exact player-head texture used by Skyblocker. */
-    @JvmStatic
-    fun findFelSkullMarkers(
-        client: Minecraft?, range: Int, currentRoomOnly: Boolean,
-        roomFootprint: DungeonRoomTracker.MapRoomFootprint?,
-    ): List<ArmorStand> {
-        if (client == null) return emptyList()
-        val level = client.level ?: return emptyList()
-        val player = client.player ?: return emptyList()
-        if (!DungeonContextTracker.inDungeon()) return emptyList()
-        val boundedRange = range.coerceIn(1, 128)
-        val maxDistanceSquared = boundedRange.toDouble() * boundedRange
-        val room = if (currentRoomOnly) resolveRoomFootprint(roomFootprint) else null
-        if (currentRoomOnly && room == null) return emptyList()
-        val result = ArrayList<ArmorStand>()
-        for (entity in ClientEntitySnapshot.nearby(level, player, boundedRange.toDouble())) {
-            val marker = entity as? ArmorStand ?: continue
-            if (!isFelSkullMarker(marker)
-                || marker.distanceToSqr(player) > maxDistanceSquared
-                || (currentRoomOnly && room?.contains(marker.blockPosition()) != true)
-            ) continue
-            result.add(marker)
-        }
-        return java.util.List.copyOf(result)
-    }
-
-    @JvmStatic
-    fun isFelSkullMarker(marker: ArmorStand?): Boolean = marker != null && isFelSkullMarker(
-        marker.isMarker(), marker.hasItemInSlot(EquipmentSlot.HEAD), headTexture(marker.getItemBySlot(EquipmentSlot.HEAD)),
-    )
-
-    @JvmStatic
-    fun isFelSkullMarker(marker: Boolean, hasHead: Boolean, texture: String?): Boolean =
-        marker && hasHead && isFelHeadTexture(texture)
-
-    @JvmStatic
-    fun isFelHeadTexture(texture: String?): Boolean = FEL_HEAD_TEXTURE == texture
-
-    private fun headTexture(stack: ItemStack?): String =
-        geiler.addons.client.utility.SkullTextures.headTexture(stack)
-
-    /** Resolves the Fels nameplate to a nearby living body without guessing beyond the normal nameplate radius. */
-    @JvmStatic
-    fun findFels(client: Minecraft?, range: Int, currentRoomOnly: Boolean): List<FelCandidate> =
-        findFels(client, range, currentRoomOnly, currentConfirmedRoomFootprint())
-
-    @JvmStatic
-    fun findFels(
-        client: Minecraft?, range: Int, currentRoomOnly: Boolean,
-        roomFootprint: DungeonRoomTracker.MapRoomFootprint?,
-    ): List<FelCandidate> {
-        if (client == null) return emptyList()
-        val level = client.level ?: return emptyList()
-        val player = client.player ?: return emptyList()
-        if (!DungeonContextTracker.inDungeon()) return emptyList()
-        val boundedRange = range.coerceIn(1, 128)
-        val maxDistanceSquared = boundedRange.toDouble() * boundedRange
-        val room = if (currentRoomOnly) resolveRoomFootprint(roomFootprint) else null
-        if (currentRoomOnly && room == null) return emptyList()
-        val nearby = ClientEntitySnapshot.nearby(level, player, boundedRange.toDouble())
-        val bodies = nearby.mapNotNull { entity ->
-            val living = entity as? LivingEntity
-            if (living != null && living !is ArmorStand) living else null
-        }
-        val candidates = IdentityHashMap<LivingEntity, Boolean>()
-        for (source in nearby) {
-            if (source === player || !isFelName(plainName(source))) continue
-            var body: Entity = source
-            if (source is ArmorStand) {
-                val byProtocolOrder = level.getEntity(source.getId() - 1)
-                if (byProtocolOrder is LivingEntity && byProtocolOrder !is ArmorStand
-                    && Nameplates.labelDistanceSqr(
-                        byProtocolOrder.getX(), byProtocolOrder.getY(), byProtocolOrder.getZ(),
-                        byProtocolOrder.getBbHeight().toDouble(),
-                        source.getX(), source.getY(), source.getZ(),
-                    ) <= 9.0
-                ) body = byProtocolOrder
-                else body = Nameplates.resolveUnambiguousBody(source, bodies, true) ?: continue
-            }
-            val living = body as? LivingEntity ?: continue
-            if (living === player || !living.isAlive()
-                || living.distanceToSqr(player) > maxDistanceSquared
-                || (currentRoomOnly && room?.contains(living.blockPosition()) != true)
-            ) continue
-            candidates[living] = (candidates[living] ?: false) || isStarred(plainName(source))
-        }
-        return java.util.List.copyOf(candidates.entries.map { entry -> FelCandidate(entry.key, entry.value) })
-    }
-
-    private fun resolveRoomFootprint(footprint: DungeonRoomTracker.MapRoomFootprint?): DungeonRoomTracker.MapRoomFootprint? =
-        footprint ?: currentConfirmedRoomFootprint()
-
-    @JvmStatic
     fun currentConfirmedRoomFootprint(): DungeonRoomTracker.MapRoomFootprint? =
         if (DungeonContextTracker.inDungeon()) DungeonRoomTracker.currentFootprint() else null
 
-    @JvmStatic fun shouldHighlightFel(enabled: Boolean, starred: Boolean): Boolean = enabled && starred
-
-    @JvmStatic
-    fun isFelName(name: String?): Boolean {
-        val normalized = normalizedMobName(name)
-        return normalized == "fel" || normalized == "fels"
-    }
-
     @JvmStatic fun shouldRetainRoomFootprint(sameLevel: Boolean, playerInside: Boolean): Boolean = sameLevel && playerInside
-
-    @JvmStatic fun shouldClassifyFelsForStarFilter(starredEnabled: Boolean, felsEnabled: Boolean): Boolean =
-        starredEnabled || felsEnabled
 
     @JvmStatic
     fun isShadowAssassinProfile(player: Player?): Boolean =
@@ -435,67 +130,6 @@ internal object DungeonMobEspSupport {
     }
 
     @JvmRecord data class WorldPosition(val x: Double, val y: Double, val z: Double)
-    @JvmRecord data class FelCandidate(val entity: LivingEntity, val starred: Boolean)
-    @JvmRecord data class MinibossNameplateMatch(val body: LivingEntity, val label: String)
-
-    @JvmRecord
-    data class ScanResult(
-        val matches: List<LivingEntity>,
-        val nearbyEntities: Int,
-        val namedCandidates: Int,
-        val resolvedBodies: Int,
-        val unresolvedBodies: Int,
-        val rangeRejected: Int,
-        val roomRejected: Int,
-        val nameSamples: List<String>,
-        val shadowAssassins: List<LivingEntity>,
-        val confirmedMinibossNameplates: List<MinibossNameplateMatch>,
-        val reason: String?,
-        val shadowAssassinDiagnostics: ShadowAssassinScanDiagnostics,
-    ) {
-        companion object {
-            @JvmStatic
-            fun empty(reason: String?): ScanResult = ScanResult(
-                emptyList(), 0, 0, 0, 0, 0, 0, emptyList(), emptyList(), emptyList(), reason,
-                ShadowAssassinScanDiagnostics.empty(reason),
-            )
-        }
-
-        fun summary(): String = if (!JavaStringSemantics.isBlank(reason)) reason!! else "entities=$nearbyEntities, names=$namedCandidates" +
-            ", bodies=$resolvedBodies, unresolved=$unresolvedBodies, range=$rangeRejected" +
-            ", room=$roomRejected, rendered=${matches.size}, named entities=$nameSamples"
-    }
-
-    @JvmRecord
-    data class ShadowAssassinScanDiagnostics(
-        val profilePathEnabled: Boolean,
-        val labels: Int,
-        val labelBodyAssociations: Int,
-        val labelRejections: Int,
-        val exactProfiles: Int,
-        val exactProfileAccepted: Int,
-        val exactProfileRangeRejections: Int,
-        val exactProfileRoomRejections: Int,
-        val exactProfileDeadRejections: Int,
-        val lastLabelRejection: String?,
-        val lastProfileRejection: String?,
-        val earlyExitReason: String?,
-    ) {
-        companion object {
-            @JvmStatic
-            fun empty(reason: String?): ShadowAssassinScanDiagnostics = ShadowAssassinScanDiagnostics(
-                false, 0, 0, 0, 0, 0, 0, 0, 0,
-                "not-scanned", "not-scanned", reason ?: "",
-            )
-        }
-
-        fun summary(): String = "profilePath=$profilePathEnabled, labels=$labels" +
-            ", labelBodies=$labelBodyAssociations, labelRejected=$labelRejections (last=$lastLabelRejection)" +
-            ", exactProfiles=$exactProfiles, profileAccepted=$exactProfileAccepted" +
-            ", profileRangeRejected=$exactProfileRangeRejections, profileRoomRejected=$exactProfileRoomRejections" +
-            ", profileDeadRejected=$exactProfileDeadRejections (last=$lastProfileRejection)" +
-            (if (JavaStringSemantics.isBlank(earlyExitReason)) "" else ", scanExit=$earlyExitReason")
-    }
 
     @JvmStatic
     fun plainName(entity: Entity?): String {
@@ -682,12 +316,6 @@ internal fun DungeonStarredMobTracker.Association.mobClass() = mobClass
 internal fun DungeonStarredMobTracker.Association.starred() = starred
 internal fun DungeonStarredMobTracker.Association.source() = source
 
-internal fun DungeonMobEspSupport.FelCandidate.entity() = entity
-internal fun DungeonMobEspSupport.FelCandidate.starred() = starred
-internal fun DungeonMobEspSupport.MinibossNameplateMatch.body() = body
-internal fun DungeonMobEspSupport.MinibossNameplateMatch.label() = label
-internal fun DungeonMobEspSupport.ScanResult.matches() = matches
-internal fun DungeonMobEspSupport.ScanResult.confirmedMinibossNameplates() = confirmedMinibossNameplates
 
 internal fun MinibossAppearanceCapture.AppearanceIdentity.textureSignature() = textureSignature
 internal fun MinibossAppearanceCapture.AppearanceIdentity.model() = model
