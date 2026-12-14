@@ -39,10 +39,10 @@ public final class NoRenderChecks {
 			&& !NoRenderRules.isSoulWeaverTexture(java.util.Base64.getEncoder().encodeToString("{\"url\":\"other\"}".getBytes())),
 			"only the Soul Weaver skull skin is recognised");
 
-		// Module declaration: twenty-nine switches (four of them the old No Fog toggles), all off, one per flag.
+		// Module declaration: thirty switches (four of them the old No Fog toggles), all off, one per flag.
 		NoRenderModule module = NoRenderModule.INSTANCE;
-		check("No Render".equals(module.name()) && !module.defaultEnabled() && module.booleanSettings().size() == 29
-			&& NoRenderModule.Flag.values().length == 29, "No Render declares twenty-nine switches and is off by default");
+		check("No Render".equals(module.name()) && !module.defaultEnabled() && module.booleanSettings().size() == 30
+			&& NoRenderModule.Flag.values().length == 30, "No Render declares thirty switches and is off by default");
 		check(NoRenderModule.Flag.CLOUDS.getId().equals("clouds") && NoRenderModule.Flag.SOULWEAVER_SKULLS.getId().equals("soulweaverSkulls")
 			&& !module.active(NoRenderModule.Flag.CLOUDS) && !module.active(NoRenderModule.Flag.SOULWEAVER_SKULLS),
 			"No Render has Clouds and Soul Weaver Skulls switches that are inert while the module is off");
@@ -53,6 +53,8 @@ public final class NoRenderChecks {
 		check(module.booleanSettings().stream().anyMatch(setting -> setting.name().equals("Blindness"))
 			&& NoRenderModule.Flag.BLINDNESS.getId().equals("blindness"), "No Render has a Blindness switch");
 		check(!module.active(NoRenderModule.Flag.BLINDNESS), "a disabled No Render module never hides blindness");
+		check(NoRenderModule.Flag.FIREBALLS.getId().equals("fireballs") && !module.active(NoRenderModule.Flag.FIREBALLS),
+			"No Render has a Fireballs switch that is inert while the module is off");
 		check(module.booleanSettings().stream().noneMatch(setting -> setting.value()), "every No Render switch is off by default");
 		check(!module.active(NoRenderModule.Flag.FIRE_OVERLAY), "a disabled No Render module never reports a switch as active");
 	}

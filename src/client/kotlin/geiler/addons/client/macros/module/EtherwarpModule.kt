@@ -315,7 +315,7 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
         val fullBlock = BooleanSetting("Full Block", false)
         val depth = BooleanSetting("Depth", false)
         val customSounds = BooleanSetting("Custom Sounds", true)
-        val sound = TextSetting("Etherwarp Sound", "entity.experience_orb.pickup", 96)
+        val sound = TextSetting("Etherwarp Sound", "entity.experience_orb.pickup", 96).asSound()
         val pitch = NumberSetting("Pitch", 0.0f, 2.0f, 0.1f)
         val volume = NumberSetting("Volume", 0.0f, 2.0f, 1.0f)
 

@@ -126,6 +126,20 @@ object MiningConditions {
         return Event(name, duration?.let { seconds(it) })
     }
 
+    private val BAR_PASSIVE = Regex("(?i)^PASSIVE EVENT (.+?) RUNNING FOR\\b")
+    private val BAR_ACTIVE = Regex("(?i)^EVENT (.+?) ACTIVE IN\\b")
+
+    /**
+     * The mining event a boss bar title names (`PASSIVE EVENT <name> RUNNING FOR <time>` or `EVENT <name> ACTIVE IN
+     * <area> for <time>`), or null. The time on the bar is not a clear time left, so [Event.secondsLeft] stays null.
+     */
+    @JvmStatic
+    fun bossBarEvent(title: String): Event? {
+        val text = ChatText.stripForMatch(title).trim()
+        val name = (BAR_PASSIVE.find(text) ?: BAR_ACTIVE.find(text))?.groupValues?.get(1)?.trim() ?: return null
+        return Event(name.uppercase(Locale.ROOT), null)
+    }
+
     @JvmStatic
     fun seconds(text: String): Long? {
         CLOCK.matchEntire(text.trim())?.let { return it.groupValues[1].toLong() * 60 + it.groupValues[2].toLong() }

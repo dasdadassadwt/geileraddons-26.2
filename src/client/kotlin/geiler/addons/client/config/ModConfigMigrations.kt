@@ -5,6 +5,7 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.impl.ChatChannelsModule
 import geiler.addons.client.module.impl.ChatModule
 import geiler.addons.client.module.impl.CritterMarkersModule
+import geiler.addons.client.module.impl.CustomMainMenuModule
 import geiler.addons.client.module.impl.DungeonBloodCampModule
 import geiler.addons.client.module.impl.DungeonHelperModule
 import geiler.addons.client.module.impl.DungeonInvincibilityTimerModule
@@ -18,6 +19,8 @@ import geiler.addons.client.module.impl.DungeonTerminalTitlesModule
 import geiler.addons.client.module.impl.GeneralModule
 import geiler.addons.client.module.impl.PlayerNamesModule
 import geiler.addons.client.module.impl.PlayerSizeModule
+import geiler.addons.client.module.impl.RareDropEffectModule
+import geiler.addons.client.module.impl.RareDropEffectRules
 import geiler.addons.client.module.impl.SecretClickedModule
 import geiler.addons.client.module.impl.SpiritLeapMenuModule
 
@@ -48,6 +51,79 @@ object ModConfigMigrations {
         ) || changed
     }
 
+    /**
+     * Mute Vacuum and Mute Enderman Sounds became built-in options of Sound Hider. Mute Vacuum is switched on for
+     * everyone who had the old module saved, in either state, and turns Sound Hider on. Mute Enderman Sounds keeps its
+     * old state (turning Sound Hider on when it was on) and its sound and island switches are copied. The old keys are
+     * removed so this runs once.
+     */
+    @JvmStatic
+    fun migrateSoundHiderBuiltIns(enabled: MutableMap<String, Boolean?>, toggles: MutableMap<String, Boolean?>): Boolean {
+        val hider = "Sound Hider"
+        val sounds = listOf("Ambient", "Scream", "Stare", "Teleport", "Hurt", "Death")
+        var changed = false
+        if (enabled.containsKey("Mute Vacuum")) {
+            enabled.remove("Mute Vacuum")
+            toggles["$hider.Mute Vacuum"] = true
+            enabled[hider] = true
+            changed = true
+        }
+        if (enabled.containsKey("Mute Enderman Sounds")) {
+            val on = enabled.remove("Mute Enderman Sounds") == true
+            toggles["$hider.Mute Enderman Sounds"] = on
+            if (on) enabled[hider] = true
+            changed = true
+        }
+        for (key in toggles.keys.filter { it.startsWith("Mute Enderman Sounds.") }) {
+            val name = key.removePrefix("Mute Enderman Sounds.")
+            toggles["$hider.Enderman ${if (name in sounds) "" else "Island "}$name"] = toggles.remove(key)
+            changed = true
+        }
+        return changed
+    }
+
+    /**
+     * Pest Waypoint and Infested plot became part of Pest Finder. Pest Waypoint's state becomes Pest Finder's Pest Waypoint
+     * switch (turning Pest Finder on when it was on) and its settings are copied; Infested plot, when it was on, turns Pest
+     * Finder on with plots shown always, as that module did. The old keys are removed so this runs once.
+     */
+    @JvmStatic
+    fun migratePestFinderBuiltIns(
+        enabled: MutableMap<String, Boolean?>,
+        toggles: MutableMap<String, Boolean?>,
+        choices: MutableMap<String, String?>,
+        numbers: MutableMap<String, Float?>,
+    ): Boolean {
+        val finder = "Pest Finder"
+        var changed = false
+        if (enabled.containsKey("Pest Waypoint")) {
+            val on = enabled.remove("Pest Waypoint") == true
+            toggles["$finder.Pest Waypoint"] = on
+            if (on) enabled[finder] = true
+            for (name in listOf("Hide Particles", "Draw Line", "Differentiate Plot Middle")) {
+                toggles.remove("Pest Waypoint.$name")?.let { toggles["$finder.$name"] = it }
+            }
+            numbers.remove("Pest Waypoint.Show For Seconds")?.let { numbers["$finder.Show For Seconds"] = it }
+            changed = true
+        }
+        if (enabled.containsKey("Garden Plot Borders")) {
+            if (enabled.remove("Garden Plot Borders") == true) {
+                enabled[finder] = true
+                choices.putIfAbsent("$finder.When to Show", "Always")
+            }
+            changed = true
+        }
+        return changed
+    }
+
+    /** Quit To Desktop Button moved from General to Custom Main Menu; the saved value is copied once. */
+    @JvmStatic
+    fun migrateQuitToDesktopButton(toggles: MutableMap<String, Boolean?>): Boolean = ConfigSettingKeys.copySetting(
+        toggles,
+        ConfigSettingKeys.settingKey(GeneralModule.INSTANCE, "Quit To Desktop Button"),
+        ConfigSettingKeys.settingKey(CustomMainMenuModule.INSTANCE, "Quit To Desktop Button"),
+    )
+
     /** Moves the former channel-history HUD preference to the standalone Chat module once. */
     @JvmStatic
     fun migrateLegacyChatHud(
@@ -60,6 +136,15 @@ object ModConfigMigrations {
         val legacyKey = ConfigSettingKeys.settingKey(ChatChannelsModule.INSTANCE, "Show Channel History HUD")
         if (toggles[legacyKey] != true) return false
         enabled[ChatModule.INSTANCE.configName()] = true
+        return true
+    }
+
+    /** A saved Rare Drop Effect list equal to the old default moves to the wider default; an edited list stays. */
+    @JvmStatic
+    fun migrateRareDropEffectList(texts: MutableMap<String, String?>): Boolean {
+        val key = ConfigSettingKeys.settingKey(RareDropEffectModule.INSTANCE, "Drops")
+        if (texts[key] != RareDropEffectRules.LEGACY_DEFAULT_LIST) return false
+        texts[key] = RareDropEffectRules.DEFAULT_LIST
         return true
     }
 

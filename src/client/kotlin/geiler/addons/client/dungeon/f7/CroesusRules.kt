@@ -1,5 +1,6 @@
 package geiler.addons.client.dungeon.f7
 
+import geiler.addons.client.utility.CoinFormat
 import java.util.Locale
 import net.minecraft.network.chat.Component
 
@@ -184,6 +185,32 @@ object CroesusRules {
         }
         return slot.itemId?.let { id -> prices[id]?.let { ChestItem(slot.name, it) } }
     }
+
+    /** Whether an opened chest screen has received at least one non-empty slot (loot or the chest cost button). */
+    @JvmStatic
+    fun hasOpenedChestContent(slots: List<OpenedSlot>): Boolean = slots.any { it.kind != 0 }
+
+    /** Clean right-aligned profit text for an opened dungeon chest's title bar (e.g. `+12.50M`, `-4.4k`). */
+    @JvmStatic
+    fun chestTitleProfitText(profit: Double): String {
+        val roundedZero = profit > -0.5 && profit < 0.5
+        if (roundedZero) return "+0"
+        return if (profit > 0.0) "+${CoinFormat.coins(profit)}" else "-${CoinFormat.coins(-profit)}"
+    }
+
+    /** Readable green/red ARGB for the chest title bar on a light vanilla panel or a dark themed panel. */
+    @JvmStatic
+    fun chestTitleProfitColor(profit: Double, darkSurface: Boolean): Int =
+        if (profit >= 0.0) {
+            if (darkSurface) 0xFF55FF55.toInt() else 0xFF007A00.toInt()
+        } else {
+            if (darkSurface) 0xFFFF5555.toInt() else 0xFFAA0000.toInt()
+        }
+
+    /** Right-aligned x inside [imageWidth] with an 8 px margin, never colliding with the left title ending at [minX]. */
+    @JvmStatic
+    fun chestTitleProfitX(imageWidth: Int, textWidth: Int, minX: Int): Int =
+        maxOf(minX, imageWidth - 8 - textWidth)
 
     @JvmStatic
     fun money(value: Double): String = "%,.0f".format(Locale.US, value)

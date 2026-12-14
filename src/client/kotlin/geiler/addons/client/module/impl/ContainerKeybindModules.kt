@@ -105,6 +105,12 @@ class PetKeybindsModule private constructor() : Module(
     private val petKeys = (1..9).map { spec.text("pet$it") }
     private var clicks = 0L
     private var blocked = 0L
+
+    /** Menu whose first click was already scheduled; a different menu starts a new sequence. */
+    private var sequenceScreen: AbstractContainerScreen<*>? = null
+    private val delayed = ArrayDeque<DelayedClick>()
+
+    private class DelayedClick(val screen: AbstractContainerScreen<*>, val slot: Int, val dueMs: Long, val key: String)
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
 
     init {
@@ -118,12 +124,15 @@ class PetKeybindsModule private constructor() : Module(
     }
 
     override fun onDisable() {
+        delayed.clear()
+        sequenceScreen = null
         diagnostics.event("DISABLE clicks=$clicks blocked=$blocked")
         diagnostics.disable()
     }
 
     fun tick() {
         if (!isEnabled()) return
+        runDueClicks()
         diagnostics.advance()
         diagnostics.status { "enabled=true clicks=$clicks alreadyEquipped=$blocked suppressedEvents=$it" }
     }
@@ -152,16 +161,44 @@ class PetKeybindsModule private constructor() : Module(
             if (outcome.close) Minecraft.getInstance().gui.setScreen(null)
             return true
         }
-        val clicked = clickSlot(screen, outcome.slot)
+        if (outcome.slot !in screen.menu.slots.indices) return false
+        val now = System.currentTimeMillis()
+        if (sequenceScreen !== screen) {
+            sequenceScreen = screen
+            delayed.clear()
+            delayed.addLast(DelayedClick(screen, outcome.slot, now + FIRST_CLICK_DELAY_MS, pressedKeyName))
+        } else if (delayed.isEmpty()) {
+            return clickNow(screen, outcome.slot, pressedKeyName)
+        } else {
+            // keep order behind the delayed first click
+            delayed.addLast(DelayedClick(screen, outcome.slot, delayed.last().dueMs, pressedKeyName))
+        }
+        diagnostics.event("click queued slot=${outcome.slot} key=$pressedKeyName")
+        return true
+    }
+
+    private fun clickNow(screen: AbstractContainerScreen<*>, slot: Int, key: String): Boolean {
+        val clicked = clickSlot(screen, slot)
         if (clicked) {
             clicks++
-            diagnostics.event("click slot=${outcome.slot} key=$pressedKeyName")
+            diagnostics.event("click slot=$slot key=$key")
         }
         return clicked
     }
 
+    private fun runDueClicks() {
+        val now = System.currentTimeMillis()
+        while (delayed.isNotEmpty() && delayed.first().dueMs <= now) {
+            val click = delayed.removeFirst()
+            if (Minecraft.getInstance().gui.screen() === click.screen) clickNow(click.screen, click.slot, click.key)
+        }
+    }
+
     companion object {
         private val spec = ModuleSettingsSpec.of("Pet Keybinds")
+
+        /** The first click after the Pets menu opens waits this long; later presses click at once. */
+        private const val FIRST_CLICK_DELAY_MS = 200L
 
         @JvmField
         val INSTANCE = PetKeybindsModule()

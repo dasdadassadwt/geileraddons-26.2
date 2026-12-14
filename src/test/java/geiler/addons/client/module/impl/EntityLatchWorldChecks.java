@@ -228,6 +228,9 @@ public final class EntityLatchWorldChecks {
 			"armor stand is excluded as body");
 		require(!GoblinHighlighterModule.isEligibleBody(false, true, true, npcGoblinV2, false),
 			"local player is excluded as body");
+		require(GoblinHighlighterModule.isUnderLabel(0.2, 2.2, -0.3), "a body right under its label is paired");
+		require(!GoblinHighlighterModule.isUnderLabel(2.0, 2.2, 0.0), "a neighbour two blocks to the side is not paired");
+		require(!GoblinHighlighterModule.isUnderLabel(0.0, -1.0, 0.0), "a mob above the label is not paired");
 
 		GoblinHighlighterModule.GoblinLatch latch = new GoblinHighlighterModule.GoblinLatch(GoblinHighlighterModule.MAX_LATCHED);
 		latch.latch(55, npcGoblinV2, 56, false);

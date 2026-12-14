@@ -494,59 +494,24 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
             return null
         }
 
-        /**
-         * Plans pure right-click AOTV exploration (zero Etherwarps): launches toward island center first when far/low,
-         * then circles the Torrhus sky ring in one direction (next waypoint ahead first) using Island LOD terrain to
-         * clear caps & hills. Every ring goal is tried in order before giving up, so the circle does not pause.
-         */
-        fun planExploreOrbitWithAotv(
+        /** A pure Instant Transmission flight toward a scout goal, at the sky height that clears the island. */
+        fun planScoutFlight(
             level: ClientLevel,
             player: LocalPlayer,
             region: GateArea,
             params: TikiCurveRunner.TravelParams,
-            unseenCoords: List<BlockPos>,
+            goalX: Double,
+            goalZ: Double,
             deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
         ): TikiLivePlanner.LivePlan? {
             if (!params.canInstant) return null
-            val fromPos = player.position()
-            // Only a note for the log: a covered start is still tried, the chain's own hop traces reject a roof.
-            val closedStart = player.onGround() &&
-                !level.canSeeSky(BlockPos.containing(fromPos.x, fromPos.y + 1.8, fromPos.z)) &&
-                !TikiTerrainProbes.isOpenAirWaypoint(level, BlockPos.containing(fromPos.x, fromPos.y + 1.0, fromPos.z))
-
-            val allCoords = TikiCoords.all().map { intArrayOf(it.x, it.y, it.z) }
-            val center = TikiLivePlannerLogic.computeIslandCenter(allCoords)
+            val from = player.position()
+            val center = TikiLivePlannerLogic.computeIslandCenter(TikiCoords.all().map { intArrayOf(it.x, it.y, it.z) })
             val skyY = TikiLodTerrain.recommendedOrbitSkyY(center.x.toInt(), center.z.toInt(), 56, max(158.0, center.y))
-            val ring = TikiLivePlannerLogic.buildExploreOrbitWaypoints(allCoords, 46.0, 6, skyY)
-            if (ring.isEmpty()) return null
-            val unseen = unseenCoords.take(32)
-            val ranked = TikiRouteRepairLogic.orbitGoalsAhead(
-                fromPos.x, fromPos.z, center.x, center.z,
-                DoubleArray(ring.size) { ring[it].x }, DoubleArray(ring.size) { ring[it].z },
-                DoubleArray(unseen.size) { unseen[it].x + 0.5 }, DoubleArray(unseen.size) { unseen[it].z + 0.5 },
+            return buildExploreChain(
+                level, player, region, from, !player.onGround(), from.y, TikiTransitGraph.Point3(goalX, skyY, goalZ), skyY,
+                "scout-aotv", params, -1, -59, -1059, deadlineNanos, endInAir = true,
             )
-            var tried = 0
-            for (goal in ranked) {
-                if (TikiRouteRepairLogic.expired(deadlineNanos)) break
-                tried++
-                val target = if (goal.index == -1) TikiTransitGraph.Point3(center.x, skyY, center.z) else ring[goal.index]
-                val label = if (goal.index == -1) "explore-center-aotv" else "explore-orbit-aotv"
-                val plan = buildExploreChain(level, player, region, fromPos, !player.onGround(), fromPos.y, target, skyY, label, params, -1, -59, -1059, deadlineNanos)
-                    ?: continue
-                TikiMacro.diagnostics(
-                    "explore chain hops=${plan.option.edges.sumOf { it.curve.size }} " +
-                        "goal=${if (goal.index == -1) "centre" else "ring(${goal.index})"} unseen=${goal.unseen}",
-                )
-                return plan
-            }
-            if (TikiPairRoutes.shouldLog("explore-none", Util.getMillis())) {
-                val reason = if (tried < ranked.size) "deadline" else "no_chain"
-                TikiMacro.diagnostics(
-                    "explore none reason=$reason goals=${ranked.size} tried=$tried closed=$closedStart air=${!player.onGround()} " +
-                        "y=${"%.1f".format(Locale.ROOT, fromPos.y)} skyY=${"%.1f".format(Locale.ROOT, skyY)}",
-                )
-            }
-            return null
         }
 
         /**
@@ -570,6 +535,7 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
             edgeId: Int,
             synId: Int,
             deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
+            endInAir: Boolean = false,
         ): TikiLivePlanner.LivePlan? {
             val probe = TikiLodTerrain.hybridProbe(level)
             val hopDrop = TikiLivePlannerLogic.simulateGravityDrop(0.0, 2)
@@ -632,12 +598,20 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
                     landCount = samples.size
                 }
             }
-            val finalFloor = landFloor ?: return null
-            if (landCount < 2) return null
-            val flight = samples.subList(0, landCount).toList()
-            val finalPos = Vec3(finalFloor.x + 0.5, finalFloor.y + 1.0, finalFloor.z + 0.5)
+            // A scouting leg hands over in the air, so it keeps every hop and needs no ground below (high flights found none
+            // within 36 blocks and the player fell while no leg could be planned).
+            val airEnd = endInAir && samples.size >= 2
+            val finalFloor = landFloor
+            if (!airEnd && (finalFloor == null || landCount < 2)) return null
+            val flight = if (airEnd) samples.toList() else samples.subList(0, landCount).toList()
+            val last = flight.last()
+            val finalPos = if (airEnd) Vec3(last.x, last.y, last.z) else Vec3(finalFloor!!.x + 0.5, finalFloor.y + 1.0, finalFloor.z + 0.5)
             if (finalPos.distanceTo(startPos) < 16.0 && startPos.distanceTo(goalVec) > 28.0) return null
-            val node = TikiLivePlanner.junctionNode(synId, finalFloor)
+            val node = if (airEnd) {
+                TikiTransitGraph.Node(synId, last.x, last.y, last.z, TikiTransitGraph.NodeKind.JUNCTION)
+            } else {
+                TikiLivePlanner.junctionNode(synId, finalFloor!!)
+            }
             val cost = flight.size * 0.16 + 0.25
             val edge = TikiTransitGraph.Edge(
                 id = edgeId,

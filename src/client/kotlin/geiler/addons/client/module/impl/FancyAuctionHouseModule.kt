@@ -21,6 +21,7 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.inventory.ChestMenu
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
 import org.lwjgl.glfw.GLFW
 import java.util.Locale
 import kotlin.math.max
@@ -115,12 +116,15 @@ class FancyAuctionHouseModule private constructor(
             BazaarMenus.isGeneric(title, backLore(screen), System.currentTimeMillis() - contextMs < CONTEXT_MS, bazaar.value()) -> Kind.GENERIC
             else -> null
         }
-        if (kind != lastKind || title != lastTitle) {
-            lastKind = kind
+        // A menu switch opens the next container empty for a moment: keep drawing the last page's layout, not a 1x1 panel.
+        val shown = if (kind != Kind.VIEW && heldKind != null && System.currentTimeMillis() - heldMs < HOLD_MS && allEmpty(screen) &&
+            (bazaar.value() || heldKind != Kind.BAZAAR)) heldKind else kind
+        if (shown != lastKind || title != lastTitle) {
+            lastKind = shown
             lastTitle = title
-            if (kind != null) diagnostics.event("MENU kind=$kind title=${title.take(40)} rows=${(screen.menu as ChestMenu).rowCount}")
+            if (shown != null) diagnostics.event("MENU kind=$shown title=${title.take(40)} rows=${(screen.menu as ChestMenu).rowCount}")
         }
-        return kind
+        return shown
     }
 
     override fun owns(screen: AbstractContainerScreen<*>): Boolean = kind(screen) != null
@@ -146,7 +150,7 @@ class FancyAuctionHouseModule private constructor(
         val now = System.currentTimeMillis()
         val wasHolding = holding
         holding = false
-        if (kind != Kind.BAZAAR && kind != Kind.BROWSER) return
+        if (kind != Kind.BAZAAR && kind != Kind.BROWSER && kind != Kind.GENERIC) return
         if (!allEmpty(screen)) {
             heldStacks = screen.menu.slots.take(rows(screen) * 9).map { it.item }
             heldKind = kind
@@ -160,6 +164,8 @@ class FancyAuctionHouseModule private constructor(
             holding = true
         }
     }
+
+    private val backArrow by lazy { ItemStack(Items.ARROW) }
 
     private fun id(stack: ItemStack) = if (stack.isEmpty) "" else BuiltInRegistries.ITEM.getKey(stack.item).toString()
 
@@ -207,6 +213,18 @@ class FancyAuctionHouseModule private constructor(
         button(graphics, Rect(p.x + p.w - 52, p.y + 4, 44, 14), "Vanilla", VANILLA, "vanilla", mouseX, mouseY, true)
     }
 
+    /** The same arrow button left of "Vanilla" on every AH and Bazaar menu; [slot] below 0 hides it. */
+    private fun backButton(graphics: GuiGraphicsExtractor, p: Rect, slot: Int, mouseX: Int, mouseY: Int) {
+        if (slot < 0) return
+        val font = Minecraft.getInstance().font
+        val r = Rect(p.x + p.w - 78, p.y + 4, 22, 16)
+        val hover = r.contains(mouseX.toDouble(), mouseY.toDouble())
+        GuiTheme.roundedRect(graphics, r.x, r.y, r.w, r.h, 3, if (hover) GuiTheme.BUTTON_HOVER else GuiTheme.BUTTON_BG)
+        graphics.rarityItem(backArrow, r.x + 3, r.y)
+        targets.add(Target(r, slot, "back"))
+        if (hover) graphics.setTooltipForNextFrame(font, stack(currentScreen ?: return, slot).takeUnless { it.isEmpty } ?: backArrow, mouseX, mouseY)
+    }
+
     private fun itemCell(graphics: GuiGraphicsExtractor, stack: ItemStack, x: Int, y: Int, mouseX: Int, mouseY: Int) {
         if (stack.isEmpty) return
         graphics.rarityItem(stack, x, y)
@@ -219,7 +237,7 @@ class FancyAuctionHouseModule private constructor(
         val p = panel(screen, graphics, 420, 250)
         val title = screen.title.string.let { if (it.startsWith("Auctions: ")) "Search: " + it.removePrefix("Auctions: ").trim('"') else "Auction House" }
         header(screen, graphics, p, title, mouseX, mouseY)
-        button(graphics, Rect(p.x + p.w - 100, p.y + 4, 44, 14), "Back", AuctionMenus.BACK, "back", mouseX, mouseY)
+        backButton(graphics, p, AuctionMenus.BACK, mouseX, mouseY)
         button(graphics, Rect(p.x + p.w - 156, p.y + 4, 52, 14), "Search", AuctionMenus.SEARCH, "search", mouseX, mouseY)
         if (id(stack(screen, AuctionMenus.RESET)) == "minecraft:anvil") button(graphics, Rect(p.x + p.w - 204, p.y + 4, 44, 14), "Reset", AuctionMenus.RESET, "reset", mouseX, mouseY)
         // Category rail (column 0).
@@ -311,10 +329,20 @@ class FancyAuctionHouseModule private constructor(
      * themed cards on the menu's own grid, names under the items, every card clicking its real slot.
      */
     private fun generic(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
-        val cards = geiler.addons.client.gui.GenericMenuGrid.draw(screen, graphics, screen.title.string, mouseX, mouseY)
-        val (px, py, pw) = geiler.addons.client.gui.GenericMenuGrid.panel
+        val items = if (holding) heldStacks else GenericMenuGrid.chestItems(screen)
+        val title = if (holding) heldTitle else screen.title.string
+        val back = items.indexOfFirst { BazaarMenus.isBack(SkyblockItems.realName(it)) }
+        val backLore = items.getOrNull(back)?.let { SkyblockItems.loreLines(it).firstOrNull()?.trim()?.lowercase(Locale.ROOT) }
+        // Bazaar subcategory pages show Buy and Sell prices on their cards, as the category page does.
+        val priced = bazaar.value() && (title.contains("➜") || backLore?.startsWith("to bazaar") == true)
+        val cards = GenericMenuGrid.draw(
+            screen, graphics, title, mouseX, mouseY, items, null, { BazaarMenus.isBack(SkyblockItems.realName(it)) },
+            if (priced) { s -> BazaarMenus.buySellPrices(SkyblockItems.loreLines(s)) } else null,
+        )
+        val (px, py, pw, ph) = GenericMenuGrid.panel
         button(graphics, Rect(px + pw - 52, py + 4, 44, 14), "Vanilla", VANILLA, "vanilla", mouseX, mouseY, true)
-        for (c in cards) targets.add(Target(Rect(c.x, c.y, c.w, c.h), c.slot, "generic"))
+        backButton(graphics, Rect(px, py, pw, ph), back, mouseX, mouseY)
+        if (!holding) for (c in cards) targets.add(Target(Rect(c.x, c.y, c.w, c.h), c.slot, "generic"))
     }
 
     private fun view(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
@@ -322,7 +350,7 @@ class FancyAuctionHouseModule private constructor(
         val bin = AuctionMenus.isBin(screen.title.string)
         val p = panel(screen, graphics, 240, 150)
         header(screen, graphics, p, if (bin) "BIN Auction" else "Auction", mouseX, mouseY)
-        button(graphics, Rect(p.x + p.w - 100, p.y + 4, 44, 14), "Back", AuctionMenus.BACK, "back", mouseX, mouseY)
+        backButton(graphics, p, AuctionMenus.BACK, mouseX, mouseY)
         val item = stack(screen, AuctionMenus.VIEW_ITEM)
         graphics.pose().pushMatrix()
         graphics.pose().translate((p.x + 16).toFloat(), (p.y + 30).toFloat())
@@ -365,15 +393,21 @@ class FancyAuctionHouseModule private constructor(
         val rail = ArrayList<Int>()
         val content = ArrayList<Int>()
         val bottom = ArrayList<Int>()
+        var back = -1
         for (slot in 0 until rows * 9) {
             val s = stack(screen, slot)
             if (s.isEmpty || BazaarMenus.isFiller(id(s), SkyblockItems.realName(s))) continue
+            if (BazaarMenus.isBack(SkyblockItems.realName(s))) {
+                back = slot
+                continue
+            }
             when {
                 slot >= (rows - 1) * 9 -> bottom.add(slot)
                 slot % 9 == 0 && title.startsWith("Bazaar ➜") -> rail.add(slot)
                 else -> content.add(slot)
             }
         }
+        backButton(graphics, p, back, mouseX, mouseY)
         // Bottom bar: one icon button per item, in up to two rows so labels are not cut to "Sell Inv…".
         val perRow = if (bottom.isEmpty()) 1 else if ((p.w - 16) / bottom.size >= BOTTOM_MIN_W) bottom.size else (bottom.size + 1) / 2
         val bottomRows = if (bottom.isEmpty()) 0 else (bottom.size + perRow - 1) / perRow
@@ -432,7 +466,7 @@ class FancyAuctionHouseModule private constructor(
         val hover = r.contains(mouseX.toDouble(), mouseY.toDouble())
         GuiTheme.roundedRect(graphics, r.x, r.y, r.w, r.h, 3, if (hover) GuiTheme.BUTTON_HOVER else GuiTheme.BUTTON_BG)
         graphics.rarityItem(stack, r.x + 2, r.y + 1)
-        graphics.text(font, GuiTheme.fit(font, stack.hoverName.string, r.w - 22), r.x + 20, r.y + 5, GuiTheme.TEXT_PRIMARY, false)
+        graphics.text(font, GuiTheme.fit(font, BazaarMenus.bottomLabel(stack.hoverName.string), r.w - 22), r.x + 20, r.y + 5, GuiTheme.TEXT_PRIMARY, false)
         if (hover) graphics.setTooltipForNextFrame(font, stack, mouseX, mouseY)
         if (!holding) targets.add(Target(r, slot, "bottom"))
     }

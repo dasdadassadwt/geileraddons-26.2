@@ -2,6 +2,7 @@ package geiler.addons.client.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import geiler.addons.client.hud.HudManager;
 import geiler.addons.client.module.impl.InventoryHudModule;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -37,9 +38,12 @@ abstract class HudDisableHotbarMixin {
 		}
 		graphics.pose().pushMatrix();
 		graphics.pose().translate((float) offset[0], (float) offset[1]);
+		int[] previous = HudManager.vanillaShift;
+		HudManager.vanillaShift = offset;
 		try {
 			original.call(graphics, deltaTracker);
 		} finally {
+			HudManager.vanillaShift = previous;
 			graphics.pose().popMatrix();
 		}
 	}

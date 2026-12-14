@@ -2,6 +2,7 @@ package geiler.addons.client.mixin;
 
 import geiler.addons.client.chat.ChatChannelsBackend;
 import geiler.addons.client.module.impl.PlayerPresentationModule;
+import geiler.addons.client.presentation.ModUserBadge;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -40,14 +41,17 @@ public abstract class ChatComponentPresentationMixin {
 		ChatChannelsBackend.refreshVisibleMessageFilter((ChatComponent) (Object) this);
 		if (Minecraft.getInstance().options.chatVisibility().get() == ChatVisiblity.HIDDEN) return;
 		PlayerPresentationModule presentation = PlayerPresentationModule.INSTANCE;
-		long revision = presentation.chatComponentPresentationRevision() * 31L
-			+ ChatChannelsBackend.nativeFilterRevision();
+		long revision = (presentation.chatComponentPresentationRevision() * 31L
+			+ ChatChannelsBackend.nativeFilterRevision()) * 31L
+			+ ModUserBadge.chatPresentationRevision();
 		if (revision != geileraddons$lastPresentationRevision) {
 			geileraddons$lastPresentationRevision = revision;
 			geileraddons$processedMessages.clear();
 			geileraddons$processedOrder.clear();
 		}
-		if (!presentation.hasActiveNamePresentationProfiles() && geileraddons$presentedMessages.isEmpty()) return;
+		if (!presentation.hasActiveNamePresentationProfiles()
+			&& !ModUserBadge.hasActiveBadges()
+			&& geileraddons$presentedMessages.isEmpty()) return;
 
 		List<GuiMessage.Line> lines = ((ChatComponentPresentationAccessor) (Object) this)
 			.geileraddons$trimmedMessages();
@@ -65,7 +69,8 @@ public abstract class ChatComponentPresentationMixin {
 			geileraddons$rememberMessage(message, geileraddons$processedMessages, geileraddons$processedOrder);
 
 			Component raw = ((GuiMessagePresentationAccessor) (Object) message).geileraddons$rawContent();
-			boolean hasPresentation = presentation.chatMessageHasNamePresentation(raw);
+			boolean hasPresentation = presentation.chatMessageHasNamePresentation(raw)
+				|| ModUserBadge.chatMessageHasBadge(raw);
 			boolean wasPresented = geileraddons$presentedMessages.contains(message);
 			if (hasPresentation) {
 				geileraddons$rememberMessage(message, geileraddons$presentedMessages, geileraddons$presentedOrder);

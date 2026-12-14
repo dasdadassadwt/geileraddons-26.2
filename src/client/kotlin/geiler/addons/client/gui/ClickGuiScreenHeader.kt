@@ -73,7 +73,7 @@ internal fun ClickGuiScreen.renderHeader(
     renderTopBarButton(graphics, workspaceRect(panelX, panelY), TopBarIcon.WORKSPACE,
         "Switch to " + ClickGuiState.workspace().switchLabel(), mouseX, mouseY)
     renderTopBarButton(graphics, githubRect(panelX, panelY), TopBarIcon.GITHUB, "Open the GitHub page", mouseX, mouseY)
-    renderTopBarButton(graphics, discordRect(panelX, panelY), TopBarIcon.DISCORD, "Discord Chat (/ga discord)", mouseX, mouseY)
+    renderTopBarButton(graphics, discordRect(panelX, panelY), TopBarIcon.DISCORD, "Discord Chat (/ga discord), right-click: settings", mouseX, mouseY)
     renderTopBarButton(graphics, settingsGearRect(panelX, panelY), TopBarIcon.SETTINGS, "General settings", mouseX, mouseY)
     renderTopBarButton(graphics, themeRect(panelX, panelY), TopBarIcon.THEME, "Theme and colors", mouseX, mouseY)
     renderTopBarButton(graphics, cosmeticsRect(panelX, panelY), TopBarIcon.COSMETICS, "Cosmetics", mouseX, mouseY)
@@ -286,7 +286,9 @@ internal fun ClickGuiScreen.settingTooltip(module: Module, row: Row): String? = 
         ?: "Click to choose the next value; right-click chooses the previous value."
     is TextRow -> if (row.setting.keybindCapture()) {
         "Click the field, then press the key or a middle or side mouse button to bind. Press Backspace or Delete to clear it."
-    } else module.settingTooltip(row.setting)
+    } else if (row.setting.soundPicker()) module.settingTooltip(row.setting)
+        ?: "Click the field to search every sound and pick one; the play button previews the current sound."
+    else module.settingTooltip(row.setting)
         ?: "Click the field and type ${row.setting.displayName()}. Press Enter to finish."
     is ActionRow -> row.action.description ?: "Click to run ${row.action.label}."
 }

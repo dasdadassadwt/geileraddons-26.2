@@ -7,6 +7,8 @@ import net.minecraft.client.renderer.block.BlockStateModelSet
 import net.minecraft.client.color.block.BlockColors
 import net.minecraft.client.renderer.block.FluidStateModelSet
 import net.minecraft.core.BlockPos
+import net.minecraft.core.SectionPos
+import geiler.addons.client.worldpaint.WorldPaintStore
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.state.BlockState
@@ -98,6 +100,12 @@ object IslandWorker {
     }
 
     fun close() = submit { closeNow() }
+
+    /** World Paint changed in these sections (`SectionPos` keys): mesh their regions again. */
+    fun repaint(sections: Set<Long>) = submit {
+        if (data == null) return@submit
+        for (key in sections) markRegion(SectionPos.x(key), SectionPos.z(key))
+    }
 
     fun snapshot(snapshot: ChunkSnapshot) = submit { process(snapshot) }
 
@@ -240,6 +248,9 @@ object IslandWorker {
             for (cx in 0 until RegionGrid.REGION_CHUNKS) for (cz in 0 until RegionGrid.REGION_CHUNKS) {
                 island.get(rx * RegionGrid.REGION_CHUNKS + cx, rz * RegionGrid.REGION_CHUNKS + cz)?.let { records.add(it) }
             }
+            WorldPaintStore.visible(island.key)?.let { layer ->
+                for (i in records.indices) records[i] = LodPaint.painted(records[i], island, layer, ::paintTint)
+            }
             // One bad region (a model that fails to bake) is skipped and logged; it must not stop the whole island.
             val mesh = try {
                 FarMesher.mesh(rx, rz, records, table)
@@ -256,6 +267,14 @@ object IslandWorker {
             if (micros > stats.meshMicrosMax) stats.meshMicrosMax = micros
         }
         stats.dirtyRegions = dirtyRegions.size
+    }
+
+    /** A painted block has no captured surroundings to sample: its default tint. */
+    private fun paintTint(state: BlockState): Int = try {
+        val color = blockColors?.getTintSource(state, 0)?.color(state)
+        if (color == null || color == -1) 0 else color or (0xFF shl 24)
+    } catch (_: RuntimeException) {
+        0
     }
 
     private fun markRegion(chunkX: Int, chunkZ: Int) {
@@ -486,7 +505,7 @@ object IslandWorker {
     }
 
     /** Block id plus every property, by name: stable across game updates that renumber registry ids. */
-    private fun stateName(state: BlockState): String {
+    internal fun stateName(state: BlockState): String {
         val properties = HashMap<String, String>()
         state.values.forEach { properties[it.property().name] = it.valueName() }
         return SectionDigest.stateName(BuiltInRegistries.BLOCK.getKey(state.block).toString(), properties)

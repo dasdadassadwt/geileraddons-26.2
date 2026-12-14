@@ -508,6 +508,7 @@ class GreenhouseHelperModule private constructor() : Module(
     private var deadlineNanos = 0L
     private var notified = true
     private var drawn = 0L
+    private var loggedScreen: Any? = null
 
     override fun id(): String = "greenhouse_growth"
     override fun displayName(): String = "Greenhouse Growth"
@@ -548,8 +549,12 @@ class GreenhouseHelperModule private constructor() : Module(
         diagnostics.advance()
         val screen = inDiagnostics()
         if (screen != null) {
-            val stack = screen.menu.slots.getOrNull(GreenhouseRules.TIMER_SLOT)?.item
+            logMenu(screen)
+            val menu = screen.menu.slots
+            val stack = menu.getOrNull(GreenhouseRules.TIMER_SLOT)?.item
+            // The timer item has a fixed slot; if Hypixel moves it, the "Next Stage" lore line still finds it.
             val seconds = stack?.takeIf { !it.isEmpty }?.let { GreenhouseRules.nextStageSeconds(loreOf(it)) }
+                ?: menu.firstNotNullOfOrNull { slot -> slot.takeIf { it.container !is Inventory && it.hasItem() }?.let { GreenhouseRules.nextStageSeconds(loreOf(it.item)) } }
             if (seconds != null) {
                 val deadline = System.nanoTime() + seconds * NANOS_PER_SECOND
                 if (deadlineNanos == 0L || kotlin.math.abs(deadline - deadlineNanos) > NANOS_PER_SECOND * 5) diagnostics.event("TIMER seconds=$seconds")
@@ -582,6 +587,19 @@ class GreenhouseHelperModule private constructor() : Module(
             "enabled=true inDiagnostics=${screen != null} timerSet=${deadlineNanos != 0L} highlightsDrawn=$drawn " +
                 "phantomSearching=$phantomSearching phantomSpots=${phantomSpots.size} suppressedEvents=$it"
         }
+    }
+
+    /** Once per opened menu: what the status, water and timer slots hold, so a layout change shows in the log. */
+    private fun logMenu(screen: AbstractContainerScreen<*>) {
+        if (loggedScreen === screen) return
+        val slots = screen.menu.slots
+        if (slots.getOrNull(GreenhouseRules.STATUS_SLOT)?.hasItem() != true) return
+        loggedScreen = screen
+        fun describe(index: Int): String {
+            val stack = slots.getOrNull(index)?.item?.takeIf { !it.isEmpty } ?: return "$index=empty"
+            return "$index=${BuiltInRegistries.ITEM.getKey(stack.item)} lore=${loreOf(stack).take(4).map { ChatText.stripSection(it).trim().take(40) }}"
+        }
+        diagnostics.event("MENU ${describe(GreenhouseRules.TIMER_SLOT)} ${describe(GreenhouseRules.WATER_SLOT)} ${describe(GreenhouseRules.STATUS_SLOT)}")
     }
 
     fun onChatMessage(plain: String) {
@@ -644,17 +662,19 @@ class GreenhouseHelperModule private constructor() : Module(
     fun drawSlotHighlights(graphics: GuiGraphicsExtractor, slots: List<Slot>) {
         if (!isEnabled() || inDiagnostics() == null) return
         if (highlightHarvest.value()) {
-            val stack = slots.getOrNull(GreenhouseRules.STATUS_SLOT)?.takeIf { it.hasItem() }
-            if (stack != null && BuiltInRegistries.ITEM.getKey(stack.item.item).toString() == "minecraft:beacon") {
-                fill(graphics, stack, GreenhouseRules.harvestColor(loreOf(stack.item)))
-            }
+            val stack = menuSlot(slots, GreenhouseRules.STATUS_SLOT, "minecraft:beacon")
+            if (stack != null) fill(graphics, stack, GreenhouseRules.harvestColor(loreOf(stack.item)))
         }
         if (highlightWater.value()) {
-            val slot = slots.getOrNull(GreenhouseRules.WATER_SLOT)?.takeIf { it.hasItem() }
-            if (slot != null && BuiltInRegistries.ITEM.getKey(slot.item.item).toString() == "minecraft:water_bucket" && GreenhouseRules.waterOk(loreOf(slot.item))) {
-                fill(graphics, slot, GreenhouseRules.GREEN)
-            }
+            val slot = menuSlot(slots, GreenhouseRules.WATER_SLOT, "minecraft:water_bucket")
+            if (slot != null && GreenhouseRules.waterOk(loreOf(slot.item))) fill(graphics, slot, GreenhouseRules.GREEN)
         }
+    }
+
+    /** The menu slot at [index] when it holds [item], else the first menu (not inventory) slot that does. */
+    private fun menuSlot(slots: List<Slot>, index: Int, item: String): Slot? {
+        fun holds(slot: Slot) = slot.hasItem() && BuiltInRegistries.ITEM.getKey(slot.item.item).toString() == item
+        return slots.getOrNull(index)?.takeIf(::holds) ?: slots.firstOrNull { it.container !is Inventory && holds(it) }
     }
 
     private fun fill(graphics: GuiGraphicsExtractor, slot: Slot, color: Int) {

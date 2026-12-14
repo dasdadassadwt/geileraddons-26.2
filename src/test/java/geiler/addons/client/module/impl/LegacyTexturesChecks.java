@@ -40,6 +40,12 @@ public final class LegacyTexturesChecks {
 		check(LegacyTexturesRules.fallbackItem("HYPERION_SWORD", "minecraft:iron_sword") == null
 			&& LegacyTexturesRules.fallbackItem("", "minecraft:barrier") == null, "a real base item or an empty id gets no fallback");
 
+		check(LegacyTexturesRules.keepsPackLook("item/abiphones/flip_plus/abiphone_flip_plus_lunar")
+			&& !LegacyTexturesRules.keepsPackLook("item/uncategorized/hyperion") && !LegacyTexturesRules.keepsPackLook(null),
+			"Abiphone models keep their pack look");
+		check("minecraft:tnt".equals(LegacyTexturesRules.enchantedItem("SUPERBOOM_TNT")) && LegacyTexturesRules.enchantedItem("HYPERION") == null,
+			"Superboom TNT looks like enchanted vanilla TNT");
+
 		// Module declaration: off by default, six switches that default on.
 		LegacyTexturesModule module = LegacyTexturesModule.INSTANCE;
 		check("Legacy Textures".equals(module.name()) && module.category() == Category.VISUAL && !module.defaultEnabled(),

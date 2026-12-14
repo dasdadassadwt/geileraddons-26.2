@@ -64,12 +64,18 @@ public abstract class MinecraftMixin {
 		cir.setReturnValue(CompletableFuture.completedFuture(null));
 	}
 
+	/** Between two experiments no screen is open, and an unfocused window would get the pause menu there. */
+	@Inject(method = "pauseIfInactive", at = @At("HEAD"), cancellable = true)
+	private void geileraddons$holdFocusPauseDuringExperimentRun(CallbackInfo ci) {
+		if (geiler.addons.client.module.impl.AutoExperimentsModule.INSTANCE.holdsFocusPause()) ci.cancel();
+	}
+
 	@Inject(method = "startAttack", at = @At("HEAD"))
 	private void geileraddons$onStartAttack(CallbackInfoReturnable<Boolean> cir) {
 		TikiHelperModule.INSTANCE.onClick(false);
 		geiler.addons.client.macros.tiki.TikiRouteRecorder.onClick(false);
 		SafariFloorDropsModule.INSTANCE.onClick();
-		geiler.addons.client.module.impl.PestWaypointModule.INSTANCE.onAttack();
+		geiler.addons.client.module.impl.PestFinderModule.INSTANCE.onAttack();
 	}
 
 	@Inject(method = "startUseItem", at = @At("HEAD"))

@@ -12,7 +12,7 @@ import net.minecraft.world.item.ItemStack
 /**
  * The one pest core for the Garden (after SkyHanni's `PestApi` and `GardenPlotApi`): pests per plot by plot *name*
  * (names learned from Configure Plots), reconciled with the scoreboard total, the Pests widget and pest kills. Saved per
- * profile in [GardenProfileStore]. Pest Finder, Pest Spawn and Infested plot read it. Client thread only.
+ * profile in [GardenProfileStore]. Pest Finder, Pest Spawn and the macro plot conditions read it. Client thread only.
  */
 object PestApi {
     const val NO_PESTS = "There are not any Pests on your Garden right now! Keep farming!"
@@ -23,8 +23,14 @@ object PestApi {
     private val plotLine = Regex("(?i)^plot\\s*-\\s*(.+?)(?:\\s+x(\\d{1,3}))?$")
     private val leadingSymbols = Regex("^[^A-Za-z]+")
     private val spaces = Regex("\\s+")
+    private val trapRelease = Regex("^You released all Pests from Trap #\\d+!$")
+    private const val TRAP_LOOT_MS = 30_000L
     private const val FIX_DELAY_MS = 2_000L
     private const val FIRST_CHECK_MS = 5_000L
+
+    /** Hypixel's line for emptying a pest trap; the loot lines after it look like pest kills. */
+    @JvmStatic
+    fun isTrapRelease(plain: String): Boolean = trapRelease.matches(plain.trim())
 
     @JvmStatic
     fun pluralize(count: Int, word: String): String = if (count == 1) word else word + "s"
@@ -319,6 +325,7 @@ object PestApi {
     @JvmStatic
     var lastSpawnAt = 0L
         private set
+    private var trapReleasedAt = 0L
 
     @JvmStatic
     fun state(): State {
@@ -426,7 +433,23 @@ object PestApi {
             update(now)
             return
         }
+        if (isTrapRelease(plain)) {
+            trapReleasedAt = now
+            return
+        }
+        PestSpawnChatParser.parseCleanPlot(plain).orElse(null)?.let { name ->
+            val state = state()
+            val id = state.byName(name) ?: return
+            val removed = if (state.inaccurate(id)) 0 else state.pests(id)
+            state.set(id, 0, false)
+            state.total = (state.total - removed).coerceAtLeast(0)
+            log?.invoke("CLEAN plot=$name total=${state.total} infested=${summary()}")
+            update(now)
+            return
+        }
         if (PestSpawnChatParser.isPestKill(plain)) {
+            // A released trap pays out the same "You received ... for killing" lines; those pests were never in a plot.
+            if (now - trapReleasedAt < TRAP_LOOT_MS) return
             val player = Minecraft.getInstance().player ?: return
             state().kill(player.x, player.z)
             log?.invoke("KILL total=${state().total} infested=${summary()}")
@@ -443,7 +466,7 @@ object PestApi {
     @JvmStatic
     fun summary(): String = state().let { s -> s.infested().joinToString(",", "[", "]") { "${it}:${if (s.inaccurate(it)) "?" else s.pests(it)}" } }
 
-    /** Plot statuses for the Infested plot borders, built from this core. */
+    /** Plot statuses for the macro plot conditions, built from this core. */
     @JvmStatic
     fun plotStatuses(now: Long): List<GardenPlotState.PlotStatus> {
         val s = state()

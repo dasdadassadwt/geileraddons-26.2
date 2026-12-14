@@ -390,32 +390,6 @@ class TikiTransitGraph(val name: String) {
         return RouteResult(chosen, path, dist[chosen.id] ?: 0.0)
     }
 
-    /** Computes shortest Dijkstra travel cost from [fromNodeId] to every reachable node. */
-    fun allDistancesFrom(fromNodeId: Int): Map<Int, Double> {
-        if (!nodeMap.containsKey(fromNodeId)) return emptyMap()
-        val dist = HashMap<Int, Double>()
-        val queue = PriorityQueue<Pair<Int, Double>>(compareBy { it.second })
-        dist[fromNodeId] = 0.0
-        queue.add(fromNodeId to 0.0)
-        while (queue.isNotEmpty()) {
-            val (u, d) = queue.poll()
-            if (d > (dist[u] ?: Double.POSITIVE_INFINITY)) continue
-            val fromNode = nodeMap[u]
-            for (edge in outgoing[u].orEmpty()) {
-                val destNode = nodeMap[edge.toId]
-                if (edge.kind == EdgeKind.WALK && fromNode != null && destNode != null && !isWalkEdgePlausible(fromNode, destNode)) {
-                    continue
-                }
-                val nd = d + edge.effectiveCost()
-                if (nd < (dist[edge.toId] ?: Double.POSITIVE_INFINITY)) {
-                    dist[edge.toId] = nd
-                    queue.add(edge.toId to nd)
-                }
-            }
-        }
-        return dist
-    }
-
     fun toJson(): String {
         val root = JsonObject()
         root.addProperty("version", FORMAT_VERSION)

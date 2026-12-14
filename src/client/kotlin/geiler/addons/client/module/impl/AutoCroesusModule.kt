@@ -328,7 +328,10 @@ class AutoCroesusModule private constructor() : Module(
         val player = client.player ?: return
         val gameMode = client.gameMode ?: return
         when (decision.action) {
-            AutoCroesusRules.Action.RUN -> run = AutoCroesusRules.Run.from(decision)
+            AutoCroesusRules.Action.RUN -> {
+                run = AutoCroesusRules.Run.from(decision)
+                DungeonProfitModule.INSTANCE.onCroesusRunSelected(screen.menu.slots.getOrNull(decision.slot)?.item)
+            }
             AutoCroesusRules.Action.CHEST -> openedChestSlot = decision.slot
             AutoCroesusRules.Action.SKIP -> {
                 skipped.add(runKey)

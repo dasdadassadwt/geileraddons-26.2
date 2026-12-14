@@ -50,6 +50,7 @@ class DiscordChatModule private constructor(
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 200L, 384)
     private var opens = 0
     private var installClickMs = 0L
+    private var started = false
 
     /** Updated by the screen for the status line. */
     @JvmField var screenState = "closed"
@@ -61,13 +62,26 @@ class DiscordChatModule private constructor(
         )
     }
 
-    override fun onEnable() {
+    /** Always in force: Discord Chat has no switch; the top-bar Discord icon is its entry (see ClickGuiScreenCategoryBehavior). */
+    override fun isEnabled(): Boolean = true
+
+    override fun showsToggleControl(): Boolean = false
+
+    override fun showsKeybindControl(): Boolean = false
+
+    /** Starts once even when a saved config had the old switch off, so [onEnable] may never have run. */
+    private fun ensureStarted() {
+        if (started) return
+        started = true
         DiscordApi.logger = { diagnostics.event(it) }
         diagnostics.enable("chatButton=${chatButton.value()} poll=${pollSeconds.value()}s tokenSet=${DiscordTokenStore.token().isNotEmpty()} " +
             "guild=${DiscordTokenStore.guild()}")
     }
 
+    override fun onEnable() = ensureStarted()
+
     override fun onDisable() {
+        started = false
         DiscordApi.logger = {}
         diagnostics.disable()
     }
@@ -137,7 +151,7 @@ class DiscordChatModule private constructor(
     }
 
     fun tick() {
-        if (!isEnabled()) return
+        ensureStarted()
         diagnostics.advance()
         diagnostics.status {
             "tokenSet=${DiscordTokenStore.token().isNotEmpty()} screen=$screenState opens=$opens requests=${DiscordApi.requests} " +
@@ -147,7 +161,6 @@ class DiscordChatModule private constructor(
     }
 
     fun open() {
-        if (!isEnabled()) return
         val mc = Minecraft.getInstance()
         mc.execute { mc.gui.setScreen(screen(mc.gui.screen())) }
     }
@@ -160,17 +173,13 @@ class DiscordChatModule private constructor(
 
     /** `/ga discord`. */
     fun command(): Int {
-        if (!isEnabled()) {
-            Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(Component.literal("§cEnable Discord Chat (Miscellaneous) first."))
-            return 0
-        }
         open()
         return 1
     }
 
     fun registerScreenEvents() {
         ScreenEvents.AFTER_INIT.register { _, screen, width, _ ->
-            if (screen !is ChatScreen || !isEnabled() || !chatButton.value()) return@register
+            if (screen !is ChatScreen || !chatButton.value()) return@register
             Screens.getWidgets(screen).add(MouseOnlyButton(width - 52, 4, 48, 14, Component.literal("Discord")) { open() })
             diagnostics.event("BUTTON_ADDED focusable=false")
         }

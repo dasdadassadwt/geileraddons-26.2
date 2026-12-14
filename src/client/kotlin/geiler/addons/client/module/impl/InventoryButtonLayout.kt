@@ -8,8 +8,6 @@ object InventoryButtonLayout {
     const val CELL_SIZE = 18
     const val FIRST_SLOT_X = 8
     const val FIRST_SLOT_Y = 18
-    const val EDITOR_PANEL_WIDTH = 204
-    const val EDITOR_PANEL_HEIGHT = 218
 
     /** Grid cells share the exact 18px lattice used by vanilla inventory slots. */
     @JvmStatic
@@ -37,50 +35,6 @@ object InventoryButtonLayout {
 
     @JvmStatic
     fun inventoryBounds(left: Int, top: Int, width: Int, height: Int): Bounds = Bounds(left, top, width, height)
-
-    /** Places the editor at the clear right side when possible, then the left, then a fitted overlay. */
-    @JvmStatic
-    fun editorPanel(
-        screenWidth: Int,
-        screenHeight: Int,
-        inventoryLeft: Int,
-        inventoryTop: Int,
-        inventoryWidth: Int,
-        occupiedBounds: List<Bounds?>?,
-    ): EditorPanel {
-        val viewportWidth = screenWidth.coerceAtLeast(0)
-        val viewportHeight = screenHeight.coerceAtLeast(0)
-        val panelWidth = maxOf(1, minOf(EDITOR_PANEL_WIDTH, viewportWidth - 8))
-        val panelHeight = maxOf(1, minOf(EDITOR_PANEL_HEIGHT, viewportHeight - 8))
-        val maxX = (viewportWidth - panelWidth).coerceAtLeast(0)
-        val maxY = (viewportHeight - panelHeight).coerceAtLeast(0)
-        val horizontalMargin = minOf(8, maxX / 2)
-        val verticalMargin = minOf(4, maxY / 2)
-        val leftX = horizontalMargin
-        val rightX = maxX - horizontalMargin
-        val y = inventoryTop.coerceIn(verticalMargin, maxY - verticalMargin)
-        val leftClear = panelLocationClear(leftX, y, panelWidth, panelHeight, occupiedBounds)
-        val rightClear = panelLocationClear(rightX, y, panelWidth, panelHeight, occupiedBounds)
-        if (rightClear) return EditorPanel(rightX, y, panelWidth, panelHeight, EditorPanelSide.RIGHT)
-        if (leftClear) return EditorPanel(leftX, y, panelWidth, panelHeight, EditorPanelSide.LEFT)
-
-        val preferredX = inventoryLeft.toLong() + inventoryWidth + 6L
-        val fittedX = preferredX.coerceIn(leftX.toLong(), rightX.toLong()).toInt()
-        return EditorPanel(fittedX, y, panelWidth, panelHeight, EditorPanelSide.FITTED_OVERLAY)
-    }
-
-    private fun panelLocationClear(
-        x: Int,
-        y: Int,
-        width: Int,
-        height: Int,
-        occupiedBounds: List<Bounds?>?,
-    ): Boolean {
-        for (bounds in occupiedBounds.orEmpty()) {
-            if (bounds != null && bounds.intersects(x, y, width, height)) return false
-        }
-        return true
-    }
 
     /** Tests a proposed cell against the viewport, vanilla UI, and other button placements. */
     @JvmStatic
@@ -326,15 +280,6 @@ object InventoryButtonLayout {
 
     @JvmRecord
     data class ReflowResult(val moved: Int, val remaining: Int)
-
-    @JvmRecord
-    data class EditorPanel(val x: Int, val y: Int, val width: Int, val height: Int, val side: EditorPanelSide)
-
-    enum class EditorPanelSide {
-        RIGHT,
-        LEFT,
-        FITTED_OVERLAY,
-    }
 
     private data class Cell(val x: Int, val y: Int)
 }

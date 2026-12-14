@@ -11,7 +11,7 @@ import com.google.gson.JsonParser
  * page by listing entries and only binds behaviour to setting ids in Kotlin.
  *
  * Persisted keys are `"<module config name>.<setting name>"`, so `name` must stay stable when migrating
- * an existing module. Types: toggle, slider, dropdown, color, text.
+ * an existing module. Types: toggle, slider, dropdown, color, text (`"sound": true` makes a text a sound-id picker).
  */
 object ModuleSettingsSpec {
     private const val RESOURCE = "/geileraddons/module-settings.json"
@@ -112,7 +112,7 @@ object ModuleSettingsSpec {
                 "text" -> TextSetting(
                     name, label, item.get("default")?.asString ?: "", item.get("maxLength")?.asInt ?: 64,
                     item.get("keybind")?.asBoolean ?: false,
-                )
+                ).also { if (item.get("sound")?.asBoolean == true) it.asSound() }
                 else -> fail(module, "unknown setting type '$type' for '$id'")
             }
         } catch (error: IllegalArgumentException) {

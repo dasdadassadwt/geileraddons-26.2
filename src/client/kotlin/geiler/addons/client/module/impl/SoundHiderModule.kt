@@ -1,28 +1,36 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.gui.SoundPickerScreen
+import geiler.addons.client.location.HypixelModApi
+import geiler.addons.client.location.Island
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
+import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
 import net.minecraft.client.Minecraft
+import java.util.EnumMap
 
 /**
  * Sound Hider: a flat list of sound ids, each with a volume (0–200%) or a full mute. Muted sounds are dropped at
  * `SoundEngine.play`; the rest are scaled in `SoundEngine.calculateVolume`. Recently played ids feed the picker.
  * The list persists in the hidden [entries] text; each row's controls write back to it (like Aliases).
+ * Two built-in mutes sit beside the list: the pest vacuum's right-click sound (Garden only) and the enderman sounds you
+ * pick on the islands you pick. The enderman mute is dropped at `SoundEngine.play` with the list's mutes; the vacuum sound at `handleSoundEvent`.
  */
-class SoundHiderModule private constructor() : Module(
+class SoundHiderModule private constructor(
+    private val spec: ModuleSettingsSpec.Spec,
+    private val islands: Map<Island, BooleanSetting>,
+) : Module(
     "Sound Hider",
-    "Mutes or changes the volume of the sounds you pick. Add Sound opens a searchable list with recent sounds on top.",
+    "Mutes or changes the volume of the sounds you pick, plus built-in mutes for the pest vacuum and enderman sounds. Add Sound opens a searchable list with recent sounds on top.",
     Category.MISCELLANEOUS,
     false,
-    entries,
-    addSound,
+    *(listOf<Setting>(entries, addSound) + spec.settings + islands.values).toTypedArray<Setting>(),
 ) {
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 200)
     val recent = SoundHiderRules.Recent(RECENT_SIZE)
@@ -31,6 +39,13 @@ class SoundHiderModule private constructor() : Module(
     private val rows = LinkedHashMap<String, Row>()
     private var muted = 0L
     private var scaled = 0L
+    private var vacuumMuted = 0L
+
+    /** Mute Vacuum: the pest vacuum's right-click sound in the Garden. */
+    val vacuum = spec.toggle("vacuum")
+    val enderman = spec.toggle("enderman")
+    private val endermanSounds: Map<String, BooleanSetting> =
+        ENDERMAN_KEYS.associate { "minecraft:entity.enderman.$it" to spec.toggle(it) }
 
     private inner class Row(entry: SoundHiderRules.Entry) {
         val mute = BooleanSetting("Mute", entry.muted)
@@ -60,6 +75,8 @@ class SoundHiderModule private constructor() : Module(
                 null, true, listOf(row.mute, row.volume, row.remove), emptyList(), false, "sound:${entry.id}")
         }
         return listOf(
+            spec.groups[0],
+            spec.groups[1].containing(SettingGroup.folded("Islands", *islands.values.toTypedArray<Setting>())),
             SettingGroup("Add", addSound),
             SettingGroup("Sounds • ${children.size}", null, false, emptyList<Setting>(), children, false, "sound-list"),
         )
@@ -92,12 +109,12 @@ class SoundHiderModule private constructor() : Module(
 
     private fun openPicker() {
         val mc = Minecraft.getInstance()
-        mc.gui.setScreen(SoundPickerScreen(mc.gui.screen(), recent.list(), list().map { it.id }.toSet()) { add(it) })
+        mc.gui.setScreen(SoundPickerScreen(mc.gui.screen(), "Add Sound", recent.list(), list().map { it.id }.toSet()) { add(it) })
     }
 
     override fun onEnable() {
         muted = 0L; scaled = 0L
-        diagnostics.enable("entries=${list().size}")
+        diagnostics.enable("entries=${list().size} vacuum=${vacuum.value()} enderman=${enderman.value()}")
     }
 
     override fun onDisable() {
@@ -109,13 +126,44 @@ class SoundHiderModule private constructor() : Module(
         if (!isEnabled()) return
         diagnostics.advance()
         syncRows()
-        diagnostics.status { "entries=${list().size} muted=$muted scaled=$scaled recent=${recent.list().size} suppressedEvents=$it" }
+        diagnostics.status {
+            "entries=${list().size} vacuum=${vacuum.value()} enderman=${enabledEndermanSounds()} islandsOff=${islandsOff()} " +
+                "island=${HypixelModApi.currentIsland()} muted=$muted scaled=$scaled recent=${recent.list().size} suppressedEvents=$it"
+        }
     }
+
+    fun endermanToggle(soundId: String): BooleanSetting? = endermanSounds[soundId]
+
+    fun islandToggle(island: Island): BooleanSetting? = islands[island]
+
+    /** Islands without a switch (unknown, or not on Hypixel) count as allowed. */
+    fun islandAllowed(island: Island): Boolean = islands[island]?.value() ?: true
+
+    fun shouldMuteEnderman(soundId: String, island: Island): Boolean =
+        isEnabled() && enderman.value() && endermanSounds[soundId]?.value() == true && islandAllowed(island)
+
+    /** `ClientPacketListener.handleSoundEvent` (client thread): true drops the vacuum's right-click sound in the Garden. */
+    fun onPacketSound(soundId: String): Boolean {
+        if (!isEnabled() || !vacuum.value() || !HypixelModApi.onGarden() || soundId != VACUUM_SOUND) return false
+        if (++vacuumMuted % 50 == 1L) diagnostics.event("MUTE vacuum count=$vacuumMuted")
+        return true
+    }
+
+    private fun enabledEndermanSounds(): String =
+        endermanSounds.filterValues { it.value() }.keys.joinToString(",") { it.substringAfterLast('.') }
+
+    private fun islandsOff(): String = islands.filterValues { !it.value() }.keys.joinToString(",")
 
     /** `SoundEngine.play` HEAD (client thread): remembers the id for the picker even while off; true = drop it. */
     fun onPlay(soundId: String): Boolean {
         recent.add(soundId)
-        if (!isEnabled() || !SoundHiderRules.isMuted(list(), soundId)) return false
+        if (!isEnabled()) return false
+        if (soundId in endermanSounds && shouldMuteEnderman(soundId, HypixelModApi.currentIsland())) {
+            muted++
+            diagnostics.event("MUTE enderman sound=$soundId")
+            return true
+        }
+        if (!SoundHiderRules.isMuted(list(), soundId)) return false
         muted++
         diagnostics.event("MUTE sound=$soundId")
         return true
@@ -133,12 +181,21 @@ class SoundHiderModule private constructor() : Module(
 
     companion object {
         const val RECENT_SIZE = 20
+        private const val VACUUM_SOUND = "minecraft:entity.wither.shoot"
+        private val ENDERMAN_KEYS = listOf("ambient", "scream", "stare", "teleport", "hurt", "death")
         private val entries = TextSetting("Sounds", "Sounds", "", 8192)
         private val addSound = ModuleAction("Add Sound", "Open the sound list (recent sounds on top) and click one to add it.",
             Runnable { INSTANCE.openPicker() })
 
         @JvmField
-        val INSTANCE = SoundHiderModule()
+        val INSTANCE = SoundHiderModule(
+            ModuleSettingsSpec.of("Sound Hider"),
+            EnumMap<Island, BooleanSetting>(Island::class.java).apply {
+                for (island in Island.values()) {
+                    if (island.selectable()) put(island, BooleanSetting("Enderman Island ${island.label()}", island.label(), true))
+                }
+            },
+        )
     }
 }
 

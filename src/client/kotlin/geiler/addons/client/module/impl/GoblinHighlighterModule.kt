@@ -13,6 +13,7 @@ import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.utility.SkullTextures
 import geiler.addons.client.utility.SkyblockEligibility
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
@@ -135,11 +136,11 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
                 false
             } else {
                 val body = level.getEntity(bodyId)
-                val valid = body != null && !body.isRemoved && body.isAlive && body.uuid == entry.bodyUuid
-                if (valid) {
-                    val label = level.getEntity(entry.labelId)
-                    if (label != null && !label.isRemoved && label.isAlive) latchedLabels.add(entry.labelId)
-                }
+                val label = level.getEntity(entry.labelId)
+                val valid = body != null && !body.isRemoved && body.isAlive && body.uuid == entry.bodyUuid &&
+                    label != null && !label.isRemoved && label.isAlive &&
+                    isUnderLabel(label.x - body.x, label.y - body.y, label.z - body.z)
+                if (valid) latchedLabels.add(entry.labelId)
                 valid
             }
         }
@@ -167,6 +168,8 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
                 null
             } ?: continue
             latchedBodies.latch(body.id, body.uuid, entity.id, raid)
+            // The skin hash is evidence for a future texture allow-list; no verified goblin hashes are known yet.
+            if (body is Player) diagnostics.event("BODY_LATCHED label=\"${name.take(40)}\" skin=${skinHash(body)}")
             latchedLabels.add(entity.id)
         }
         ownLabelIds.retainAll { it in live || it in latchedLabels }
@@ -178,7 +181,10 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
         }
     }
 
-    /** Goblins are often player-model mobs, so NPC players count as bodies here, never real players or the local player. */
+    /**
+     * Goblins are player-model NPCs, so NPC players count as bodies, never real players or the local player. The body
+     * must stand right under its label (see [isUnderLabel]); a merely nearby mob or NPC is never boxed.
+     */
     private fun bodyFor(level: ClientLevel, label: ArmorStand, self: Entity?): Entity? {
         val nearby = level.getEntities(
             EntityTypeTest.forClass(LivingEntity::class.java),
@@ -190,9 +196,14 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
                 isPlayer = it is Player,
                 uuid = it.uuid,
                 alreadyLatched = latchedBodies.containsBody(it.id),
-            )
+            ) && isUnderLabel(label.x - it.x, label.y - it.y, label.z - it.z) && Nameplates.hasBody(it)
         }
-        return Nameplates.resolveBody(label, nearby, true)
+        return nearby.minByOrNull { (label.x - it.x) * (label.x - it.x) + (label.z - it.z) * (label.z - it.z) }
+    }
+
+    private fun skinHash(player: Player): String {
+        val value = player.gameProfile.properties().get("textures").firstOrNull()?.value()
+        return SkullTextures.textureHash(value) ?: "none"
     }
 
     private fun nearbyTypes(level: ClientLevel, label: ArmorStand): String =
@@ -241,6 +252,11 @@ class GoblinHighlighterModule private constructor(settings: Settings) : Module(
         const val MAX_LATCHED = 512
         private const val FILL_ALPHA = 0x40000000
         private const val LINE_WIDTH = 3.0f
+
+        /** A label floats 1 to 4 blocks over its body's feet and within a block of it sideways; offsets are label minus body. */
+        @JvmStatic
+        fun isUnderLabel(dx: Double, dy: Double, dz: Double): Boolean =
+            dx * dx + dz * dz <= 1.0 && dy in 0.5..4.0
 
         @JvmStatic
         fun isEligibleBody(

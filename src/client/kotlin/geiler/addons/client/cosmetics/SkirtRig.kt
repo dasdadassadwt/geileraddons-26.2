@@ -52,11 +52,14 @@ object SkirtRig {
         private val views = Array(BUFFERS) { model.mesh.copyForWarp() }
         private var next = 0
 
-        // Per half-pixel row: waist hug, radial scale, follow weight and offsets.
+        // Per half-pixel row: waist hug, radial scale, follow weight, torso bust/belly bulge and offsets.
         val fx = FloatArray(SkirtGeometry.ROWS)
         val fz = FloatArray(SkirtGeometry.ROWS)
         val rf = FloatArray(SkirtGeometry.ROWS)
         val hw = FloatArray(SkirtGeometry.ROWS)
+        val hLeg = FloatArray(SkirtGeometry.ROWS)
+        val bustZ = FloatArray(SkirtGeometry.ROWS)
+        val bellyZ = FloatArray(SkirtGeometry.ROWS)
         val dx = FloatArray(SkirtGeometry.ROWS)
         val dy = FloatArray(SkirtGeometry.ROWS)
         val dz = FloatArray(SkirtGeometry.ROWS)
@@ -90,8 +93,21 @@ object SkirtRig {
             var x = x0 * fx[r] * scale
             var z = z0 * fz[r] * scale
             var y = y0
+            if (model.fullTorso) {
+                val b = model.rowB[r].coerceAtLeast(1e-3f)
+                val frontNorm = ((b - z0) / (2f * b)).coerceIn(0f, 1f)
+                if (bustZ[r] > 0f) {
+                    // Full projection across the front face & corners so the shaped bust box never pokes through,
+                    // fading smoothly to 0 toward the back seam.
+                    val bustWeight = smooth((frontNorm - 0.30f) / 0.45f)
+                    z -= bustZ[r] * bustWeight
+                }
+                if (bellyZ[r] > 0f && z0 < 0f) {
+                    z -= bellyZ[r] * (-z0 / b).coerceIn(0f, 1f)
+                }
+            }
             var angle = 0f
-            val w = hw[r]
+            val w = hLeg[r]
             if (w > 0f && (thetaRight != 0f || thetaLeft != 0f)) {
                 val tx = smooth((x0 + blend) / (2f * blend))
                 val theta = thetaRight + (thetaLeft - thetaRight) * tx
@@ -139,22 +155,59 @@ object SkirtRig {
             val sep = abs(thetaRight - thetaLeft) / 2.4f
             val swayX = look.sway * 0.5f * sin(t * 1.1f + seedPhase)
             val swayZ = look.sway * 0.4f * sin(t * 0.8f + seedPhase * 1.3f)
+            val yFull = if (look.yFollowFull > look.yStart) look.yFollowFull else model.yHem
             for (r in 0 until SkirtGeometry.ROWS) {
                 val y = (SkirtGeometry.ROW0 + r) * 0.5f
                 val a = model.rowA[r]
                 val b = model.rowB[r]
                 val wi = if (shape == null) 0f else BodyShapeGeometry.waistIn(shape, y)
                 val di = if (shape == null) 0f else BodyShapeGeometry.depthIn(shape, y)
-                fx[r] = (a - wi) / a
-                fz[r] = (b - di) / b
+                fx[r] = ((a - wi) / a).coerceIn(0.4f, 1.5f)
+                fz[r] = ((b - di) / b).coerceIn(0.4f, 1.5f)
+                if (model.fullTorso && shape != null) {
+                    bellyZ[r] = if (shape.belly <= 0.001f) 0f else BodyShapeGeometry.bellyFront(shape, y.coerceIn(0f, 12f)) * (1f - smooth((y - 11f) / 3f))
+                    if (shape.chest > 0.001f && y < 9.5f) {
+                        val bust = max(
+                            BodyShapeGeometry.bustOut(shape, y),
+                            max(
+                                max(BodyShapeGeometry.bustOut(shape, y - 0.6f), BodyShapeGeometry.bustOut(shape, y + 0.6f)),
+                                max(BodyShapeGeometry.bustOut(shape, y - 0.3f), BodyShapeGeometry.bustOut(shape, y + 0.3f)),
+                            ),
+                        )
+                        // Smooth sculpted taper at top (y=1.0..2.0) and underbust (y=6.2..7.6) plus full bust clearance.
+                        val raw = if (bust > 0f) max(0f, bust + 0.38f - (b - 2.25f) + di) else 0f
+                        bustZ[r] = raw
+                    } else {
+                        bustZ[r] = 0f
+                    }
+                } else {
+                    bellyZ[r] = 0f
+                    bustZ[r] = 0f
+                }
                 val h = smooth((y - look.yStart) / (model.yHem - look.yStart))
                 hw[r] = h
+                hLeg[r] = smooth((y - look.yStart) / (yFull - look.yStart))
                 val ripple = look.ripple * moving * sin(phase * 2f - y * 0.8f) * h
                 rf[r] = 1f + ripple + (look.flare * sep + 0.06f * air) * h
                 dy[r] = -(look.bounce * sep + 0.9f * air) * h
                 val h2 = h * h
                 dx[r] = swayX * h2 + look.flow * moving * sin(phase - y * 0.4f) * h2
                 dz[r] = swayZ * h2 + 0.5f * moving * h2
+            }
+            if (model.fullTorso && shape != null && shape.chest > 0.001f) {
+                // Monotonic envelope smoothing: keeps >= full bust clearance everywhere while turning the
+                // collarbone and underbust transitions into smooth tailored curves (no horizontal ledge).
+                val maxRow = min(SkirtGeometry.ROWS - 2, 18)
+                repeat(3) {
+                    var prev = bustZ[0]
+                    for (r in 1..maxRow) {
+                        val cur = bustZ[r]
+                        val avg = 0.25f * prev + 0.5f * cur + 0.25f * bustZ[r + 1]
+                        prev = cur
+                        if (avg > cur) bustZ[r] = avg
+                    }
+                    bustZ[0] = 0f
+                }
             }
         }
     }

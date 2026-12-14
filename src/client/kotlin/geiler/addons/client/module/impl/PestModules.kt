@@ -61,7 +61,7 @@ class PestSpawnModule private constructor(private val s: Settings) : Module(
         val chatFormat = ChoiceSetting("Chat Message Format", HYPIXEL, HYPIXEL, COMPACT, DISABLED)
         val showTitle = BooleanSetting("Show Title", true)
         val soundMode = ChoiceSetting("Spawn Sound", "Default", "Default", "Muted", "Custom", "Plumber")
-        val soundName = TextSetting("Notification Sound", "block.note_block.bass", 64)
+        val soundName = TextSetting("Notification Sound", "block.note_block.bass", 64).asSound()
         val pitch = NumberSetting("Pitch", 0.5f, 2f, 1.4920635f)
         val repeatFrequency = NumberSetting("Repeat Frequency", 50f, 1000f, 150f, true)
         val repeatAmount = NumberSetting("Repeat Amount", 1f, 20f, 3f, true)
@@ -187,7 +187,9 @@ class PestSpawnModule private constructor(private val s: Settings) : Module(
 
 /**
  * SkyHanni's Pest Finder (LGPL-2.1, behavior ported): a display of the infested plots from [PestApi], their borders and
- * names in the world, a key that teleports to the nearest infested plot, and a "No pests!" title.
+ * names in the world (kept for every infested plot, in or out of it, from chat, the Pests widget and the scoreboard), a
+ * key that teleports to the nearest infested plot, a "No pests!" title and, from SkyHanni's Pest Waypoint, a waypoint
+ * from the vacuum's tracker particles.
  */
 class PestFinderModule private constructor(private val s: Settings) : Module(
     "Pest Finder",
@@ -196,21 +198,32 @@ class PestFinderModule private constructor(private val s: Settings) : Module(
     false,
     s.showDisplay, s.showPlotInWorld, s.visibility, s.whenToShow, s.showAfter, s.noPestTitle, s.teleportKey.setting,
     s.alwaysTp, s.backToGarden, s.ignoreSingle,
+    s.waypoint, s.hideParticles, s.drawLine, s.plotMiddle, s.showFor,
 ) {
     private class Settings {
         val showDisplay = BooleanSetting("Display", false)
         val showPlotInWorld = BooleanSetting("Show Plot in World", true)
         val visibility = ChoiceSetting("Plot Visibility Type", "Both", "Border", "Name", "Both")
-        val whenToShow = ChoiceSetting("When to Show", BOTH, ALWAYS, BOTH, VACUUM, LASSO)
+        val whenToShow = ChoiceSetting("When to Show", ALWAYS, ALWAYS, BOTH, VACUUM, LASSO)
         val showAfter = NumberSetting("Show After Holding", 0f, 10f, 1f, true)
         val noPestTitle = BooleanSetting("No Pests Title", false)
         val teleportKey = KeyMappingMirror(TELEPORT_KEY, "Teleport Hotkey")
         val alwaysTp = BooleanSetting("Always Teleport", false)
         val backToGarden = BooleanSetting("Back to Garden", false)
         val ignoreSingle = BooleanSetting("Ignore Single Pest Plots", false)
+        val waypoint = BooleanSetting("Pest Waypoint", "Waypoint", false)
+        val hideParticles = BooleanSetting("Hide Particles", "Hide Vacuum Particles", true)
+        val drawLine = BooleanSetting("Draw Line", true)
+        val plotMiddle = BooleanSetting("Differentiate Plot Middle", true)
+        val showFor = NumberSetting("Show For Seconds", 5f, 20f, 15f, true)
     }
 
     private val diagnostics = moduleDiagnostics(Category.FARMING, 12, 100L, 400)
+    private val fitter = geiler.addons.client.fishing.ParticlePathFitter()
+    private var lastUse = 0L
+    private var guess: Vec3? = null
+    private var isPlotMiddle = false
+    private var guesses = 0
     private var lastVacuum = 0L
     private var lastLasso = 0L
     private var lastKey = 0L
@@ -231,6 +244,7 @@ class PestFinderModule private constructor(private val s: Settings) : Module(
         group(
             SettingGroup(null, s.showDisplay, s.showPlotInWorld, s.visibility, s.whenToShow, s.showAfter, s.noPestTitle),
             SettingGroup("Teleport", s.teleportKey.setting, s.alwaysTp, s.backToGarden, s.ignoreSingle),
+            SettingGroup("Pest Waypoint", s.waypoint, s.hideParticles, s.drawLine, s.plotMiddle, s.showFor),
         )
     }
 
@@ -244,6 +258,11 @@ class PestFinderModule private constructor(private val s: Settings) : Module(
         s.alwaysTp -> "Allow teleporting with the Teleport Hotkey even when you're already in an infested plot."
         s.backToGarden -> "Make the Teleport Hotkey warp you to Garden if you don't have any pests."
         s.ignoreSingle -> "Make the Teleport Hotkey ignore plots with exactly one Pest. Useful when leaving one Pest alive for Infiltration."
+        s.waypoint -> "After a left click with a pest vacuum, show a waypoint where the tracker's particle trail points."
+        s.hideParticles -> "Hide the particles of the vacuum's tracker."
+        s.drawLine -> "Draw a line to the waypoint."
+        s.plotMiddle -> "Mark waypoints that point at the middle of a plot (often a pest that is not found yet)."
+        s.showFor -> "The waypoint will disappear after this number of seconds."
         else -> null
     }
 
@@ -254,8 +273,11 @@ class PestFinderModule private constructor(private val s: Settings) : Module(
 
     override fun onDisable() {
         PestApi.log = null
+        resetWaypoint()
         diagnostics.disable()
     }
+
+    override fun onWorldChanged() = resetWaypoint()
 
     private fun active() = isEnabled() && HypixelModApi.onGarden()
 
@@ -275,9 +297,103 @@ class PestFinderModule private constructor(private val s: Settings) : Module(
                 teleportNearest()
             }
         }
+        tickWaypoint()
         diagnostics.status {
             "garden=${HypixelModApi.onGarden()} total=${PestApi.state().total} infested=${PestApi.summary()} held=${heldPestTool()} " +
-                "teleports=$teleports suppressedEvents=$it"
+                "teleports=$teleports waypoint=${s.waypoint.value()} points=${fitter.count()} guess=${guess != null} guesses=$guesses suppressedEvents=$it"
+        }
+    }
+
+    private fun resetWaypoint() {
+        lastUse = 0L
+        guess = null
+        isPlotMiddle = false
+        fitter.reset()
+    }
+
+    private fun waypointActive() = active() && s.waypoint.value()
+
+    /** Left click (attack start): the vacuum's next tracker path belongs to this click. */
+    fun onAttack() {
+        val player = Minecraft.getInstance().player ?: return
+        if (!waypointActive() || heldPestTool() != "VACUUM" || player.isShiftKeyDown) return
+        resetWaypoint()
+        lastUse = System.currentTimeMillis()
+    }
+
+    /**
+     * True cancels the particle packet. Runs first in the packet hook (before any other module can cancel it) and only
+     * reads packets, so Hide Particles and No Render cannot starve the fit; the client-side Hide Particles filters sit
+     * after the packet handler.
+     */
+    fun onParticle(packet: net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket): Boolean {
+        if (!waypointActive()) return false
+        val type = packet.particle.type
+        val hide = s.hideParticles.value()
+        var cancel = hide && type == net.minecraft.core.particles.ParticleTypes.FIREWORK
+        if (System.currentTimeMillis() - lastUse > 5_000L) return cancel
+        val still = packet.xDist == 0f && packet.yDist == 0f && packet.zDist == 0f
+        if (type == net.minecraft.core.particles.ParticleTypes.ENCHANT && packet.count == 10 && packet.maxSpeed == -2f && still) return hide
+        if (type != net.minecraft.core.particles.ParticleTypes.ANGRY_VILLAGER || packet.count != 1 || packet.maxSpeed != 0f || !still) return cancel
+        cancel = hide
+        val player = Minecraft.getInstance().player ?: return cancel
+        // The path starts away from the player; a first point next to them is the vacuum itself.
+        if (fitter.count() == 0 && player.position().distanceTo(Vec3(packet.x, packet.y, packet.z)) <= 5.0) return cancel
+        val now = System.nanoTime()
+        if (!fitter.tryAdd(packet.x, packet.y, packet.z, 3.0, now, now)) return cancel
+        val solved = fitter.solve() ?: return cancel
+        val spot = Vec3(solved[0], solved[1], solved[2])
+        guess = spot
+        isPlotMiddle = GardenPlotGrid.plotAt(spot.x, spot.y, spot.z).map {
+            it.centerX() == kotlin.math.ceil(spot.x) && it.centerZ() == kotlin.math.ceil(spot.z)
+        }.orElse(false)
+        if (fitter.count() == 4) {
+            guesses++
+            diagnostics.event("GUESS at=${spot.x.toInt()},${spot.y.toInt()},${spot.z.toInt()} plotMiddle=$isPlotMiddle")
+        }
+        return cancel
+    }
+
+    private fun tickWaypoint() {
+        val spot = guess
+        val since = System.currentTimeMillis() - lastUse
+        if (spot != null) {
+            val player = Minecraft.getInstance().player
+            if (since > s.showFor.intValue() * 1000L) resetWaypoint()
+            else if (player != null && since >= 1_000L && kotlin.math.hypot(spot.x - player.x, spot.z - player.z) <= 8.0) resetWaypoint()
+        }
+        if (PestApi.state().total == 0 && fitter.count() > 0 && since > 1_000L) resetWaypoint()
+    }
+
+    private fun waypointColor() = if (isPlotMiddle && s.plotMiddle.value()) YELLOW else RED
+
+    private fun renderWaypoint(context: LevelRenderContext) {
+        val spot = guess ?: return
+        if (!waypointActive()) return
+        val cam = Minecraft.getInstance().gameRenderer.mainCamera().position()
+        val buffers = WorldRenderBuffer.current()
+        val color = waypointColor()
+        val fill = (color and 0x00FFFFFF) or (0x66 shl 24)
+        val x = kotlin.math.floor(spot.x) - cam.x
+        val y = kotlin.math.floor(spot.y) - cam.y
+        val z = kotlin.math.floor(spot.z) - cam.z
+        EspRenderer.renderBox(context.poseStack(), buffers, x, y, z, 1.0, 1.0, 1.0, fill, color, 2f, false)
+        EspRenderer.renderBox(context.poseStack(), buffers, x + 0.375, y + 1, z + 0.375, 0.25, 200.0, 0.25, fill, 0, 0f, false)
+        if (s.drawLine.value()) {
+            geiler.addons.client.render.WorldTracer.draw(context.poseStack(), buffers, Vec3(kotlin.math.floor(spot.x) + 0.5, kotlin.math.floor(spot.y) + 0.5, kotlin.math.floor(spot.z) + 0.5), color, 3f)
+        }
+        GeilerAddonsRenderTypes.endBatches(buffers)
+    }
+
+    private fun renderWaypointHud(graphics: GuiGraphicsExtractor) {
+        val spot = guess ?: return
+        val mc = Minecraft.getInstance()
+        if (!waypointActive() || mc.gui.hud.isHidden()) return
+        val at = Vec3(kotlin.math.floor(spot.x) + 0.5, kotlin.math.floor(spot.y) + 1.5, kotlin.math.floor(spot.z) + 0.5)
+        val camera = mc.gameRenderer.mainCamera()
+        ProjectedLabelRenderer.drawFloatingText(graphics, camera, mc.font, at, "§aPest Guess", WHITE, 1.3f)
+        if (isPlotMiddle && s.plotMiddle.value()) {
+            ProjectedLabelRenderer.drawFloatingText(graphics, camera, mc.font, at.add(0.0, -0.4, 0.0), "§e(plot middle)", WHITE, 1.0f)
         }
     }
 
@@ -355,6 +471,7 @@ class PestFinderModule private constructor(private val s: Settings) : Module(
     }
 
     fun render(context: LevelRenderContext) {
+        renderWaypoint(context)
         if (!showInWorld()) return
         val state = PestApi.state()
         val infested = state.infested()
@@ -384,6 +501,7 @@ class PestFinderModule private constructor(private val s: Settings) : Module(
     }
 
     fun renderHud(graphics: GuiGraphicsExtractor) {
+        renderWaypointHud(graphics)
         if (!showInWorld() || s.visibility.value() == "Border") return
         val mc = Minecraft.getInstance()
         if (mc.gui.hud.isHidden()) return
@@ -442,6 +560,7 @@ class PestFinderModule private constructor(private val s: Settings) : Module(
         private const val RED = 0xFFFF5555.toInt()
         private const val DARK_RED = 0xFFAA0000.toInt()
         private const val GOLD = 0xFFFFAA00.toInt()
+        private const val YELLOW = 0xFFFFFF55.toInt()
         private const val RED_FILL = 0x80FF5555.toInt()
 
         private val TELEPORT_KEY: KeyMapping = ClientKeyMappingRegistrar.register(
@@ -450,31 +569,6 @@ class PestFinderModule private constructor(private val s: Settings) : Module(
 
         @JvmField
         val INSTANCE = PestFinderModule(Settings())
-    }
-}
-
-/** SkyHanni's Mute Vacuum (LGPL-2.1, behavior ported): mutes the pest vacuum's right-click sound in the Garden. */
-class MuteVacuumModule private constructor() : Module(
-    "Mute Vacuum",
-    "Mute the pest vacuum when using its right click ability.",
-    Category.FARMING,
-    false,
-) {
-    private val diagnostics = moduleDiagnostics(Category.FARMING, 4, 100L, 50)
-    private var muted = 0
-
-    override fun onEnable() = diagnostics.enable("")
-    override fun onDisable() = diagnostics.disable()
-
-    fun onSound(soundId: String): Boolean {
-        if (!isEnabled() || !HypixelModApi.onGarden() || soundId != "minecraft:entity.wither.shoot") return false
-        if (++muted % 50 == 1) diagnostics.event("MUTED count=$muted")
-        return true
-    }
-
-    companion object {
-        @JvmField
-        val INSTANCE = MuteVacuumModule()
     }
 }
 
@@ -505,7 +599,7 @@ class PestTimerModule private constructor(private val s: Settings) : Module(
         val finnegan = BooleanSetting("Finnegan Pest Eradicator", false)
         val afkTimeout = NumberSetting("AFK Timeout", 5f, 300f, 30f, true)
         val spawnChat = BooleanSetting("Pest Spawn Time Chat Message", false)
-        val soundName = TextSetting("Notification Sound", "block.note_block.pling", 64)
+        val soundName = TextSetting("Notification Sound", "block.note_block.pling", 64).asSound()
         val pitch = NumberSetting("Pitch", 0.5f, 2f, 0.5f)
         val repeatTicks = NumberSetting("Repeat Duration", 1f, 20f, 20f, true)
         val testSound = ModuleAction("Test Sound", Runnable { INSTANCE.playSound() })
@@ -731,154 +825,6 @@ class PestTimerModule private constructor(private val s: Settings) : Module(
 }
 
 /**
- * SkyHanni's Pest Waypoint (LGPL-2.1, behavior ported): after a left click with a pest vacuum, the tracker's particle
- * path is fitted (the shared [geiler.addons.client.fishing.ParticlePathFitter]) and the guessed pest spot gets a
- * waypoint, a beam and a line.
- */
-class PestWaypointModule private constructor(
-    private val hideParticles: BooleanSetting,
-    private val drawLine: BooleanSetting,
-    private val plotMiddle: BooleanSetting,
-    private val showFor: NumberSetting,
-) : Module(
-    "Pest Waypoint",
-    "Show a waypoint of the next pest when using a pest tracker vacuum.",
-    Category.FARMING,
-    false,
-    hideParticles, drawLine, plotMiddle, showFor,
-) {
-    private val diagnostics = moduleDiagnostics(Category.FARMING, 8, 100L, 200)
-    private val fitter = geiler.addons.client.fishing.ParticlePathFitter()
-    private var lastUse = 0L
-    private var guess: Vec3? = null
-    private var isPlotMiddle = false
-    private var guesses = 0
-
-    override fun settingTooltip(setting: Setting): String? = when (setting) {
-        hideParticles -> "Hide the particles of the ability."
-        drawLine -> "Draw a line to the waypoint."
-        plotMiddle -> "Mark waypoints that point at the middle of a plot (often a pest that is not found yet)."
-        showFor -> "The waypoint will disappear after this number of seconds."
-        else -> null
-    }
-
-    override fun onEnable() = diagnostics.enable("hide=${hideParticles.value()} line=${drawLine.value()} showFor=${showFor.intValue()}")
-
-    override fun onDisable() {
-        reset()
-        diagnostics.disable()
-    }
-
-    override fun onWorldChanged() = reset()
-
-    private fun reset() {
-        lastUse = 0L
-        guess = null
-        isPlotMiddle = false
-        fitter.reset()
-    }
-
-    private fun active() = isEnabled() && HypixelModApi.onGarden()
-
-    /** Left click (attack start). */
-    fun onAttack() {
-        val player = Minecraft.getInstance().player ?: return
-        if (!active() || heldPestTool() != "VACUUM" || player.isShiftKeyDown) return
-        reset()
-        lastUse = System.currentTimeMillis()
-    }
-
-    /** True cancels the particle packet. */
-    fun onParticle(packet: net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket): Boolean {
-        if (!active()) return false
-        val type = packet.particle.type
-        val hide = hideParticles.value()
-        var cancel = hide && type == net.minecraft.core.particles.ParticleTypes.FIREWORK
-        if (System.currentTimeMillis() - lastUse > 5_000L) return cancel
-        val still = packet.xDist == 0f && packet.yDist == 0f && packet.zDist == 0f
-        if (type == net.minecraft.core.particles.ParticleTypes.ENCHANT && packet.count == 10 && packet.maxSpeed == -2f && still) return hide
-        if (type != net.minecraft.core.particles.ParticleTypes.ANGRY_VILLAGER || packet.count != 1 || packet.maxSpeed != 0f || !still) return cancel
-        cancel = hide
-        val player = Minecraft.getInstance().player ?: return cancel
-        // The path starts away from the player; a first point next to them is the vacuum itself.
-        if (fitter.count() == 0 && player.position().distanceTo(Vec3(packet.x, packet.y, packet.z)) <= 5.0) return cancel
-        val now = System.nanoTime()
-        if (!fitter.tryAdd(packet.x, packet.y, packet.z, 3.0, now, now)) return cancel
-        val solved = fitter.solve() ?: return cancel
-        val spot = Vec3(solved[0], solved[1], solved[2])
-        guess = spot
-        isPlotMiddle = GardenPlotGrid.plotAt(spot.x, spot.y, spot.z).map {
-            it.centerX() == kotlin.math.ceil(spot.x) && it.centerZ() == kotlin.math.ceil(spot.z)
-        }.orElse(false)
-        if (fitter.count() == 4) {
-            guesses++
-            diagnostics.event("GUESS at=${spot.x.toInt()},${spot.y.toInt()},${spot.z.toInt()} plotMiddle=$isPlotMiddle")
-        }
-        return cancel
-    }
-
-    fun tick() {
-        if (!isEnabled()) return
-        diagnostics.advance()
-        val spot = guess
-        val since = System.currentTimeMillis() - lastUse
-        if (spot != null) {
-            val player = Minecraft.getInstance().player
-            if (since > showFor.intValue() * 1000L) reset()
-            else if (player != null && since >= 1_000L && kotlin.math.hypot(spot.x - player.x, spot.z - player.z) <= 8.0) reset()
-        }
-        if (PestApi.state().total == 0 && fitter.count() > 0 && since > 1_000L) reset()
-        diagnostics.status { "garden=${HypixelModApi.onGarden()} points=${fitter.count()} guess=${guess != null} guesses=$guesses suppressedEvents=$it" }
-    }
-
-    private fun color() = if (isPlotMiddle && plotMiddle.value()) YELLOW else RED
-
-    fun render(context: LevelRenderContext) {
-        val spot = guess ?: return
-        if (!active()) return
-        val cam = Minecraft.getInstance().gameRenderer.mainCamera().position()
-        val buffers = WorldRenderBuffer.current()
-        val color = color()
-        val fill = (color and 0x00FFFFFF) or (0x66 shl 24)
-        val x = kotlin.math.floor(spot.x) - cam.x
-        val y = kotlin.math.floor(spot.y) - cam.y
-        val z = kotlin.math.floor(spot.z) - cam.z
-        EspRenderer.renderBox(context.poseStack(), buffers, x, y, z, 1.0, 1.0, 1.0, fill, color, 2f, false)
-        EspRenderer.renderBox(context.poseStack(), buffers, x + 0.375, y + 1, z + 0.375, 0.25, 200.0, 0.25, fill, 0, 0f, false)
-        if (drawLine.value()) {
-            geiler.addons.client.render.WorldTracer.draw(context.poseStack(), buffers, Vec3(kotlin.math.floor(spot.x) + 0.5, kotlin.math.floor(spot.y) + 0.5, kotlin.math.floor(spot.z) + 0.5), color, 3f)
-        }
-        GeilerAddonsRenderTypes.endBatches(buffers)
-    }
-
-    fun renderHud(graphics: GuiGraphicsExtractor) {
-        val spot = guess ?: return
-        val mc = Minecraft.getInstance()
-        if (!active() || mc.gui.hud.isHidden()) return
-        val at = Vec3(kotlin.math.floor(spot.x) + 0.5, kotlin.math.floor(spot.y) + 1.5, kotlin.math.floor(spot.z) + 0.5)
-        val camera = mc.gameRenderer.mainCamera()
-        ProjectedLabelRenderer.drawFloatingText(graphics, camera, mc.font, at, "§aPest Guess", WHITE, 1.3f)
-        if (isPlotMiddle && plotMiddle.value()) {
-            ProjectedLabelRenderer.drawFloatingText(graphics, camera, mc.font, at.add(0.0, -0.4, 0.0), "§e(plot middle)", WHITE, 1.0f)
-        }
-    }
-
-    companion object {
-        private const val WHITE = 0xFFFFFFFF.toInt()
-        private const val RED = 0xFFFF5555.toInt()
-        private const val YELLOW = 0xFFFFFF55.toInt()
-
-        @JvmField
-        val INSTANCE = PestWaypointModule(
-            BooleanSetting("Hide Particles", true),
-            BooleanSetting("Draw Line", true),
-            BooleanSetting("Differentiate Plot Middle", true),
-            NumberSetting("Show For Seconds", 5f, 20f, 15f, true),
-        )
-    }
-}
-
-/**
  * SkyHanni's Spray features (LGPL-2.1, behavior ported): the active spray of the plot you stand in, its expiry notice,
  * a notice for a spray found on entering a plot, and the plot border while a Sprayonator is held.
  */
@@ -1092,11 +1038,11 @@ class PestTrapModule private constructor(private val s: Settings) : Module(
 ) {
     private class Settings {
         val releaseKey = KeyMappingMirror(RELEASE_KEY, "Release All Hotkey")
-        val warnFull = BooleanSetting("Warn Trap Full", "Trap Full", false)
-        val warnNoBait = BooleanSetting("Warn No Bait", "No Bait", false)
-        val warnUnplaced = BooleanSetting("Warn Unplaced Traps", "Unplaced Traps", false)
+        val warnFull = BooleanSetting("Warn Trap Full", "Trap Full", true)
+        val warnNoBait = BooleanSetting("Warn No Bait", "No Bait", true)
+        val warnUnplaced = BooleanSetting("Warn Unplaced Traps", "Unplaced Traps", true)
         val warningType = ChoiceSetting("Warning Message", "Title", "Chat", "Title", "Both")
-        val sound = TextSetting("Warning Sound", "block.note_block.pling", 64)
+        val sound = TextSetting("Warning Sound", "block.note_block.pling", 64).asSound()
         val interval = NumberSetting("Warning Interval", 10f, 300f, 30f, true)
     }
 
@@ -1135,6 +1081,10 @@ class PestTrapModule private constructor(private val s: Settings) : Module(
         if (inGarden && !wasInGarden) enteredAt = now
         wasInGarden = inGarden
         releaseKey(mc)
+        diagnostics.status {
+            "garden=$inGarden traps=${traps?.let { "${it.placed}/${it.max} full=${it.full} noBait=${it.noBait}" }} " +
+                "warnFull=${s.warnFull.value()} warnNoBait=${s.warnNoBait.value()} warnUnplaced=${s.warnUnplaced.value()} suppressedEvents=$it"
+        }
         if (!inGarden || ++ticks % 20 != 0) return
         val rows = geiler.addons.client.farming.PestWidgetReader.currentTabList()
         // Hypixel sends partial widgets right after joining; SkyHanni waits 5 seconds too.

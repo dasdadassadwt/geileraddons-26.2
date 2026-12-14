@@ -18,7 +18,7 @@ public final class CodeStyleChecks {
 	private static final Set<String> SCREEN_ALLOWLIST = Set.of(
 		"BlockPickerScreen", "ClickGuiClassicScreen", "ClickGuiScreen", "ClickGuiScreenImpl", "ConfigResetScreen", "ConfigSyncFolderScreen", "ConfigTransferScreen", "CosmeticsScreen", "CustomCapeEditorScreen", "DiscordChatScreen",
 		"DungeonFloorPickerScreen", "DungeonGuideEditorScreen", "DungeonGuideStagesScreen", "FolderManagerScreen",
-		"GuiColorPickerScreen", "InventoryButtonPickerScreen", "InventoryButtonTextScreen", "MacroShareScreen", "MoveUiScreen",
+		"GuiColorPickerScreen", "InventoryButtonEditScreen", "InventoryButtonPickerScreen", "InventoryButtonTextScreen", "MacroShareScreen", "MoveUiScreen",
 		"HuntingMethodsScreen", "PlayerSizeEditorScreen", "ProfileViewerScreen", "RenameScreen", "ScoreboardFontImportScreen", "ScratchMacroEditorScreen", "SearchPickerScreen", "ShardFusionScreen", "SpinWheelScreen",
 		"TikiCoordManagerScreen", "WaypointManagerScreen");
 	private static final int MAX_FACADE_PAIRS = 0;

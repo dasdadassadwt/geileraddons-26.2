@@ -61,7 +61,7 @@ object AnyRenameCommand {
     private fun import(stack: ItemStack, data: String) {
         val imported = RenameStore.importOverride(data)
         if (imported == null) {
-            ChatNotice.send("That is not a valid Any Rename string.")
+            ChatNotice.send("That is not a valid Item Rename string.")
             return
         }
         AnyRenameModule.INSTANCE.save(stack, imported)

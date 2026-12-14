@@ -32,7 +32,6 @@ import geiler.addons.client.module.impl.DungeonEspSplitMigration
 import geiler.addons.client.module.impl.DungeonMobEspKeybindMigration
 import geiler.addons.client.module.impl.DungeonMobEspModule
 import geiler.addons.client.module.impl.DungeonRoomOverlayModule
-import geiler.addons.client.module.impl.GardenPlotBordersModule
 import geiler.addons.client.module.impl.GeneralModule
 import geiler.addons.client.module.impl.InventoryButtonsModule
 import geiler.addons.client.module.impl.MacrosModule
@@ -254,6 +253,9 @@ object ModConfig {
             data.enabled, data.toggles, data.texts, data.numbers,
         )
         val migratedLegacyPresentation = ModConfigMigrations.migrateLegacyPlayerPresentation(data.toggles)
+        val migratedSoundHider = ModConfigMigrations.migrateSoundHiderBuiltIns(data.enabled, data.toggles) or
+            ModConfigMigrations.migrateQuitToDesktopButton(data.toggles) or
+            ModConfigMigrations.migratePestFinderBuiltIns(data.enabled, data.toggles, data.choices, data.numbers)
         val migratedHideonwallEsp = ModConfigMigrations.migrateLegacyHideonwallEsp(data.enabled, data.toggles, data.colors)
         val migratedSecretSettings = ModConfigMigrations.migrateSecretSettingNames(
             data.toggles, data.colors, data.numbers, data.texts,
@@ -262,6 +264,7 @@ object ModConfig {
         val migratedDungeonSplitTiming = migrateLegacyDungeonSplitTiming(data)
         val migratedRoomAlertSounds = ModConfigMigrations.migrateDungeonRoomAlertSoundSettings(data.texts) or
             ModConfigMigrations.migrateDungeonRoomAlertSharedSettings(data.toggles, data.numbers)
+        val migratedRareDropList = ModConfigMigrations.migrateRareDropEffectList(data.texts)
         val migratedBloodCampSettings = ModConfigMigrations.migrateLegacyBloodCampSettings(
             data.toggles, data.colors, data.numbers,
         )
@@ -332,11 +335,6 @@ object ModConfig {
         migrateNoFogIntoNoRender(data)
         ZoomKeybindMigration.resolve(data.keybinds.containsKey(ZoomModule.INSTANCE.configName()), data.texts["Zoom.Zoom Key"])
             ?.let { ZoomModule.INSTANCE.setKeybind(it) }
-        val legacyFillOpacity = data.numbers["Garden Plot Borders.Fill Opacity"]
-        if (legacyFillOpacity != null) {
-            val alpha = Math.round(Math.max(0.0f, Math.min(100.0f, legacyFillOpacity)) * 2.55f)
-            GardenPlotBordersModule.INSTANCE.fillColor().setChannel(ColorSetting.Channel.ALPHA, alpha)
-        }
         val autoExperiments = AutoExperimentsModule.INSTANCE
         val legacyExperimentDelay = data.numbers["Auto Experiments.Click Delay (ms)"]
         val savedMinimumDelay = data.numbers[settingKey(autoExperiments, autoExperiments.minimumClickDelay().name())]
@@ -392,9 +390,9 @@ object ModConfig {
             BundledDefaults.applyAll()
             markDirty()
         }
-        if (migratedChatWaypoints || legacyShowNames != null || migratedLegacyChatHud || migratedDungeonMapSettings || migratedLegacyTimer || migratedLegacyPresentation ||
+        if (migratedChatWaypoints || legacyShowNames != null || migratedLegacyChatHud || migratedDungeonMapSettings || migratedLegacyTimer || migratedLegacyPresentation || migratedSoundHider ||
             migratedHideonwallEsp || migratedSecretSettings || migratedDungeonSettings || migratedBloodCampSettings || migratedDefaultTheme ||
-            migratedDungeonSplitTiming || migratedDungeonMobEspKeybind || migratedRoomAlertSounds ||
+            migratedDungeonSplitTiming || migratedDungeonMobEspKeybind || migratedRoomAlertSounds || migratedRareDropList ||
             migratedDungeonRoomMapStyle || migratedDungeonHudPosition || migratedIconColor
         ) markDirty()
     }

@@ -23,6 +23,7 @@ public final class PriceChecks {
 		checkNeuIds();
 		checkRecipes();
 		checkNetworth();
+		checkRngMenu();
 	}
 
 	private static void checkParsing() {
@@ -250,6 +251,25 @@ public final class PriceChecks {
 		Map<String, Recipe> round = NeuRecipeStore.decode(NeuRecipeStore.encode(fromZip));
 		require(round != null && round.get("ENCHANTED_DIAMOND_BLOCK").getInputs().get("ENCHANTED_DIAMOND") == 64.0,
 			"recipe cache round trips");
+	}
+
+	private static geiler.addons.client.itemlist.Entry entry(String id, String name, String... lore) {
+		return new geiler.addons.client.itemlist.Entry(id, name, List.of(lore), "minecraft:paper", 0, "", "", "", "", null);
+	}
+
+	private static void checkRngMenu() {
+		Map<String, String> ids = SkyblockItemIds.menuIds(List.of(
+			entry("SYPHON;5", "§9Enchanted Book", "§7Combinable in Anvil", "", "§9Drain V", "§7Regen 2 Vitality"),
+			entry("ULTIMATE_CHIMERA;1", "§9Enchanted Book", "§7Combinable in Anvil", "", "§d§lChimera I"),
+			entry("SCUBA;2", "§9Enchanted Book", "§7Combinable in Anvil", "", "§9Scuba 2"),
+			entry("GOLDEN_BOUNTY", "§6Golden Bounty", "§7A bounty")));
+		require("SYPHON;5".equals(ids.get("Drain V")) && "ULTIMATE_CHIMERA;1".equals(ids.get("Chimera I"))
+			&& "SCUBA;2".equals(ids.get("Scuba 2")) && "GOLDEN_BOUNTY".equals(ids.get("Golden Bounty")), "menu ids " + ids);
+		require(ids.get("Enchanted Book") == null, "books are keyed by their enchant, not the shared name");
+		List<String> drop = List.of("Odds: RNGesus Incarnate (0.0278%)", "", "Click to select!");
+		require(SkyblockItemIds.isRngDrop("(2/3) Experimentation Table RNG", drop), "drop row");
+		require(!SkyblockItemIds.isRngDrop("(2/3) Experimentation Table RNG", List.of("Your Experimentation Table RNG")), "meter head");
+		require(!SkyblockItemIds.isRngDrop("Catacombs RNG Meter", drop), "other menus");
 	}
 
 	private static void require(boolean condition, String message) {

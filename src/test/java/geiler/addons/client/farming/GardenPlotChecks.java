@@ -1,10 +1,5 @@
 package geiler.addons.client.farming;
 
-import geiler.addons.client.module.BooleanSetting;
-import geiler.addons.client.module.ColorSetting;
-import geiler.addons.client.module.Setting;
-import geiler.addons.client.module.SettingGroup;
-import geiler.addons.client.module.impl.GardenPlotBordersModule;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -23,7 +18,6 @@ public final class GardenPlotChecks {
 
 	public static void run() {
 		checkJavaRecordShapes();
-		checkModuleContract();
 		checkGridMapping();
 		checkGeometry();
 		checkEvidenceStates();
@@ -42,95 +36,6 @@ public final class GardenPlotChecks {
 			"scoreboard counts keep their Java record ABI");
 		check(GardenPlotState.PlotStatus.class.isRecord(),
 			"plot status snapshots keep their Java record ABI");
-	}
-
-	/** Locks this module's persisted keys, defaults, and settings-panel layout to the legacy feature. */
-	private static void checkModuleContract() {
-		GardenPlotBordersModule module = GardenPlotBordersModule.INSTANCE;
-		check("Infested plot".equals(module.name()) && "Garden Plot Borders".equals(module.configName()),
-			"the module keeps its display name and stable persisted config name");
-		check("Finds exact infested Garden plots and draws labeled 3D borders.".equals(module.description()),
-			"the module keeps its feature description");
-		check(module.category() == geiler.addons.client.module.Category.FARMING && !module.defaultEnabled(),
-			"the module stays under Farming and remains off on a fresh install");
-		check(module.booleanSettings().stream().map(BooleanSetting::name).toList().equals(
-				List.of("Show Clear Plots", "Show Unknown Plots", "Show Labels", "Depth Check", "Fill Plots")),
-			"all Garden boolean setting keys remain registered in their original order");
-		check(module.numberSettings().stream().map(setting -> setting.name()).toList().equals(
-				List.of("Border Width", "Border Y", "Wall Height", "Label Scale", "Data Max Age")),
-			"all Garden number setting keys remain registered in constructor order");
-		check(module.colorSettings().stream().map(setting -> setting.name()).toList().equals(
-				List.of("Infested Colour", "Clear Colour", "Unknown Colour", "Fill Colour")),
-			"all Garden colour setting keys remain registered in their original order");
-		check(module.fillColor() == module.colorSettings().get(3),
-			"legacy fill-opacity migration still reaches the registered Fill Colour setting");
-		check(module.actions().size() == 1 && "Capture Current Y".equals(module.actions().getFirst().name())
-				&& "Store your current block height as the border's fixed world height."
-					.equals(module.actions().getFirst().description()),
-			"the manual border-height capture action remains available");
-		check(module.groups().stream().map(SettingGroup::name).toList().equals(
-				List.of("Display", "Border Style", "Labels", "Status Colours", "Fill")),
-			"the settings panel retains its original five groups and order");
-		check(settingNames(module.groups().get(0).settings()).equals(
-				List.of("Show Clear Plots", "Show Unknown Plots", "Show Labels", "Depth Check"))
-				&& settingNames(module.groups().get(1).settings()).equals(
-					List.of("Border Width", "Wall Height", "Border Y", "Capture Current Y", "Data Max Age"))
-				&& settingNames(module.groups().get(2).settings()).equals(List.of("Label Scale"))
-				&& settingNames(module.groups().get(3).settings()).equals(
-					List.of("Infested Colour", "Clear Colour", "Unknown Colour"))
-				&& settingNames(module.groups().get(4).settings()).equals(List.of("Fill Plots", "Fill Colour")),
-			"settings and the capture action stay in their original groups");
-
-		List<Boolean> savedBooleans = module.booleanSettings().stream().map(BooleanSetting::rawValue).toList();
-		List<Float> savedNumbers = module.numberSettings().stream().map(setting -> setting.value()).toList();
-		List<int[]> savedColors = module.colorSettings().stream()
-			.map(setting -> new int[] { setting.red(), setting.green(), setting.blue(), setting.alpha() }).toList();
-		try {
-			module.booleanSettings().forEach(BooleanSetting::reset);
-			module.numberSettings().forEach(setting -> setting.reset());
-			module.colorSettings().forEach(setting -> setting.reset());
-			check(module.booleanSettings().stream().map(BooleanSetting::rawValue).toList()
-					.equals(List.of(false, false, true, true, false)),
-				"Garden boolean defaults remain unchanged");
-			check(numberIs(module, 0, 0.5f, 5.0f, 4.410061f, false)
-				&& numberIs(module, 1, 0.0f, 320.0f, 72.0f, true)
-				&& numberIs(module, 2, 0.5f, 16.0f, 10.943598f, false)
-				&& numberIs(module, 3, 0.55f, 2.0f, 1.4208841f, false)
-				&& numberIs(module, 4, 15.0f, 600.0f, 120.0f, true),
-				"Garden number ranges, defaults, and integer modes remain unchanged");
-			check(colorIs(module.colorSettings().get(0), 255, 94, 80, 255)
-				&& colorIs(module.colorSettings().get(1), 65, 218, 167, 205)
-				&& colorIs(module.colorSettings().get(2), 249, 183, 75, 205)
-				&& colorIs(module.colorSettings().get(3), 255, 94, 80, 51),
-				"Garden colour defaults remain unchanged");
-		} finally {
-			for (int i = 0; i < savedBooleans.size(); i++) {
-				module.booleanSettings().get(i).setValue(savedBooleans.get(i));
-			}
-			for (int i = 0; i < savedNumbers.size(); i++) {
-				module.numberSettings().get(i).setValue(savedNumbers.get(i));
-			}
-			for (int i = 0; i < savedColors.size(); i++) {
-				int[] color = savedColors.get(i);
-				module.colorSettings().get(i).set(color[0], color[1], color[2], color[3]);
-			}
-		}
-	}
-
-	private static List<String> settingNames(List<Setting> settings) {
-		return settings.stream().map(Setting::name).toList();
-	}
-
-	private static boolean numberIs(GardenPlotBordersModule module, int index, float minimum, float maximum,
-		float value, boolean integer) {
-		var setting = module.numberSettings().get(index);
-		return setting.min() == minimum && setting.max() == maximum && setting.value() == value
-			&& setting.isInteger() == integer;
-	}
-
-	private static boolean colorIs(ColorSetting setting, int red, int green, int blue, int alpha) {
-		return setting.red() == red && setting.green() == green && setting.blue() == blue
-			&& setting.alpha() == alpha && setting.alphaEditable();
 	}
 
 	private static void checkGridMapping() {

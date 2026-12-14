@@ -17,7 +17,9 @@ import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
+import geiler.addons.client.module.ModulePreview
 import net.minecraft.client.Minecraft
+import net.minecraft.client.gui.Font
 import net.minecraft.network.chat.Component
 import java.util.Collections
 import java.util.HashMap
@@ -39,7 +41,6 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
     settings.inviteAutoConfirm,
     settings.commandPrefix,
     settings.responseDelayTicks,
-    settings.replyHelp,
     settings.saveReplyEdits,
 ) {
     companion object {
@@ -52,7 +53,7 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
         @JvmField
         val INSTANCE = PartyCommandsModule(Settings())
 
-        /** The ten built-in preset switches in declaration order. */
+        /** Every built-in preset switch in declaration order: the party actions first, then the answer commands. */
         @JvmStatic
         fun presetToggles(): List<BooleanSetting> = INSTANCE.presets
 
@@ -159,7 +160,6 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
                 chatRepliesEnabledSetting,
                 commandPrefixSetting,
                 responseDelayTicksSetting,
-                settings.replyHelp,
                 settings.saveReplyEdits,
             ),
             SettingGroup(
@@ -175,6 +175,22 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
     }
 
     override fun configName(): String = "Party Commands"
+
+    /** The variable guide, shown under the Add Reply controls where the reply text is typed. */
+    private val variableGuide = object : ModulePreview {
+        override fun previewGroupName(): String = "Add Reply"
+
+        override fun previewHeight(width: Int, availableHeight: Int): Int {
+            val font = Minecraft.getInstance().font
+            val lines = ChatReplyPreview.GUIDE_LINES.sumOf { font.split(Component.literal(it), maxOf(1, width - 24)).size }
+            return lines * 9 + 12
+        }
+
+        override fun previewLines(font: Font, width: Int): List<Component> =
+            ChatReplyPreview.GUIDE_LINES.map { Component.literal(it) }
+    }
+
+    override fun extraPreviews(): List<ModulePreview> = listOf(variableGuide)
 
     fun chatRepliesEnabled(): BooleanSetting = chatRepliesEnabledSetting
 
@@ -608,6 +624,17 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
             BooleanSetting("Invite (!inv)", true) to listOf(ChatReplyCommandRules.Command.PRIVATE_INVITE),
             BooleanSetting("Downtime (!dt)", true) to listOf(ChatReplyCommandRules.Command.PARTY_DOWNTIME, ChatReplyCommandRules.Command.PARTY_UNDOWNTIME),
             BooleanSetting("Reinvite (!reinvite)", false) to listOf(ChatReplyCommandRules.Command.PARTY_REINVITE),
+            // Answer commands: on by default, now switchable. The help command stays always on.
+            BooleanSetting("Coords (!coords)", true) to listOf(ChatReplyCommandRules.Command.COORDS),
+            BooleanSetting("Coin Flip (!cf)", true) to listOf(ChatReplyCommandRules.Command.COIN_FLIP),
+            BooleanSetting("8 Ball (!8ball)", true) to listOf(ChatReplyCommandRules.Command.EIGHT_BALL),
+            BooleanSetting("Dice (!dice)", true) to listOf(ChatReplyCommandRules.Command.DICE),
+            BooleanSetting("Ping (!ping)", true) to listOf(ChatReplyCommandRules.Command.PING),
+            BooleanSetting("TPS (!tps)", true) to listOf(ChatReplyCommandRules.Command.TPS),
+            BooleanSetting("FPS (!fps)", true) to listOf(ChatReplyCommandRules.Command.FPS),
+            BooleanSetting("Time (!time)", true) to listOf(ChatReplyCommandRules.Command.TIME),
+            BooleanSetting("Lobby (!lobby)", true) to listOf(ChatReplyCommandRules.Command.LOBBY),
+            BooleanSetting("Holding (!holding)", true) to listOf(ChatReplyCommandRules.Command.HOLDING),
         )
         val presets: List<BooleanSetting> = presetRows.map { it.first }
         val presetByCommand: Map<ChatReplyCommandRules.Command, BooleanSetting> =
@@ -615,11 +642,6 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
         val inviteAutoConfirm = BooleanSetting("Auto Confirm Invite", false)
         val commandPrefix = TextSetting("Command Prefix", "!", 4)
         val responseDelayTicks = NumberSetting("Reply Delay (Ticks)", 0f, 40f, 4f, true)
-        val replyHelp = ModuleAction(
-            "How Replies Work (i)",
-            "Prints a step-by-step guide to making a command, with the tags you can use.",
-            Runnable { ChatReplyPreview.GUIDE_LINES.forEach { INSTANCE.showFeedbackPublic(it) } },
-        )
         val saveReplyEdits = ModuleAction(
             "Save Settings Edits",
             "Save changes made to the inline reply controls.",

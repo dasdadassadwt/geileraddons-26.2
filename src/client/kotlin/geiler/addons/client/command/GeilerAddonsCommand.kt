@@ -154,6 +154,7 @@ object GeilerAddonsCommand {
                     .executes { geiler.addons.client.module.impl.ProfileViewerModule.INSTANCE.command(StringArgumentType.getString(it, "name"), always) })
             root.then(pv("pv", true))
             dispatcher.register(pv("pv", false))
+            geiler.addons.client.module.impl.ShitterListModule.INSTANCE.appendCommands(root, dispatcher)
             val registeredRoot = dispatcher.register(root)
             for (alias in arrayOf("Ga", "gA", "GA")) {
                 dispatcher.register(

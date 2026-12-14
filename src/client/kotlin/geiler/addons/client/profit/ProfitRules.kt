@@ -18,6 +18,8 @@ object ProfitRules {
     val VIEWS = listOf(SESSION, TOTAL)
 
     private const val MIN_RATE_MS = 1_000L
+    /** A sack report covers the last 30 s, so one this soon after a pause is from before it. */
+    private const val SACK_WINDOW_MS = 30_000L
 
     @JvmStatic
     fun next(list: List<String>, current: String): String = list[(list.indexOf(current) + 1) % list.size]
@@ -91,7 +93,7 @@ object ProfitRules {
 
     /**
      * A tracker's session and saved total. Every write goes to both. [current] is the sub-activity of the latest
-     * activity. Nothing is counted while the player paused the tracker.
+     * activity. A manual pause ends on the next gain, count, cost or use.
      */
     class Ledger(var total: Data) {
         val session = Data()
@@ -102,7 +104,9 @@ object ProfitRules {
         /** Grows with every counted change; the owner saves the total when it moved. */
         var changes = 0L
             private set
+        private var pausedAtMs = 0L
 
+        /** Time only, for held states (bobber out, quest open): these never end a manual pause. */
         fun activity(key: String, name: String, nowMs: Long): Boolean {
             if (clock.paused) return false
             val added = clock.touch(nowMs, pauseMs)
@@ -121,19 +125,28 @@ object ProfitRules {
             changes++
         }
 
-        fun item(key: String, name: String, id: String, amount: Long, nowMs: Long): Boolean {
-            if (amount <= 0 || !activity(key, name, nowMs)) return false
+        /** Something the player just did: ends a manual pause. */
+        private fun act(key: String, name: String, nowMs: Long): Boolean {
+            clock.resume(nowMs)
+            return activity(key, name, nowMs)
+        }
+
+        /** [sack]: from a sack report, which may still cover the time before a pause. */
+        @JvmOverloads
+        fun item(key: String, name: String, id: String, amount: Long, nowMs: Long, sack: Boolean = false): Boolean {
+            if (amount <= 0 || (sack && clock.paused && nowMs - pausedAtMs < SACK_WINDOW_MS)) return false
+            if (!act(key, name, nowMs)) return false
             apply(key, name) { it.items.merge(id, amount, Long::plus) }
             return true
         }
 
         fun count(key: String, name: String, counter: String, amount: Double, nowMs: Long): Boolean {
-            if (!activity(key, name, nowMs)) return false
+            if (!act(key, name, nowMs)) return false
             apply(key, name) { it.counters.merge(counter, amount, Double::plus) }
             return true
         }
 
-        /** Keeps the higher of the counter and [value] (a longest combo). */
+        /** Keeps the higher of the counter and [value] (a longest combo). A combo ends by stopping, so no resume. */
         fun best(key: String, name: String, counter: String, value: Double, nowMs: Long): Boolean {
             if (!activity(key, name, nowMs)) return false
             apply(key, name) { it.counters.merge(counter, value, ::maxOf) }
@@ -148,13 +161,13 @@ object ProfitRules {
         }
 
         fun spend(key: String, name: String, coins: Long, nowMs: Long): Boolean {
-            if (coins <= 0 || !activity(key, name, nowMs)) return false
+            if (coins <= 0 || !act(key, name, nowMs)) return false
             apply(key, name) { it.spent += coins }
             return true
         }
 
         fun use(key: String, name: String, id: String, amount: Long, nowMs: Long): Boolean {
-            if (amount <= 0 || !activity(key, name, nowMs)) return false
+            if (amount <= 0 || !act(key, name, nowMs)) return false
             apply(key, name) { it.used.merge(id, amount, Long::plus) }
             return true
         }
@@ -166,6 +179,7 @@ object ProfitRules {
             (view(view).buckets[key]?.activeMs ?: 0L) + if (key == current) clock.running(nowMs, pauseMs) else 0L
 
         fun pause(nowMs: Long) {
+            pausedAtMs = nowMs
             val added = clock.pause(nowMs, pauseMs)
             val key = current ?: return
             apply(key, "") { it.activeMs += added }

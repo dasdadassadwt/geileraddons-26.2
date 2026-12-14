@@ -50,6 +50,7 @@ A feature-packed **Hypixel SkyBlock** client mod for **Minecraft 26.2 (Fabric)**
 | `/ga spin` | Open the custom lucky wheel |
 | `/ga mouselock` | Toggle Farming Mouse Lock |
 | `/ga profit <tracker> reset [total]` | Reset a Profit Tracker session or all-time total |
+| `/ga shitter add\|remove\|check\|list\|refresh` | Manage the shared Shitter List (aliases: `/ga sl`, `/gashitter`) |
 | `/ga dungeonrec draft\|show\|hide` | Draft a Dungeon Guide route or show your last recorded boss path |
 | `/ga pathfind <x> <y> <z> \| stop` | Run or stop the Pathfinder |
 | `/ga areakiller` / `/ga area` / `/ga tiki` | Control Area Killer, painted areas, and Tiki Macro |
@@ -182,7 +183,7 @@ Configure separate F1–F7 and M1–M7 minimums for Cata, class level, class ave
 <details>
 <summary><b>Croesus</b> — run tinting, chest profit breakdown & unclaimed HUD</summary>
 
-Colors Croesus runs by status (unopened/opened/claimed), outlines Kismet-used runs, and displays a profit-sorted list of chests with **Odin 7-Day Average** or live Bazaar/LBIN prices. Marks the top two profitable chests and adds an unclaimed chest counter HUD.
+Colors Croesus runs by status (unopened/opened/claimed), outlines Kismet-used runs, and displays a profit-sorted list of chests with **Odin 7-Day Average** or live Bazaar/LBIN prices. Also shows the net profit right-aligned in the title bar of opened dungeon reward chests, marks the top two profitable chests, and adds an unclaimed chest counter HUD.
 
 </details>
 
@@ -395,6 +396,20 @@ Sends `/instancerequeue` after a configurable delay when `> EXTRA STATS <` appea
 
 </details>
 
+<details>
+<summary><b>Dungeon Profit Tracker</b> — opened chest & Croesus profit per floor</summary>
+
+Tracks actually opened dungeon reward chests and Kismet Feather rerolls per floor, pairing each opened chest (in-dungeon or later at Croesus) with its exact run duration recorded silently by Run Splits even when the Run Splits HUD is off. Supports clickable **Session** / **Total**, **Mode** (`All`, `Normal`, `Master`), and **Floor** (`Auto`, `All`, `E`, `1`–`7`) filters directly on the panel to calculate aggregated item counts, average run time, costs, and coins/hr for any floor or combination of floors. Appears inside dungeons, in dungeon chest/Croesus menus, and within the configured radius of Croesus in the Dungeon Hub (default 5 blocks). Includes a background, chunked **Import From Logs** action to extract past chests from Minecraft logs without lag.
+
+</details>
+
+<details>
+<summary><b>Shitter List</b> — shared party warning list</summary>
+
+Flag teammates with `/ga shitter add <name> <reason>` (aliases `/ga sl`, `/gashitter`). Each reporter keeps one entry per player (re-adding overwrites your previous reason). When a flagged player joins your party, displays a `<Name> is a shitter` title and a scrollable chat list (max 5 entries per page with `[◀ Prev]` / `[Next ▶]` buttons) showing who reported them and why, synced across mod users.
+
+</details>
+
 </blockquote>
 </details>
 
@@ -511,16 +526,13 @@ Tracks shard drops, loot shares, and floor drops with live Bazaar pricing and co
 </details>
 
 <details>
-<summary><b>Pest Suite (Highlighter, Infested Plot, Finder, Spawn, Timer, Waypoint, Trap, Mute Vacuum)</b> — complete pest toolkit</summary>
+<summary><b>Pest Suite (Highlighter, Finder, Spawn, Timer, Trap)</b> — complete pest toolkit</summary>
 
 * **Pest Highlighter:** Boxes, rings, traces, and labels every Garden pest by head texture.
-* **Infested Plot:** Draws Garden-wide fixed 3D plot borders and pest counts visible beyond chunk render distance.
-* **Pest Finder:** Clickable infested plot HUD list, world borders (configurable by held item), and a **Teleport Hotkey**.
+* **Pest Finder:** Clickable infested plot HUD list, a **Teleport Hotkey**, and borders and labels on every infested plot, in or out of it, kept from chat, the Pests widget and the scoreboard until the plot is clean (configurable by held item). Its **Pest Waypoint** option extends your vacuum tracker's particle trail into a `Pest Guess` waypoint and beam.
 * **Pest Spawn:** Custom spawn titles, sounds, and compact clickable `/plottp` chat messages.
 * **Pest Timer:** Tracks pest cooldown, time since last spawn, average interval, and customizable warnings (with Finnegan support).
-* **Pest Waypoint:** Extends your vacuum tracker's particle trail into a `Pest Guess` waypoint and beam.
-* **Pest Trap:** Alerts when traps are full, out of bait, or unplaced, plus a **Release All** hotkey.
-* **Mute Vacuum:** Silences the pest vacuum right-click sound.
+* **Pest Trap:** Alerts (all on by default) when traps are full, out of bait, or unplaced, plus a **Release All** hotkey.
 
 </details>
 
@@ -635,7 +647,7 @@ Reads your last hotbar slot to display remaining bait count and icon, firing tit
 <summary><b>Crystal Hollows Helper, Powder Chests & Metal Detector</b> — Crystal Hollows suite</summary>
 
 * **Crystal Hollows Helper:** Detects structures from loaded chunks and sidebar, marks the Nucleus, prompts to save chat coordinates, adds a movable Hollows map, and supports `/ga hollows`.
-* **Powder Chests:** Boxes your nearby powder chests with age/time-left coloring and a connecting line.
+* **Powder Chests:** Boxes your nearby powder chests with age/time-left coloring and an optional line to the nearest chest; can hide the chest chat lines.
 * **Metal Detector:** Solves Mines of Divan treasure locations from your readings.
 
 </details>
@@ -654,7 +666,7 @@ Reads your last hotbar slot to display remaining bait count and icon, firing tit
 
 * **Heat and Cold:** Mutes high-heat audio in Crystal Hollows and adds a blue screen overlay above your Glacite cold threshold.
 * **Goblin Highlighter:** Boxes your Golden/Diamond Goblins and Goblin Raid Superprotectrons.
-* **Mining Events:** Tracks active events with start, goblin, and Don Expresso alerts on chosen islands.
+* **Mining Events:** Reads the active event from the boss bar, with start, goblin, and Don Expresso alerts on chosen islands.
 * **Mining Solvers:** Solves **Fetchur**, **Puzzler**, and **Fossil Excavator**.
 * **Mining Profit Tracker:** Tracks sacks, corpses, excavations, Nucleus runs, and powder chests.
 
@@ -713,7 +725,7 @@ Shows separate customizable titles and sounds for tree gifts and `TIMBER!`/`PETA
 <summary><b>Slayer Alerts, Boss Highlight & Slayer HUD</b> — universal slayer tools</summary>
 
 * **Slayer Alerts:** Customizable chat, title, and sound alerts for your own boss and nearby miniboss spawns.
-* **Slayer Boss Highlight:** Smoothly boxes your boss and minibosses (optional **Hide Sven Pup Name Tags**).
+* **Slayer Boss Highlight:** Smoothly boxes your boss and minibosses (optional **Hide Sven Pup Name Tags**). **Hide Boxed Mobs** leaves only their boxes, and **Hide Other Mobs During Boss** removes every mob outside the fight from view; hitboxes stay. Boss effects such as damage-area beams stay visible.
 * **Slayer HUD:** Vanilla-style boss bar with health-phase notches, movable **Phase List**, fight/phase timers, and spawn/kill time chat summary.
 
 </details>
@@ -868,7 +880,7 @@ Open via the **top hat** button in the Click GUI toolbar. Client-side 3D cosmeti
 
 * **Wings (12 styles):** Angel, Devil, Dragon, Fairy, Phoenix, Mechanical, Crystal, Green Neon Dragon, Mystic Feather, Constellation, Purple Lightning, Chroma.
 * **Head & Hats:** Horns, Cat/Bunny/Fox Ears, Antlers, Top Hat, Crown, Witch Hat, Propeller Beanie, Flower Crown, Headphones, and **Pizza on a Stick**.
-* **Halos, Tails, Auras, Pets, Face, Back, Skirts & Trails:** Multiple animated styles per slot (including cloth-mesh skirts, 10 floating pets, and walking trails).
+* **Halos, Tails, Auras, Pets, Face, Back, Skirts & Trails:** Multiple animated styles per slot (including cloth-mesh skirts and a body-adapting **Wedding Dress**, 10 floating pets, and walking trails).
 * **Capes:** 11 built-in cloaks, **Custom Cape** uploader (file/drag-drop/paste, up to 24 saved locally), and **Minecraft Capes** (equip owned Mojang capes on your real account).
 * **Body, Wardrobe & Skin Changer:** Torso shaping sliders (Chest/Waist/Belly), up to 40 saved **Wardrobe** presets, and a **Skin Changer** that updates your real Minecraft skin (up to 50 saved PNGs with 3D preview and automatic previous-skin backup).
 
@@ -882,9 +894,9 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 </details>
 
 <details>
-<summary><b>Any Rename, Item Rarity Backgrounds, Armor Transparency, Legacy Textures & Trail</b> — item & player visuals</summary>
+<summary><b>Item Rename, Item Rarity Backgrounds, Armor Transparency, Legacy Textures & Trail</b> — item & player visuals</summary>
 
-* **Any Rename (`/ga rename`):** Client-side editor for item names, icons/heads, lore, enchant glint, and armor/potion dye. Pick colors from swatches or a color picker, build gradients from color squares, pick icons from the item list, and see a live tooltip preview.
+* **Item Rename (`/ga rename`):** Client-side editor for item names, icons/heads, lore, enchant glint, and armor/potion dye. Pick colors from swatches or a color picker, build gradients from color squares, pick icons from the item list, and see a live tooltip preview.
 * **Item Rarity Backgrounds:** Draws square or circular rarity colors behind SkyBlock items, pets, Jacob medals, and attribute items.
 * **Armor Transparency:** Per-piece opacity sliders (0–100%) for your own and other players' armor.
 * **Legacy Textures:** Declines the Hypixel server resource pack and renders SkyBlock items as plain vanilla models.
@@ -897,7 +909,7 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 <details>
 <summary><b>Custom Scoreboard, Compact Tab List, Tab Widget & Inventory HUD</b> — interface overlays</summary>
 
-* **Custom Scoreboard:** Replaces the vanilla sidebar with editable rows, custom `.ttf`/`.otf` fonts, and rounded-glass styling.
+* **Custom Scoreboard:** Replaces the vanilla sidebar with editable rows (`&` color and format codes work in every row), custom `.ttf`/`.otf` fonts, and rounded-glass styling.
 * **Compact Tab List:** Rebuilds the SkyBlock tab list into compact columns with player sorting, emblem/rank toggles, and advert hiding.
 * **Tab Widget:** Turns any enabled Hypixel `/widget` tab section into an independent, island-filtered movable HUD panel.
 * **Inventory HUD:** Displays a movable copy of your inventory on screen and can optionally replace the vanilla hotbar.
@@ -907,10 +919,10 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 <details>
 <summary><b>Price Display, Item Cooldowns, Rare Drop Effect & Video Panel</b> — tooltips & screen effects</summary>
 
-* **Price Display:** Adds NPC, Motes, Bazaar, LBIN, 1d/3d average, Essence, Crafting Cost, and Estimated Networth lines to item tooltips.
+* **Price Display:** Adds NPC, Motes, Bazaar, LBIN, 1d/3d average, Essence, Crafting Cost, and Estimated Networth lines to item tooltips, and prices the drops in the Experimentation Table RNG menu.
 * **Item Cooldowns:** Tracks right-click ability cooldowns directly on items and/or in a HUD box (supports Mage CDR).
-* **Rare Drop Effect:** Plays a spinning pickup animation above your crosshair for chosen rare drops.
-* **Video Panel:** Plays muted, looped local video files on a movable HUD panel (requires `ffmpeg`).
+* **Rare Drop Effect:** Plays a spinning pickup animation above your crosshair for chosen rare drops (default list covers Dungeon, Slayer and Kuudra rare drops).
+* **Video Panel:** Plays muted, looped local video files on a movable HUD panel that takes the video's own shape (requires `ffmpeg`).
 
 </details>
 
@@ -928,9 +940,21 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 </details>
 
 <details>
+<summary><b>World Paint</b> — repaint floors and walls, on your screen only</summary>
+
+* **World Paint:** Make a mixed floor or wall look like one block. **New Paint Here** picks a block for the island you are on; **Paint** closes the menu and you right click a floor, wall or ceiling (sneak + right click erases, Esc finishes).
+* Each island with a paint has its own section on the module page, with brush size, blocks, name, show switch and delete per paint.
+* A paint holds one block per shape (full, stairs, slab, fence and so on), added with **Add Or Swap Block**; each painted block takes the one of its own shape. A painted spot shows the real block again if the server changes it.
+* **Mask** (off by default, per paint): replace only the blocks you list instead of everything that fits.
+* The block picker shows every block's icon and a large preview of the one under the mouse.
+* Visual only: nothing is sent to the server, and collision and mining use the real blocks. Island LODs far terrain shows the paint too. Does not work with Sodium yet.
+
+</details>
+
+<details>
 <summary><b>No Render, Hide Particles, Hide Players & Island LODs</b> — performance & decluttering</summary>
 
-* **No Render:** Granular toggles to hide Fire, HUD bars, Boss Bar, Recipe Book, dead mobs/poofs, lightning, falling blocks, Mage Beams, Tree Bits, Nausea, Blindness, Warden Darkness, Night Vision, Exp Orbs, Fog, Clouds, and Rain/Snow.
+* **No Render:** Granular toggles to hide Fire, HUD bars, Boss Bar, Recipe Book, dead mobs/poofs, lightning, falling blocks, Mage Beams, Tree Bits, Nausea, Blindness, Warden Darkness, Night Vision, Exp Orbs, Fireballs, Fog, Clouds, and Rain/Snow.
 * **Hide Particles / Particles:** Suppress all, block-breaking, or explosion particles.
 * **Hide Players:** Hides other real players globally, within a radius, or only in dungeons.
 * **Island LODs:** Caches visited SkyBlock island chunks locally and renders distant terrain beyond server render distance with smooth shading and fade-in.
@@ -950,14 +974,14 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 <details>
 <summary><b>General Settings</b> — mod-wide switches, autofill & menu QoL</summary>
 
-Controls **Check for Updates** & **Auto Update**, **Island Detection API**, **Chat Triggers In Text Screens**, **Show Availability Notices**, **Custom Window Icon**, **Friends Autofill** (merges `/fl` friends into command Tab suggestions), **Call Autofill** (Abiphone `/call` contacts), **Enter Confirms Menus** (Enter confirms Hypixel input signs and clicks confirm in the Undersized party, Confirm Instant Buy, Confirm Purchase and Confirm BIN Auction menus), **Quit To Desktop Button**, **Pet Candy Number**, and **Skill Level Number**.
+Controls **Check for Updates** & **Auto Update**, **Island Detection API**, **Chat Triggers In Text Screens**, **Show Availability Notices**, **Custom Window Icon**, **Friends Autofill** (merges `/fl` friends into command Tab suggestions), **Call Autofill** (Abiphone `/call` contacts, off by default), **Enter Confirms Menus** (Enter confirms Hypixel input signs and clicks confirm in the Undersized party, Confirm Instant Buy, Confirm Purchase and Confirm BIN Auction menus), **Pet Candy Number** and **Skill Level Number** (both off by default), and **Mod User Icon** (on by default; shows the GeilerAddons icon before mod users' names in nametags, tab list, and chat).
 
 </details>
 
 <details>
 <summary><b>Profile Viewer (`/pv`)</b> — complete SkyBlock profile inspector</summary>
 
-Inspect any player's skills, networth (including Booster Cookie EUR estimate), Dungeons (plus built-in `/ga cata` calculator), Inventories/Ender Chest/Backpacks, Wardrobe/Loadouts, Collections, Pets, visual HotM & HotF trees, Hunting/Attributes, Farming/Garden, Fishing, Crimson Isle, Rift, Slayers, Bestiary, Minions, Missing Accessories, and Museum.
+Inspect any player's skills, networth (including Booster Cookie EUR estimate), Dungeons (plus built-in `/ga cata` calculator), Inventories/Ender Chest/Backpacks, Wardrobe/Loadouts, Collections, Pets, visual HotM & HotF trees, Hunting/Attributes, Farming/Garden, Fishing, Crimson Isle, Rift, Slayers, Bestiary, Minions, Missing Accessories, and Museum. In the module settings you can switch individual tabs off and pick the tab that opens first; right-click a tab in the viewer to move it left (Shift for right).
 
 </details>
 
@@ -971,7 +995,7 @@ Displays the full NEU item repository beside inventories and chests. Includes ad
 <details>
 <summary><b>Profit Trackers & Collection Tracker</b> — earnings and drop rate HUDs</summary>
 
-* **Profit Trackers:** Unified, clickable session/total profit panels for Hunting, Slayer, Foraging, Farming, Fishing, Mining, Diana, Ghost, Dragon, and Experiments (Bazaar after-tax & LBIN pricing, idle pause/hide, `/ga profit <tracker> reset`).
+* **Profit Trackers:** Unified, clickable session/total profit panels for Hunting, Slayer, Foraging, Farming, Fishing, Mining, Diana, Ghost, Dragon, and Experiments (Bazaar after-tax & LBIN pricing, idle pause/hide, a manual pause that ends once you continue, `/ga profit <tracker> reset`).
 * **Collection Tracker:** Build custom item trackers with folder organization, island filters, sack + inventory counting, active-only rate timers, and live Bazaar/LBIN value.
 
 </details>
@@ -1006,7 +1030,7 @@ Displays the full NEU item repository beside inventories and chests. Includes ad
 <details>
 <summary><b>Party Commands</b> — chat commands, queue triggers & custom replies</summary>
 
-Responds to incoming prefix commands (`!help`, `!coords`, `!cf`, `!8ball`, `!dice`, `!ping`, `!tps`, `!fps`, `!time`, `!holding`) plus party/leader helpers (`!pt`, `!warp`, `!allinv`, `!boop`, `!kick`, `!promote`, `!demote`, `!ko`, `!f1`–`!t5`, `!dt`/`!undt`, `!reinvite`, private `!inv`). Includes a custom **Manage Replies** editor (up to 16 commands with `{sender}`, `{rng}`, `{pick}` tags) and a 32-player blocklist.
+Responds to incoming prefix commands (`!help`, `!coords`, `!cf`, `!8ball`, `!dice`, `!ping`, `!tps`, `!fps`, `!time`, `!holding`) plus party/leader helpers (`!pt`, `!warp`, `!allinv`, `!boop`, `!kick`, `!promote`, `!demote`, `!ko`, `!f1`–`!t5`, `!dt`/`!undt`, `!reinvite`, private `!inv`). Includes a custom **Manage Replies** editor (up to 16 commands with `{sender}`, `{attached}`, `{rng}`, `{pick}` tags; every answer command has its own switch, and the tag guide sits under the editor) and a 32-player blocklist.
 
 </details>
 
@@ -1022,7 +1046,7 @@ Responds to incoming prefix commands (`!help`, `!coords`, `!cf`, `!8ball`, `!dic
 <details>
 <summary><b>Discord Chat (`/ga discord`)</b> — in-game Discord bridge with voice-to-text</summary>
 
-Read and post to Discord text, announcement, and forum channels from inside Minecraft (requires a bot token in Settings). Supports custom emojis/shortcodes, image/file pasting and drag-and-drop, screenshot picker, and optional local **whisper.cpp** microphone-to-text transcription.
+Read and post to Discord text, announcement, and forum channels from inside Minecraft (requires a bot token in Settings; the top-bar Discord icon opens it, right-click the icon for the module settings). Supports custom emojis/shortcodes, image/file pasting and drag-and-drop, screenshot picker, and optional local **whisper.cpp** microphone-to-text transcription.
 
 </details>
 
@@ -1040,7 +1064,7 @@ Displays album art, track info, clickable seek bar, playback controls, and up to
 
 * **Storage Overlay:** View and search all cached Ender Chest and Backpack pages on one scrollable screen.
 * **Slot Locking:** Lock slots against moving/dropping (allows dungeon class drops) and bind inventory slots to hotbar keys for quick Shift-click swapping.
-* **Inventory Buttons:** Place clickable buttons around the player inventory grid to trigger macros, commands, or chat messages with custom item/PNG icons.
+* **Inventory Buttons:** Place clickable buttons around the player inventory grid to trigger macros, commands, or chat messages with custom item/PNG icons. Click an empty cell to add a button and a button to edit it (command, hover text, icon, macro, optionally closing the inventory).
 
 </details>
 
@@ -1049,7 +1073,7 @@ Displays album art, track info, clickable seek bar, playback controls, and up to
 
 * **Container Value:** HUD showing the total value and top 5 items in open chests, backpacks, or dungeon chests.
 * **Equipment In Inventory:** Displays your cached `/equipment` slots beside your player model (click to open `/stats`).
-* **Wardrobe / Loadout / Pet Keybinds:** Page navigation, quick-select (1–9 / `0`, `-`, `=`), and unequip-protection hotkeys inside their respective menus.
+* **Wardrobe / Loadout / Pet Keybinds:** Page navigation, quick-select (1–9 / `0`, `-`, `=`), and unequip-protection hotkeys inside their respective menus (Pet Keybinds wait 200 ms before the first click).
 
 </details>
 
@@ -1085,10 +1109,10 @@ Displays album art, track info, clickable seek bar, playback controls, and up to
 <details>
 <summary><b>HUDs, Keybinds & Local Utilities</b> — clocks, stats & handy tools</summary>
 
-* **Performance HUD, System Clock, Contest Timer, Speed Display & Spring Boots:** Movable HUDs for Ping/TPS/FPS/RAM, local clock, SkyBlock day / Agatha's Contest countdown, Speed stat, and Spring Boots jump height.
+* **Performance HUD, System Clock, Contest Timer, Speed Display & Spring Boots:** Movable HUDs for Ping/TPS/FPS/RAM, local clock, SkyBlock day / Agatha's Contest countdown, Speed stat, and Spring Boots jump height (with a small outlined square at the landing height).
 * **Command Keybinds:** Single-key world shortcuts for `/pets`, Storage, `/wardrobe`, `/equipment`, `/loadout`, `/stats`, Dungeon Hub, and Potion Bag.
 * **Supply & Timer Commands:** `/ga ep`, `/ga sb`, cross-instance `/ga timer`, `/ga cata`, `/ga spin` (lucky wheel), and **Lobby Sniper** (alerts when chosen players are in your lobby).
-* **Screenshot Copy, Sound Hider & Mute Enderman Sounds:** Auto-copy F2 screenshots to clipboard; mute or adjust volume on any game sound.
+* **Screenshot Copy & Sound Hider:** Auto-copy F2 screenshots to clipboard; mute or adjust volume on any game sound, with built-in mutes for the pest vacuum (Garden) and the enderman sounds you pick. Every sound setting in the mod opens the same searchable list, with a play button to preview each sound.
 
 </details>
 
@@ -1169,7 +1193,7 @@ Plays Force, Stamina, Mastery, Discipline, Swiftness, Control, and Tenacity auto
 
 Combines 3D multi-modal pathfinding (walking, AOTV chains, Etherwarps, Island LOD scouting) with optional recorded route/pair training (`/ga tiki record`, `/ga tiki train all|spawn|fix`), automatic Tiki puzzle solving, Black Hole/Huntaxe combat, player avoidance, and auto lobby hopping. Controlled via `/ga tiki`.
 
-Scouting flies one continuous circle in the air. A Tiki only counts as taken when a nearby player is looking at it, holds a Huntaxe or Black Hole, is hitting there, or has a Black Hole at it. Long flights prefer wide curves, and the Auto Step talisman's higher step is used when walking.
+Scouting tours the spots it has not seen yet, and after 20 seconds without a Tiki to hunt it changes lobby. It leaves the spawn by right-clicking straight up, walks short distances instead of teleporting, keeps its view on a Tiki in sight, and when it has no route it goes back to a place that had one, warps to the spawn or changes lobby. A Tiki only counts as taken when a nearby player is looking at it, holds a Huntaxe or Black Hole, is hitting there, or has a Black Hole at it. Long flights prefer wide curves, and the Auto Step talisman's higher step is used when walking.
 
 </details>
 

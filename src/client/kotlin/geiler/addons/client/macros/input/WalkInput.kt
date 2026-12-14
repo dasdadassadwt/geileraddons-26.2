@@ -39,6 +39,9 @@ class WalkInput(private val player: LocalPlayer) : ClientInput() {
     /** The line is one that needs the exact heading - a ledge, a jump, a tight passage - and keeps the sector mix; else the view leads and the keys push forward. */
     private var preciseAsked = false
 
+    /** For one tick: the view is on something else, so the keys alone have to make the heading. */
+    private var viewElsewhere = false
+
     /** The key direction asked for by [hold], or [NO_SECTOR]. */
     private var heldSector = NO_SECTOR
 
@@ -59,6 +62,11 @@ class WalkInput(private val player: LocalPlayer) : ClientInput() {
         strafeAsked = strafe
         heldSector = NO_SECTOR
         preciseAsked = precise
+    }
+
+    /** Says the view stays off the walking heading this tick; the keys strafe and back up to follow it. */
+    fun viewElsewhere() {
+        viewElsewhere = true
     }
 
     /** Hold one key direction, a sector to the right of the view (0 forward, 2 right, 4 back, 6 left), whatever the view does. */
@@ -111,17 +119,19 @@ class WalkInput(private val player: LocalPlayer) : ClientInput() {
         var right = false
 
         holding = false
+        val strafing = strafeAsked || viewElsewhere
+        viewElsewhere = false
         if (moving && !worldYaw.isNaN()) {
             // The wanted direction in sectors to the right of the view: 0 is forward, 2 is right, 4 is back, 6 is left.
             val off = Mth.wrapDegrees(worldYaw - player.yRot)
             // The view leads and the keys follow it. A person runs where they look: W, with the mouse turning to the way, and no A or D
             // to get to a heading the view will be on in a moment. Only a line that needs the exact heading keeps the sideways keys, and
             // only a view far off the heading holds the keys up - for a moment - until it has turned.
-            val decision = TurnFirst.decide(off.toDouble(), turnFirstDegrees, player.onGround(), strafeAsked, preciseAsked, heldTicks)
+            val decision = TurnFirst.decide(off.toDouble(), turnFirstDegrees, player.onGround(), strafing, preciseAsked, heldTicks)
             if (decision == TurnFirst.Decision.HOLD) {
                 holding = true
                 heldTicks++
-            } else if (!(player.onGround() && !strafeAsked && TurnFirst.beyond(off.toDouble(), turnFirstDegrees))) {
+            } else if (!(player.onGround() && !strafing && TurnFirst.beyond(off.toDouble(), turnFirstDegrees))) {
                 heldTicks = 0
             }
             val sector = when (decision) {

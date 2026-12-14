@@ -103,7 +103,7 @@ class SpiritLeapMenuModule private constructor(private val settings: Settings) :
             SpiritLeapIncomingPresentation.MAX_DURATION_TICKS.toFloat(),
             SpiritLeapIncomingPresentation.DEFAULT_DURATION_TICKS.toFloat(), true,
         )
-        val soundId = TextSetting("Arrival Sound ID", "block.note_block.pling", 96)
+        val soundId = TextSetting("Arrival Sound ID", "block.note_block.pling", 96).asSound()
         val classColors = BooleanSetting("Class Colors", true)
         val extraRoundness = NumberSetting("Extra Roundness", 0f, 18f, 9f, true)
         val cardDistance = NumberSetting("Card Distance", 5.5f, 18.0f, 8.5f)

@@ -422,7 +422,7 @@ class DungeonInvincibilityTimerModule private constructor() : DungeonTextHudModu
         )
         private val showCooldowns = BooleanSetting("Show Cooldowns", true)
         private val titleDurationTicks = NumberSetting("Title Refresh (ticks)", 1f, 40f, 4f, true)
-        private val soundId = TextSetting("Sound ID", "Sound ID", "block.note_block.pling", 96)
+        private val soundId = TextSetting("Sound ID", "Sound ID", "block.note_block.pling", 96).asSound()
         private val soundVolume = NumberSetting("Sound Volume", 0f, 1f, 0.8f)
         private val soundPitch = NumberSetting("Sound Pitch", 0.5f, 2f, 1f)
         private val showOnItem = BooleanSetting("Show On Item", false)

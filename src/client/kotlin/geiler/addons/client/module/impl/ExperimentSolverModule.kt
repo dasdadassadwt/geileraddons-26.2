@@ -505,7 +505,8 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
             )
         }
         if (!JavaStringSemantics.isBlank(boardSlot.name) && slotLayout.size >= 34) {
-            val label = geiler.addons.client.gui.GuiTheme.fit(font, boardSlot.name, max(1, slotLayout.size - 4))
+            val labelWidth = max(1, slotLayout.size - 4)
+            val label = geiler.addons.client.enchanting.SuperpairsLabels.shorten(boardSlot.name) { font.width(it) <= labelWidth }
             graphics.centeredText(
                 font, label, slotLayout.x + slotLayout.size / 2,
                 slotLayout.y + slotLayout.size - font.lineHeight, labelColor,
@@ -1565,7 +1566,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         val slotGap = NumberSetting("Slot Gap", 0f, 8f, 0f, true)
         val completeSounds = BooleanSetting("Complete Sounds", false)
         val maxClickAlert = BooleanSetting("Max Click Alert", true)
-        val completeSound = TextSetting("Complete Sound", "entity.experience_orb.pickup", 96)
+        val completeSound = TextSetting("Complete Sound", "entity.experience_orb.pickup", 96).asSound()
         val completeSoundPitch = NumberSetting("Complete Sound Pitch", 0.1f, 2f, 1f)
         val completeSoundVolume = NumberSetting("Complete Sound Volume", 0f, 1f, 1f)
         val panelColor = ColorSetting("Panel Color", "Background", 27, 27, 34, 240)

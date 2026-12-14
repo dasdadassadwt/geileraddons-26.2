@@ -3,6 +3,7 @@ package geiler.addons.client.macro
 import com.mojang.blaze3d.platform.InputConstants
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.gui.ClickGuiScreen
+import geiler.addons.client.gui.InventoryButtonEditScreen
 import geiler.addons.client.gui.InventoryButtonPickerScreen
 import geiler.addons.client.gui.InventoryButtonTextScreen
 import geiler.addons.client.gui.ScratchMacroEditorScreen
@@ -35,7 +36,7 @@ internal fun MacroRunner.contextAllowed(context: MacroTriggerContext, screen: Sc
 }
 
 internal fun MacroRunner.isTextOrEditorScreen(screen: Screen?): Boolean = screen is ChatScreen || screen is ClickGuiScreen || screen is geiler.addons.client.gui.ClickGuiClassicScreen ||
-    screen is ScratchMacroEditorScreen || screen is InventoryButtonPickerScreen ||
+    screen is ScratchMacroEditorScreen || screen is InventoryButtonPickerScreen || screen is InventoryButtonEditScreen ||
     screen is InventoryButtonTextScreen || geiler.addons.client.gui.TextInputFocus.active(screen)
 
 internal fun MacroRunner.message(minecraft: Minecraft?, text: String?) {

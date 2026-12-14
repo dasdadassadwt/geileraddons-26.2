@@ -35,6 +35,7 @@ import geiler.addons.client.gui.GuiTheme.SLIDER_FILL
 import geiler.addons.client.gui.GuiTheme.SLIDER_TRACK
 import geiler.addons.client.gui.GuiTheme.TEXT_PRIMARY
 import geiler.addons.client.gui.GuiTheme.TEXT_SECONDARY
+import geiler.addons.client.module.ReorderableSettings
 import geiler.addons.client.gui.GuiTheme.lerpColor
 import geiler.addons.client.gui.GuiTheme.roundedRect
 import geiler.addons.client.gui.GuiTheme.roundedRectBordered
@@ -205,9 +206,9 @@ internal fun ClickGuiScreen.withBounds(row: Row, bounds: Rect): Row {
         is ColorRow -> ColorRow(row.setting, bounds, translatePicker(row.picker, dx, dy))
         is NumberRow -> NumberRow(row.setting, bounds, translateRect(row.slider, dx, dy), translateRect(row.field, dx, dy))
         is RangeRow -> RangeRow(row.setting, bounds, translateRect(row.slider, dx, dy), translateRect(row.field, dx, dy))
-        is ToggleRow -> ToggleRow(row.setting, bounds)
+        is ToggleRow -> ToggleRow(row.setting, bounds, translateRect(row.up, dx, dy), translateRect(row.down, dx, dy))
         is ChoiceRow -> ChoiceRow(row.setting, bounds, translateRect(row.field, dx, dy))
-        is TextRow -> TextRow(row.setting, bounds, translateRect(row.field, dx, dy))
+        is TextRow -> TextRow(row.setting, bounds, translateRect(row.field, dx, dy), translateRect(row.play, dx, dy))
         is ActionRow -> ActionRow(row.action, bounds)
     }
 }
@@ -394,6 +395,13 @@ internal fun ClickGuiScreen.renderToggleRow(graphics: GuiGraphicsExtractor, font
     ClickGuiScreenRenderBehavior.renderToggleSettingRow(graphics, font, toggleRow.bounds, mouseX, mouseY,
         hoverable, pulse, toggleRow.setting.displayName(), on, edges[0], edges[1], MODULE_TEXT_SCALE, TEXT_HEIGHT,
         SWITCH_WIDTH, SWITCH_HEIGHT, componentRadius())
+    val reorder = openSettingsModule as? ReorderableSettings ?: return
+    for ((rect, glyph, delta) in listOf(Triple(toggleRow.up, "▲", -1), Triple(toggleRow.down, "▼", 1))) {
+        if (rect == null) continue
+        renderField(graphics, rect, false)
+        moduleCenteredText(graphics, font, glyph, rect.x + rect.w / 2, rect.y + (rect.h - TEXT_HEIGHT) / 2,
+            if (reorder.canMove(toggleRow.setting, delta)) TEXT_PRIMARY else TEXT_SECONDARY)
+    }
 }
 
 internal fun ClickGuiScreen.renderChoiceRow(graphics: GuiGraphicsExtractor, font: Font, mouseX: Int, mouseY: Int,
@@ -409,9 +417,17 @@ internal fun ClickGuiScreen.renderTextRow(graphics: GuiGraphicsExtractor, font: 
     val field = textRow.field!!
     val setting = textRow.setting
     val focused = setting === focusedTextSetting
+    val play = textRow.play
     fitLabel(graphics, font, setting.displayName(), bounds.x + 16, bounds.y + (bounds.h - TEXT_HEIGHT) / 2,
-        moduleTextWidth(bounds.w - field.w - 36), TEXT_SECONDARY)
+        moduleTextWidth(bounds.w - field.w - 36 - (play?.w ?: 0)), TEXT_SECONDARY)
     renderField(graphics, field, focused)
+    if (play != null) {
+        renderField(graphics, play, false)
+        moduleCenteredText(graphics, font, "▶", play.x + play.w / 2, play.y + (play.h - TEXT_HEIGHT) / 2, TEXT_PRIMARY)
+        moduleCenteredText(graphics, font, textFit(font, setting.value().ifBlank { "Pick a sound" }, maxOf(1, field.w - 8)),
+            field.x + field.w / 2, field.y + (field.h - TEXT_HEIGHT) / 2, TEXT_PRIMARY)
+        return
+    }
     val value = if (setting.keybindCapture()) {
         if (focused) KeybindCapture.HINT else keybindDisplayName(setting.value())
     } else setting.value()

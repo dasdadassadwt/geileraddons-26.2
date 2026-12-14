@@ -30,7 +30,7 @@ import net.minecraft.world.item.ItemStack
  * into [working], so rebuilding the widgets (tab switch, colour picker, resize) never loses text. Colours are picked from
  * swatches or the shared [GuiColorPickerScreen]; the saved format is the same `&` markup and hex text as before.
  */
-class RenameScreen(private val parent: Screen?, private val target: ItemStack) : Screen(Component.literal("Any Rename")) {
+class RenameScreen(private val parent: Screen?, private val target: ItemStack) : Screen(Component.literal("Item Rename")) {
     private enum class Tab { BASIC, ADVANCED }
     private enum class TextKey { NAME, RARITY, LORE }
 
@@ -284,7 +284,7 @@ class RenameScreen(private val parent: Screen?, private val target: ItemStack) :
 
     private fun paste() {
         val imported = RenameStore.importOverride(Minecraft.getInstance().keyboardHandler.clipboard)
-        if (imported == null) ChatNotice.send("The clipboard does not hold a valid Any Rename string.") else fill(imported)
+        if (imported == null) ChatNotice.send("The clipboard does not hold a valid Item Rename string.") else fill(imported)
     }
 
     private fun pickColor(title: String, rgb: Int, apply: (Int) -> Unit) {
@@ -373,7 +373,7 @@ class RenameScreen(private val parent: Screen?, private val target: ItemStack) :
             graphics, panelX, panelY, PANEL_W, panelH(), GuiTheme.RADIUS,
             GuiTheme.PANEL_TOP, GuiTheme.PANEL_BOTTOM, GuiTheme.BORDER,
         )
-        graphics.text(font, "Any Rename · ${GuiTheme.fit(font, real.hoverName.string, 200)}", x, panelY + 10, GuiTheme.TEXT_MUTED)
+        graphics.text(font, "Item Rename · ${GuiTheme.fit(font, real.hoverName.string, 200)}", x, panelY + 10, GuiTheme.TEXT_MUTED)
         graphics.text(font, preview.hoverName, x, panelY + 24, GuiTheme.TEXT_PRIMARY)
         val ix = panelX + PANEL_W - 30
         val iy = panelY + 8

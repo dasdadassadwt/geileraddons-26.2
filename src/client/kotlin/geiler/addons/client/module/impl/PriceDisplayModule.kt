@@ -87,6 +87,11 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     }
     private var ticksSinceRefresh = REFRESH_TICKS
     private var linesAdded = 0L
+    private var rngLines = 0L
+    private var rngUnknown = 0L
+    private var lastRngUnknown = ""
+    private var menuIdsSource: ItemListRepository.Compiled? = null
+    private var menuIds: Map<String, String> = emptyMap()
     private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 320)
 
     override fun isSettingVisible(setting: Setting): Boolean = setting !== s.averageType || s.averageBin.value()
@@ -171,7 +176,8 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
         diagnostics.status {
             "island=${HypixelModApi.currentIsland()} loaded=${statusText()} " +
                 "recipes=${recipes.size}($recipeStatus) shards=${shardNames.size} shardsResolved=$shardsResolved " +
-                "shardsUnresolved=$shardsUnresolved linesAdded=$linesAdded suppressedEvents=$it"
+                "shardsUnresolved=$shardsUnresolved linesAdded=$linesAdded rngLines=$rngLines rngUnknown=$rngUnknown " +
+                "lastRngUnknown=$lastRngUnknown suppressedEvents=$it"
         }
     }
 
@@ -257,15 +263,15 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     /** Appends the price lines for [stack] to a tooltip being built. */
     fun addToTooltip(stack: ItemStack, lines: MutableList<Component>) {
         if (!isEnabled() || !onSkyblock() || lines.isEmpty()) return
-        val tag = SkyblockItems.readTag(stack) ?: return
-        val id = SkyblockItemIds.id(tag)
-        if (id.isEmpty()) return
+        val tag = SkyblockItems.readTag(stack)
+        val id = tag?.let { SkyblockItemIds.id(it) }.orEmpty()
+        if (tag == null || id.isEmpty()) {
+            addRngDropLines(stack, lines)
+            return
+        }
         val lore = SkyblockItems.loreLines(stack)
         val count = maxOf(PriceLines.displayedCount(geiler.addons.client.utility.SkyblockItems.realName(stack), lore, lines.first().string) ?: stack.count, 1)
-        val options = PriceOptions(
-            s.npcPrice.value(), s.georgePrice.value(), s.motesPrice.value(), s.averageBin.value(),
-            s.averageType.value(), s.lowestBin.value(), s.bazaarPrice.value(),
-        )
+        val options = options()
         val apiId = marketId(tag, geiler.addons.client.utility.SkyblockItems.realName(stack))
         val built = ArrayList(PriceLines.build(data, options, PriceItem(id, apiId, count, SkyblockItemIds.pet(tag))))
         val extras = ArrayList<String>()
@@ -290,8 +296,36 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
         for (text in built) lines.add(Component.literal(text))
     }
 
-    private fun inEssenceShop(): Boolean =
-        Minecraft.getInstance().gui.screen()?.title?.string?.let { ESSENCE_SHOP.matches(it) } == true
+    private fun options() = PriceOptions(
+        s.npcPrice.value(), s.georgePrice.value(), s.motesPrice.value(), s.averageBin.value(),
+        s.averageType.value(), s.lowestBin.value(), s.bazaarPrice.value(),
+    )
+
+    /** Price lines for one drop of the Experimentation Table RNG menu, whose icons are named but carry no item data. */
+    private fun addRngDropLines(stack: ItemStack, lines: MutableList<Component>) {
+        if (!SkyblockItemIds.isRngDrop(screenTitle(), SkyblockItems.loreLines(stack))) return
+        val compiled = ItemListRepository.compiled ?: return ItemListRepository.request()
+        if (compiled !== menuIdsSource) {
+            menuIds = SkyblockItemIds.menuIds(compiled.entries)
+            menuIdsSource = compiled
+        }
+        val name = SkyblockItems.realName(stack)
+        val neu = menuIds[name]
+        if (neu == null) {
+            rngUnknown++
+            lastRngUnknown = name
+            return
+        }
+        val apiId = SkyblockItemIds.priceId(neu, false)
+        // Always one: the menu shows the enchant level as the stack size.
+        val built = PriceLines.build(data, options(), PriceItem(apiId, apiId, 1, null))
+        rngLines += built.size
+        for (text in built) lines.add(Component.literal(text))
+    }
+
+    private fun screenTitle(): String = Minecraft.getInstance().gui.screen()?.title?.string.orEmpty()
+
+    private fun inEssenceShop(): Boolean = ESSENCE_SHOP.matches(screenTitle())
 
     /** The crafting cost of one item, or null while data is missing or there is no recipe. */
     private fun craftCost(neuId: String): Double? {

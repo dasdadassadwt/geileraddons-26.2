@@ -38,8 +38,9 @@ class InventoryHudModule private constructor() : Module(
 
     private fun hotbarShown(): Boolean = InventoryHudRules.showsHotbar(showHotbar.value(), disableHotbar.value())
 
-    /** True while the vanilla hotbar is replaced by this panel's hotbar row. */
-    fun disableHotbarActive(): Boolean = isEnabled() && disableHotbar.value() && Minecraft.getInstance().player != null
+    /** True while the vanilla hotbar is replaced by this panel's hotbar row: only when the panel really draws this frame. */
+    fun disableHotbarActive(): Boolean = isEnabled() && disableHotbar.value() && Minecraft.getInstance().player != null &&
+        Minecraft.getInstance().gui.screen() == null && HudManager.shown(this)
 
     /** [dx, dy] for the vanilla status bars and action bar while Disable Hotbar is on; null when they stay put. */
     fun statusBarOffset(guiWidth: Int, guiHeight: Int): IntArray? {

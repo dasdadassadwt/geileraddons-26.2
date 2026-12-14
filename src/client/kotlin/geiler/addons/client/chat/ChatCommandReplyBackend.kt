@@ -200,7 +200,7 @@ object ChatCommandReplyBackend {
             ChatReplyCommandRules.Command.CUSTOM_REPLY -> {
                 val expanded = ChatReplyTags.expand(
                     request.response()!!, request.sender()!!, localPlayerName ?: "", ZonedDateTime.now(),
-                    ThreadLocalRandom.current(),
+                    ThreadLocalRandom.current(), request.attached(),
                 )
                 val prefix = ChatReplyCommandRules.normalizePrefix(module.commandPrefix().value())
                 if (!ChatReplyConfigRules.validResponse(expanded) || prefix == null || expanded.startsWith(prefix)) {

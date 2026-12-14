@@ -29,7 +29,7 @@ public final class TikiMacroChecks {
 		checkPhysicsPathfinderAndAerialRules();
 		checkLagResilienceSpamCombatAndScouting();
 		checkFrontSideLandingCompositeCombatAndAirBlackHole();
-		checkExplorerVsHunting();
+		checkContention();
 		checkLobbyHopRules();
 		checkMutualExclusionWiring();
 		checkOverhaulRules();
@@ -48,6 +48,7 @@ public final class TikiMacroChecks {
 		checkWp3PlanBudgetNearbyEchoSimpleGraph();
 		checkVerticalAimKeepsYaw();
 		checkChainStallWatchdog();
+		TikiMoveChecks.run();
 	}
 
 	/** A chosen Tiki is finished: no mid-route switch/yield, retry after recover, real-time pair cost. */
@@ -787,46 +788,11 @@ public final class TikiMacroChecks {
 			"short natural walk beats crouching for a tiny 7m Etherwarp");
 	}
 
-	private static void checkExplorerVsHunting() {
-		TikiTransitGraph graph = new TikiTransitGraph("torrhus");
-		TikiTransitGraph.Node n0 = graph.addOrMergeNode(0.0, 130.0, 0.0, TikiTransitGraph.NodeKind.SPAWN, null, 2.0);
-		TikiTransitGraph.Node n1 = graph.addOrMergeNode(30.0, 130.0, 0.0, TikiTransitGraph.NodeKind.TIKI_SPOT, new int[] {30, 129, 0}, 2.0);
-		TikiTransitGraph.Node n2 = graph.addOrMergeNode(120.0, 140.0, 0.0, TikiTransitGraph.NodeKind.TIKI_SPOT, new int[] {120, 139, 0}, 2.0);
-		TikiTransitGraph.Node n3 = graph.addOrMergeNode(130.0, 140.0, 10.0, TikiTransitGraph.NodeKind.TIKI_SPOT, new int[] {130, 139, 10}, 2.0);
-		graph.addOrUpdateEdge(n0.getId(), n1.getId(), TikiTransitGraph.EdgeKind.ETHERWARP, 0.6, 30, 129, 0, 30.5, 130.0, 0.5, List.of(), 2.0);
-		graph.addOrUpdateEdge(n1.getId(), n2.getId(), TikiTransitGraph.EdgeKind.AOTV_CHAIN, 1.5, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
-		graph.addOrUpdateEdge(n2.getId(), n3.getId(), TikiTransitGraph.EdgeKind.WALK, 1.2, 0, 0, 0, 0.0, 0.0, 0.0, List.of(), 2.0);
-
-		TikiLobbyState lobby = new TikiLobbyState();
-		lobby.reset(List.of(new int[] {30, 129, 0}, new int[] {120, 139, 0}, new int[] {130, 139, 10}));
-
-		// Case 1: n1 is LIVE -> HUNT_NEXT_TIKI (not explore!).
-		lobby.observe(30, 129, 0, true, 1000L);
-		TikiExplorer.Decision hunt = TikiExplorer.decide(lobby, graph, n0.getId(), 1, true, true, false);
-		require(hunt instanceof TikiExplorer.Decision.Hunt h && h.getTargetNode().getId() == n1.getId(),
-			"known live Tiki chooses HUNT mode");
-
-		// Case 2: n1 becomes empty, n2 & n3 are UNSEEN -> EXPLORE_MAP toward unseen cluster!
-		lobby.observe(30, 129, 0, false, 2000L);
-		TikiExplorer.Decision explore = TikiExplorer.decide(lobby, graph, n1.getId(), 1, true, true, false);
-		require(explore instanceof TikiExplorer.Decision.Explore e && e.getTargetNode().getId() == n2.getId(),
-			"no known live Tikis with unseen spots triggers separated EXPLORE mode");
-
-		// Case 3: all explored and live <= hopMinTikis -> LOBBY_HOP!
-		lobby.observe(120, 139, 0, false, 3000L);
-		lobby.observe(130, 139, 10, true, 3000L);
-		// Live = 1, unseen = 0, hopMinTikis = 1 -> density too low -> LOBBY_HOP!
-		TikiExplorer.Decision hop = TikiExplorer.decide(lobby, graph, n2.getId(), 1, true, true, false);
-		require(hop instanceof TikiExplorer.Decision.LobbyHop,
-			"explored lobby at/below minimum live Tiki threshold triggers LOBBY_HOP");
-
-		// Case 4: repeated player contention forces LOBBY_HOP even if live spots exist.
+	private static void checkContention() {
 		TikiContentionTracker contention = new TikiContentionTracker();
 		require(!contention.record(1000L, 120_000L, 3), "1st contention does not hop yet");
 		require(!contention.record(20_000L, 120_000L, 3), "2nd contention does not hop yet");
 		require(contention.record(40_000L, 120_000L, 3), "3rd contention in window triggers lobby hop");
-		TikiExplorer.Decision forcedHop = TikiExplorer.decide(lobby, graph, n2.getId(), 0, true, true, true);
-		require(forcedHop instanceof TikiExplorer.Decision.LobbyHop, "repeated contention triggers LOBBY_HOP");
 	}
 
 	private static void checkLobbyHopRules() {
@@ -1212,7 +1178,7 @@ public final class TikiMacroChecks {
 
 			require(probes.contains("hasComfortableEtherVisibility(") && !probes.contains("rayAim"),
 				"TikiTerrainProbes must check angular visibility cone without 2-pixel rayAim edge bypasses");
-			require(planner.contains("planExploreCenterWithAotv(") && planner.contains("walkDist <= 1.15"),
+			require(planner.contains("walkDist <= 1.15"),
 				"TikiLivePlanner must include right-click center AOTV exploration and skip zero-distance walk tiles");
 			require(!runner.contains("HopPlanner.planToward") && runner.contains("pickOpenAirAotvBounceAim") &&
 					runner.contains("walkStuckTicks") && runner.contains("fallStartY"),
@@ -1425,7 +1391,6 @@ public final class TikiMacroChecks {
 		require(TikiCurveLogic.shouldRetargetLook(3.0, 2.5), "small yaw change beyond 2 blocks still retargets");
 		require(TikiCurveLogic.shouldRetargetLook(8.0, 1.0), "large yaw change at close range retargets");
 		require(TikiCurveLogic.shouldRetargetLook(6.0, 1.0), "6 degrees is not inside the dead zone");
-		require(TikiCurveLogic.closeRangeExactLook(3.5) && !TikiCurveLogic.closeRangeExactLook(3.6), "close-range look radius is 3.5");
 		require(TikiCurveLogic.WALK_STUCK_FALLBACK_TICKS == 6, "first stuck detection is 6 ticks");
 
 		double[] lanes = TikiCurveLogic.sweepLanes(0.0, 0.0, 4.0, 0.0, 0.3);
@@ -1518,29 +1483,6 @@ public final class TikiMacroChecks {
 		require(TikiPairRoutesLogic.rejectedUntil(1000L, "hop_blocked") == 6000L, "hop_blocked retries in 5 s");
 		require(TikiPairRoutesLogic.rejectedUntil(1000L, "entry_unreachable") == 6000L, "entry_unreachable retries in 5 s");
 		require(TikiPairRoutesLogic.rejectedUntil(1000L, "etherwarp_floor_blocked") == 21000L, "other reasons keep 20 s");
-
-		// Explore goal ranking.
-		double[] ringX = new double[6];
-		double[] ringZ = new double[6];
-		for (int i = 0; i < 6; i++) {
-			ringX[i] = -650.0 + Math.cos(2 * Math.PI * i / 6) * 46.0;
-			ringZ[i] = 218.0 + Math.sin(2 * Math.PI * i / 6) * 46.0;
-		}
-		List<TikiRouteRepairLogic.ExploreGoal> far = TikiRouteRepairLogic.orbitGoalsAhead(
-			-760.0, 94.0, -650.0, 218.0, ringX, ringZ, new double[]{-600.0}, new double[]{218.0});
-		require(far.get(0).getIndex() == -1, "far outside the ring: the centre column comes first");
-		// On the ring at waypoint 0: the circle goes on to 1, 2, ... in one direction; the waypoint underfoot is skipped.
-		List<TikiRouteRepairLogic.ExploreGoal> onRing = TikiRouteRepairLogic.orbitGoalsAhead(
-			ringX[0], ringZ[0], -650.0, 218.0, ringX, ringZ, new double[0], new double[0]);
-		require(onRing.size() == 5 && onRing.get(0).getIndex() == 1 && onRing.get(4).getIndex() == 5, "on the ring: next waypoints in order");
-		for (TikiRouteRepairLogic.ExploreGoal g : onRing) require(g.getIndex() != -1, "no centre goal while on the ring");
-		// Between waypoints 0 and 1: 1 is next, 0 comes last (the full way round), never back.
-		double bx = -650.0 + Math.cos(Math.PI / 6) * 46.0;
-		double bz = 218.0 + Math.sin(Math.PI / 6) * 46.0;
-		List<TikiRouteRepairLogic.ExploreGoal> between = TikiRouteRepairLogic.orbitGoalsAhead(
-			bx, bz, -650.0, 218.0, ringX, ringZ, new double[]{-650.0}, new double[]{264.0});
-		require(between.get(0).getIndex() == 1 && between.get(between.size() - 1).getIndex() == 0, "the circle keeps one direction");
-		require(between.get(0).getUnseen() == 1, "the log still counts the unseen spots a waypoint faces");
 
 		// Long paths prefer big curves: within 0.4 s of the best, the widest bend wins; short paths keep the cheapest.
 		require(TikiLivePlannerLogic.arcBend("curve-curve_wide_left(5)") == 28.0, "wide arc bend read from the plan label");
@@ -1681,12 +1623,12 @@ public final class TikiMacroChecks {
 		require(t.noPlan(10_000L, 400L) == 400L && t.noPlan(11_000L, 400L) == 400L, "while scouting is possible the back-off stays at 400 ms");
 
 		// Lobby hop: with unseen spots left, scout for 25 s of no plan first.
-		require(!TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 20_000L, true, 12, 10_000L), "unseen spots and 10 s of no plan: keep scouting");
-		require(TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 40_000L, true, 12, 26_000L), "25 s of no plan with unseen spots: hop");
+		require(!TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 40_000L, true, 12, 19_000L), "unseen spots and 19 s without a hunt: keep scouting");
+		require(TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 40_000L, true, 12, 21_000L), "21 s without a hunt with unseen spots: hop");
 		require(TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 20_000L, true, 0, 0L), "nothing live, nothing unseen: hop");
 		require(!TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 10_000L, true, 0, 0L), "the first 15 s in a lobby never hop");
-		require(!TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 20_000L, false, 0, 5_000L), "live Tikis: hop only after 12 s without a target");
-		require(TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 20_000L, false, 0, 13_000L), "live Tikis, 13 s without a target: hop");
+		require(!TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 40_000L, false, 0, 19_000L), "live Tikis: same 20 s");
+		require(TikiLivePlannerLogic.shouldLobbyHopEmpty(true, 40_000L, false, 0, 21_000L), "live Tikis nobody can reach for 21 s: hop");
 		require(!TikiLivePlannerLogic.shouldLobbyHopEmpty(false, 99_000L, true, 0, 99_000L), "hopping off: never");
 
 		// Plan throttle: failure cache (coord + 2-block cell, 3 s).

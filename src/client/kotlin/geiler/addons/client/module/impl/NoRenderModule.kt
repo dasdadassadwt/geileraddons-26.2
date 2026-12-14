@@ -23,6 +23,8 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.animal.sheep.Sheep
 import net.minecraft.world.entity.item.FallingBlockEntity
 import net.minecraft.world.entity.item.ItemEntity
+import net.minecraft.world.entity.projectile.hurtingprojectile.DragonFireball
+import net.minecraft.world.entity.projectile.hurtingprojectile.Fireball
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.LeavesBlock
 import net.minecraft.world.level.block.RotatedPillarBlock
@@ -48,6 +50,7 @@ class NoRenderModule private constructor(private val settings: Settings) : Modul
         STUCK_ARROWS("stuckArrows"), BLINDNESS("blindness"), DARKNESS("darkness"),
         UNDERWATER_FOG("underwaterFog"), LAVA_FOG("lavaFog"), AIR_FOG("airFog"), DISTANCE_FOG("distanceFog"),
         CLOUDS("clouds"), RAIN("rain"), SOULWEAVER_SKULLS("soulweaverSkulls"), NIGHT_VISION("nightVision"),
+        FIREBALLS("fireballs"),
     }
 
     private val hits = LongArray(Flag.values().size)
@@ -145,6 +148,7 @@ class NoRenderModule private constructor(private val settings: Settings) : Modul
         }
         if (on(Flag.LIGHTNING) && entity is LightningBolt) return hit(Flag.LIGHTNING)
         if (on(Flag.EXP_ORBS) && entity is ExperienceOrb) return hit(Flag.EXP_ORBS)
+        if (on(Flag.FIREBALLS) && (entity is Fireball || entity is DragonFireball)) return hit(Flag.FIREBALLS)
         if (on(Flag.SOULWEAVER_SKULLS) && entity is ArmorStand && DungeonContextTracker.inDungeon()) {
             val head = entity.getItemBySlot(EquipmentSlot.HEAD)
             if (head.`is`(Items.PLAYER_HEAD) && soulWeaverCache.getOrCompute(entity.level(), entity.id, head) {

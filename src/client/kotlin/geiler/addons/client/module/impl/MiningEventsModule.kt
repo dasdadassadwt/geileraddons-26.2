@@ -4,6 +4,7 @@ import geiler.addons.client.hud.TitleAlertStack
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
 import geiler.addons.client.mining.MiningConditions
+import geiler.addons.client.mixin.BossHealthOverlayAccessor
 import geiler.addons.client.mining.MiningContext
 import geiler.addons.client.mining.MineshaftRules
 import geiler.addons.client.module.BooleanSetting
@@ -85,7 +86,7 @@ class MiningEventsModule private constructor(settings: Settings) : MiningHudModu
         }
         if (tickCount % READ_TICKS != 0L) return
         val tab = MiningContext.tabLines()
-        val event = MiningConditions.miningEvent(tab)
+        val event = bossBarEvent(mc) ?: MiningConditions.miningEvent(tab)
         if (event == null) {
             // Evidence for the next log: what the tab list says about events when none was recognised.
             val rows = tab.filter { it.contains("event", true) || it.contains("ends in", true) }.take(4)
@@ -109,6 +110,13 @@ class MiningEventsModule private constructor(settings: Settings) : MiningHudModu
             listOf("§bEvent §f${MiningConditions.eventTitle(event.name)}$time")
         }
         diagnostics.statusOnChange { "event=${event?.name} seconds=${event?.secondsLeft} alerts=$alerts island=${HypixelModApi.currentIsland()}" }
+    }
+
+    /** Hypixel announces mining events in the boss bar, not the tab list. */
+    private fun bossBarEvent(mc: Minecraft): MiningConditions.Event? {
+        val bars = (mc.gui.hud.bossOverlay as? BossHealthOverlayAccessor)?.`geileraddons$events`() ?: return null
+        for (bar in bars.values) MiningConditions.bossBarEvent(bar.name.string)?.let { return it }
+        return null
     }
 
     fun onChatMessage(plain: String) {

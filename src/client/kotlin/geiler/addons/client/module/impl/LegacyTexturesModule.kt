@@ -75,6 +75,7 @@ class LegacyTexturesModule private constructor(private val settings: Settings) :
         val model = stack.get(DataComponents.ITEM_MODEL)
         val hasCustomModelData = stack.has(DataComponents.CUSTOM_MODEL_DATA)
         if (!LegacyTexturesRules.isPackModel(model?.namespace, hasCustomModelData)) return stack
+        if (LegacyTexturesRules.keepsPackLook(model?.path)) return stack
         val group = LegacyTexturesRules.groupOf(
             stack.has(DataComponents.EQUIPPABLE), stack.`is`(Items.PLAYER_HEAD),
             stack.has(DataComponents.WEAPON) || stack.has(DataComponents.TOOL),
@@ -82,11 +83,14 @@ class LegacyTexturesModule private constructor(private val settings: Settings) :
         if (!groupEnabled(group)) return stack
 
         val base = BuiltInRegistries.ITEM.getKey(stack.item)
-        val fallback = LegacyTexturesRules.fallbackItem(ItemBackgrounds.info(stack).skyblockId, base.toString())
+        val skyblockId = ItemBackgrounds.info(stack).skyblockId
+        val enchanted = LegacyTexturesRules.enchantedItem(skyblockId)
+        val fallback = enchanted ?: LegacyTexturesRules.fallbackItem(skyblockId, base.toString())
         val target = fallback?.let { Identifier.tryParse(it) } ?: stack.item.components().get(DataComponents.ITEM_MODEL) ?: base
         val copy = stack.copy()
         copy.set(DataComponents.ITEM_MODEL, target)
         copy.remove(DataComponents.CUSTOM_MODEL_DATA)
+        if (enchanted != null) copy.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true)
         itemsRemapped++
         val key = "$model->$target"
         if (modelsLogged.size < MAX_LOGGED_MODELS && modelsLogged.add(key)) {

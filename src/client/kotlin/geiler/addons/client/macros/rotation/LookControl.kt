@@ -61,6 +61,9 @@ class LookControl @JvmOverloads constructor(
 
     /** The point is aimed at, not walked toward: [wanted] skips the walking pitch limits. */
     private var exact = false
+
+    /** A point aim that must not overshoot: looking past a Tiki skull and back reads as looking away. */
+    private var steady = false
     private var staleLogged = false
 
     init {
@@ -83,13 +86,15 @@ class LookControl @JvmOverloads constructor(
         kind = Kind.POINT
         point = target
         exact = false
+        steady = false
         requestedNanos = System.nanoTime()
     }
 
     /** Looks straight at a fixed point (a device target, a button): no walking pitch limits. */
-    fun lookAtExact(target: Vec3) {
+    fun lookAtExact(target: Vec3, steady: Boolean = false) {
         lookAt(target)
         exact = true
+        this.steady = steady
     }
 
     /** Tracks a fixed 3D Etherwarp aim point every frame from the player's live interpolated crouch eye height. */
@@ -181,6 +186,7 @@ class LookControl @JvmOverloads constructor(
         val step = rotator.step(
             settings(), activity(), player.yRot.toDouble(), player.xRot.toDouble(),
             wanted.yaw.toDouble(), wanted.pitch.toDouble(), distance(player, partialTick), deltaSeconds.toDouble(),
+            steady && kind == Kind.POINT,
         )
         val yawStep = step[0]
         var pitchStep = step[1]

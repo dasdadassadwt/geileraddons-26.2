@@ -1,5 +1,8 @@
 package geiler.addons.client.pricing
 
+import geiler.addons.client.itemlist.Entry
+import geiler.addons.client.itemlist.ItemListData
+import geiler.addons.client.utility.RomanNumerals
 import geiler.addons.client.utility.SkyblockItems
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
@@ -141,6 +144,33 @@ object SkyblockItemIds {
         if (index > 0) name = name.substring(0, index - 1)
         return shards[name]
     }
+
+    /**
+     * Menu icon name -> NEU id, for menu rows that carry no item data. An enchanted book is keyed by the lore line
+     * naming its enchant and level (`Drain V` -> `SYPHON;5`), everything else by its own name.
+     */
+    @JvmStatic
+    fun menuIds(entries: List<Entry>): Map<String, String> {
+        val ids = HashMap<String, String>()
+        for (entry in entries) {
+            if (entry.plainName != "Enchanted Book") {
+                ids.putIfAbsent(entry.plainName, entry.id)
+                continue
+            }
+            val level = entry.id.substringAfter(';', "").toIntOrNull() ?: continue
+            val enchant = entry.lore.asSequence().map(ItemListData::plain).firstOrNull {
+                val last = it.substringAfterLast(' ')
+                (RomanNumerals.parse(last) ?: last.toIntOrNull()) == level
+            } ?: continue
+            ids[enchant] = entry.id
+        }
+        return ids
+    }
+
+    /** Whether a row of the menu titled [title] with [lore] is a selectable Experimentation Table RNG drop. */
+    @JvmStatic
+    fun isRngDrop(title: String, lore: List<String>): Boolean =
+        title.contains("Experimentation Table RNG") && lore.any { it.startsWith("Odds:") }
 
     /**
      * The price APIs' id for a NEU id: `X;1` is an enchanted book, a potion, a rune or (when [pet]) a pet; anything else

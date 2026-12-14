@@ -205,9 +205,10 @@ class CompactTabListModule private constructor(private val s: Settings) : Module
         val shown = columns.map { CompactTabList.dropFireSales(it, s.hideFireSales.value()) }.filter { it.isNotEmpty() }
         if (shown.isEmpty()) return
         draws++
-        val font = Minecraft.getInstance().font
+        val mc = Minecraft.getInstance()
+        val font = mc.font
         fun width(line: Line): Int {
-            var w = font.width(line.customName ?: line.text)
+            var w = font.width(lineText(mc, line))
             if (line.type == Type.PLAYER) w += 8 + 2
             if (line.type == Type.TEXT) w += 4
             return w
@@ -260,13 +261,21 @@ class CompactTabListModule private constructor(private val s: Settings) : Module
                     }
                     lineX += 8 + 2
                 }
-                val text = Component.literal(line.customName ?: line.text)
+                val text = lineText(mc, line)
                 val drawX = if (line.type == Type.TITLE) lineX + columnWidth / 2 - font.width(text) / 2 else lineX
                 graphics.text(font, text, drawX, middleY, -1)
                 middleY += LINE_HEIGHT
             }
             middleX += columnWidth + COLUMN_SPACING
         }
+    }
+
+    private fun lineText(mc: Minecraft, line: Line): Component {
+        val raw = line.customName ?: line.text
+        if (line.type != Type.PLAYER) return Component.literal(raw)
+        val username = line.username()
+        val uuid = username?.let { mc.connection?.getPlayerInfo(it)?.profile?.id() }
+        return geiler.addons.client.presentation.ModUserBadge.decorateCompactTabLine(uuid, username, raw)
     }
 
     companion object {

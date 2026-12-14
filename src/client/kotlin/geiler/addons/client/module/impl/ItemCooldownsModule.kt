@@ -140,7 +140,7 @@ class ItemCooldownsModule private constructor() : Module(
         val now = nowMs()
         if (key == lastKey && now - lastStartMs < CONFIRM_WINDOW_MS) {
             if (ability == lastAbility) { confirmed++; return }
-            tracker.replace(key, ability, totalMs(seconds), lastStartMs)
+            tracker.replace(key, ability, totalMs(ability, seconds), lastStartMs)
             lastAbility = ability
             relabelled++
             diagnostics.event("relabel item=$key ability=${ability.take(40)} seconds=$seconds")
@@ -180,13 +180,14 @@ class ItemCooldownsModule private constructor() : Module(
     private fun itemKey(stack: ItemStack): String =
         ItemBackgrounds.info(stack).skyblockId.ifEmpty { SkyblockItems.skyBlockId(stack) }
 
-    private fun totalMs(seconds: Double): Long {
-        val multiplier = if (mageReduction.value() && DungeonContextTracker.inDungeon()) mageMultiplier() else 1.0
+    private fun totalMs(ability: String, seconds: Double): Long {
+        val reduced = mageReduction.value() && DungeonContextTracker.inDungeon() && ItemCooldownTracker.reducible(ability)
+        val multiplier = if (reduced) mageMultiplier() else 1.0
         return (seconds * 1000.0 * multiplier).toLong()
     }
 
     private fun startFor(key: String, held: ItemStack, ability: String, seconds: Double): Boolean {
-        if (!tracker.start(key, ability, totalMs(seconds), nowMs())) {
+        if (!tracker.start(key, ability, totalMs(ability, seconds), nowMs())) {
             ignoredRunning++
             return false
         }

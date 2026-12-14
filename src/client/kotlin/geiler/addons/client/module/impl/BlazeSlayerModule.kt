@@ -216,6 +216,9 @@ class BlazeSlayerModule private constructor(private val s: Settings) : Module(
 
     private fun isDemonBody(type: EntityType<*>): Boolean = SlayerBossTracker.isDemonType(type)
 
+    /** The bodies this module boxes or colours; Slayer Boss Highlight hides them with Hide Boxed Mobs. */
+    fun boxedBodies(): List<LivingEntity> = if (isActive()) targets.map { it.body } else emptyList()
+
     fun render(context: LevelRenderContext) {
         if (!isActive()) return
         val current = targets

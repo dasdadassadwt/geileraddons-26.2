@@ -756,14 +756,14 @@ class TerminalSolverModule private constructor(private val s: Settings) : Module
         val debug = BooleanSetting("Debug", false)
         val analyse = BooleanSetting("Analyse Terms", false)
         val clickSounds = BooleanSetting("Click Sounds", true)
-        val clickSound = TextSetting("Click Sound", "entity.item.pickup", 64)
+        val clickSound = TextSetting("Click Sound", "entity.item.pickup", 64).asSound()
         val clickPitch = NumberSetting("Click Sound Pitch", 0.1f, 2f, 1f)
         val clickVolume = NumberSetting("Click Sound Volume", 0.1f, 1f, 1f)
         val playClick = ModuleAction("Play Click Sound", "Plays the selected sound.", Runnable {
             ModuleSounds.play(INSTANCE.s.clickSound.value(), INSTANCE.s.clickVolume.value(), INSTANCE.s.clickPitch.value())
         })
         val completeSounds = BooleanSetting("Complete Sounds", false)
-        val completeSound = TextSetting("Completion Sound", "entity.experience_orb.pickup", 64)
+        val completeSound = TextSetting("Completion Sound", "entity.experience_orb.pickup", 64).asSound()
         val completePitch = NumberSetting("Completion Sound Pitch", 0.1f, 2f, 1f)
         val completeVolume = NumberSetting("Completion Sound Volume", 0.1f, 1f, 1f)
         val playComplete = ModuleAction("Play Completion Sound", "Plays the selected sound.", Runnable {

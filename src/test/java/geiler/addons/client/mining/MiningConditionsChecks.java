@@ -52,6 +52,11 @@ public final class MiningConditionsChecks {
 		require(untimed != null && untimed.getSecondsLeft() == null, "no time row means unknown time");
 		require(MiningConditions.miningEvent(List.of("Event: Jacob's Contest")) == null, "other events are not mining events");
 		require(MiningConditions.miningEvent(List.of("Area: Hub")) == null, "no widget means no event");
+		MiningConditions.Event bar = MiningConditions.bossBarEvent("\u00a7e\u00a7lPASSIVE EVENT \u00a76\u00a7lGONE WITH THE WIND \u00a7e\u00a7lRUNNING FOR \u00a7a\u00a7l3m");
+		require(bar != null && "GONE WITH THE WIND".equals(bar.getName()), "a passive boss bar event is read");
+		MiningConditions.Event active = MiningConditions.bossBarEvent("EVENT 2X POWDER ACTIVE IN Dwarven Mines for 4m");
+		require(active != null && "2X POWDER".equals(active.getName()), "an active boss bar event is read");
+		require(MiningConditions.bossBarEvent("Wither") == null, "other boss bars are not events");
 		require(Long.valueOf(3725).equals(MiningConditions.seconds("1h 2m 5s")), "hours, minutes and seconds add up");
 		require("2x Powder".equals(MiningConditions.eventTitle("2X POWDER")) || "2x Powder".equalsIgnoreCase(MiningConditions.eventTitle("2X POWDER")), "event titles are readable");
 		System.out.println("Mining conditions checks passed");

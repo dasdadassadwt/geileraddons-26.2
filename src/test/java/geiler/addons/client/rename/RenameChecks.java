@@ -4,7 +4,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-/** Offline checks for Any Rename: markup parsing, gradients, store precedence, persistence and share strings. */
+/** Offline checks for Item Rename: markup parsing, gradients, store precedence, persistence and share strings. */
 public final class RenameChecks {
 	private RenameChecks() { }
 

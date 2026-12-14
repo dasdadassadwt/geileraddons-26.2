@@ -36,11 +36,11 @@ class WolfSlayerRecorderModule private constructor(private val s: Settings) : Mo
     "Wolf Slayer Recorder",
     "While a Sven Packmaster quest is active, records the mobs within 10 blocks every 5 ticks to a local file, with the " +
         "sidebar and chat, so the Tier V fight can be studied. Nothing is sent anywhere.",
-    Category.SLAYER,
+    Category.DEV,
     false,
     *s.spec.settings.toTypedArray(),
 ) {
-    private val diagnostics = moduleDiagnostics(Category.SLAYER)
+    private val diagnostics = moduleDiagnostics(Category.DEV)
 
     private var store: RecordingStore? = null
     private var startNanos = 0L

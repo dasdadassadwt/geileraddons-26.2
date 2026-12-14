@@ -24,6 +24,10 @@ object CosmeticIcons {
         else -> CosmeticIconRenderer.Stand.FULL
     }
 
+    /** Unique texture path for [style]'s menu card; includes the slot because styles across slots can share an id. */
+    @JvmStatic
+    fun cardTexturePath(style: CosmeticStyle): String = "cosmetics/card_${style.slot.id}_${style.id}"
+
     /** The card picture of [piece] at [seconds] of its idle animation. */
     @JvmStatic
     fun pixels(piece: CosmeticPiece, size: Int, seconds: Float): IntArray = CosmeticIconRenderer.render(

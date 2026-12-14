@@ -197,6 +197,7 @@ class DungeonAssistModule private constructor() : Module(
 
         internal fun scorerEnabled(): Boolean = DungeonScorerModule.INSTANCE.isEnabled()
         internal fun runSplitsEnabled(): Boolean = DungeonRunSplitsModule.INSTANCE.isEnabled()
+        internal fun splitTimingActive(): Boolean = runSplitsEnabled() || DungeonProfitModule.INSTANCE.isEnabled()
         internal fun lividEnabled(): Boolean = DungeonLividSolverModule.INSTANCE.isEnabled()
         internal fun invincibilityEnabled(): Boolean = DungeonInvincibilityTimerModule.INSTANCE.isEnabled()
         internal fun spiritLeapEnabled(): Boolean =
@@ -461,12 +462,12 @@ class DungeonAssistModule private constructor() : Module(
         val floor = if (inDungeon) DungeonContextTracker.currentFloor() else null
         DungeonScoreState.onChat(plain)
         val splitPhase = DungeonGuideSegments.fromChat(floor ?: DungeonQueueFloorTracker.currentFloor(), plain)
-        if (runSplitsEnabled() && splitPhase != null && "ENTRY" == splitPhase.segmentId) {
+        if (splitTimingActive() && splitPhase != null && "ENTRY" == splitPhase.segmentId) {
             if (inDungeon && floor != null) {
                 val priorState = splitStartPriorState()
                 if (splitTracker.observeEvent(
                         floor, splitPhase, nowNanos, clientTick, serverPingPacketCount, ServerTickClock.count(),
-                    )
+                    ) && runSplitsEnabled()
                 ) {
                     DungeonRunSplitsModule.INSTANCE.recordEntryStart(clientTick, floor, "direct", priorState)
                 }
@@ -481,14 +482,21 @@ class DungeonAssistModule private constructor() : Module(
             return
         }
         if (!inDungeon || floor == null) return
-        if (runSplitsEnabled()) {
+        if (splitTimingActive()) {
             splitTracker.observeChat(floor, plain, nowNanos, clientTick, serverPingPacketCount, ServerTickClock.count())
+            val splitsOn = runSplitsEnabled()
             var totalUpdate: DungeonSplitPersonalBestBook.Update? = null
+            val nowMs = System.currentTimeMillis()
             for (closed in splitTracker.drainNewlyFinished()) {
-                val update = DungeonSplitPersonalBestStore.record(floor, closed, System.currentTimeMillis())
-                if ("COMPLETE" == closed.id) totalUpdate = update
+                if (splitsOn) {
+                    val update = DungeonSplitPersonalBestStore.record(floor, closed, nowMs)
+                    if ("COMPLETE" == closed.id) totalUpdate = update
+                }
+                if ("COMPLETE" == closed.id && DungeonProfitModule.INSTANCE.isEnabled()) {
+                    DungeonProfitModule.INSTANCE.onRunCompleted(floor, closed.elapsedNanos / 1_000_000L, nowMs)
+                }
             }
-            if (totalUpdate != null && localRunSummary.value()) showLocalRunSummary(floor, totalUpdate)
+            if (splitsOn && totalUpdate != null && localRunSummary.value()) showLocalRunSummary(floor, totalUpdate)
         }
         if (lividEnabled() && livid.value()) {
             lividTracker.observeChat(plain, floor.number() == 5)
@@ -1125,7 +1133,7 @@ class DungeonAssistModule private constructor() : Module(
         puzzleTimingLevel = null
         lastPuzzleTimingRoomIdentity = null
         blazeOverlay.reset()
-        if (splitTracker.running()) DungeonRunSplitsModule.INSTANCE.recordReset("session_reset")
+        if (splitTracker.running() && runSplitsEnabled()) DungeonRunSplitsModule.INSTANCE.recordReset("session_reset")
         splitTracker.reset()
         splitEntryBuffer.clear()
         lividTracker.reset()

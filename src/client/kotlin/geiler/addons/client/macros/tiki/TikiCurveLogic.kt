@@ -3,9 +3,11 @@ package geiler.addons.client.macros.tiki
 import geiler.addons.client.macros.rotation.RotationConfig
 import kotlin.math.abs
 import kotlin.math.acos
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -48,6 +50,29 @@ object TikiCurveLogic {
         fast.normalize()
         return fast
     }
+
+    /**
+     * Mid-air Etherwarp aim: a little quicker than the user's preset but never the AOTV flick, which read as an
+     * instant snap onto the warp floor. Keeps a short reaction and at least [ETHER_TURN_MIN_MS] per turn.
+     */
+    @JvmStatic
+    fun etherAerialRotationSettings(base: RotationConfig.Settings): RotationConfig.Settings {
+        val calm = base.copy()
+        calm.paceMin = min(base.paceMin * 1.1, 1.25).coerceAtLeast(RotationConfig.SPEED_LOW)
+        calm.paceMax = max(min(base.paceMax * 1.2, 1.4), calm.paceMin)
+        calm.timeMinMs = max(base.timeMinMs, ETHER_TURN_MIN_MS)
+        calm.timeMaxMs = max(min(base.timeMaxMs, 260.0), calm.timeMinMs)
+        calm.reactionMinMs = 40.0
+        calm.reactionMaxMs = 90.0
+        calm.overshootChanceMin = 0.0
+        calm.overshootChance = 0.0
+        calm.pausesPerSecondMin = 0.0
+        calm.pausesPerSecond = 0.0
+        calm.normalize()
+        return calm
+    }
+
+    private const val ETHER_TURN_MIN_MS = 110.0
 
     /**
      * Humanized continuation profile for back-to-back grounded chained Etherwarps (skips idle reaction delay
@@ -244,11 +269,30 @@ object TikiCurveLogic {
         return true
     }
 
+    /** Other aims for a hop whose live trace is blocked: the same point higher, then the same height turned to each side. */
+    @JvmStatic
+    fun unblockAims(fromX: Double, fromZ: Double, x: Double, y: Double, z: Double): List<DoubleArray> {
+        val out = ArrayList<DoubleArray>(5)
+        for (raise in 1..3) out.add(doubleArrayOf(x, y + raise, z))
+        for (side in intArrayOf(1, -1)) {
+            val angle = Math.toRadians(UNBLOCK_YAW_DEG * side)
+            val dx = x - fromX
+            val dz = z - fromZ
+            out.add(doubleArrayOf(fromX + dx * cos(angle) - dz * sin(angle), y, fromZ + dx * sin(angle) + dz * cos(angle)))
+        }
+        return out
+    }
+
+    private const val UNBLOCK_YAW_DEG = 15.0
+
     /** Aim error under which the chain counts as aimed for the stall watchdog. */
     private const val CHAIN_AIMED_DEG = 12.0
 
     /** Stall points above this fail the chain. */
     private const val CHAIN_STALL_LIMIT = 24
+
+    /** Stall points that fail the chain at once. */
+    const val STALLED_NOW = CHAIN_STALL_LIMIT + 1
 
     /**
      * Stall points one idle tick adds (no click fired, nothing in flight): 1 while still turning, 2 once aimed, 4 when
@@ -256,10 +300,34 @@ object TikiCurveLogic {
      * gets its aim fails after ~1.25 s instead of hanging in the air until the 10 s cap.
      */
     @JvmStatic
-    fun chainStallWeight(aimErrorDeg: Double, traceBlocked: Boolean): Int = when {
+    @JvmOverloads
+    fun chainStallWeight(aimErrorDeg: Double, traceBlocked: Boolean, wallHit: Boolean = false): Int = when {
         aimErrorDeg > CHAIN_AIMED_DEG -> 1
+        wallHit -> 6
         traceBlocked -> 4
         else -> 2
+    }
+
+    /** A position jump is a hop landing when a click is in flight, or when it is too big for a fall (a late teleport). */
+    @JvmStatic
+    fun isHopLanding(movedBlocks: Double, inFlight: Int): Boolean = (inFlight > 0 && movedBlocks > 1.5) || movedBlocks > 6.0
+
+    /**
+     * Skips curve points the player (at [px], [pz]) has already passed along the next segment, so the camera never
+     * turns back to an old waypoint after a hop flew further than planned.
+     */
+    @JvmStatic
+    fun forwardIndex(curve: List<TikiTransitGraph.CurveSample>, index: Int, px: Double, pz: Double): Int {
+        if (curve.isEmpty()) return 0
+        var idx = index.coerceIn(0, curve.size - 1)
+        while (idx + 1 < curve.size) {
+            val cur = curve[idx]
+            val next = curve[idx + 1]
+            val ahead = (cur.x - px) * (next.x - cur.x) + (cur.z - pz) * (next.z - cur.z)
+            if (ahead >= 0.0) break
+            idx++
+        }
+        return idx
     }
 
     @JvmStatic
@@ -310,13 +378,6 @@ object TikiCurveLogic {
 
     /** Ticks without progress before a direct walk drops back to path planning (was 12: a wall was walked into for 0.6 s). */
     const val WALK_STUCK_FALLBACK_TICKS = 6
-
-    /** Within this many blocks of the target Tiki the walk looks only at its skulls; no other look target is used. */
-    const val CLOSE_LOOK_BLOCKS = 3.5
-
-    /** True when the walk should look only at the Tiki eye/skulls instead of alternating between look targets. */
-    @JvmStatic
-    fun closeRangeExactLook(horizontalDistBlocks: Double): Boolean = horizontalDistBlocks <= CLOSE_LOOK_BLOCKS
 
     /** Dead zone: a look target that moves under 6 degrees of yaw is ignored when closer than 2 blocks, so the view does not jitter. */
     @JvmStatic

@@ -65,6 +65,9 @@ public final class SlayerLatchChecks {
 		require(bosses.size() == 1 && bosses.contains(11) && !bosses.contains(10),
 			"prune keeps live matching boss and evicts dead or mismatched ones");
 
+		bosses.latch(12, UUID.randomUUID(), SlayerRules.Family.VOIDGLOOM, false, 21);
+		require(bosses.contains(12) && !bosses.contains(11), "a name stand that moves to another body releases the old one");
+
 		// Bounded capacity 64.
 		bosses.clear();
 		require(bosses.size() == 0, "clear empties boss latches");
@@ -93,6 +96,8 @@ public final class SlayerLatchChecks {
 		LatchedMini replaced = minis.latch(30, newUuid, "Voidcrazed Maniac 50M❤", 33);
 		require(replaced.getUuid().equals(newUuid) && "Voidcrazed Maniac 50M❤".equals(replaced.getName()),
 			"UUID mismatch replaces latched miniboss cleanly");
+		minis.latch(34, newUuid, "Voidcrazed Maniac 50M❤", 33);
+		require(minis.contains(34) && !minis.contains(30), "a miniboss name stand that moves releases its old body");
 
 		minis.prune((id, entry) -> false);
 		require(minis.size() == 0, "prune removes dead or missing minibosses");
@@ -167,13 +172,12 @@ public final class SlayerLatchChecks {
 		pairs.put(200, 199);
 		pairs.put(300, 299);
 
-		// Missed scan where all entities are still alive in level keeps pairs intact.
+		// A missed scan keeps pairs; only a gone stand drops one, so a dead body's stand cannot move to a bystander.
 		Set<Integer> aliveLabels = new HashSet<>(Set.of(100, 200));
-		Set<Integer> aliveBodies = new HashSet<>(Set.of(99, 299));
-		pairs.prune(aliveLabels::contains, aliveBodies::contains);
+		pairs.prune(aliveLabels::contains);
 
-		require(pairs.get(100) == 99, "live label and live body keep sticky pair across missed scans");
-		require(pairs.get(200) == -1, "dead or missing body prunes pair");
+		require(pairs.get(100) == 99, "live label keeps sticky pair across missed scans");
+		require(pairs.get(200) == 199, "a dead or missing body keeps its pair while the label lives");
 		require(pairs.get(300) == -1, "removed or missing label prunes pair");
 
 		for (int i = 0; i < SlayerBossTracker.MAX_PAIRS + 20; i++) {

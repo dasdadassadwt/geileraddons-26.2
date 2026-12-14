@@ -76,6 +76,9 @@ internal data class RangeRow(
 internal data class ToggleRow(
     val setting: BooleanSetting,
     val bounds: ClickGuiScreen.Rect,
+    /** Move-up and move-down buttons of a [geiler.addons.client.module.ReorderableSettings] row; null otherwise. */
+    val up: ClickGuiScreen.Rect? = null,
+    val down: ClickGuiScreen.Rect? = null,
 ) : Row {
     override fun getBounds(): ClickGuiScreen.Rect = bounds
 }
@@ -94,6 +97,8 @@ internal data class TextRow(
     val setting: TextSetting,
     val bounds: ClickGuiScreen.Rect,
     val field: ClickGuiScreen.Rect?,
+    /** The preview button of a sound-id setting; null for other text settings. */
+    val play: ClickGuiScreen.Rect? = null,
 ) : Row {
     override fun getBounds(): ClickGuiScreen.Rect = bounds
 }

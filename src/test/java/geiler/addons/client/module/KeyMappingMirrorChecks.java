@@ -11,7 +11,8 @@ public final class KeyMappingMirrorChecks {
 	public static void run() {
 		KeyMapping mapping = new KeyMapping("key.geileraddons.mirror_check", InputConstants.Type.KEYSYM,
 			GLFW.GLFW_KEY_G, KeyMapping.Category.GAMEPLAY);
-		KeyMappingMirror mirror = new KeyMappingMirror(mapping, "Slot Gesture Key");
+		int[] saves = {0};
+		KeyMappingMirror mirror = new KeyMappingMirror(mapping, "Slot Gesture Key", () -> saves[0]++);
 		check("key.keyboard.g".equals(mirror.getSetting().value()), "the row starts with the real bound key");
 		check(mirror.getSetting().keybindCapture(), "the row is an inline key-capture field");
 
@@ -19,9 +20,13 @@ public final class KeyMappingMirrorChecks {
 		mirror.sync();
 		check("key.keyboard.h".equals(mirror.getSetting().value()), "a rebind from Controls updates the row live");
 
+		check(saves[0] == 0, "a rebind from Controls is already saved by vanilla");
+
 		mirror.getSetting().setValue("key.keyboard.j");
 		mirror.sync();
 		check("key.keyboard.j".equals(mapping.saveString()), "capturing a key in the row rebinds the mapping");
+		mirror.sync();
+		check(saves[0] == 1, "a row rebind is written to options.txt once, or it resets on restart");
 
 		mirror.getSetting().setValue(InputConstants.UNKNOWN.getName());
 		mirror.sync();

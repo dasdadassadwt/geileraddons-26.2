@@ -38,6 +38,13 @@ public final class ItemCooldownChecks {
 			"every right-click ability with its own cooldown is listed in lore order");
 		check(ItemCooldownTracker.rightClickAbilities(List.of("Ability: Sneak  SNEAK", "Cooldown: 5s", "Ability: NoCd  RIGHT CLICK", "Mana Cost: 5")).isEmpty()
 			&& ItemCooldownTracker.rightClickAbilities(List.of()).isEmpty(), "sneak abilities and abilities without a cooldown are skipped");
+		List<String> hyperion = List.of("Ability: Wither Impact  RIGHT CLICK", "Teleport 10 blocks ahead.", "Mana Cost: 150");
+		List<ItemCooldownTracker.Companion.Ability> impact = ItemCooldownTracker.rightClickAbilities(hyperion);
+		check(impact.size() == 1 && "Wither Impact".equals(impact.get(0).getName()) && impact.get(0).getSeconds() == 5.0
+			&& Double.valueOf(10.0).equals(ItemCooldownTracker.cooldownSeconds(List.of(), "Implosion"))
+			&& !ItemCooldownTracker.reducible("Wither Impact") && ItemCooldownTracker.reducible("Implosion")
+			&& ItemCooldownTracker.reducible("Other"),
+			"Wither Impact and its scrolls have a known cooldown although the lore states none, and Wither Impact ignores Mage reduction");
 		check(Double.valueOf(5.0).equals(ItemCooldownTracker.cooldownFromChat("This ability is on cooldown for 5s."))
 			&& Double.valueOf(2.5).equals(ItemCooldownTracker.cooldownFromChat("This item is currently on cooldown for 2.5s!"))
 			&& ItemCooldownTracker.cooldownFromChat("Nothing here") == null && ItemCooldownTracker.cooldownFromChat(null) == null,

@@ -79,7 +79,7 @@ class PestWidgetReader {
             if (warnedAboutOrdering) return
             warnedAboutOrdering = true
             GeilerAddons.LOGGER.warn(
-                "[Infested plot] Tab list ordering is unavailable; the Pests widget cannot be read",
+                "[Pest Finder] Tab list ordering is unavailable; the Pests widget cannot be read",
                 failure,
             )
         }

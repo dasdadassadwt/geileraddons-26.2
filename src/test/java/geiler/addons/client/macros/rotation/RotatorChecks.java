@@ -20,6 +20,7 @@ public final class RotatorChecks {
 		checkReaction();
 		checkLevelStaysLevel();
 		checkOvershoot();
+		checkSteady();
 		checkPursuit();
 		checkPreciseJumps();
 		checkActivitySwitch();
@@ -193,6 +194,26 @@ public final class RotatorChecks {
 			double[] end = run.positions.get(run.positions.size() - 1);
 			check(Math.abs(end[0] - 90) < 0.02 && Math.abs(end[1]) < 0.02, "an etherwarp lineup lands within a fiftieth of a degree");
 		}
+	}
+
+	/** A steady turn (a Tiki skull) takes no chosen overshoot, so it never swings as far past as an ordinary one may. */
+	private static void checkSteady() {
+		RotationConfig.Settings s = new RotationConfig.Settings();
+		s.overshootChance = 100;
+		s.overshootSize = 10;
+		double[] farthest = new double[2];
+		for (int steady = 0; steady < 2; steady++) {
+			for (long seed = 1; seed <= 10; seed++) {
+				Rotator rotator = new Rotator(new Random(seed));
+				double yaw = 0;
+				for (int i = 0; i < 180; i++) {
+					yaw += rotator.step(s, RotationConfig.Activity.GENERAL, yaw, 0, 90, 0, 7.5, 1.0 / 60, steady == 1)[0];
+					farthest[steady] = Math.max(farthest[steady], yaw);
+				}
+				check(Math.abs(yaw - 90) < 0.5, "the turn still arrives (seed " + seed + ")");
+			}
+		}
+		check(farthest[1] < farthest[0] - 3, "a steady turn overshoots less: " + farthest[1] + " against " + farthest[0]);
 	}
 
 	private static void checkPursuit() {

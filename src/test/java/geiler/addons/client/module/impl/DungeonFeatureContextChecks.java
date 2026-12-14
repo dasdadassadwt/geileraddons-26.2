@@ -8,7 +8,6 @@ public final class DungeonFeatureContextChecks {
 
 	public static void run() {
 		checkI4Context();
-		checkGardenHeightContext();
 	}
 
 	private static void checkI4Context() {
@@ -24,18 +23,7 @@ public final class DungeonFeatureContextChecks {
 			"unknown floor context does not activate i4");
 	}
 
-	private static void checkGardenHeightContext() {
-		assertTrue(GardenPlotBordersModule.canCaptureHeight(true, true, 70.0, false),
-			"a standing player in the Garden may establish the plot border height");
-		assertFalse(GardenPlotBordersModule.canCaptureHeight(false, true, 70.0, false),
-			"being grounded outside the Garden cannot capture its height");
-		assertFalse(GardenPlotBordersModule.canCaptureHeight(true, false, 70.0, false),
-			"an airborne Garden player waits before auto-capture");
-		assertFalse(GardenPlotBordersModule.canCaptureHeight(true, true, 70.0, true),
-			"the automatic height is captured only once per Garden session");
-	}
-
-	private static void assertTrue(boolean value, String message) {
+		private static void assertTrue(boolean value, String message) {
 		if (!value) throw new AssertionError(message);
 	}
 

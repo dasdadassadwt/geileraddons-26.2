@@ -502,8 +502,11 @@ public final class ChatReplyCommandChecks {
 		var request = ChatReplyCommandRules.parse("Co-op > Carol: !HELLO", "!", List.of(custom)).orElseThrow();
 		equals(ChatReplyCommandRules.Command.CUSTOM_REPLY, request.command(), "custom command matches case-insensitively");
 		equals("Hi there!", request.response(), "custom command carries only its saved plain-text reply");
-		check(ChatReplyCommandRules.parse("Party > Alice: !hello extra", "!", List.of(custom)).isEmpty(),
-			"custom plain-text commands reject extra tokens");
+		var attachedRequest = ChatReplyCommandRules.parse("Party > Alice: !hello   Alex  Jr", "!", List.of(custom)).orElseThrow();
+		equals("Alex  Jr", attachedRequest.attached(), "text after a custom trigger is the attached value");
+		equals("", request.attached(), "a bare custom trigger has an empty attached value");
+		equals("Hi Alex!", ChatReplyTags.expand("Hi {attached}!", "Bob", "Me", java.time.ZonedDateTime.now(), new java.util.Random(1), "Alex"),
+			"the attached tag expands");
 		check(ChatReplyCommandRules.parse("Party > Alice: !hello", "!",
 			List.of(ChatReplyEntry.of("hello", "!hello"))).isEmpty(),
 			"custom reply starting with the active prefix cannot loop");

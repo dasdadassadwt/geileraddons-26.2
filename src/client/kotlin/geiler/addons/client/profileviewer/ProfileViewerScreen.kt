@@ -60,6 +60,15 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         MISC("Misc", { ItemStack(Items.BOOK) }),
     }
 
+    /** The tabs to draw: the saved order minus switched-off tabs (see the Profile Viewer settings). */
+    private fun shownTabs(): List<Page> =
+        ProfileViewerModule.INSTANCE.tabsShown(Page.entries.map { it.name }).map { Page.valueOf(it) }
+
+    private fun startPage(): Page {
+        val shown = ProfileViewerModule.INSTANCE.tabsShown(Page.entries.map { it.name })
+        return Page.valueOf(ProfileViewerModule.INSTANCE.startTab(shown))
+    }
+
     private data class Rect(val x: Int, val y: Int, val w: Int, val h: Int) {
         val right get() = x + w
         val bottom get() = y + h
@@ -77,7 +86,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
 
     /** The name whose lookup is in flight, so [init] (run again on every resize) does not start it twice. */
     private var loadingName: String? = null
-    private var page = Page.BASIC
+    private var page = startPage()
     private var dropdown = false
     private var container = "inv_contents"
     private var scroll = 0
@@ -259,15 +268,16 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
     }
 
     private fun drawTabs(graphics: GuiGraphicsExtractor, p: Rect, mouseX: Int, mouseY: Int) {
-        val tabW = min(TAB, p.w / Page.entries.size)
-        for ((i, tab) in Page.entries.withIndex()) {
+        val tabs = shownTabs()
+        val tabW = min(TAB, p.w / tabs.size)
+        for ((i, tab) in tabs.withIndex()) {
             val r = Rect(p.x + i * tabW, p.y - TAB + 2, tabW - 2, TAB)
             val selected = tab == page
             val hover = r.contains(mouseX.toDouble(), mouseY.toDouble())
             graphics.fill(r.x, r.y, r.right, r.bottom, if (selected) GuiTheme.PANEL_TOP else if (hover) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG)
             graphics.outline(r.x, r.y, r.w, r.h - if (selected) 2 else 0, if (selected) GuiTheme.PANEL_HIGHLIGHT else GuiTheme.BORDER)
             graphics.item(if (tab == Page.BASIC) head else tab.icon(), r.x + (r.w - 16) / 2, r.y + 5)
-            if (hover) graphics.setTooltipForNextFrame(font, Component.literal(tab.title), mouseX, mouseY)
+            if (hover) graphics.setTooltipForNextFrame(font, Component.literal(tab.title + " §8(right-click: move left, shift: right)"), mouseX, mouseY)
             targets.add(r to { if (page != tab) { page = tab; scroll = 0; click() } })
         }
     }
@@ -958,6 +968,17 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             draggingBar = true
             dragBar(event.y())
             return true
+        }
+        if (event.button() == 1 && !onWidget && !dropdown) {
+            val tabs = shownTabs()
+            val tabW = min(TAB, panel().w / tabs.size)
+            val p = panel()
+            val index = ((event.x() - p.x) / tabW).toInt()
+            if (event.y() >= p.y - TAB + 2 && event.y() < p.y + 2 && event.x() >= p.x && index in tabs.indices) {
+                ProfileViewerModule.INSTANCE.moveTab(tabs[index].name, if (minecraft.hasShiftDown()) 1 else -1, Page.entries.map { it.name })
+                click()
+                return true
+            }
         }
         if (event.button() == 0 && !onWidget) {
             for ((rect, action) in targets.toList()) {

@@ -8,6 +8,7 @@ import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.chat.Component
+import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
@@ -31,7 +32,7 @@ class BlockPickerScreen(
         for (block in BuiltInRegistries.BLOCK) {
             if (!isSelectable(block)) continue
             val id = BuiltInRegistries.BLOCK.getKey(block) ?: continue
-            options += Option(id.toString(), block.name.string)
+            options += Option(id.toString(), block.name.string, block)
         }
         options.sortWith(compareBy<Option> { it.name.lowercase(Locale.ROOT) }.thenBy { it.id })
     }
@@ -68,7 +69,7 @@ class BlockPickerScreen(
         graphics.text(font, trim(font, "Choose Block", panel.w - 20), panel.x + 10, panel.y + 9, GuiTheme.TEXT_PRIMARY)
         graphics.text(
             font,
-            trim(font, "Filter by localized name or technical identifier.", panel.w - 20),
+            trim(font, "Filter by localized name or technical identifier.", panel.w - 20 - PREVIEW_SIZE),
             panel.x + 10,
             panel.y + 21,
             GuiTheme.TEXT_MUTED,
@@ -79,21 +80,24 @@ class BlockPickerScreen(
         val visibleRows = maxOf(1, view.h / ROW_HEIGHT)
         val furthestScroll = maxScroll(visible.size, view.h)
         scroll = scroll.coerceIn(0, furthestScroll)
+        var hovered: Option? = null
         graphics.enableScissor(view.x, view.y, view.x + view.w, view.y + view.h)
         for (index in scroll until minOf(visible.size, scroll + visibleRows)) {
             val option = visible[index]
             val y = view.y + (index - scroll) * ROW_HEIGHT
             val hover = mouseX >= view.x && mouseX < view.x + view.w && mouseY >= y && mouseY < y + ROW_HEIGHT
             if (hover) {
+                hovered = option
                 GuiTheme.roundedRect(
                     graphics, view.x, y, view.w - 4, ROW_HEIGHT - 1,
                     GuiTheme.RADIUS_SMALL, GuiTheme.CATEGORY_HOVER,
                 )
             }
             val idWidth = minOf(140, maxOf(64, view.w * 2 / 5))
-            val nameWidth = maxOf(1, view.w - idWidth - 18)
+            val nameWidth = maxOf(1, view.w - idWidth - 38)
+            graphics.item(option.icon, view.x + 5, y + 2)
             graphics.text(
-                font, trim(font, option.name, nameWidth), view.x + 7, y + 5,
+                font, trim(font, option.name, nameWidth), view.x + 27, y + 5,
                 if (hover) GuiTheme.TEXT_ON_ACCENT else GuiTheme.TEXT_PRIMARY,
             )
             graphics.text(
@@ -102,8 +106,18 @@ class BlockPickerScreen(
             )
         }
         graphics.disableScissor()
+        hovered?.let { drawPreview(graphics, it) }
         if (visible.isEmpty()) graphics.text(font, "No matching blocks.", view.x + 8, view.y + 8, GuiTheme.TEXT_MUTED)
         super.extractRenderState(graphics, mouseX, mouseY, partialTick)
+    }
+
+    /** The block under the mouse, large, in the panel's top right corner. */
+    private fun drawPreview(graphics: GuiGraphicsExtractor, option: Option) {
+        graphics.pose().pushMatrix()
+        graphics.pose().translate((panel.x + panel.w - PREVIEW_SIZE - 10).toFloat(), (panel.y + 1).toFloat())
+        graphics.pose().scale(PREVIEW_SIZE / 16f, PREVIEW_SIZE / 16f)
+        graphics.item(option.icon, 0, 0)
+        graphics.pose().popMatrix()
     }
 
     private var visibleFilter: String? = null
@@ -164,11 +178,15 @@ class BlockPickerScreen(
 
     private fun trim(font: Font, text: String, maxWidth: Int): String = GuiTheme.fit(font, text, maxWidth)
 
-    private data class Option(val id: String, val name: String)
+    private class Option(val id: String, val name: String, block: Block) {
+        /** Every offered block has an item form; built on first draw. */
+        val icon by lazy { ItemStack(block) }
+    }
 
 
     companion object {
         private const val ROW_HEIGHT = 20
+        private const val PREVIEW_SIZE = 32
 
         /** IDs accepted by this picker, shared with settings that persist its selections. */
         @JvmStatic

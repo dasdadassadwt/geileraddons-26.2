@@ -22,6 +22,7 @@ import org.lwjgl.system.MemoryUtil
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
 
 /** A movable HUD panel that plays a video file from this PC, muted and looped, through the player's own ffmpeg. */
 class VideoPanelModule private constructor(private val spec: ModuleSettingsSpec.Spec, actions: List<ModuleAction>) : Module(
@@ -41,6 +42,12 @@ class VideoPanelModule private constructor(private val spec: ModuleSettingsSpec.
     private var texture: DynamicTexture? = null
     private var problem: String? = null
     private var uploads = 0L
+
+    /** Width / height of the playing video; the panel and its frames take this shape so no bars show. */
+    private var aspect = VideoPanelRules.DEFAULT_ASPECT
+    private var probe: CompletableFuture<Double?>? = null
+    private var probeFfmpeg = ""
+    private var probeVideo = ""
 
     init {
         group(*spec.groups.toTypedArray(), SettingGroup("Files", null, false, actions, emptyList()))
@@ -71,6 +78,13 @@ class VideoPanelModule private constructor(private val spec: ModuleSettingsSpec.
             playing = wanted
             start(ffmpeg, video)
         }
+        val probing = probe
+        if (probing != null && probing.isDone) {
+            probe = null
+            aspect = probing.getNow(null) ?: VideoPanelRules.DEFAULT_ASPECT
+            diagnostics.event("ASPECT ${"%.3f".format(java.util.Locale.ROOT, aspect)}")
+            launch(probeFfmpeg, probeVideo)
+        }
         val running = stream
         if (running != null && !running.alive && problem == null) {
             problem = "§cffmpeg stopped. Check the video file."
@@ -87,7 +101,14 @@ class VideoPanelModule private constructor(private val spec: ModuleSettingsSpec.
             diagnostics.event("NO_VIDEO chosen=${video != null}")
             return
         }
-        val size = VideoPanelRules.size(quality.value())
+        probeFfmpeg = ffmpeg
+        probeVideo = video
+        probe = CompletableFuture.supplyAsync { VideoPanelRules.probeAspect(ffmpeg, video) }
+    }
+
+    /** Starts ffmpeg once the video's shape is known. */
+    private fun launch(ffmpeg: String, video: String) {
+        val size = VideoPanelRules.fit(VideoPanelRules.size(quality.value()), aspect)
         try {
             stream = FfmpegStream(ffmpeg, video, size)
             diagnostics.event("START ${size.width}x${size.height}")
@@ -103,6 +124,8 @@ class VideoPanelModule private constructor(private val spec: ModuleSettingsSpec.
         stream = null
         playing = null
         problem = null
+        probe = null
+        aspect = VideoPanelRules.DEFAULT_ASPECT
         if (texture != null) {
             Minecraft.getInstance().textureManager.release(TEXTURE)
             texture = null
@@ -124,9 +147,10 @@ class VideoPanelModule private constructor(private val spec: ModuleSettingsSpec.
         uploads++
     }
 
-    private fun boxWidth(): Int = panelWidth.value().toInt()
+    /** The chosen width and its 16:9 height bound the panel; the video's shape fills as much of that as it can. */
+    private fun boxWidth(): Int = VideoPanelRules.fitWidth(panelWidth.value().toInt(), panelWidth.value().toInt() * 9 / 16, aspect)
 
-    private fun boxHeight(): Int = boxWidth() * 9 / 16
+    private fun boxHeight(): Int = VideoPanelRules.fitHeight(panelWidth.value().toInt(), panelWidth.value().toInt() * 9 / 16, aspect)
 
     override fun id(): String = "video_panel"
 

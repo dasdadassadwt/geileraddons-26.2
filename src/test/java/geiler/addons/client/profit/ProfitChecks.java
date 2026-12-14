@@ -88,11 +88,19 @@ public final class ProfitChecks {
 		require(ledger.getTotal().getBuckets().get("FIG").getActiveMs() == 3_000L, "total time");
 		require("FIG".equals(ledger.getCurrent()), "current sub-activity");
 		ledger.pause(5_000L);
-		require(!ledger.item("FIG", "Fig", "FIG_LOG", 1, 6_000L), "paused ignores gains");
-		ledger.resume(7_000L);
+		require(!ledger.activity("FIG", "Fig", 5_500L) && !ledger.best("FIG", "Fig", "combo", 3, 5_600L),
+			"a heartbeat or an ended combo keeps the pause");
+		require(!ledger.item("FIG", "Fig", "FIG_LOG", 1, 34_000L, true) && ledger.getClock().getPaused(),
+			"a late sack report from before the pause keeps it");
+		require(ledger.item("FIG", "Fig", "FIG_LOG", 1, 35_000L, true) && !ledger.getClock().getPaused(),
+			"a later sack report resumes");
+		ledger.pause(36_000L);
+		require(ledger.item("FIG", "Fig", "FIG_LOG", 1, 37_000L, false) && !ledger.getClock().getPaused(),
+			"a gain resumes the tracker");
+		require(ledger.getTotal().getBuckets().get("FIG").getActiveMs() == 5_000L, "paused time is not counted");
 		ledger.resetSession();
 		require(ledger.getSession().getBuckets().isEmpty(), "session reset");
-		require(ledger.getTotal().getBuckets().get("FIG").getItems().get("FIG_LOG") == 15L, "total survives a session reset");
+		require(ledger.getTotal().getBuckets().get("FIG").getItems().get("FIG_LOG") == 17L, "total survives a session reset");
 		ledger.item("FIG", "Fig", "FIG_LOG", 1, 8_000L);
 		ledger.toggleHidden("FIG_LOG");
 		require(ledger.getTotal().getHidden().contains("FIG_LOG"), "hidden");

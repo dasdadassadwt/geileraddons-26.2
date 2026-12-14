@@ -15,6 +15,7 @@ class InventoryButtonPlacement {
     private var valueValue = "minecraft:stone"
     private var hoverTooltipValue = ""
     private var textActionValue: String? = null
+    private var closeInventoryValue = false
 
     constructor(id: Int) {
         idValue = maxOf(0, id)
@@ -31,6 +32,7 @@ class InventoryButtonPlacement {
         valueValue = original.value()
         hoverTooltipValue = original.hoverTooltip()
         textActionValue = original.textAction()
+        closeInventoryValue = original.closeInventory()
     }
 
     fun id(): Int = idValue
@@ -42,6 +44,9 @@ class InventoryButtonPlacement {
     fun value(): String = valueValue
     fun hoverTooltip(): String = hoverTooltipValue
     fun textAction(): String? = textActionValue
+
+    /** True when clicking the button also closes the inventory screen it sits on. */
+    fun closeInventory(): Boolean = closeInventoryValue
     fun hasTextAction(): Boolean = textActionValue != null && !JavaStringSemantics.isBlank(textActionValue!!)
 
     fun setMacroId(value: Int) {
@@ -62,6 +67,10 @@ class InventoryButtonPlacement {
         appearanceValue = value ?: Appearance.ITEM
         val trimmed = JavaStringSemantics.trim(content ?: "")
         valueValue = trimmed.substring(0, minOf(256, trimmed.length))
+    }
+
+    fun setCloseInventory(value: Boolean) {
+        closeInventoryValue = value
     }
 
     fun setHoverTooltip(value: String?) {

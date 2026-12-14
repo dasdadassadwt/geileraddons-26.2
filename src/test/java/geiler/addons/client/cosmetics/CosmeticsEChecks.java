@@ -15,6 +15,7 @@ public final class CosmeticsEChecks {
 		checkWaistband();
 		checkLegClearance();
 		checkSkirtAnimation();
+		checkWeddingDress();
 		checkAuras();
 	}
 
@@ -33,8 +34,8 @@ public final class CosmeticsEChecks {
 	}
 
 	private static void checkCodecAndSettings() {
-		String[] ids = {"pleated", "ruffled", "long", "tutu", "kilt", "maid"};
-		check(skirts().size() == ids.length, "the skirt slot has six styles");
+		String[] ids = {"pleated", "ruffled", "long", "tutu", "kilt", "maid", "wedding_dress"};
+		check(skirts().size() == ids.length, "the skirt slot has seven styles");
 		for (String id : ids) {
 			CosmeticProfileCodec.Result result = CosmeticProfileCodec.parse(
 				"{\"cosmetics\":{\"skirt\":{\"style\":\"" + id + "\",\"color\":\"#3366CC\",\"color2\":\"#FFFFFF\",\"speed\":0.5}}}");
@@ -70,7 +71,7 @@ public final class CosmeticsEChecks {
 	}
 
 	private static void checkSkirtMeshes() {
-		float[] hems = {15.5f, 17.1f, 22.6f, 13.9f, 16.0f, 16.3f};
+		float[] hems = {15.5f, 17.1f, 22.6f, 13.9f, 16.0f, 16.3f, 23.6f};
 		int i = 0;
 		for (CosmeticStyle style : skirts()) {
 			SkirtModel model = SkirtGeometry.model(style);
@@ -83,13 +84,24 @@ public final class CosmeticsEChecks {
 			}
 			for (int p = 0; p < mesh.positions.length; p += 3) {
 				float y = mesh.positions[p + 1];
-				if (y < minY + 1f) widthTop = Math.max(widthTop, Math.abs(mesh.positions[p]));
+				if (model.fullTorso) {
+					if (y >= 7.4f && y <= 8.6f) widthTop = Math.max(widthTop, Math.abs(mesh.positions[p]));
+				} else if (y < minY + 1f) {
+					widthTop = Math.max(widthTop, Math.abs(mesh.positions[p]));
+				}
 				if (y > maxY - 1.5f) widthHem = Math.max(widthHem, Math.abs(mesh.positions[p]));
 			}
-			check(minY >= 7.9f && minY < 8.6f && Math.abs(maxY - hems[i]) < 1.6f,
-				style + " spans the waist to its hem (" + minY + ".." + maxY + ")");
-			check(widthTop >= 4.5f && widthTop < 5.6f && widthHem > 5.8f, style + " hugs the waist and flares to the hem ("
-				+ widthTop + " -> " + widthHem + ")");
+			if (model.fullTorso) {
+				check(minY >= -0.2f && minY <= 0.1f && Math.abs(maxY - hems[i]) < 0.6f,
+					style + " spans the shoulders to the floor hem (" + minY + ".." + maxY + ")");
+				check(widthTop >= 4.2f && widthTop < 4.9f && widthHem > 7.0f,
+					style + " hugs the waist and flares into a mermaid hem (" + widthTop + " -> " + widthHem + ")");
+			} else {
+				check(minY >= 7.9f && minY < 8.6f && Math.abs(maxY - hems[i]) < 1.6f,
+					style + " spans the waist to its hem (" + minY + ".." + maxY + ")");
+				check(widthTop >= 4.5f && widthTop < 5.6f && widthHem > 5.8f, style + " hugs the waist and flares to the hem ("
+					+ widthTop + " -> " + widthHem + ")");
+			}
 			CosmeticTextureCache.PixelSurface surface = CosmeticTextureCache.resolve(mesh, 0x2040C0, 0xFFFFFF);
 			check(surface != null && surface.width >= 128 && surface.height >= 64, style + " resolves its smooth cloth texture");
 			i++;
@@ -115,6 +127,7 @@ public final class CosmeticsEChecks {
 	private static void checkWaistband() {
 		BodyShape shape = new BodyShape(1f, 1f);
 		for (CosmeticStyle style : skirts()) {
+			SkirtModel model = SkirtGeometry.model(style);
 			CosmeticPiece piece = CosmeticPiece.of(style);
 			CosmeticRig.Motion still = CosmeticRig.Motion.standing(0.5f, 3);
 			float flat = maxAbsX(SkirtRig.posed(piece, still, null).deformed().positions, 8f, 9f);
@@ -122,10 +135,58 @@ public final class CosmeticsEChecks {
 			float waistIn = BodyShapeGeometry.waistIn(shape, 8.5f);
 			// Skin 4 - waistIn, jacket 4.25 - waistIn, leggings 4.5 - waistIn.
 			check(shaped < flat - 0.5f * waistIn, style + " waistband narrows with the waist slider (" + flat + " -> " + shaped + ")");
-			check(shaped > 4.5f - BodyShapeGeometry.waistIn(shape, 8f) + 0.15f, style + " waistband stays outside shaped leggings (" + shaped + ")");
+			float minAllowed = model.fullTorso
+				? 4.25f - BodyShapeGeometry.waistIn(shape, 8f) + 0.03f
+				: 4.5f - BodyShapeGeometry.waistIn(shape, 8f) + 0.15f;
+			check(shaped > minAllowed, style + " waistband stays outside shaped body (" + shaped + " vs " + minAllowed + ")");
 			float unshaped = maxAbsX(SkirtRig.posed(piece, still, new BodyShape(0.5f, 0f)).deformed().positions, 8f, 9f);
 			check(Math.abs(unshaped - flat) < 0.01f, style + " ignores the chest slider at the waist");
 		}
+	}
+
+	private static float minZInBand(float[] positions, float yFrom, float yTo) {
+		float minZ = Float.MAX_VALUE;
+		for (int p = 0; p < positions.length; p += 3) {
+			float y = positions[p + 1];
+			if (y >= yFrom && y <= yTo) minZ = Math.min(minZ, positions[p + 2]);
+		}
+		return minZ;
+	}
+
+	private static void checkWeddingDress() {
+		CosmeticPiece piece = CosmeticPiece.of(CosmeticStyle.WEDDING_DRESS);
+		CosmeticRig.Motion still = CosmeticRig.Motion.standing(0.5f, 3);
+		float[] flat = SkirtRig.posed(piece, still, null).deformed().positions;
+		float[] bustHalf = SkirtRig.posed(piece, still, new BodyShape(0.5f, 0.5f)).deformed().positions;
+		float[] bustFull = SkirtRig.posed(piece, still, new BodyShape(1f, 1f)).deformed().positions;
+
+		float zFlat = minZInBand(flat, 2.5f, 5.5f);
+		float zHalf = minZInBand(bustHalf, 2.5f, 5.5f);
+		float zFull = minZInBand(bustFull, 2.5f, 5.5f);
+		check(zHalf < zFlat - 0.8f && zFull < zHalf - 0.6f,
+			"Wedding Dress bodice projects forward smoothly with chest slider (flat=" + zFlat + " half=" + zHalf + " full=" + zFull + ")");
+		float jacketBustFront = -2.25f - BodyShapeGeometry.bustOut(new BodyShape(1f, 1f), 4f);
+		check(zFull < jacketBustFront - 0.12f,
+			"Wedding Dress clears max shaped jacket bust (" + zFull + " vs " + jacketBustFront + ")");
+
+		// Verify open plunging front V-neck (no front vertices at |x| < 0.5 above y = 3.0) and open diamond back.
+		for (int p = 0; p < flat.length; p += 3) {
+			float x = flat[p], y = flat[p + 1], z = flat[p + 2];
+			if (y > 0.2f && y < 3.0f && z < -1.5f) {
+				check(Math.abs(x) > 0.5f, "front plunging V-neck stays open at y=" + y + " x=" + x);
+			}
+			if (y > 1.2f && y < 6.0f && z > 1.5f) {
+				check(Math.abs(x) > 0.8f, "back diamond keyhole stays open at y=" + y + " x=" + x);
+			}
+		}
+
+		// Upper bodice above underarm clears the arms (|x| <= 4.35).
+		check(maxAbsX(flat, 0f, 7.5f) <= 4.36f, "Wedding Dress upper bodice stays clean of the arms");
+		check(CosmeticStyle.WEDDING_DRESS.presets().size() >= 5, "Wedding Dress exposes bridal & evening color presets");
+		int[] card = CosmeticIcons.pixels(piece, 64, 0.5f);
+		int drawn = 0;
+		for (int px : card) if ((px >>> 24) > 0) drawn++;
+		check(drawn > 250, "Wedding Dress renders a clear menu card icon (" + drawn + " px)");
 	}
 
 	/** Leg front surface z at depth [h] below the hip for a leg pitched by [theta] (negative = foot forward). */

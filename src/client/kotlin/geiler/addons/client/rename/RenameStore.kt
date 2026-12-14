@@ -13,7 +13,7 @@ import java.util.Base64
 import java.util.concurrent.Executors
 
 /**
- * Any Rename overrides: one map by Hypixel item uuid and one by SkyBlock id. Reads are hash lookups on the client thread;
+ * Item Rename overrides: one map by Hypixel item uuid and one by SkyBlock id. Reads are hash lookups on the client thread;
  * writes happen on the client thread too, and saving runs on a single background thread from a JSON snapshot.
  */
 class RenameStore {
@@ -153,7 +153,7 @@ class RenameStore {
                 Files.writeString(tmp, json, StandardCharsets.UTF_8)
                 Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING)
             } catch (e: IOException) {
-                geiler.addons.GeilerAddons.LOGGER.warn("[Any Rename] could not save {}: {}", file, e.toString())
+                geiler.addons.GeilerAddons.LOGGER.warn("[Item Rename] could not save {}: {}", file, e.toString())
             }
         }
 

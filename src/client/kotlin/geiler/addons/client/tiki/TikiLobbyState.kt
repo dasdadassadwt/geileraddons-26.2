@@ -123,6 +123,10 @@ class TikiLobbyState {
 
     fun unseenSpots(): List<IntArray> = entries.values.filter { it.status == SpotStatus.UNSEEN }.map { it.coord() }
 
+    /** Unseen since this lobby began, as opposed to due for a respawn recheck. */
+    fun neverSeenSpots(): List<IntArray> =
+        entries.values.filter { it.status == SpotStatus.UNSEEN && it.updatedMs == 0L }.map { it.coord() }
+
     fun emptyCount(): Int = entries.values.count { it.status == SpotStatus.EMPTY || it.status == SpotStatus.WOKEN }
 
     fun contestedCount(): Int = entries.values.count { it.status == SpotStatus.CONTESTED }

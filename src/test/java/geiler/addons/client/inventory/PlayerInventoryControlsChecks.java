@@ -107,7 +107,35 @@ public final class PlayerInventoryControlsChecks {
 		}
 	}
 
+	/** One unreadable moment (antivirus, sync tool) must not switch saving off for the rest of the session. */
+	private static void checkTransientReadFailureDoesNotBlockSaving() {
+		Path dir = null;
+		try {
+			dir = Files.createTempDirectory("geiler-slotlock-transient");
+			PlayerInventoryControlsStoreSession session = new PlayerInventoryControlsStoreSession(dir);
+			PlayerInventoryControlsData data = session.load().withSlotLocked(9, true);
+			Path file = dir.resolve("geileraddons").resolve("inventory-controls").resolve("controls.json");
+			Files.createDirectories(file);
+			check(!session.save(data), "nothing is written while the file cannot be read");
+			Files.delete(file);
+			check(session.save(data), "saving works again once the file can be read");
+			check(new PlayerInventoryControlsStoreSession(dir).load().equals(data), "the lock reaches disk");
+			Files.writeString(file, "not json");
+			check(!session.save(data) && "not json".equals(Files.readString(file)),
+				"a corrupt file is never overwritten");
+		} catch (IOException exception) {
+			throw new AssertionError("transient read check could not use a temp directory", exception);
+		} finally {
+			try {
+				if (dir != null) deleteTree(dir);
+			} catch (IOException exception) {
+				throw new AssertionError("transient read check could not clean up", exception);
+			}
+		}
+	}
+
 	public static void run() {
+		checkTransientReadFailureDoesNotBlockSaving();
 		checkFailedBackgroundWriteIsRetried();
 		checkLargeSettingsReload();
 		checkRuntimeAdapterAbi();

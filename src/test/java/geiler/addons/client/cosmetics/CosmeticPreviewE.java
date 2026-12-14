@@ -27,6 +27,7 @@ public final class CosmeticPreviewE {
 		File out = new File(args.length > 0 ? args[0] : "build/cosmetic-previews");
 		if (!out.isDirectory() && !out.mkdirs()) throw new IOException("Cannot create " + out);
 		skirts(new File(out, "skirts-e.png"));
+		weddingDress(new File(out, "wedding-dress.png"));
 		auras(new File(out, "auras-e.png"));
 		closeups(new File(out, "skirts-close.png"));
 		debug(new File(out, "debug-e.png"), args.length > 1 ? args[1] : "ruffled");
@@ -57,9 +58,51 @@ public final class CosmeticPreviewE {
 	private static List<CosmeticRig.Placement> unculled(List<CosmeticRig.Placement> placements) {
 		List<CosmeticRig.Placement> list = new ArrayList<>();
 		for (CosmeticRig.Placement p : placements) {
-			list.add(new CosmeticRig.Placement(p.anchor(), p.mesh(), p.transform(), p.color(), p.color2(), p.kind(), 254));
+			list.add(new CosmeticRig.Placement(p.anchor(), p.mesh(), p.transform(), p.color(), p.color2(), p.kind(), 254, p.textured(), p.tintOverride()));
 		}
 		return list;
+	}
+
+	private static void weddingDress(File file) throws IOException {
+		int cell = 380;
+		float scale = 9.2f;
+		BufferedImage image = new BufferedImage(cell * 4, cell * 3, BufferedImage.TYPE_INT_RGB);
+		Graphics2D g = image.createGraphics();
+		g.setColor(new Color(0xC8C8C8));
+		g.fillRect(0, 0, image.getWidth(), image.getHeight());
+		g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 14));
+		CosmeticPiece piece = CosmeticPiece.of(CosmeticStyle.WEDDING_DRESS);
+		CosmeticRig.Motion still = CosmeticRig.Motion.standing(0.4f, 7);
+		CosmeticRig.Motion walking = new CosmeticRig.Motion(2f, 7, 0.9f, 0f, 0f, 1.2f);
+		BodyShape[] shapes = {null, new BodyShape(0.55f, 0.65f), new BodyShape(1f, 1f)};
+		String[] rowNames = {"Flat (0/0)", "Medium (0.55/0.65)", "Full (1.0/1.0)"};
+		float[][] cameras = {{0f, 0f}, {(float) (Math.PI / 2), 0f}, {(float) Math.PI, 0f}, {0.55f, -0.18f}};
+		String[] colNames = {"Front", "Side", "Back", "3/4 / Walk"};
+		for (int row = 0; row < 3; row++) {
+			BodyShape shape = shapes[row];
+			List<CosmeticRig.Placement> placed = CosmeticRig.place(CosmeticLoadout.of(List.of(piece), shape), still);
+			for (int col = 0; col < 4; col++) {
+				int[] pixels;
+				String label = rowNames[row] + " " + colNames[col];
+				if (row == 2 && col == 3) {
+					SkirtRig.setLegs(-0.75f, 0.75f);
+					List<CosmeticRig.Placement> stride = new ArrayList<>(walker(-0.75f, 0.75f));
+					stride.addAll(unculled(CosmeticRig.place(CosmeticLoadout.of(List.of(piece), shape), walking)));
+					SkirtRig.clearLegs();
+					pixels = CosmeticIconRenderer.render(stride, null, CosmeticIconRenderer.Stand.NONE, cell, (float) (Math.PI / 2.2), -0.1f, scale, 9f);
+					label = "Full + Walk Stride";
+				} else {
+					pixels = CosmeticIconRenderer.render(placed, shape, CosmeticIconRenderer.Stand.FULL, cell, cameras[col][0], cameras[col][1], scale, 9f);
+				}
+				BufferedImage c = new BufferedImage(cell, cell, BufferedImage.TYPE_INT_ARGB);
+				c.setRGB(0, 0, cell, cell, pixels, 0, cell);
+				g.drawImage(c, col * cell, row * cell, null);
+				g.setColor(new Color(0x303030));
+				g.drawString(label, col * cell + 8, row * cell + 18);
+			}
+		}
+		g.dispose();
+		ImageIO.write(image, "png", file);
 	}
 
 	private static void skirts(File file) throws IOException {

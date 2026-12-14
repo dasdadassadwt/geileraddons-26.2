@@ -62,10 +62,10 @@ object SlayerRules {
         return null
     }
 
-    /** A boss name label that still has health: dead bosses keep their label at `0❤` for a moment. */
+    /** A boss name label that still has health: dead bosses keep their label at `0❤` or `0/10M❤` for a moment. */
     @JvmStatic
     fun isLiveBossLabel(plain: String?): Boolean =
-        bossFamily(plain) != null && plain!!.trimEnd().endsWith(" 0❤").not()
+        bossFamily(plain) != null && MobHealthText.read(plain)?.current != 0L
 
     /** The stand above a boss that names its owner; boss labels are excluded so a name inside one cannot match. */
     @JvmStatic

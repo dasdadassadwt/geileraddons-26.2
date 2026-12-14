@@ -22,7 +22,11 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
 
     class Panel(val title: String, val rows: List<Row>, val offset: Int, val others: String, val footer: List<String>)
 
-    private class Hit(val x0: Int, val y0: Int, val x1: Int, val y1: Int, val action: String)
+    class ControlOption(val text: String, val action: String, val active: Boolean, val tooltip: String = "")
+
+    class ControlRow(val label: String, val options: List<ControlOption>)
+
+    private class Hit(val x0: Int, val y0: Int, val x1: Int, val y1: Int, val action: String, val tooltip: String = "")
 
     private var offset = 0
     private var hits: List<Hit> = emptyList()
@@ -85,10 +89,20 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
         val controlsY = footerY + panel.footer.size * LINE + 2
         var width = maxOf(valueRight, (font.width(panel.title) * TITLE_SCALE).toInt() + 4, panel.footer.maxOfOrNull { font.width(it) } ?: 0)
         if (panel.others.isNotEmpty()) width = maxOf(width, nameX + font.width(panel.others))
+        val extraRows = if (open) module.extraControlRows() else emptyList()
         if (open) {
             width = maxOf(width, font.width("Price: ${module.common.price.value()}  View: ${module.common.view.value()}"), font.width("Resume  Click again to reset"))
+            for (row in extraRows) {
+                var rowWidth = 1 + font.width(row.label)
+                for ((idx, opt) in row.options.withIndex()) {
+                    if (idx > 0) rowWidth += OPTION_GAP
+                    rowWidth += font.width(opt.text)
+                }
+                width = maxOf(width, rowWidth)
+            }
         }
-        return Layout(nameX, valueRight, footerY, controlsY, width + 2, if (open) controlsY + 2 * LINE else controlsY)
+        val controlLines = if (!open) 0 else maxOf(2, 1 + extraRows.size + if (module.common.view.value() == ProfitRules.SESSION) 1 else 0)
+        return Layout(nameX, valueRight, footerY, controlsY, width + 2, controlsY + controlLines * LINE)
     }
 
     private fun draw(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, panel: Panel, open: Boolean) {
@@ -97,8 +111,8 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
         val mouse = if (open) mouseLocal(font) else null
         val found = ArrayList<Hit>()
         var hovered: Hit? = null
-        fun hit(x0: Int, y0: Int, x1: Int, y1: Int, action: String): Boolean {
-            val area = Hit(x0, y0, x1, y1, action)
+        fun hit(x0: Int, y0: Int, x1: Int, y1: Int, action: String, tooltip: String = ""): Boolean {
+            val area = Hit(x0, y0, x1, y1, action, tooltip)
             found.add(area)
             val over = mouse != null && mouse.first >= x0 && mouse.first < x1 && mouse.second >= y0 && mouse.second < y1
             if (over) hovered = area
@@ -129,12 +143,12 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
             line += LINE
         }
 
-        fun link(text: String, lx: Int, ly: Int, argb: Int, action: String): Int {
+        fun link(text: String, lx: Int, ly: Int, argb: Int, action: String, underline: Boolean = true, tooltip: String = ""): Int {
             val w = font.width(text)
-            val over = hit(lx, ly - 1, lx + w, ly + LINE, action)
+            val over = hit(lx, ly - 1, lx + w, ly + LINE, action, tooltip)
             val color = if (over) HOVER else argb
             graphics.text(font, text, x + lx, y + ly, color)
-            graphics.fill(x + lx, y + ly + 9, x + lx + w, y + ly + 10, color)
+            if (underline || over) graphics.fill(x + lx, y + ly + 9, x + lx + w, y + ly + 10, color)
             return lx + w
         }
 
@@ -144,14 +158,27 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
         }
 
         if (open) {
-            val top = layout.controlsY
-            var at = link(module.common.price.value(), label("Price: ", 1, top), top, WHITE, PRICE)
-            link(module.common.view.value(), label("View: ", at + 8, top), top, WHITE, VIEW)
+            var rowY = layout.controlsY
+            var at = link(module.common.price.value(), label("Price: ", 1, rowY), rowY, WHITE, PRICE)
+            link(module.common.view.value(), label("View: ", at + 8, rowY), rowY, WHITE, VIEW)
+            rowY += LINE
+            for (extraRow in module.extraControlRows()) {
+                var ox = label(extraRow.label, 1, rowY)
+                for ((idx, opt) in extraRow.options.withIndex()) {
+                    if (idx > 0) ox += OPTION_GAP
+                    val argb = if (opt.active) GOLD else GRAY
+                    ox = link(opt.text, ox, rowY, argb, opt.action, underline = opt.active, tooltip = opt.tooltip)
+                }
+                rowY += LINE
+            }
             if (module.common.view.value() == ProfitRules.SESSION) {
-                val paused = module.ledger.clock.paused
-                at = link(if (paused) "Resume" else "Pause", 1, top + LINE, if (paused) GREEN else WHITE, PAUSE)
+                var sx = 1
+                if (module.supportsPause()) {
+                    val paused = module.ledger.clock.paused
+                    sx = link(if (paused) "Resume" else "Pause", sx, rowY, if (paused) GREEN else WHITE, PAUSE) + 10
+                }
                 val confirming = System.currentTimeMillis() < confirmUntilMs
-                link(if (confirming) "Click again to reset" else "Reset session", at + 10, top + LINE, RED, RESET)
+                link(if (confirming) "Click again to reset" else "Reset session", sx, rowY, RED, RESET)
             }
         }
         val over = hovered
@@ -160,6 +187,7 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
             over.action == PRICE -> "Click for ${ProfitRules.next(ProfitRules.PRICE_MODES, module.common.price.value())}"
             over.action == VIEW -> "Click for ${ProfitRules.next(ProfitRules.VIEWS, module.common.view.value())}"
             over.action.startsWith(ROW) -> "Click: hide or show. Ctrl+click: remove."
+            over.tooltip.isNotEmpty() -> over.tooltip
             else -> null
         }
         if (tip != null && over != null) {
@@ -199,9 +227,14 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
             } else {
                 confirmUntilMs = now + CONFIRM_MS
             }
-            else -> {
+            action.startsWith(ROW) -> {
                 val id = action.removePrefix(ROW)
-                if (Minecraft.getInstance().hasControlDown()) module.ledger.remove(common.view.value(), id) else module.ledger.toggleHidden(id)
+                if (Minecraft.getInstance().hasControlDown()) module.removeItem(common.view.value(), id) else module.ledger.toggleHidden(id)
+            }
+            else -> {
+                if (!module.onExtraControlClick(action)) return false
+                confirmUntilMs = 0L
+                offset = 0
             }
         }
         module.panelEvent("CLICK action=${action.take(56)} price=${common.price.value()} view=${common.view.value()} paused=${module.ledger.clock.paused}")
@@ -232,6 +265,7 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
         const val LINE = 10
         const val ROWS_Y = 22
         const val GAP = 4
+        const val OPTION_GAP = 4
         const val MAX_NAME = 170
         const val CONFIRM_MS = 3_000L
         const val GOLD = 0xFFFFC915.toInt()

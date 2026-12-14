@@ -61,6 +61,7 @@ object ChatReplyCommandRules {
         private val argumentValue: String?,
         private val responseValue: String?,
         private val replyChannelValue: ChatChannel?,
+        private val attachedValue: String,
     ) {
         fun channel(): ChatChannel? = channelValue
         fun sender(): String? = senderValue
@@ -68,6 +69,9 @@ object ChatReplyCommandRules {
         fun argument(): String? = argumentValue
         fun response(): String? = responseValue
         fun replyChannel(): ChatChannel? = replyChannelValue
+
+        /** Text typed after a custom reply's trigger (`!greet Alex` gives `Alex`); empty when there is none. */
+        fun attached(): String = attachedValue
 
         companion object {
             /** The reply goes back to [replyChannel], or to [channel] when it is null. */
@@ -79,7 +83,18 @@ object ChatReplyCommandRules {
                 argument: String?,
                 response: String?,
                 replyChannel: ChatChannel?,
-            ): Request = Request(channel, sender, command, argument, response, replyChannel ?: channel)
+            ): Request = of(channel, sender, command, argument, response, replyChannel, "")
+
+            @JvmStatic
+            fun of(
+                channel: ChatChannel?,
+                sender: String?,
+                command: Command?,
+                argument: String?,
+                response: String?,
+                replyChannel: ChatChannel?,
+                attached: String,
+            ): Request = Request(channel, sender, command, argument, response, replyChannel ?: channel, attached)
 
             @JvmStatic
             fun of(
@@ -211,7 +226,7 @@ object ChatReplyCommandRules {
                 ),
             )
         }
-        if (parts.size == 1 && customReplies != null) {
+        if (customReplies != null) {
             for (entry in customReplies) {
                 if (entry == null || !entry.enabled() || !entry.isValid() ||
                     entry.mode() != ChatReplyEntry.Mode.TEXT_REPLY || entry.command() != name
@@ -226,6 +241,7 @@ object ChatReplyCommandRules {
                         name,
                         entry.response(),
                         replyChannel,
+                        remainder.substring(parts[0].length).trim(),
                     ),
                 )
             }

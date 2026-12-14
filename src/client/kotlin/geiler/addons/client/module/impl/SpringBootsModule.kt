@@ -148,8 +148,8 @@ class SpringBootsModule private constructor() : Module(
         val pose = context.poseStack()
         val buffers = WorldRenderBuffer.current()
         EspRenderer.renderBox(
-            pose, buffers, position.x - camera.x, position.y + state.blocks - camera.y, position.z - camera.z,
-            1.0, 1.0, 1.0, 0, BOX_COLOR, BOX_WIDTH, false,
+            pose, buffers, position.x - SQUARE_SIZE / 2 - camera.x, position.y + state.blocks - camera.y,
+            position.z - SQUARE_SIZE / 2 - camera.z, SQUARE_SIZE, 0.0, SQUARE_SIZE, 0, BOX_COLOR, BOX_WIDTH, false,
         )
         GeilerAddonsRenderTypes.endBatches(buffers)
         drawnFrames++
@@ -188,6 +188,9 @@ class SpringBootsModule private constructor() : Module(
         private const val PREFIX_COLOR = 0xFFFF55FF.toInt()
         private const val BOX_COLOR = 0xFFFF5555.toInt()
         private const val BOX_WIDTH = 2.0f
+
+        /** Side of the flat outlined square drawn at the landing height, above the player's x/z. */
+        private const val SQUARE_SIZE = 0.6
         private const val SAMPLE_BLOCKS = 22.5f
 
         @JvmField

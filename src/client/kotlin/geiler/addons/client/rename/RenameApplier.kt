@@ -184,7 +184,9 @@ object RenameApplier {
         stack.set(DataComponents.LORE, ItemLore(lines.take(ItemLore.MAX_LINES)))
     }
 
-    private fun line(markup: String): Component =
+    /** `&` markup (colours, `&#RRGGBB`, formats) to a component; shared with the Custom Scoreboard rows. */
+    @JvmStatic
+    fun line(markup: String): Component =
         component(RenameText.segments(markup, "", false, false, false, false, false))
 
     /** Runs to a component; italic is always explicit so vanilla's italic custom-name default never leaks in. */

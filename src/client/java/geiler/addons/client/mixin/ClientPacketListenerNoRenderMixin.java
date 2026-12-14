@@ -23,7 +23,9 @@ public abstract class ClientPacketListenerNoRenderMixin {
 		"Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V",
 		shift = At.Shift.AFTER), cancellable = true)
 	private void geileraddons$noRenderParticles(ClientboundLevelParticlesPacket packet, CallbackInfo ci) {
-		if (NoRenderModule.INSTANCE.shouldCancelParticlePacket(packet)
+		// Pest Finder reads the vacuum tracker first and unconditionally: Mixin does not order separate handlers.
+		boolean pestFinder = geiler.addons.client.module.impl.PestFinderModule.INSTANCE.onParticle(packet);
+		if (pestFinder || NoRenderModule.INSTANCE.shouldCancelParticlePacket(packet)
 			|| geiler.addons.client.module.impl.AshfangHelperModule.INSTANCE.hidesParticles()) ci.cancel();
 	}
 
@@ -33,14 +35,6 @@ public abstract class ClientPacketListenerNoRenderMixin {
 		shift = At.Shift.AFTER), cancellable = true)
 	private void geileraddons$geyserParticles(ClientboundLevelParticlesPacket packet, CallbackInfo ci) {
 		if (geiler.addons.client.module.impl.GeyserFishingModule.INSTANCE.onParticle(packet)) ci.cancel();
-	}
-
-	/** Pest Waypoint: reads the vacuum tracker's particles and hides them when set. */
-	@Inject(method = "handleParticleEvent", at = @At(value = "INVOKE", target =
-		"Lnet/minecraft/network/protocol/PacketUtils;ensureRunningOnSameThread(Lnet/minecraft/network/protocol/Packet;Lnet/minecraft/network/PacketListener;Lnet/minecraft/network/PacketProcessor;)V",
-		shift = At.Shift.AFTER), cancellable = true)
-	private void geileraddons$pestWaypointParticles(ClientboundLevelParticlesPacket packet, CallbackInfo ci) {
-		if (geiler.addons.client.module.impl.PestWaypointModule.INSTANCE.onParticle(packet)) ci.cancel();
 	}
 
 	@SuppressWarnings("unchecked")

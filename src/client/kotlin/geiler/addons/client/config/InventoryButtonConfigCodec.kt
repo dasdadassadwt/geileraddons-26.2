@@ -27,6 +27,7 @@ object InventoryButtonConfigCodec {
             item.addProperty("value", placement.value())
             item.addProperty("hoverTooltip", placement.hoverTooltip())
             if (placement.hasTextAction()) item.addProperty("textAction", placement.textAction())
+            if (placement.closeInventory()) item.addProperty("closeInventory", true)
             result.add(item)
         }
         return result
@@ -71,6 +72,7 @@ object InventoryButtonConfigCodec {
             placement.setAppearance(appearance, value)
             placement.setHoverTooltip(string(saved, "hoverTooltip", ""))
             placement.setTextAction(string(saved, "textAction", ""))
+            placement.setCloseInventory(bool(saved, "closeInventory", false))
             result.add(placement)
         }
         return java.util.List.copyOf(result)

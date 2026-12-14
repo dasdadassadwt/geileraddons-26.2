@@ -79,8 +79,13 @@ public final class Audit5bChecks {
 			ChatReplyCommandRules.Command.PARTY_KICK_OFFLINE, ChatReplyCommandRules.Command.PARTY_PROMOTE,
 			ChatReplyCommandRules.Command.PARTY_DEMOTE, ChatReplyCommandRules.Command.PRIVATE_INVITE,
 			ChatReplyCommandRules.Command.PARTY_DOWNTIME, ChatReplyCommandRules.Command.PARTY_REINVITE,
+			ChatReplyCommandRules.Command.COORDS, ChatReplyCommandRules.Command.COIN_FLIP,
+			ChatReplyCommandRules.Command.EIGHT_BALL, ChatReplyCommandRules.Command.DICE,
+			ChatReplyCommandRules.Command.PING, ChatReplyCommandRules.Command.TPS,
+			ChatReplyCommandRules.Command.FPS, ChatReplyCommandRules.Command.TIME,
+			ChatReplyCommandRules.Command.LOBBY, ChatReplyCommandRules.Command.HOLDING,
 		};
-		require(toggles.size() == order.length, "twelve preset switches");
+		require(toggles.size() == order.length, "twenty-two preset switches");
 		for (int i = 0; i < order.length; i++) {
 			BooleanSetting toggle = toggles.get(i);
 			boolean before = toggle.rawValue();
@@ -99,7 +104,7 @@ public final class Audit5bChecks {
 			}
 		}
 		require(module.presetEnabled(null) && module.presetEnabled(ChatReplyCommandRules.Command.HELP),
-			"informational commands are always on");
+			"the help command and non-commands are always on");
 	}
 
 	/** The save button and the live edit share draftError and editedEntry. */

@@ -477,8 +477,8 @@ object TikiLivePlannerLogic {
     fun isGoodTikiStandDistance(flatDist: Double): Boolean = flatDist in 1.35..3.35
 
     /**
-     * Computes the high sky centroid of the configured Torrhus Tiki island so new-lobby exploration can launch
-     * straight toward the middle of the canyon with right-click AOTV spam (no crouching Etherwarps).
+     * Computes the high sky centroid of the configured Torrhus Tiki island which sets the height scout flights
+     * clear the island at.
      */
     @JvmStatic
     @JvmOverloads
@@ -957,30 +957,6 @@ object TikiLivePlannerLogic {
         return out
     }
 
-    /**
-     * Computes clockwise circular orbit waypoints around Torrhus Canyon's island centroid so open-air AOTV
-     * exploration flies smoothly into the center and around in a circle to stream chunks without Etherwarp spam.
-     */
-    @JvmStatic
-    @JvmOverloads
-    fun buildExploreOrbitWaypoints(
-        coords: List<IntArray>,
-        orbitRadius: Double = 46.0,
-        count: Int = 6,
-        minSkyY: Double = 158.0,
-    ): List<TikiTransitGraph.Point3> {
-        val center = computeIslandCenter(coords)
-        val skyY = max(center.y, minSkyY)
-        val n = count.coerceIn(3, 12)
-        val r = orbitRadius.coerceAtLeast(16.0)
-        val out = ArrayList<TikiTransitGraph.Point3>(n)
-        for (i in 0 until n) {
-            val angle = (2.0 * Math.PI * i) / n
-            out.add(TikiTransitGraph.Point3(center.x + cos(angle) * r, skyY, center.z + sin(angle) * r))
-        }
-        return out
-    }
-
     /** True when the player's feet sit directly on top of the target Tiki pedestal/skulls column. */
     @JvmStatic
     fun isStandingOnTiki(px: Double, py: Double, pz: Double, tikiX: Int, tikiY: Int, tikiZ: Int): Boolean =
@@ -1006,19 +982,17 @@ object TikiLivePlannerLogic {
         return samePlatform && distToOther <= 8.5 && distToOther + 5.0 < distToCurrent
     }
 
-    /** With unseen spots left, a lobby hop waits until scouting has found no plan for this long. */
-    const val SCOUT_BEFORE_HOP_MS = 25_000L
+    /** How long without a hunt before an empty lobby is left. */
+    const val HOP_NO_HUNT_MS = 20_000L
 
     /**
-     * Whether to lobby hop for lack of targets: never in the first 15 s of a lobby; with no live Tikis only once the
-     * unseen spots are scouted or scouting found no plan for [SCOUT_BEFORE_HOP_MS]; with live but unreachable Tikis
-     * after 12 s without a target. [noTargetMs] is how long no plan has been found.
+     * Whether to lobby hop for lack of targets: never in the first 15 s of a lobby; at once with nothing live and nothing
+     * unseen; otherwise after [HOP_NO_HUNT_MS] without starting a hunt ([noTargetMs]).
      */
     @JvmStatic
     fun shouldLobbyHopEmpty(hopEnabled: Boolean, msInLobby: Long, noLive: Boolean, unseen: Int, noTargetMs: Long): Boolean {
         if (!hopEnabled || msInLobby < 15_000L) return false
-        if (!noLive) return noTargetMs >= 12_000L
-        return unseen <= 0 || noTargetMs >= SCOUT_BEFORE_HOP_MS
+        return (noLive && unseen <= 0) || noTargetMs >= HOP_NO_HUNT_MS
     }
 
     /**

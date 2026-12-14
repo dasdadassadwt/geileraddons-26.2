@@ -82,6 +82,21 @@ class ItemCooldownTracker {
         private val ON_COOLDOWN = Pattern.compile("on cooldown for (\\d+(?:\\.\\d+)?)s")
         private val COOLDOWN = Pattern.compile("^Cooldown: (\\d+(?:\\.\\d+)?)s$")
 
+        /** Cooldown and Mage-reduction eligibility of an ability whose lore states no `Cooldown:` line. */
+        private class Unlisted(val seconds: Double, val reducible: Boolean)
+
+        /** Wither Impact (Hyperion, Astraea, Scylla, Valkyrie) and its scrolls: the cooldown is not in the lore. */
+        private val UNLISTED = mapOf(
+            "Wither Impact" to Unlisted(5.0, false),
+            "Wither Shield" to Unlisted(10.0, false),
+            "Implosion" to Unlisted(10.0, true),
+            "Shadow Warp" to Unlisted(10.0, true),
+        )
+
+        /** False for abilities the Mage cooldown reduction does not shorten. */
+        @JvmStatic
+        fun reducible(ability: String): Boolean = UNLISTED[ability]?.reducible ?: true
+
         /** The ability name in an action-bar mana cost such as `-50 Mana (Instant Transmission)`, or null. */
         @JvmStatic
         fun abilityFromActionBar(plain: String?): String? {
@@ -101,7 +116,7 @@ class ItemCooldownTracker {
                 val matcher = ABILITY_LINE.matcher(raw.trim { it <= ' ' })
                 if (!matcher.matches()) continue
                 val name = matcher.group(1).trim()
-                val seconds = cooldownAfter(lore, index) ?: continue
+                val seconds = cooldownAfter(lore, index) ?: UNLISTED[name]?.seconds ?: continue
                 if (seconds > 0.0) found.add(Ability(name, seconds))
             }
             return found
@@ -129,7 +144,7 @@ class ItemCooldownTracker {
         @JvmStatic
         fun cooldownSeconds(lore: List<String>, ability: String): Double? {
             val start = lore.indexOfFirst { it.startsWith("Ability: ") && it.contains(ability) }
-            return if (start < 0) null else cooldownAfter(lore, start)
+            return (if (start < 0) null else cooldownAfter(lore, start)) ?: UNLISTED[ability]?.seconds
         }
 
         /** Whole seconds from 10 s up, one decimal below, e.g. `42` and `4.2`. */

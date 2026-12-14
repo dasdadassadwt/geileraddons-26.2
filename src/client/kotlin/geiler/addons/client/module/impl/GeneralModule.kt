@@ -34,10 +34,10 @@ class GeneralModule private constructor(private val settings: Settings) : Module
     settings.friendsAutofill,
     settings.clearFriends,
     settings.enterConfirmsSigns,
-    settings.quitToDesktopButton,
     settings.petCandyNumber,
     settings.skillLevelNumber,
     settings.callAutofill,
+    settings.modUserIcon,
     settings.openDiscord,
 ) {
     /** Chat feedback for /ga ep and /ga sb; the withdrawal itself is unaffected. */
@@ -66,8 +66,8 @@ class GeneralModule private constructor(private val settings: Settings) : Module
             ),
             SettingGroup("Window", settings.customWindowIcon),
             SettingGroup("Autofill", settings.friendsAutofill, settings.clearFriends, settings.callAutofill),
-            SettingGroup("Menus", settings.enterConfirmsSigns, settings.quitToDesktopButton, settings.petCandyNumber, settings.skillLevelNumber),
-            SettingGroup("Community", settings.openDiscord),
+            SettingGroup("Menus", settings.enterConfirmsSigns, settings.petCandyNumber, settings.skillLevelNumber),
+            SettingGroup("Community", settings.modUserIcon, settings.openDiscord),
         )
     }
 
@@ -112,10 +112,10 @@ class GeneralModule private constructor(private val settings: Settings) : Module
         )
         // Label renamed; the saved key stays "Enter Confirms Signs" so existing configs keep the value.
         val enterConfirmsSigns = BooleanSetting("Enter Confirms Signs", "Enter Confirms Menus", true)
-        val quitToDesktopButton = BooleanSetting("Quit To Desktop Button", true)
-        val petCandyNumber = BooleanSetting("Pet Candy Number", true)
-        val skillLevelNumber = BooleanSetting("Skill Level Number", true)
-        val callAutofill = BooleanSetting("Call Autofill", true)
+        val petCandyNumber = BooleanSetting("Pet Candy Number", false)
+        val skillLevelNumber = BooleanSetting("Skill Level Number", false)
+        val callAutofill = BooleanSetting("Call Autofill", false)
+        val modUserIcon = BooleanSetting("Mod User Icon", true)
         val openDiscord = ModuleAction(
             "Open Discord",
             "Open the official GeilerAddons Discord server.",
@@ -162,13 +162,18 @@ class GeneralModule private constructor(private val settings: Settings) : Module
 
     fun enterConfirmsSigns(): BooleanSetting = settings.enterConfirmsSigns
 
-    fun quitToDesktopButton(): BooleanSetting = settings.quitToDesktopButton
-
     fun petCandyNumber(): BooleanSetting = settings.petCandyNumber
 
     fun skillLevelNumber(): BooleanSetting = settings.skillLevelNumber
 
     fun callAutofill(): BooleanSetting = settings.callAutofill
+
+    fun modUserIcon(): BooleanSetting = settings.modUserIcon
+
+    override fun settingTooltip(setting: geiler.addons.client.module.Setting): String? =
+        if (setting === settings.modUserIcon) {
+            "Show the GeilerAddons icon before mod users' names in nametags, tab list, and chat."
+        } else null
 
     override fun showsToggleControl(): Boolean = false
 

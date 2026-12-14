@@ -125,6 +125,7 @@ enum class CosmeticStyle(
     TUTU(CosmeticSlot.SKIRT, "tutu", "Tutu", 0xF28CB8, 0x3A2A4A),
     KILT(CosmeticSlot.SKIRT, "kilt", "Kilt", 0xC21E24, 0x1C1A1F),
     MAID_SKIRT(CosmeticSlot.SKIRT, "maid", "Maid Skirt", 0xC21E24, 0x1C1A1F),
+    WEDDING_DRESS(CosmeticSlot.SKIRT, "wedding_dress", "Wedding Dress", 0xF7F5F0, 0xEFECE4),
     FLAME_FOOTPRINTS(CosmeticSlot.TRAIL, "flame_footprints", "Flame Footprints", 0xF2480F, 0xFFC62A),
     FLOWER_STEPS(CosmeticSlot.TRAIL, "flower_steps", "Flower Steps", 0xD8242A, 0x2F7A33),
     SPARKLE_TRAIL(CosmeticSlot.TRAIL, "sparkle_trail", "Sparkle Trail", 0xE8202A, 0xFFFFFF),
@@ -263,6 +264,14 @@ enum class CosmeticStyle(
             ColorPreset("Neon Cyan", 0x00F5FF, 0x062028),
             ColorPreset("Neon Purple", 0xC04DFF, 0x1D0A2B),
             ColorPreset("Neon Red", 0xFF2442, 0x26080E),
+        )
+        WEDDING_DRESS -> listOf(
+            ColorPreset("Ivory Pearl", 0xF7F5F0, 0xEFECE4),
+            ColorPreset("Pure Snow", 0xFFFFFF, 0xDCE6F2),
+            ColorPreset("Champagne Gold", 0xF7F1E1, 0xE0BE6B),
+            ColorPreset("Blush Rose", 0xFCE8EE, 0xE5A3B8),
+            ColorPreset("Midnight Silver", 0x1B1A22, 0xCFD6E6),
+            ColorPreset("Crimson Gold", 0x8F1622, 0xE5BE63),
         )
         else -> emptyList()
     }

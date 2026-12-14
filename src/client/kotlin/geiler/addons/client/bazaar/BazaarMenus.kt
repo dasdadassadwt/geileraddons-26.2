@@ -35,6 +35,24 @@ object BazaarMenus {
         }
     }
 
+    /** Only the Buy and Sell lines of [compactPrices], for the small cards of a subcategory page. */
+    @JvmStatic
+    fun buySellPrices(lore: List<String>): List<String> =
+        compactPrices(lore).filter { it.startsWith("\u00a7aBuy ") || it.startsWith("\u00a7cSell ") }.take(2)
+
+    private val BOTTOM_LABELS = mapOf(
+        "Sell Inventory Now" to "Sell Inv", "Sell Inventory" to "Sell Inv", "Sell Sacks Now" to "Sell Sax", "Sell Sacks" to "Sell Sax",
+        "Manage Orders" to "Orders", "Bazaar History" to "History", "Bazaar Settings" to "Settings",
+    )
+
+    /** Short bottom-bar label for a real slot name; other names stay as they are. Matching always uses the real name. */
+    @JvmStatic
+    fun bottomLabel(name: String): String = BOTTOM_LABELS[name.trim()] ?: name
+
+    /** The "Go Back" item: drawn as an arrow button in the header of every AH and Bazaar menu. */
+    @JvmStatic
+    fun isBack(name: String): Boolean = name.trim() == "Go Back"
+
     /** 950, 13.9k, 1.2M, 3.45B. */
     @JvmStatic
     fun compactCoins(value: Double): String = when {

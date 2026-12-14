@@ -2,7 +2,7 @@ package geiler.addons.client.rename
 
 import kotlin.math.roundToInt
 
-/** Pure `&` markup parsing for Any Rename: colour runs, `&#RRGGBB`, formatting flags and gradients. No Minecraft types. */
+/** Pure `&` markup parsing for Item Rename: colour runs, `&#RRGGBB`, formatting flags and gradients. No Minecraft types. */
 object RenameText {
     class Seg(
         val text: String,

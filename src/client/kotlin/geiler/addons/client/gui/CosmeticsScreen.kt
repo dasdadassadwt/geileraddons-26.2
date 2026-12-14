@@ -1,6 +1,5 @@
 package geiler.addons.client.gui
 
-import com.mojang.blaze3d.platform.NativeImage
 import geiler.addons.client.config.ModConfig
 import geiler.addons.client.cosmetics.CosmeticIcons
 import geiler.addons.client.cosmetics.CosmeticPiece
@@ -550,7 +549,7 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
     /** The style's card picture, re-rendered only when its colors or shape settings change. */
     private fun icon(style: CosmeticStyle): Icon {
         val piece = module.slot(style.slot).piece(style)
-        val existing = icons[style]
+        val existing = icons[style]?.takeIf { val img = it.texture.pixels; img != null && !img.isClosed }
         val gen = when {
             style == CosmeticStyle.CUSTOM_CAPE -> CustomCapeStore.generation
             style.textureHash != null -> MinecraftCapes.generation
@@ -558,13 +557,13 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
         }
         if (existing != null && existing.piece == piece && existing.customGen == gen) return existing
         val icon = existing ?: run {
-            val id = Identifier.fromNamespaceAndPath("geileraddons", "cosmetics/card_${style.id}")
-            val texture = DynamicTexture({ "GeilerAddons cosmetic card ${style.id}" }, NativeImage(ICON_SIZE, ICON_SIZE, true))
+            val id = Identifier.fromNamespaceAndPath("geileraddons", CosmeticIcons.cardTexturePath(style))
+            val texture = DynamicTexture({ "GeilerAddons cosmetic card ${style.slot.id}/${style.id}" }, ICON_SIZE, ICON_SIZE, true)
             minecraft.textureManager.register(id, texture)
             Icon(id, texture, null, -1L).also { icons[style] = it }
         }
         val pixels = CosmeticIcons.pixels(piece, ICON_SIZE, 0.6f)
-        val image = icon.texture.pixels
+        val image = icon.texture.pixels ?: return icon
         for (y in 0 until ICON_SIZE) for (x in 0 until ICON_SIZE) image.setPixel(x, y, pixels[y * ICON_SIZE + x])
         icon.texture.upload()
         icon.piece = piece

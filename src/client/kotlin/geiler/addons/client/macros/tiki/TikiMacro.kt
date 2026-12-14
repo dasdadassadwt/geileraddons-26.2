@@ -41,6 +41,7 @@ import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.HitResult
 import net.minecraft.world.phys.Vec3
 import java.util.Locale
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -110,6 +111,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
         fun simpleRouteGraph(): Boolean
     }
 
+    private const val SCOUT_REACHED_BLOCKS = 12.0
     private const val AWAKENED_TEXT = "Looks like you woke the Tiki up!"
 
     private lateinit var sharedConfig: AreaKillerConfig
@@ -123,6 +125,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
         val player = Minecraft.getInstance().player
         if (running && state == State.TRAVEL_EDGE && ::curveRunner.isInitialized) {
             when {
+                curveRunner.needsEtherAerialRotation(player) -> TikiCurveLogic.etherAerialRotationSettings(base)
                 curveRunner.needsFastAerialRotation(player) -> TikiCurveLogic.aerialRotationSettings(base)
                 curveRunner.needsFastChainRotation(player) -> TikiCurveLogic.fastChainRotationSettings(base)
                 else -> base
@@ -139,6 +142,9 @@ object TikiMacro : MacroFailsafeHub.Listener {
     private val puzzleExecutor = TikiPuzzleExecutor { log(it) }
     private lateinit var combatExecutor: TikiCombatExecutor
     private val lobbyHopper = TikiLobbyHopper { log(it) }
+    private val upLaunch = TikiUpLaunch { log(it) }
+    private val scout = TikiScout()
+    private val recovery = TikiRecovery { log(it) }
 
     @Volatile
     private var running = false
@@ -164,7 +170,8 @@ object TikiMacro : MacroFailsafeHub.Listener {
     private var firstRecoverMs = 0L
     private var lobbyEnteredMs = 0L
     private var airSettleTicks = 0
-    private var noTargetSinceMs = 0L
+    /** Last tick a hunt was running: the empty-lobby hop counts from here. */
+    private var lastHuntMs = 0L
     private val spotFailCounts = HashMap<Long, Int>()
     private val travelCooldownUntil = HashMap<Long, Long>()
     private val recentExploreVantages = ArrayList<Pair<BlockPos, Long>>()
@@ -177,6 +184,9 @@ object TikiMacro : MacroFailsafeHub.Listener {
     private var scanTick = 0
     private val planThrottle = TikiPlanThrottle()
     private var planTickLogMs = 0L
+
+    /** End of the short pause after a capture before the next move is picked. */
+    private var decideNotBeforeMs = 0L
     private var offRouteStreak = 0
 
     // Session & persistent stats callbacks.
@@ -342,7 +352,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
         recoverStrikes = 0
         firstRecoverMs = 0L
         airSettleTicks = 0
-        noTargetSinceMs = 0L
+        lastHuntMs = now
         spotFailCounts.clear()
         travelCooldownUntil.clear()
         recentExploreVantages.clear()
@@ -370,6 +380,9 @@ object TikiMacro : MacroFailsafeHub.Listener {
         combatExecutor.clear(client)
         lobbyHopper.clear()
         items.clear()
+        upLaunch.clear()
+        upLaunch.arm("start", spawnPoint(), now)
+        recovery.reset()
         DojoInputWatch.begin(client)
         MacroFailsafeHub.attach("Tiki Macro", this)
 
@@ -423,10 +436,12 @@ object TikiMacro : MacroFailsafeHub.Listener {
     override fun isExpectingServerMove(nowMs: Long): Boolean =
         state == State.LOBBY_HOP ||
             nowMs - curveRunner.lastTeleportClickMs <= 950L ||
+            nowMs - upLaunch.lastClickMs <= 950L ||
+            recovery.expectingWarp(nowMs) ||
             nowMs - lastWorldChangeMs <= 2_500L
 
     override fun isExpectingServerSlotSwap(nowMs: Long): Boolean =
-        state == State.LOBBY_HOP || nowMs - lastWorldChangeMs <= 2_500L
+        state == State.LOBBY_HOP || recovery.expectingWarp(nowMs) || nowMs - lastWorldChangeMs <= 2_500L
 
     override fun onFailsafeEvent(event: FailsafeEvent) {
         lastWarning = event.detail
@@ -486,7 +501,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
             lastWorldChangeMs = now
             TeleportDetect.clear()
             if (state != State.LOBBY_HOP) {
-                if (fs.enabled && fs.stopOnWorldChange) {
+                if (fs.enabled && fs.stopOnWorldChange && !recovery.expectingWarp(now)) {
                     val ev = FailsafeEvent(FailsafeVerdict.STOP, "WORLD_CHANGE", "Unexpected world change")
                     MacroFailsafeHub.deliverAlert(ev, "Tiki Macro")
                     stop("unexpected world change", fromFailsafe = true)
@@ -526,7 +541,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
         // Shared Failsafe Engine tick: suppress screen-open during our own LOBBY_HOP (LevelLoadingScreen),
         // ClickGUI startup close grace, and post-world-change load settle.
         val ignoreScreen = TikiLivePlannerLogic.shouldIgnoreScreenOpen(
-            inLobbyHop = state == State.LOBBY_HOP,
+            inLobbyHop = state == State.LOBBY_HOP || recovery.expectingWarp(now),
             nowMs = now,
             sessionStartMs = sessionStartMs,
             lastWorldChangeMs = lastWorldChangeMs,
@@ -558,6 +573,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
                     resetLobbyForCurrentWorld()
                     scanLobbyAndContention(level, player, cfg, now)
                     state = State.HUNT_NEXT_TIKI
+                    upLaunch.arm("new lobby", spawnPoint(), now)
                     log("new Torrhus lobby ready; resuming hunt (live=${lobby.liveSpots().size} unseen=${lobby.unseenSpots().size})")
                     return
                 }
@@ -597,10 +613,30 @@ object TikiMacro : MacroFailsafeHub.Listener {
         }
 
         val painted: PaintedArea? = cfg.paintArea().takeIf { it.isNotBlank() }?.let { PaintStore.get(it) }
-        val resolved = resolveItems(player, cfg)
+        var resolved = resolveItems(player, cfg)
+        // Never Etherwarp out of the spawn: the warp there is refused. Straight up with Instant Transmission instead.
+        val spawn = spawnPoint()
+        if (resolved.travel.canInstant && TikiRecoveryRules.inSpawnBox(player.x, player.y, player.z, spawn.x, spawn.y, spawn.z)) {
+            resolved = resolved.copy(travel = resolved.travel.copy(canEther = false))
+        }
+        if (recovery.arrivedFromWarp(player)) upLaunch.arm("warp", spawn, now)
+        if ((state == State.HUNT_NEXT_TIKI || state == State.EXPLORE_MAP) &&
+            upLaunch.tick(client, player, level, walk, look, items, resolved.travel, holdClicks, now)
+        ) {
+            return
+        }
+
+        if (state == State.SOLVE_PUZZLE || state == State.COMBAT || (state == State.TRAVEL_EDGE && !travelingToExplore)) {
+            lastHuntMs = now
+        }
 
         when (state) {
             State.HUNT_NEXT_TIKI, State.EXPLORE_MAP -> {
+                // A short human pause after a capture (the next plan is usually ready from the pre-planner anyway).
+                if (now < decideNotBeforeMs && player.onGround()) {
+                    walk.stand(false)
+                    return
+                }
                 val decideStart = System.nanoTime()
                 tickDecideNext(client, player, level, painted, cfg, resolved, now)
                 val decideMs = (System.nanoTime() - decideStart) / 1_000_000L
@@ -608,7 +644,10 @@ object TikiMacro : MacroFailsafeHub.Listener {
                     planTickLogMs = now
                     log("plan tick ms=$decideMs phase=${planThrottle.phase} idx=${planThrottle.index}")
                 }
-                if (state != State.HUNT_NEXT_TIKI && state != State.EXPLORE_MAP) planThrottle.planFound()
+                if (state != State.HUNT_NEXT_TIKI && state != State.EXPLORE_MAP) {
+                    planThrottle.planFound()
+                    if (state != State.LOBBY_HOP) recovery.planFound(player)
+                }
             }
             State.TRAVEL_EDGE -> tickTravel(client, player, level, painted, walk, cfg, resolved, holdClicks, now)
             State.SOLVE_PUZZLE -> tickSolvePuzzle(client, player, level, walk, cfg, resolved, holdClicks, now)
@@ -631,7 +670,8 @@ object TikiMacro : MacroFailsafeHub.Listener {
         val region = GateArea.create(IntArray(0), IntArray(0), 0, null, painted)
         val liveSpots = lobby.liveSpots()
         val unseenSpots = lobby.unseenSpots()
-        val fullyExplored = !cfg.exploreUnloaded() || unseenSpots.isEmpty()
+        val neverSeen = if (cfg.exploreUnloaded()) lobby.neverSeenSpots().size else 0
+        val fullyExplored = neverSeen == 0
 
         val allLiveCoords = liveSpots.map { BlockPos(it[0], it[1], it[2]) }
         val loadedLive = allLiveCoords.filter { level.isLoaded(it) }
@@ -681,7 +721,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
                 tried.add(pick)
                 val coord = nearby[pick]
                 if (planThrottle.isFailed(coord.asLong(), TikiPlanThrottle.PHASE_NEARBY, now)) continue
-                val rawPlan = TikiLivePlanner.planDirectToTiki(level, player, region, coord, resolved.travel, sharedConfig)
+                val rawPlan = TikiLivePlanner.planDirectToTiki(level, player, region, coord, resolved.travel, sharedConfig, planDeadline)
                     ?: TikiLivePlanner.planToTiki(level, player, region, graph, coord, resolved.travel, sharedConfig, deadlineNanos = planDeadline)
                 if (rawPlan == null) {
                     if (!TikiRouteRepairLogic.expired(planDeadline)) planThrottle.markFailed(coord.asLong(), TikiPlanThrottle.PHASE_NEARBY, now)
@@ -706,8 +746,14 @@ object TikiMacro : MacroFailsafeHub.Listener {
                 }
                 val coord = activeLoaded[i]
                 if (planThrottle.isFailed(coord.asLong(), TikiPlanThrottle.PHASE_DIRECT, now)) continue
-                val rawPlan = TikiLivePlanner.planDirectToTiki(level, player, region, coord, resolved.travel, sharedConfig)
+                val callDeadline = planThrottle.deadlineFor(TikiPlanThrottle.PHASE_DIRECT, i, planDeadline)
+                val rawPlan = TikiLivePlanner.planDirectToTiki(level, player, region, coord, resolved.travel, sharedConfig, callDeadline)
                 if (rawPlan == null) {
+                    if (TikiRouteRepairLogic.expired(callDeadline)) {
+                        if (bestDirect != null) break
+                        if (cutOff(TikiPlanThrottle.PHASE_DIRECT, i, coord.asLong(), now)) continue
+                        return
+                    }
                     planThrottle.markFailed(coord.asLong(), TikiPlanThrottle.PHASE_DIRECT, now)
                     continue
                 }
@@ -739,7 +785,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
             nearestLoadedDist,
             hasDirectNearby,
             now - lobbyEnteredMs,
-            unseenSpots.size,
+            neverSeen,
         )
 
         // Lobby hop on repeated player contention, or low live Tiki density once explored & settled (never near live Tikis or right on spawn!).
@@ -766,7 +812,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
             travelingToExplore = false
             lockedApproachCoord = null
             walkInSettleTriedFor = null
-            noTargetSinceMs = 0L
+            lastHuntMs = now
             val lastEdge = plan.option.edges.lastOrNull()
             val chosenFloor = if (lastEdge != null && lastEdge.kind == TikiTransitGraph.EdgeKind.ETHERWARP) {
                 BlockPos(lastEdge.targetFloorX, lastEdge.targetFloorY, lastEdge.targetFloorZ)
@@ -796,7 +842,10 @@ object TikiMacro : MacroFailsafeHub.Listener {
                 bestLive.second.option.mode == TikiLivePlannerLogic.PlanMode.DIRECT_ETHERWARP_1 &&
                 bestLive.second.option.distanceBlocks > 26.0
             ) {
-                TikiLivePlanner.planToTiki(level, player, region, graph, bestLive.first, resolved.travel, sharedConfig, deadlineNanos = planDeadline)?.let { upgraded ->
+                // Only an upgrade that fits this tick: the direct warp is taken now either way.
+                TikiLivePlanner.planToTiki(
+                    level, player, region, graph, bestLive.first, resolved.travel, sharedConfig, deadlineNanos = planDeadline, resume = false,
+                )?.let { upgraded ->
                     bestLive = bestLive.first to withClusterBonus(bestLive.first, upgraded)
                 }
             }
@@ -827,7 +876,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
                     if (rawPlan == null) {
                         if (TikiRouteRepairLogic.expired(callDeadline)) {
                             if (bestLive != null) continue
-                            planThrottle.save(TikiPlanThrottle.PHASE_MULTI, idx)
+                            if (cutOff(TikiPlanThrottle.PHASE_MULTI, idx, coord.asLong(), now)) continue
                             return
                         }
                         planThrottle.markFailed(coord.asLong(), TikiPlanThrottle.PHASE_MULTI, now)
@@ -883,7 +932,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
                     return
                 }
                 if (TikiRouteRepairLogic.expired(callDeadline)) {
-                    planThrottle.save(TikiPlanThrottle.PHASE_APPROACH, i)
+                    if (cutOff(TikiPlanThrottle.PHASE_APPROACH, i, remoteLive.asLong(), now)) continue
                     return
                 }
                 planThrottle.markFailed(remoteLive.asLong(), TikiPlanThrottle.PHASE_APPROACH, now)
@@ -891,94 +940,66 @@ object TikiMacro : MacroFailsafeHub.Listener {
             lockedApproachCoord = null
         }
 
-        // Priority 2 (separate mode): Center-and-circle right-click AOTV exploration around unseen clusters (zero Etherwarp spam!).
+        // Nothing to hunt and nothing to approach: after 20 s of that, another lobby is faster than more scouting.
+        if (!backoffActive && TikiLivePlannerLogic.shouldLobbyHopEmpty(
+                cfg.lobbyHopEnabled(), now - lobbyEnteredMs, liveSpots.isEmpty(), neverSeen, now - lastHuntMs,
+            )
+        ) {
+            beginLobbyHop(client, "no hunt for ${(now - lastHuntMs) / 1_000L} s (live=${liveSpots.size} unseen=${unseenSpots.size})")
+            return
+        }
+
+        // Priority 2 (separate mode): fly the tour over spots nobody has looked at yet.
         if (!backoffActive && cfg.exploreUnloaded() && unseenSpots.isNotEmpty()) {
-            recentExploreVantages.removeAll { now - it.second > 15_000L }
-            val recentFloors = recentExploreVantages.map { it.first }
-            val loadedLiveCount = liveSpots.count { level.isLoaded(BlockPos(it[0], it[1], it[2])) }
-            val rankedUnseen = rankUnseenTargets(player.position(), unseenSpots)
-            var orbitPlan: TikiLivePlanner.LivePlan? = null
+            var goal = scout.goal(player.x, player.z, unseenSpots) ?: return
+            if (hypot(goal.x - player.x, goal.z - player.z) < SCOUT_REACHED_BLOCKS) {
+                scout.reached()
+                goal = scout.goal(player.x, player.z, unseenSpots) ?: return
+            }
+            val goalSpots = goal.spots.map { BlockPos(it[0], it[1], it[2]) }
+            var plan: TikiLivePlanner.LivePlan? = null
             if (planThrottle.startIndex(TikiPlanThrottle.PHASE_ORBIT) >= 0) {
                 if (budgetOut(TikiPlanThrottle.PHASE_ORBIT, 0)) {
                     planThrottle.save(TikiPlanThrottle.PHASE_ORBIT, 0)
                     return
                 }
                 val callDeadline = planThrottle.deadlineFor(TikiPlanThrottle.PHASE_ORBIT, 0, planDeadline)
-                orbitPlan = TikiLivePlanner.planExploreOrbitWithAotv(level, player, region, resolved.travel, rankedUnseen, callDeadline)
-                if (orbitPlan == null && TikiRouteRepairLogic.expired(callDeadline)) {
-                    planThrottle.save(TikiPlanThrottle.PHASE_ORBIT, 0)
+                plan = TikiPrePlanner.planScoutFlight(level, player, region, resolved.travel, goal.x, goal.z, callDeadline)
+                if (plan == null && TikiRouteRepairLogic.expired(callDeadline) && !cutOff(TikiPlanThrottle.PHASE_ORBIT, 0, null, now)) {
                     return
                 }
             }
-            if (orbitPlan != null && orbitPlan.option.edges.isNotEmpty()) {
-                activeTikiCoord = rankedUnseen.firstOrNull()
-                activeTargetNode = activeTikiCoord?.let { graph?.nodeForTiki(it.x, it.y, it.z) }
-                activeRoute = orbitPlan.option.edges
-                travelingToExplore = true
-                liveCountAtExploreStart = loadedLiveCount
-                exploreStartedMs = now
-                curveRunner.start(graph, orbitPlan.option.edges, client, null, orbitPlan.syntheticNodes, endMidAir = true)
-                state = State.TRAVEL_EDGE
-                log("EXPLORE mode=${orbitPlan.option.label} unseen=${unseenSpots.size} air=${!player.onGround()} cost=${fmt(orbitPlan.option.costSeconds)}s")
-                return
-            }
-            val clusterSlice = rankedUnseen.take(3)
-            val clusterStart = planThrottle.startIndex(TikiPlanThrottle.PHASE_CLUSTER)
-            if (clusterStart >= 0) for (i in clusterStart until clusterSlice.size) {
-                if (budgetOut(TikiPlanThrottle.PHASE_CLUSTER, i)) {
-                    planThrottle.save(TikiPlanThrottle.PHASE_CLUSTER, i)
+            if (plan == null && planThrottle.startIndex(TikiPlanThrottle.PHASE_CLUSTER) >= 0) {
+                if (budgetOut(TikiPlanThrottle.PHASE_CLUSTER, 0)) {
+                    planThrottle.save(TikiPlanThrottle.PHASE_CLUSTER, 0)
                     return
                 }
-                val clusterTarget = clusterSlice[i]
-                val orderedTargets = listOf(clusterTarget) + clusterSlice.filter { it != clusterTarget }
-                val callDeadline = planThrottle.deadlineFor(TikiPlanThrottle.PHASE_CLUSTER, i, planDeadline)
-                val plan = TikiLivePlanner.planToExplore(level, player, region, graph, orderedTargets, resolved.travel, sharedConfig, recentFloors, callDeadline)
-                if (plan != null && plan.option.edges.isNotEmpty()) {
-                    activeTikiCoord = clusterTarget
-                    activeTargetNode = graph?.nodeForTiki(clusterTarget.x, clusterTarget.y, clusterTarget.z)
-                    activeRoute = plan.option.edges
-                    travelingToExplore = true
-                    liveCountAtExploreStart = loadedLiveCount
-                    exploreStartedMs = now
-                    curveRunner.start(graph, plan.option.edges, client, null, plan.syntheticNodes, endMidAir = true)
-                    state = State.TRAVEL_EDGE
-                    log("EXPLORE mode=${plan.option.label} unseen=${unseenSpots.size} toward=${clusterTarget.x},${clusterTarget.y},${clusterTarget.z} cost=${fmt(plan.option.costSeconds)}s")
-                    return
-                }
-                if (TikiRouteRepairLogic.expired(callDeadline)) {
-                    planThrottle.save(TikiPlanThrottle.PHASE_CLUSTER, i)
+                recentExploreVantages.removeAll { now - it.second > 15_000L }
+                val callDeadline = planThrottle.deadlineFor(TikiPlanThrottle.PHASE_CLUSTER, 0, planDeadline)
+                plan = TikiLivePlanner.planToExplore(
+                    level, player, region, graph, goalSpots, resolved.travel, sharedConfig,
+                    recentExploreVantages.map { it.first }, callDeadline,
+                )
+                if (plan == null && TikiRouteRepairLogic.expired(callDeadline) && !cutOff(TikiPlanThrottle.PHASE_CLUSTER, 0, null, now)) {
                     return
                 }
             }
-        }
-
-        // Priority 2 fallback: try a right-click AOTV launch toward island center before ever considering a lobby hop!
-        if (!backoffActive && resolved.travel.canInstant && (cfg.exploreUnloaded() || liveSpots.isNotEmpty()) &&
-            planThrottle.startIndex(TikiPlanThrottle.PHASE_CENTER) >= 0
-        ) {
-            if (budgetOut(TikiPlanThrottle.PHASE_CENTER, 0)) {
-                planThrottle.save(TikiPlanThrottle.PHASE_CENTER, 0)
-                return
-            }
-            val callDeadline = planThrottle.deadlineFor(TikiPlanThrottle.PHASE_CENTER, 0, planDeadline)
-            val centerPlan = TikiLivePlanner.planExploreCenterWithAotv(level, player, region, resolved.travel, callDeadline)
-            if (centerPlan == null && TikiRouteRepairLogic.expired(callDeadline)) {
-                planThrottle.save(TikiPlanThrottle.PHASE_CENTER, 0)
-                return
-            }
-            if (centerPlan != null && centerPlan.option.edges.isNotEmpty()) {
+            if (plan != null && plan.option.edges.isNotEmpty()) {
                 activeTikiCoord = null
                 activeTargetNode = null
-                activeRoute = centerPlan.option.edges
+                activeRoute = plan.option.edges
                 travelingToExplore = true
                 liveCountAtExploreStart = loadedLive.size
                 exploreStartedMs = now
-                noTargetSinceMs = 0L
-                curveRunner.start(graph, centerPlan.option.edges, client, null, centerPlan.syntheticNodes, endMidAir = true)
+                curveRunner.start(graph, plan.option.edges, client, null, plan.syntheticNodes, endMidAir = true)
                 state = State.TRAVEL_EDGE
-                log("EXPLORE mode=${centerPlan.option.label} unseen=${unseenSpots.size} toward-center cost=${fmt(centerPlan.option.costSeconds)}s")
+                log(
+                    "scout goal=${goal.x.toInt()},${goal.z.toInt()} spots=${goal.spots.size} unseen=${unseenSpots.size} " +
+                        "mode=${plan.option.label} cost=${fmt(plan.option.costSeconds)}s",
+                )
                 return
             }
+            scout.legFailed()
         }
 
         // While spots are still unseen, scouting is retried quickly instead of backing off to 2 s.
@@ -987,15 +1008,52 @@ object TikiMacro : MacroFailsafeHub.Listener {
             val waitMs = planThrottle.noPlan(now, if (scoutable > 0) TikiPlanThrottle.BACKOFF_FIRST_MS else TikiPlanThrottle.BACKOFF_MAX_MS)
             log("plan backoff ms=$waitMs reason=no-plan")
         }
-        if (noTargetSinceMs == 0L) noTargetSinceMs = now
-        val canHopEmpty = TikiLivePlannerLogic.shouldLobbyHopEmpty(
-            cfg.lobbyHopEnabled(), now - lobbyEnteredMs, liveSpots.isEmpty(), scoutable, now - noTargetSinceMs,
-        )
-        if (canHopEmpty) {
-            beginLobbyHop(client, "no reachable live or unseen Tikis (live=${liveSpots.size} unseen=${unseenSpots.size})")
-        } else {
-            state = State.HUNT_NEXT_TIKI
-            if (++waitLogTick % 40 == 1) log("WAIT waiting for Tiki respawns (live=${liveSpots.size} unseen=${unseenSpots.size})")
+        state = State.HUNT_NEXT_TIKI
+        if (++waitLogTick % 40 == 1) log("WAIT waiting for Tiki respawns (live=${liveSpots.size} unseen=${unseenSpots.size})")
+        recover(client, player, level, region, graph, resolved, liveSpots.isNotEmpty() || (cfg.exploreUnloaded() && unseenSpots.isNotEmpty()), now)
+    }
+
+    /**
+     * Saves the planning cursor at a candidate the deadline cut off. True when that candidate was cut off too often and
+     * is dropped instead ([TikiPlanThrottle.STUCK_LIMIT]), so the pass goes on rather than retrying it every tick.
+     */
+    private fun cutOff(phase: Int, idx: Int, coord: Long?, now: Long): Boolean {
+        planThrottle.save(phase, idx)
+        // A planner call that still finished a tier is making headway (it resumes there): only a dead loop is dropped.
+        if (!planThrottle.overStuckLimit(phase, idx) || TikiLivePlanner.consumeProgress()) return false
+        if (coord != null) planThrottle.markFailed(coord, phase, now)
+        log("plan drop stuck phase=$phase idx=$idx")
+        return true
+    }
+
+    /** No plan from here: straight up, back to a known place, one warp to the spawn, then another lobby. */
+    private fun recover(
+        client: Minecraft,
+        player: LocalPlayer,
+        level: ClientLevel,
+        region: GateArea,
+        graph: TikiTransitGraph?,
+        resolved: ResolvedItems,
+        spotsLeft: Boolean,
+        now: Long,
+    ) {
+        when (recovery.next(level, player, spotsLeft, resolved.travel, now)) {
+            TikiRecoveryRules.Action.NONE -> Unit
+            TikiRecoveryRules.Action.LAUNCH_UP -> upLaunch.arm("stuck", null, now)
+            TikiRecoveryRules.Action.GO_KNOWN -> {
+                val plan = recovery.planBack(level, player, region, graph, resolved.travel) ?: return
+                activeTikiCoord = null
+                activeTargetNode = null
+                activeRoute = plan.option.edges
+                travelingToExplore = true
+                liveCountAtExploreStart = lobby.liveSpots().count { level.isLoaded(BlockPos(it[0], it[1], it[2])) }
+                exploreStartedMs = now
+                curveRunner.start(graph, plan.option.edges, client, null, plan.syntheticNodes, endMidAir = true)
+                state = State.TRAVEL_EDGE
+            }
+            TikiRecoveryRules.Action.WARP -> PlayerAlerts.command("warp ${TikiLobbyHopperRules.TORRHUS_WARP_TARGET}")
+            TikiRecoveryRules.Action.LOBBY_HOP ->
+                if (settings?.lobbyHopEnabled() == true) beginLobbyHop(client, "no plan after warp")
         }
     }
 
@@ -1076,7 +1134,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
         via: String,
         now: Long,
     ) {
-        noTargetSinceMs = 0L
+        lastHuntMs = now
         activeTikiCoord = coord
         activeTargetNode = graph?.nodeForTiki(coord.x, coord.y, coord.z)
         activeRoute = plan.option.edges
@@ -1147,25 +1205,6 @@ object TikiMacro : MacroFailsafeHub.Listener {
         log("commit retry target=${c.x},${c.y},${c.z} loaded=false fails=$fails mode=${plan.option.label}")
         beginApproach(client, graph, c, plan, loadedLiveCount, now, true)
         return true
-    }
-
-    private fun rankUnseenTargets(playerPos: Vec3, unseen: List<IntArray>): List<BlockPos> {
-        val scored = ArrayList<Pair<BlockPos, Double>>(unseen.size)
-        for (c in unseen) {
-            val pos = Vec3(c[0] + 0.5, c[1] + 1.5, c[2] + 0.5)
-            val dist = playerPos.distanceTo(pos).coerceAtLeast(8.0)
-            var neighbors = 0
-            for (other in unseen) {
-                val dx = (other[0] - c[0]).toDouble()
-                val dy = (other[1] - c[1]).toDouble()
-                val dz = (other[2] - c[2]).toDouble()
-                if (dx * dx + dy * dy + dz * dz <= 45.0 * 45.0) neighbors++
-            }
-            val score = dist / (1.0 + neighbors * 0.35)
-            scored.add(BlockPos(c[0], c[1], c[2]) to score)
-        }
-        scored.sortBy { it.second }
-        return scored.map { it.first }
     }
 
     private fun tickTravel(
@@ -1280,7 +1319,6 @@ object TikiMacro : MacroFailsafeHub.Listener {
                 offRouteStreak = 0
                 recoverStrikes = 0
                 firstRecoverMs = 0L
-                noTargetSinceMs = 0L
                 if (travelingToExplore) {
                     TikiLivePlanner.findSolidFloorAt(level, BlockPos.containing(player.x, player.y, player.z))?.let { floor ->
                         recentExploreVantages.add(floor to now)
@@ -1333,6 +1371,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
             TikiCurveRunner.Status.FAILED -> {
                 val offRoute = curveRunner.consumeOffRoute()
                 curveRunner.clear(client)
+                if (travelingToExplore) scout.legFailed()
                 if (offRoute && ++offRouteStreak <= 3) {
                     // A teleport landed off the planned route: re-plan from where we stand instead of striking.
                     state = State.HUNT_NEXT_TIKI
@@ -1463,6 +1502,7 @@ object TikiMacro : MacroFailsafeHub.Listener {
                     spotFailCounts.remove(coord.asLong())
                     lobby.observe(coord.x, coord.y, coord.z, false, now)
                 }
+                decideNotBeforeMs = now + TikiMoveRules.reactionPauseMs(java.util.concurrent.ThreadLocalRandom.current().nextDouble())
                 state = State.HUNT_NEXT_TIKI
             }
             TikiCombatExecutor.Status.CONTESTED -> {
@@ -1532,7 +1572,13 @@ object TikiMacro : MacroFailsafeHub.Listener {
 
     // ------------------------------------------------------------------ Helpers
 
+    private fun spawnPoint(): TikiTransitGraph.Point3 =
+        activeGraph?.spawnNode()
+            ?.let { TikiTransitGraph.Point3(it.x, it.y, it.z) }
+            ?: TikiTransitGraph.Point3(TikiRecoveryRules.SPAWN_X, TikiRecoveryRules.SPAWN_Y, TikiRecoveryRules.SPAWN_Z)
+
     private fun beginLobbyHop(client: Minecraft, why: String) {
+        log("hop reason=$why")
         endCommit("lobby-hop")
         curveRunner.clear(client)
         prePlanner.clear()
@@ -1555,7 +1601,8 @@ object TikiMacro : MacroFailsafeHub.Listener {
         lobbyEnteredMs = Util.getMillis()
         firstRecoverMs = 0L
         airSettleTicks = 0
-        noTargetSinceMs = 0L
+        lastHuntMs = Util.getMillis()
+        scout.reset()
         TikiTerrainProbes.clearLandingHistory()
         val list = TikiCoords.all()
             .filterNot { TikiTargetRules.isSkippedTikiCoord(it.x, it.y, it.z) }

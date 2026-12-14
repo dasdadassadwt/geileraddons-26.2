@@ -10,6 +10,7 @@ class TextSetting(
     private val defaultValue = defaultValue ?: ""
     private val maxLength = maxLength.coerceAtLeast(0)
     private var currentValue = this.defaultValue.take(this.maxLength)
+    private var soundPicker = false
 
     constructor(name: String, defaultValue: String?, maxLength: Int) :
         this(name, name, defaultValue, maxLength, false)
@@ -26,6 +27,12 @@ class TextSetting(
     fun maxLength(): Int = maxLength
 
     fun keybindCapture(): Boolean = keybindCapture
+
+    /** True when the value is a sound id: the Click GUI shows a picker button and a preview button instead of a text field. */
+    fun soundPicker(): Boolean = soundPicker
+
+    /** Marks this setting as a sound id (see [soundPicker]); the stored text stays the plain id. */
+    fun asSound(): TextSetting = apply { soundPicker = true }
 
     fun setValue(value: String?) {
         if (value != null) currentValue = value.take(maxLength)

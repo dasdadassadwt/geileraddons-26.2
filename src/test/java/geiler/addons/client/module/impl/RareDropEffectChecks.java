@@ -17,6 +17,18 @@ public final class RareDropEffectChecks {
 			"unlisted drops and lines without a drop prefix are ignored");
 		check(RareDropEffectRules.match("rare drop! judgement core", list) == null,
 			"the drop prefix must be Hypixel's exact capitals");
+		var texts = new java.util.HashMap<String, String>();
+		var key = RareDropEffectModule.INSTANCE.configName() + ".Drops";
+		texts.put(key, RareDropEffectRules.LEGACY_DEFAULT_LIST);
+		check(geiler.addons.client.config.ModConfigMigrations.migrateRareDropEffectList(texts)
+			&& RareDropEffectRules.DEFAULT_LIST.equals(texts.get(key)), "a saved old default list moves to the new default");
+		texts.put(key, "Judgement Core, My Item");
+		check(!geiler.addons.client.config.ModConfigMigrations.migrateRareDropEffectList(texts)
+			&& "Judgement Core, My Item".equals(texts.get(key)), "an edited list is kept");
+		var all = RareDropEffectRules.parseList(RareDropEffectRules.DEFAULT_LIST);
+		check(all.size() == new java.util.HashSet<>(all).size(), "the default list has no duplicates");
+		check(RareDropEffectModule.INSTANCE.textSettings().stream().anyMatch(t -> t.name().equals("Drops")
+			&& t.value().equals(RareDropEffectRules.DEFAULT_LIST)), "the Drops setting default equals the full default list (not cut by its max length)");
 		check(Math.abs(RareDropEffectRules.spin(0L, 1000L) - 1.0) < 1e-9 && Math.abs(RareDropEffectRules.spin(500L, 1000L) + 1.0) < 1e-9,
 			"the icon spins once per period (width goes 1, -1, 1)");
 	}

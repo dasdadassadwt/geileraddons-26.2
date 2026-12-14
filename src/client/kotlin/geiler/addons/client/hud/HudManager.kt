@@ -196,7 +196,25 @@ object HudManager {
 
     /** The pass before the vanilla hotbar, for elements that sit behind the vanilla HUD. */
     @JvmStatic
-    fun renderBehindVanilla(graphics: GuiGraphicsExtractor) = render(graphics, true)
+    fun renderBehindVanilla(graphics: GuiGraphicsExtractor) {
+        // The behind layer runs inside the vanilla hotbar call, which a mixin may have translated to move the bars; undo that so panels stay where placed.
+        val shift = vanillaShift
+        if (shift == null) {
+            render(graphics, true)
+            return
+        }
+        graphics.pose().pushMatrix()
+        graphics.pose().translate(-shift[0].toFloat(), -shift[1].toFloat())
+        try {
+            render(graphics, true)
+        } finally {
+            graphics.pose().popMatrix()
+        }
+    }
+
+    /** [dx, dy] a mixin currently adds to the vanilla hotbar call; null outside it. Client thread only. */
+    @JvmField
+    var vanillaShift: IntArray? = null
 
     private fun render(graphics: GuiGraphicsExtractor, behind: Boolean) {
         val overScreen = Minecraft.getInstance().gui.screen() is AbstractContainerScreen<*>
@@ -235,7 +253,7 @@ object HudManager {
 
     private fun draw(graphics: GuiGraphicsExtractor, include: (HudElement) -> Boolean) {
         val mc = Minecraft.getInstance()
-        if (mc.gui.hud.isHidden() || mc.gui.screen() is MoveUiScreen) return
+        if (hudSuppressed(mc)) return
         VisualModule.INSTANCE.refreshTheme()
 
         val font = mc.font
@@ -283,6 +301,16 @@ object HudManager {
             if (use(element, (mouseX - x) / scale, (mouseY - y) / scale)) return true
         }
         return false
+    }
+
+    /** F1 hidden HUD or the Move UI screen: no live panel draws. */
+    private fun hudSuppressed(mc: Minecraft): Boolean = mc.gui.hud.isHidden() || mc.gui.screen() is MoveUiScreen
+
+    /** True when [draw] will draw [element] this frame (same conditions; an idle panel counts as hidden). Allocation-free. */
+    @JvmStatic
+    fun shown(element: HudElement): Boolean {
+        if (hudSuppressed(Minecraft.getInstance())) return false
+        return showing(element, HypixelModApi.currentIsland(), System.nanoTime())
     }
 
     private fun showing(element: HudElement, island: Island?, now: Long): Boolean = element.renderOnHud() &&

@@ -798,7 +798,7 @@ class DungeonRoomOverlayModule private constructor(internal val settings: Settin
             val showMap = BooleanSetting("Show Map", true)
             val showPreview = BooleanSetting("Show Preview", true)
             val showExits = BooleanSetting("Show Room Exits", true)
-            val revealUnopened = BooleanSetting("Reveal Unopened Rooms", "Illegal Map: Reveal Unopened Rooms", true)
+            val revealUnopened = BooleanSetting("Reveal Unopened Rooms", "Geiler Karte: Reveal Unopened Rooms", true)
             val showInBoss = BooleanSetting("Show In Boss", false)
             val mapInfo = BooleanSetting("Show Map Info", "Map Info", true)
             val mapInfoIncludeRemaining = BooleanSetting("Include Remaining", false)

@@ -16,6 +16,7 @@ import geiler.addons.client.module.impl.DungeonAssistModule.Companion.playLocalS
 import geiler.addons.client.module.impl.DungeonAssistModule.Companion.puzzleRuntimeActive
 import geiler.addons.client.module.impl.DungeonAssistModule.Companion.runSplitsEnabled
 import geiler.addons.client.module.impl.DungeonAssistModule.Companion.scorerEnabled
+import geiler.addons.client.module.impl.DungeonAssistModule.Companion.splitTimingActive
 import geiler.addons.client.module.impl.DungeonAssistModule.Companion.terminalStatsEnabled
 import geiler.addons.client.module.impl.DungeonAssistModule.Companion.terminalTitlesEnabled
 import net.minecraft.client.Minecraft
@@ -117,11 +118,11 @@ internal fun DungeonAssistModule.tickInternal(clientTick: Long, nowNanos: Long) 
     val floor = DungeonContextTracker.currentFloor()
     val client = Minecraft.getInstance()
     splitEntryBuffer.discardIfStale(inDungeon, floor, client.level, client.connection, nowNanos)
-    if (runSplitsEnabled()) {
+    if (splitTimingActive()) {
         val wasRunning = splitTracker.running()
         if (floor != null) splitTracker.tickContext(floor)
         else if (!inDungeon) splitTracker.tickContext(null)
-        if (wasRunning && !splitTracker.running()) {
+        if (wasRunning && !splitTracker.running() && runSplitsEnabled()) {
             DungeonRunSplitsModule.INSTANCE.recordReset(if (floor == null) "left_dungeon" else "floor_changed")
         }
     } else {
@@ -144,7 +145,7 @@ internal fun DungeonAssistModule.tickInternal(clientTick: Long, nowNanos: Long) 
         return
     }
     wasInDungeon = true
-    if (runSplitsEnabled()) {
+    if (splitTimingActive()) {
         val pendingEntry = splitEntryBuffer.consumeIfReady(
             true,
             floor,
@@ -157,7 +158,7 @@ internal fun DungeonAssistModule.tickInternal(clientTick: Long, nowNanos: Long) 
             if (splitTracker.observe(
                     pendingEntry.floor, "ENTRY", pendingEntry.capturedAtNanos, pendingEntry.clientTick,
                     pendingEntry.serverPingPackets, pendingEntry.serverTickCount,
-                )
+                ) && runSplitsEnabled()
             ) {
                 DungeonRunSplitsModule.INSTANCE.recordEntryStart(
                     clientTick, pendingEntry.floor, "buffered", priorState,

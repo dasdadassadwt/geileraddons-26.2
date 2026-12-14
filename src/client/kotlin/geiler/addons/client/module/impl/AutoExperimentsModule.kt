@@ -12,6 +12,7 @@ import geiler.addons.client.enchanting.ExperimentType
 import geiler.addons.client.enchanting.SolverView
 import geiler.addons.client.enchanting.UltrasequencerSequenceExecutor
 import geiler.addons.client.gui.ContainerSkins
+import geiler.addons.client.macros.input.SimulatedMouse
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.ChoiceSetting
@@ -24,14 +25,13 @@ import geiler.addons.client.utility.ChatNotice
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
-import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
-import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.player.Inventory
 import net.minecraft.world.inventory.AbstractContainerMenu
 import net.minecraft.world.inventory.ContainerInput
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.phys.BlockHitResult
+import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
 import java.util.Optional
 import java.util.concurrent.ThreadLocalRandom
@@ -120,7 +120,7 @@ class AutoExperimentsModule private constructor(
     private val ultrasequencerStake = settings.ultrasequencerStake
     private val debug = settings.debug
     private var run: ExperimentRun? = null
-    private var tablePos: BlockPos? = null
+    private var tableTarget: Any? = null
     private var dispatchingRunClick = false
     private val automation = AutoExperimentAutomation()
     private val ultrasequencerAutomation = UltrasequencerSequenceExecutor()
@@ -518,10 +518,10 @@ class AutoExperimentsModule private constructor(
                 ExperimentType.ULTRASEQUENCER to ultrasequencerStake.value(),
             ),
         )
-        tablePos = lookedAtBlock()?.blockPos
+        tableTarget = aimedTarget()
         writeDiagnostic(
             "run: started, games=$wanted, stakes=${chronomatronStake.value()}/${ultrasequencerStake.value()}" +
-                ", table=${tablePos != null}",
+                ", table=${describeAim()}",
         )
     }
 
@@ -577,19 +577,36 @@ class AutoExperimentsModule private constructor(
         }
     }
 
-    private fun lookedAtBlock(): BlockHitResult? =
-        (Minecraft.getInstance().hitResult as? BlockHitResult)?.takeIf { it.type == HitResult.Type.BLOCK }
+    /** True while a Start run is between menus on its own: the mixin then skips the focus pause. */
+    fun holdsFocusPause(): Boolean = run != null
+
+    /** What the crosshair is on, as a block position or an entity id; the table may be either. */
+    private fun aimedTarget(): Any? = when (val hit = Minecraft.getInstance().hitResult) {
+        is EntityHitResult -> hit.entity.id
+        is BlockHitResult -> hit.blockPos.takeIf { hit.type == HitResult.Type.BLOCK }
+        else -> null
+    }
+
+    private fun describeAim(): String {
+        val minecraft = Minecraft.getInstance()
+        return when (val hit = minecraft.hitResult) {
+            is EntityHitResult -> hit.entity.type.toString()
+            is BlockHitResult ->
+                if (hit.type == HitResult.Type.BLOCK) minecraft.level?.getBlockState(hit.blockPos)?.block.toString() else "none"
+            else -> "none"
+        }
+    }
 
     private fun reopenTable() {
         val minecraft = Minecraft.getInstance()
-        val player = minecraft.player ?: return
-        val hit = lookedAtBlock()
-        if (hit == null || hit.blockPos != tablePos) {
+        val target = aimedTarget()
+        if (target == null || target != tableTarget) {
             stopRun("look at the Experimentation Table and press Start again")
             return
         }
-        minecraft.gameMode?.useItemOn(player, InteractionHand.MAIN_HAND, hit)
-        player.swing(InteractionHand.MAIN_HAND)
+        // A real right click, so the game picks block or entity interaction itself.
+        SimulatedMouse.press(minecraft, SimulatedMouse.Button.RIGHT)
+        SimulatedMouse.release(minecraft, SimulatedMouse.Button.RIGHT)
     }
 
     /** Cancels a queued click and pauses until the user toggles the module off and on. */

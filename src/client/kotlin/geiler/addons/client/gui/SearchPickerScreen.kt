@@ -26,6 +26,10 @@ abstract class SearchPickerScreen<R : Any>(
     protected lateinit var search: EditBox
     protected var filter = ""
     private var scroll = 0
+
+    /** The x of the click that [onRowClick] is handling, so a picker can tell a row's button from the row. */
+    protected var clickX = 0
+        private set
     private var panel = GuiRect(0, 0, 0, 0)
 
     /** The line under the heading. */
@@ -118,6 +122,7 @@ abstract class SearchPickerScreen<R : Any>(
         }
         val view = viewRect()
         if (event.button() == 0 && view.contains(x, y)) {
+            clickX = x
             rows().getOrNull(scroll + (y - view.y) / rowHeight)?.let { onRowClick(it) }
             return true
         }
@@ -132,6 +137,9 @@ abstract class SearchPickerScreen<R : Any>(
     override fun onClose() {
         minecraft.gui.setScreen(parent)
     }
+
+    /** The right edge of the list, where a row's trailing button sits. */
+    protected fun rowRight(): Int = viewRect().let { it.x + it.w }
 
     private fun panelBounds(): GuiRect {
         val w = minOf(panelWidth, maxOf(1, width - 20))

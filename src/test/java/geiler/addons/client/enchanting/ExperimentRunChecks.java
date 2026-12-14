@@ -16,6 +16,8 @@ public final class ExperimentRunChecks {
 		checkTable();
 		checkStakes();
 		checkStops();
+		checkRealClaim();
+		checkLabels();
 	}
 
 	private static void checkFullRun() {
@@ -106,6 +108,44 @@ public final class ExperimentRunChecks {
 			last = lost.tick(tick, null, "", List.of()).getAction();
 		}
 		check(last == ExperimentRun.Action.STOP, "a table that never opens stops after a few tries");
+	}
+
+	/** The "Experiment Over" menu captured on 2026-12-12: the claim head is slot 11, Decline is slot 15. */
+	private static void checkRealClaim() {
+		ExperimentRun run = run(ExperimentRun.HIGHEST);
+		Object table = new Object();
+		run.tick(0, table, "Experimentation Table", table(true, true));
+		run.tick(10, table, "Experimentation Table", table(true, true));
+		Object board = new Object();
+		run.tick(20, board, "Chronomatron (Metaphysical)", List.of());
+		run.boardFinished();
+		check(run.tick(21, board, "Chronomatron (Metaphysical)", List.of()).getAction() == ExperimentRun.Action.WAIT,
+			"the board stays up (no empty screen) until the server sends the next menu");
+		Object over = new Object();
+		List<ExperimentRun.Item> items = List.of(
+			item(11, "Chronomatron", "Claim", "", "You closed the game!", "", "Rewards:", " +54,000 Enchanting Exp",
+				" +3 Superpairs clicks", "", "Click to claim rewards!"),
+			item(15, "Decline", "Do you think you can do better", "Click to decline rewards!"));
+		run.tick(22, over, "Experiment Over", items);
+		expectClick(run.tick(32, over, "Experiment Over", items), 11, "the real claim head");
+	}
+
+	private static void checkLabels() {
+		java.util.function.Predicate<String> narrow = text -> text.length() <= 10;
+		check(label("33k Enchanting Exp", narrow).equals("33k"), "XP amount only");
+		check(label("138k Enchanting Exp", narrow).equals("138k"), "XP amount only, big");
+		check(label("Titanic Experience Bottle", narrow).equals("Titanic XP"), "bottle: size + XP, got " + label("Titanic Experience Bottle", narrow));
+		check(label("Grand Experience Bottle", narrow).equals("Grand XP"), "grand bottle");
+		check(label("Enchanted Golden Apple", narrow).equals("Ench Apple"), "apple");
+		check(label("Instant Find", narrow).equals("Inst Find"), "instant find");
+		check(label("Ultimate Wise V", narrow).equals("Ult Wise V"), "ultimate enchant");
+		check(label("Sharpness VI", narrow).equals("Sharpness"), "cut without ellipsis, got " + label("Sharpness VI", narrow));
+		check(!label("Something Really Long Indeed", narrow).contains("..."), "never an ellipsis");
+		check(label("Dragon", narrow).equals("Dragon"), "a name that fits is untouched");
+	}
+
+	private static String label(String name, java.util.function.Predicate<String> fits) {
+		return SuperpairsLabels.shorten(name, fits::test);
 	}
 
 	private static ExperimentRun run(String stake) {

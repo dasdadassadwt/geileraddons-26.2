@@ -20,6 +20,17 @@ object LegacyTexturesRules {
         "WAND" to "minecraft:stick", "STAFF" to "minecraft:stick",
     )
 
+    /** SkyBlock items whose legacy look is a specific enchanted vanilla item rather than a keyword guess. */
+    private val ENCHANTED_VANILLA = mapOf("SUPERBOOM_TNT" to "minecraft:tnt")
+
+    /** Pack model folders that keep their Hypixel look: Abiphones have no vanilla equivalent. */
+    @JvmStatic
+    fun keepsPackLook(modelPath: String?): Boolean = modelPath != null && modelPath.contains("/abiphones/")
+
+    /** The vanilla item (drawn with a glint) a SkyBlock id looks like in the old textures, or null. */
+    @JvmStatic
+    fun enchantedItem(skyblockId: String): String? = ENCHANTED_VANILLA[skyblockId.uppercase(Locale.ROOT)]
+
     /** A pack item: a model outside minecraft and outside this mod, or any custom model data. */
     @JvmStatic
     fun isPackModel(modelNamespace: String?, hasCustomModelData: Boolean): Boolean =

@@ -97,8 +97,9 @@ public final class TexturedCosmeticsChecks {
 		for (CosmeticStyle style : CosmeticSlot.SKIRT.styles()) {
 			SkirtModel model = SkirtGeometry.model(style);
 			CosmeticTextureCache.PixelSurface surface = CosmeticTextureCache.resolve(model.mesh, style.getColor(), style.getColor2());
-			check(surface != null && surface.width == 256 && surface.height == 128,
-				style + " resolves its 256x128 smooth cloth texture");
+			int expectedH = model.fullTorso ? 256 : 128;
+			check(surface != null && surface.width == 256 && surface.height == expectedH,
+				style + " resolves its 256x" + expectedH + " smooth cloth texture");
 		}
 	}
 
@@ -114,6 +115,7 @@ public final class TexturedCosmeticsChecks {
 		check(CosmeticStyle.DRAGON_CLOAK.presets().size() == 3, "Dragon Cloak exposes Obsidian, Ice, Fire presets");
 		check(CosmeticStyle.KITSUNE.presets().size() == 4, "Kitsune exposes Purple, Red, Blue Neon and Blossom presets");
 		check(CosmeticStyle.GREEN_NEON_DRAGON_WINGS.presets().size() == 4, "Neon Dragon Wings exposes 4 neon color presets");
+		check(CosmeticStyle.WEDDING_DRESS.presets().size() == 6, "Wedding Dress exposes 6 bridal/evening color presets");
 	}
 
 	private static void checkNewPets() {

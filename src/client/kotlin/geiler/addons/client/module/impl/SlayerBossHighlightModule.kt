@@ -8,19 +8,25 @@ import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
 import geiler.addons.client.slayer.SlayerBossTracker
+import geiler.addons.client.slayer.SlayerPairingRules
 import geiler.addons.client.slayer.SlayerRules
+import geiler.addons.client.slayer.WolfFightRules
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.Mob
+import net.minecraft.world.entity.decoration.ArmorStand
+import net.minecraft.world.entity.monster.Guardian
 
 /**
  * Boxes your Slayer boss and its minibosses, and can hide Sven pup name tags, after Skyblocker's Slayer boss and
  * miniboss highlighting and SkyHanni's mini boss highlight and boss spawn mob name hider. A Demonlord box takes the
  * colour of its Blaze Slayer shield attunement while that module's attunement highlight is on.
+ * It can also leave boxed mobs, or every mob outside the fight, undrawn. Only drawing stops; hitboxes stay.
  */
 class SlayerBossHighlightModule private constructor(private val s: Settings) : Module(
     "Slayer Boss Highlight",
-    "Boxes your Slayer boss and minibosses, and can hide Sven pup name tags.",
+    "Boxes your Slayer boss and minibosses, and can hide mobs and Sven pup name tags.",
     Category.SLAYER,
     false,
     *s.spec.settings.toTypedArray(),
@@ -33,6 +39,15 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
     private var targets: List<Target> = emptyList()
     private var lastSignature = ""
     private var pupNamesHidden = 0L
+
+    /** Boxed mobs left undrawn by Hide Boxed Mobs. */
+    @Volatile
+    private var hiddenBoxed: Set<Int> = emptySet()
+
+    /** The mobs still drawn while Hide Other Mobs applies; null while it does not. */
+    @Volatile
+    private var visibleMobs: Set<Int>? = null
+    private var hiddenDraws = 0L
 
     init {
         group(*s.spec.groups.toTypedArray())
@@ -47,10 +62,12 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
     fun trackerRange(): Double = s.range.intValue().toDouble()
 
     override fun onEnable() {
+        SlayerBossTracker.onPair = { diagnostics.event(it) }
         lastSignature = ""
         pupNamesHidden = 0L
+        hiddenDraws = 0L
         diagnostics.enable(
-            "own=${s.ownBoss.value()} other=${s.otherBosses.value()} minibosses=${s.minibosses.value()} " +
+            "hideBoxed=${s.hideBoxed.value()} hideOthers=${s.hideOthers.value()} own=${s.ownBoss.value()} other=${s.otherBosses.value()} minibosses=${s.minibosses.value()} " +
                 "pups=${s.hidePupNames.value()} range=${s.range.intValue()} depth=${s.depthCheck.value()}",
         )
     }
@@ -65,14 +82,72 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
     }
 
     override fun onDisable() {
+        SlayerBossTracker.onPair = null
         targets = emptyList()
+        clearHiding()
         restorePupNames()
         diagnostics.disable()
     }
 
     override fun onWorldChanged() {
         targets = emptyList()
+        clearHiding()
         hiddenPupStands.clear()
+    }
+
+    private fun clearHiding() {
+        hiddenBoxed = emptySet()
+        visibleMobs = null
+    }
+
+    /** `EntityRenderDispatcher.shouldRender`: true when [entity] is left undrawn. Runs per entity per frame. */
+    fun hides(entity: Entity): Boolean {
+        if (entity is Mob && SlayerPairingRules.keepsDrawn(entity is Guardian, entity.isInvisible)) return false
+        val hide = entity.id in hiddenBoxed || hidesOther(entity)
+        if (hide && hiddenDraws < Long.MAX_VALUE) hiddenDraws++
+        return hide
+    }
+
+    private fun hidesOther(entity: Entity): Boolean {
+        val visible = visibleMobs ?: return false
+        if (entity is Mob) return entity.id !in visible
+        if (entity !is ArmorStand || entity.customName == null) return false
+        val level = entity.level()
+        return SlayerPairingRules.hidesNameTag(entity.id, { level.getEntity(it) is Mob }, visible)
+    }
+
+    private fun updateHiding(snapshot: SlayerBossTracker.Snapshot) {
+        hiddenBoxed = if (s.hideBoxed.value()) {
+            val ids = HashSet<Int>()
+            for (target in targets) ids.add(target.entity.id)
+            for (demon in BlazeSlayerModule.INSTANCE.boxedBodies()) ids.add(demon.id)
+            ids
+        } else {
+            emptySet()
+        }
+        val fighting = s.hideOthers.value() && snapshot.ownBoss != null
+        if (fighting != (visibleMobs != null)) diagnostics.event("HIDE_OTHERS on=$fighting hiddenDraws=$hiddenDraws")
+        visibleMobs = if (fighting) fightMobs(snapshot) else null
+    }
+
+    /** Bosses, minibosses, Blaze demons and Wolf chiefs, with whatever rides them or carries them. */
+    private fun fightMobs(snapshot: SlayerBossTracker.Snapshot): Set<Int> {
+        val kept = ArrayList<Entity>()
+        for (boss in snapshot.bosses) kept.add(boss.body)
+        for (mini in snapshot.minibosses) kept.add(mini.body)
+        for (demon in snapshot.attunements) kept.add(demon.body)
+        for (label in snapshot.labels) {
+            if (WolfFightRules.chief(label.text) == null) continue
+            val level = label.entity.level()
+            for (gap in 1..SlayerPairingRules.MAX_ID_GAP) {
+                val body = level.getEntity(label.entity.id - gap) as? Mob ?: continue
+                kept.add(body)
+                break
+            }
+        }
+        val ids = HashSet<Int>()
+        for (entity in kept) for (part in entity.rootVehicle.selfAndPassengers) ids.add(part.id)
+        return ids
     }
 
     fun tick() {
@@ -81,6 +156,7 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
         val player = Minecraft.getInstance().player
         if (!isActive() || player == null) {
             targets = emptyList()
+            clearHiding()
             restorePupNames()
             diagnostics.statusOnChange { "idle active=false eligible=${SlayerBossTracker.eligible()}" }
             return
@@ -114,6 +190,7 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
             }
         }
         targets = java.util.List.copyOf(next)
+        updateHiding(snapshot)
 
         var pupsThisTick = 0
         if (s.hidePupNames.value()) {
@@ -143,7 +220,8 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
         if (pupsThisTick > 0) diagnostics.event("PUP_NAMES_HIDDEN count=$pupsThisTick total=$pupNamesHidden")
         diagnostics.statusOnChangeBy(20L, { signature }) {
             "active=true own=$own others=$others minibosses=$minis labels=${snapshot.labels.size} " +
-                "bodies=${snapshot.bodies.size} scans=${SlayerBossTracker.scans} pupNamesHidden=$pupNamesHidden"
+                "bodies=${snapshot.bodies.size} scans=${SlayerBossTracker.scans} pupNamesHidden=$pupNamesHidden " +
+                "hiddenBoxed=${hiddenBoxed.size} hidingOthers=${visibleMobs != null} hiddenDraws=$hiddenDraws"
         }
     }
 
@@ -184,6 +262,8 @@ class SlayerBossHighlightModule private constructor(private val s: Settings) : M
         val minibossFill = spec.color("minibossFill")
         val minibossOutline = spec.color("minibossOutline")
         val hidePupNames = spec.toggle("hidePupNames")
+        val hideBoxed = spec.toggle("hideBoxed")
+        val hideOthers = spec.toggle("hideOthers")
         val range = spec.slider("range")
         val depthCheck = spec.toggle("depthCheck")
     }

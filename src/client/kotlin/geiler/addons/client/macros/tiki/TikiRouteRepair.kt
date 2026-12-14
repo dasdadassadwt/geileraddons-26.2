@@ -253,52 +253,6 @@ object TikiRouteRepairLogic {
         }
         return out
     }
-
-    /** One scouting goal: [index] -1 = island centre column, else the ring waypoint; [unseen] spots it faces. */
-    data class ExploreGoal(val index: Int, val unseen: Int)
-
-    /**
-     * Scouting goals as one continuous circle: ring waypoints in increasing angle around the centre, starting at the
-     * first one ahead of the player's own bearing, skipping waypoints closer than 16 blocks. The centre column comes
-     * first only when the player is more than 24 blocks outside the ring. [ExploreGoal.unseen] counts the unseen spots
-     * within 35 degrees of each goal's direction, for the log.
-     */
-    @JvmStatic
-    fun orbitGoalsAhead(
-        fromX: Double, fromZ: Double,
-        centerX: Double, centerZ: Double,
-        ringX: DoubleArray, ringZ: DoubleArray,
-        unseenX: DoubleArray, unseenZ: DoubleArray,
-    ): List<ExploreGoal> {
-        fun bearing(x: Double, z: Double) = Math.atan2(z - fromZ, x - fromX)
-        fun facing(tx: Double, tz: Double): Int {
-            if (hypot(tx - fromX, tz - fromZ) < 1.0) return 0
-            val b = bearing(tx, tz)
-            var n = 0
-            for (k in unseenX.indices) {
-                var d = abs(bearing(unseenX[k], unseenZ[k]) - b)
-                if (d > Math.PI) d = 2 * Math.PI - d
-                if (d <= Math.toRadians(35.0)) n++
-            }
-            return n
-        }
-        val twoPi = 2 * Math.PI
-        val playerAngle = Math.atan2(fromZ - centerZ, fromX - centerX)
-        val keyed = ArrayList<Pair<Double, Int>>(ringX.size)
-        var radius = 0.0
-        for (i in ringX.indices) {
-            radius += hypot(ringX[i] - centerX, ringZ[i] - centerZ)
-            if (hypot(ringX[i] - fromX, ringZ[i] - fromZ) < 16.0) continue
-            val ahead = ((Math.atan2(ringZ[i] - centerZ, ringX[i] - centerX) - playerAngle) % twoPi + twoPi) % twoPi
-            keyed.add(ahead to i)
-        }
-        if (ringX.isNotEmpty()) radius /= ringX.size
-        keyed.sortBy { it.first }
-        val ring = keyed.map { ExploreGoal(it.second, facing(ringX[it.second], ringZ[it.second])) }
-        val outside = hypot(fromX - centerX, fromZ - centerZ) > radius + 24.0
-        return if (outside) listOf(ExploreGoal(-1, facing(centerX, centerZ))) + ring else ring
-    }
-
     // ------------------------------------------------------------------ Planner deadlines
 
     const val NO_DEADLINE = Long.MAX_VALUE

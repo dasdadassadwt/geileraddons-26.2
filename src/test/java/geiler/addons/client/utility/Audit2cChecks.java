@@ -146,8 +146,8 @@ public final class Audit2cChecks {
 		require(read(KT + "gui/GuiColorPickerScreen.kt").contains("if (!syncingHex) color.setHex(value)"), "picker echoes do not re-quantize HSV");
 		// M-14
 		String overlay = read(KT + "gui/InventoryButtonOverlay.kt");
-		require(count(overlay, "deleteSelected()") == 3 && overlay.contains("selectedTextAction = null\n        textActionMode = false\n        hoverTooltipValue = \"\"\n        status = \"Button deleted.\""),
-			"deleting a button clears its text action and tooltip");
+		require(count(overlay, "deleteSelected()") == 3 && overlay.contains("remove(selectedPlacementId)\n        selectedPlacementId = -1"),
+			"deleting a button drops its selection");
 		// M-15..M-18
 		String scratch = read(KT + "gui/ScratchMacroEditorScreen.kt") + read(KT + "gui/ScratchEditorEdits.kt") + read(KT + "gui/ScratchEditorModals.kt")
 			+ read(KT + "gui/ScratchEditorCanvas.kt");

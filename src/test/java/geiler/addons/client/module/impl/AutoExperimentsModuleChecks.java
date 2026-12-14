@@ -43,6 +43,20 @@ public final class AutoExperimentsModuleChecks {
 		checkJavaValueSemantics();
 		checkKotlinBackedApiSurface();
 		checkKotlinBackedBehavior();
+		checkFocusPauseHook();
+	}
+
+	/** An unfocused window must not open the pause menu between two experiments of a Start run. */
+	private static void checkFocusPauseHook() {
+		check(!AutoExperimentsModule.INSTANCE.holdsFocusPause(), "without a run the vanilla focus pause is left alone");
+		try {
+			String mixin = java.nio.file.Files.readString(java.nio.file.Path.of(
+				"src", "client", "java", "geiler", "addons", "client", "mixin", "MinecraftMixin.java"));
+			check(mixin.contains("method = \"pauseIfInactive\"") && mixin.contains("holdsFocusPause()"),
+				"a running experiment run holds back the lost-focus pause");
+		} catch (java.io.IOException exception) {
+			throw new AssertionError("MinecraftMixin source is unreadable", exception);
+		}
 	}
 
 	private static void checkIdentityAndDefaults() {

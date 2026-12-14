@@ -69,7 +69,8 @@ object ClickGuiScreenCategoryBehavior {
     @JvmStatic
     fun isModuleCardVisible(module: Module?): Boolean =
         module != null && module !== VisualModule.INSTANCE && module !== GeneralModule.INSTANCE &&
-            module !== geiler.addons.client.module.impl.CosmeticsModule.INSTANCE
+            module !== geiler.addons.client.module.impl.CosmeticsModule.INSTANCE &&
+            module !== geiler.addons.client.module.impl.DiscordChatModule.INSTANCE
 
     @JvmStatic
     fun orderFavoriteModules(modules: List<Module>): List<Module> {

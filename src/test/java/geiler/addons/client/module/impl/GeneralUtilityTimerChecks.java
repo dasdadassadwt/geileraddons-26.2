@@ -52,9 +52,16 @@ public final class GeneralUtilityTimerChecks {
 		assertNames(module.booleanSettings(), List.of(
 			"Chat Triggers In Text Screens", "Check for Updates", "Auto Update", "Island Detection API",
 			"Show Availability Notices", "Supply Command Messages", "Show Timer HUD", "Completion Alert", "Chat Alert",
-			"Title Alert", "Sound Alert", "Custom Window Icon", "Friends Autofill", "Enter Confirms Signs", "Quit To Desktop Button",
-			"Pet Candy Number", "Skill Level Number", "Call Autofill"), "boolean setting IDs");
+			"Title Alert", "Sound Alert", "Custom Window Icon", "Friends Autofill", "Enter Confirms Signs",
+			"Pet Candy Number", "Skill Level Number", "Call Autofill", "Mod User Icon"), "boolean setting IDs");
 		check(module.friendsAutofill().value(), "Friends Autofill is on by default in General settings");
+		check(module.modUserIcon().value(), "Mod User Icon is on by default in General settings");
+		java.util.Map<String, Boolean> toggles = new java.util.HashMap<>();
+		toggles.put("General.Quit To Desktop Button", false);
+		check(geiler.addons.client.config.ModConfigMigrations.migrateQuitToDesktopButton(toggles)
+			&& Boolean.FALSE.equals(toggles.get("Custom Panorama.Quit To Desktop Button"))
+			&& !geiler.addons.client.config.ModConfigMigrations.migrateQuitToDesktopButton(toggles),
+			"the saved Quit To Desktop Button value moves to Custom Main Menu once");
 		check(module.actions().stream().anyMatch(action -> action.label().equals("Clear Friends")),
 			"General settings has a Clear Friends button");
 		check(!module.chatTriggersInTextScreens().value() && module.checkForUpdates().value()

@@ -63,6 +63,9 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
     private var lastClickMs = 0L
     private var nextClickGapMs = 150L
     private var sneakTicks = 0
+    private val sneakLatch = SneakLatch()
+    private var sneakSeeded = false
+    private var stickySneak = false
     private var awakenedSignal = false
     private var hiddenClicks = 0
     private var aimOffset = Vec3.ZERO
@@ -73,6 +76,7 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
     private var repositionStartedMs = 0L
     private var repositionAttempts = 0
     private var standAdjustTicks = 0
+    private var walkingIn = false
     private var stepBackTarget: Vec3? = null
 
     /** 1-tick latch timestamps (kept alive across START_CLIENT_TICK -> Minecraft#handleKeybinds -> startUseItem). */
@@ -102,6 +106,9 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         lastClickMs = 0L
         nextClickGapMs = 130L
         sneakTicks = 0
+        sneakLatch.reset()
+        sneakSeeded = false
+        stickySneak = false
         awakenedSignal = false
         hiddenClicks = 0
         lastAimIndex = -1
@@ -111,6 +118,7 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         repositionStartedMs = 0L
         repositionAttempts = 0
         standAdjustTicks = 0
+        walkingIn = false
         stepBackTarget = null
         clickingSkullUntilMs = 0L
         cancelItemUseUntilMs = 0L
@@ -125,6 +133,7 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         repositionTarget = null
         repositionAttempts = 0
         standAdjustTicks = 0
+        walkingIn = false
         stepBackTarget = null
         clickingSkullUntilMs = 0L
         cancelItemUseUntilMs = 0L
@@ -155,6 +164,14 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         if (now > clickingSkullUntilMs) clickingSkullUntilMs = 0L
         if (now > cancelItemUseUntilMs) cancelItemUseUntilMs = 0L
         val base = targetBase ?: return Status.MISSING
+        if (!sneakSeeded) {
+            // Landed from an Etherwarp with sneak still down: keep holding it like a player does, no release and re-press.
+            sneakSeeded = true
+            if (player.isShiftKeyDown && params.rightClickMode == RightClickMode.HUNTAXE_SNEAK) {
+                sneakLatch.adoptHeld()
+                stickySneak = true
+            }
+        }
         if (awakenedSignal) {
             input.sneak(false)
             log("puzzle awakened via chat")
@@ -243,14 +260,14 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
             return Status.FAILED
         }
 
-        look.lookAtExact(aimPoint)
+        look.lookAtExact(aimPoint, steady = true)
         items.want(player, wantSlot, params.switchMinMs, params.switchMaxMs)
         input.turnFirst(0.0)
 
         // Active sidestep around grass / crimson roots / rock lips blocking the skull raycast.
         val stepSpot = repositionTarget
         if (stepSpot != null) {
-            input.sneak(false)
+            input.sneak(sneakLatch.apply(stickySneak))
             sneakTicks = 0
             val livePick = player.raycastHitResult(1.0f, player)
             client.hitResult = livePick
@@ -291,22 +308,31 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         // Committed smooth backpedal / step-off (zero spinning, camera stays locked on skull).
         stepBackTarget?.let { backPt ->
             val rem = hypot(backPt.x - player.x, backPt.z - player.z)
-            if ((rem <= 0.45 && flatToTiki >= 1.45) || ++standAdjustTicks >= 16) {
+            val brake = TikiMoveRules.step(rem, closingSpeed(player, backPt.x, backPt.z), 0.0, 0.45, true)
+            if ((brake == TikiMoveRules.Step.STOP && flatToTiki >= 1.45) || ++standAdjustTicks >= 16) {
                 stepBackTarget = null
                 input.stand(false)
             } else {
                 val backYaw = (Math.toDegrees(atan2(backPt.z - player.z, backPt.x - player.x)) - 90.0).toFloat()
-                input.sneak(false)
+                // The step back is done sneaking: slow like a player's, and sneak keeps the feet on the platform edge.
+                input.sneak(sneakLatch.apply(true))
                 sneakTicks = 0
                 input.walk(backYaw, sprint = false, jump = false, strafe = true)
                 return Status.SOLVING
             }
         }
 
-        if (standAdjustTicks < 18 && (eyeToSkull > 4.15 || flatToTiki > 3.15) && player.onGround() && obstructedTicks < 2) {
+        var move = TikiMoveRules.step(
+            flatToTiki, closingSpeed(player, tikiBase.x + 0.5, tikiBase.z + 0.5), STAND_NEAR, STAND_FAR, walkingIn,
+        )
+        // In the band but the skull is still out of reach (height): creep on.
+        if (move == TikiMoveRules.Step.STOP && eyeToSkull > 4.15 && flatToTiki > STAND_NEAR) move = TikiMoveRules.Step.CREEP
+        walkingIn = false
+        if (standAdjustTicks < 40 && move != TikiMoveRules.Step.STOP && player.onGround() && obstructedTicks < 2) {
+            walkingIn = true
             standAdjustTicks++
             val yawToward = (Math.toDegrees(atan2((tikiBase.z + 0.5) - player.z, (tikiBase.x + 0.5) - player.x)) - 90.0).toFloat()
-            input.sneak(false)
+            input.sneak(sneakLatch.apply(move == TikiMoveRules.Step.CREEP || (stickySneak && flatToTiki <= STICKY_SNEAK_WALK_BLOCKS)))
             sneakTicks = 0
             input.walk(yawToward, sprint = false, jump = false, strafe = true)
             if (eyeToSkull > 3.95 || flatToTiki > 3.55) return Status.SOLVING
@@ -316,7 +342,7 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
                 stepBackTarget = pickedBack
                 standAdjustTicks++
                 val backYaw = (Math.toDegrees(atan2(pickedBack.z - player.z, pickedBack.x - player.x)) - 90.0).toFloat()
-                input.sneak(false)
+                input.sneak(sneakLatch.apply(true))
                 sneakTicks = 0
                 input.walk(backYaw, sprint = false, jump = false, strafe = true)
                 return Status.SOLVING
@@ -324,14 +350,18 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
                 input.stand(false)
             }
         } else {
-            if (flatToTiki in 1.50..2.95 && eyeToSkull <= 3.95) standAdjustTicks = 0
+            if (flatToTiki in STAND_NEAR..STAND_FAR && eyeToSkull <= 3.95) standAdjustTicks = 0
             input.stand(false)
         }
-        input.sneak(wantSneak)
-        if (wantSneak) sneakTicks++ else sneakTicks = 0
+        if (wantSneak) stickySneak = true
+        // Huntaxe-sneak mode keeps the key held between clicks; a right-click in another mode needs it up.
+        val sneakNow = sneakLatch.apply(if (isRightClick) wantSneak else wantSneak || stickySneak)
+        input.sneak(sneakNow)
+        if (sneakNow) sneakTicks++ else sneakTicks = 0
 
         if (holdClicks || !items.holding(player, wantSlot)) return Status.SOLVING
         if (wantSneak && (sneakTicks < 2 || !player.isShiftKeyDown)) return Status.SOLVING
+        if (isRightClick && !wantSneak && player.isShiftKeyDown) return Status.SOLVING
 
         // Crosshair must be directly on the target skull block so we never hit grass, a wall, or a passing mob.
         val picked = player.raycastHitResult(1.0f, player)
@@ -440,7 +470,21 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         return best
     }
 
+    /** Blocks per tick the player is closing in on a point; the client stores the speed with ground friction applied. */
+    private fun closingSpeed(player: LocalPlayer, x: Double, z: Double): Double {
+        val dx = x - player.x
+        val dz = z - player.z
+        val length = hypot(dx, dz)
+        if (length < 1.0E-6) return 0.0
+        return (player.deltaMovement.x * dx + player.deltaMovement.z * dz) / length / GROUND_FRICTION
+    }
+
     companion object {
+        /** A walk-in this short keeps sneak held; a longer one lets go to walk at full speed. */
+        private const val STICKY_SNEAK_WALK_BLOCKS = 4.5
+        private const val STAND_NEAR = 1.5
+        private const val STAND_FAR = 2.95
+        private const val GROUND_FRICTION = 0.546
         private const val MAX_SOLVE_MS = 10_000L
         private const val STALL_TIMEOUT_MS = 4_500L
         private const val OBSTRUCTED_TRIGGER_TICKS = 5

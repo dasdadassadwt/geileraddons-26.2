@@ -2,6 +2,7 @@ package geiler.addons.client.mixin;
 
 import geiler.addons.client.module.impl.PlayerPresentationModule;
 import geiler.addons.client.module.impl.PlayerNamesModule;
+import geiler.addons.client.presentation.ModUserBadge;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
@@ -31,7 +32,8 @@ public abstract class GuiMessagePresentationMixin {
 			opcode = Opcodes.GETFIELD))
 	private Component geileraddons$presentContentForLineWrapping(GuiMessage message) {
 		Component raw = ((GuiMessagePresentationAccessor) (Object) message).geileraddons$rawContent();
-		return PlayerPresentationModule.INSTANCE.replaceKnownRenderedName(raw);
+		Component badged = ModUserBadge.decorateChat(raw);
+		return PlayerPresentationModule.INSTANCE.replaceKnownRenderedName(badged);
 	}
 
 	@Inject(method = "splitLines(Lnet/minecraft/client/gui/Font;I)Ljava/util/List;", at = @At("RETURN"))

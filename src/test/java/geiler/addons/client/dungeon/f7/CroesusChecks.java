@@ -37,6 +37,28 @@ public final class CroesusChecks {
 		checkKeyCost();
 		checkOdinColors();
 		checkLivePrices();
+		checkChestTitleProfit();
+	}
+
+	private static void checkChestTitleProfit() {
+		require("+632.00M".equals(CroesusRules.chestTitleProfitText(632_000_000.0)), "large profit uses compact +M text");
+		require("+250.0k".equals(CroesusRules.chestTitleProfitText(250_000.0)), "thousands profit uses compact +k text");
+		require("+450".equals(CroesusRules.chestTitleProfitText(450.0)), "small profit uses whole coins");
+		require("+0".equals(CroesusRules.chestTitleProfitText(0.0)) && "+0".equals(CroesusRules.chestTitleProfitText(-0.1)),
+			"zero and near-zero never display -0");
+		require("-4.4k".equals(CroesusRules.chestTitleProfitText(-4_433.0)), "negative profit keeps minus sign");
+		require("-1.25M".equals(CroesusRules.chestTitleProfitText(-1_250_000.0)), "large loss uses compact -M text");
+		require(CroesusRules.chestTitleProfitColor(100.0, false) == 0xFF007A00
+			&& CroesusRules.chestTitleProfitColor(-1.0, false) == 0xFFAA0000
+			&& CroesusRules.chestTitleProfitColor(100.0, true) == 0xFF55FF55
+			&& CroesusRules.chestTitleProfitColor(-1.0, true) == 0xFFFF5555,
+			"chest title profit adapts green/red contrast to vanilla vs dark themed chests");
+		require(CroesusRules.chestTitleProfitX(176, 46, 84) == 122, "profit text right-aligns 8 px from the right edge");
+		require(CroesusRules.chestTitleProfitX(176, 60, 120) == 120, "profit text never overlaps a long left title");
+		require(!CroesusRules.hasOpenedChestContent(List.of(CroesusRules.OpenedSlot.empty())),
+			"an empty opening frame does not report chest content yet");
+		require(CroesusRules.hasOpenedChestContent(List.of(CroesusRules.OpenedSlot.empty(), CroesusRules.OpenedSlot.chest(List.of("FREE")))),
+			"the chest cost button marks opened chest content ready");
 	}
 
 	private static void checkOdinColors() {

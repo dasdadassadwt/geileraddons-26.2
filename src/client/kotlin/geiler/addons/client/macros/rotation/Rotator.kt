@@ -106,6 +106,7 @@ class Rotator @JvmOverloads constructor(private val random: RandomGenerator? = n
      * @param distance how far the target is, in blocks, or NaN when it is not known
      * @return the yaw and the pitch to turn by, in degrees
      */
+    @JvmOverloads
     fun step(
         settings: RotationConfig.Settings,
         activity: RotationConfig.Activity,
@@ -115,6 +116,7 @@ class Rotator @JvmOverloads constructor(private val random: RandomGenerator? = n
         wantPitch: Double,
         distance: Double,
         seconds: Double,
+        steady: Boolean = false,
     ): DoubleArray {
         val yawError = wrap(wantYaw - yaw)
         val pitchError = wantPitch - pitch
@@ -153,6 +155,7 @@ class Rotator @JvmOverloads constructor(private val random: RandomGenerator? = n
         lastWantYaw = wantYaw
         lastWantPitch = wantPitch
         turnSeconds += dt
+        if (steady) overshooting = false
 
         // How much pitch this target needs: none while it is within a degree of level with the view.
         val need = clamp01((abs(pitchError) - PITCH_NEED_FREE) / PITCH_NEED_FULL)

@@ -286,6 +286,9 @@ public final class OfflineChecks {
 		step("CocoonChecks.run", () -> geiler.addons.client.entity.CocoonChecks.run());
 		step("CaseSimChecks.run", () -> geiler.addons.client.termsim.CaseSimChecks.run());
 		step("CroesusChecks.run", () -> CroesusChecks.run());
+		step("DungeonProfitChecks.run", () -> geiler.addons.client.dungeon.DungeonProfitChecks.run());
+		step("ShitterListChecks.run", () -> geiler.addons.client.party.ShitterListChecks.run());
+		step("ModUserBadgeChecks.run", () -> geiler.addons.client.presentation.ModUserBadgeChecks.run());
 		step("ChestRollChecks.run", () -> geiler.addons.client.dungeon.f7.ChestRollChecks.run());
 		step("SpeedGhostChecks.run", () -> SpeedGhostChecks.run());
 		step("QuiverChecks.run", () -> QuiverChecks.run());
@@ -408,6 +411,7 @@ public final class OfflineChecks {
 		step("ModuleSettingsSpecChecks.run", () -> geiler.addons.client.module.ModuleSettingsSpecChecks.run());
 		step("CodeStyleChecks.run", () -> geiler.addons.client.CodeStyleChecks.run());
 		step("ChatReplyPreviewChecks.run", () -> geiler.addons.client.chat.ChatReplyPreviewChecks.run());
+		step("ProfileViewerTabsChecks.run", () -> geiler.addons.client.profileviewer.ProfileViewerTabsChecks.run());
 		step("DungeonSpawnAnchorChecks.run", () -> geiler.addons.client.dungeon.DungeonSpawnAnchorChecks.run());
 		step("DungeonTicTacToeSuggestionHoldChecks.run", () -> geiler.addons.client.dungeon.helpers.DungeonTicTacToeSuggestionHoldChecks.run());
 		step("SuperpairsClicksChecks.run", () -> geiler.addons.client.enchanting.SuperpairsClicksChecks.run());
@@ -481,7 +485,8 @@ public final class OfflineChecks {
 		step("WalkKeysChecks.run", () -> geiler.addons.client.macros.input.WalkKeysChecks.run());
 		step("PathingChecks.run", () -> geiler.addons.client.macros.pathing.PathingChecks.run());
 		step("GateAreaChecks.run", () -> geiler.addons.client.macros.area.GateAreaChecks.run());
-		step("MuteEndermanSoundsChecks.run", () -> MuteEndermanSoundsChecks.run());
+		step("SoundHiderBuiltInChecks.run", () -> SoundHiderBuiltInChecks.run());
+		step("PestFinderBuiltInChecks.run", () -> PestFinderBuiltInChecks.run());
 		step("SoundHiderChecks.run", () -> SoundHiderChecks.run());
 		step("DamageSplashChecks.run", () -> geiler.addons.client.combat.DamageSplashChecks.run());
 		step("HeldToolsChecks.run", () -> geiler.addons.client.farming.HeldToolsChecks.run());
@@ -503,6 +508,7 @@ public final class OfflineChecks {
 		step("LegionLootshareChecks.run", () -> LegionLootshareChecks.run());
 		step("CataCalculatorChecks.run", () -> geiler.addons.client.dungeon.CataCalculatorChecks.run());
 		step("IslandLodChecks.run", () -> geiler.addons.client.lod.IslandLodChecks.run());
+		step("WorldPaintChecks.run", () -> geiler.addons.client.worldpaint.WorldPaintChecks.run());
 		step("ProfileViewerParserChecks.run", () -> geiler.addons.client.profileviewer.ProfileViewerParserChecks.run());
 		step("CustomPartyFinderChecks.run", () -> geiler.addons.client.dungeon.CustomPartyFinderChecks.run());
 		step("PartyMemberStatsChecks.run", () -> geiler.addons.client.dungeon.PartyMemberStatsChecks.run());
@@ -1221,33 +1227,6 @@ public final class OfflineChecks {
 		assertSame(Island.SAFARI, Island.fromMode("SAFARI"), "case-insensitive island mode");
 		assertSame(Island.OTHER, Island.fromMode(null), "missing mode");
 		assertSame(Island.OTHER, Island.fromMode("unknown_mode"), "unknown mode");
-		checkGardenHeightCapture();
-	}
-
-	/**
-	 * The automatic border floor is taken from a player standing on something, inside the Garden's
-	 * build bounds, and only until it has been taken. Without these guards, enabling the module
-	 * mid-fall, mid-jump or on the barn roof latched that height for the life of the profile.
-	 */
-	private static void checkGardenHeightCapture() {
-		assertTrue(GardenPlotBordersModule.canCaptureHeight(true, 70.0, false),
-			"a standing player's height is a usable border floor");
-		assertTrue(GardenPlotBordersModule.canCaptureHeight(true, 0.0, false),
-			"the Garden's lowest build height is usable");
-		assertTrue(GardenPlotBordersModule.canCaptureHeight(true, 255.9, false),
-			"the highest usable height is just under the build limit");
-		assertFalse(GardenPlotBordersModule.canCaptureHeight(false, 70.0, false),
-			"a height taken mid-air or mid-fall is never latched");
-		assertFalse(GardenPlotBordersModule.canCaptureHeight(true, 256.0, false),
-			"a height at the build limit is not a plot floor");
-		assertFalse(GardenPlotBordersModule.canCaptureHeight(true, -1.0, false),
-			"a height below the world is not a plot floor");
-		assertFalse(GardenPlotBordersModule.canCaptureHeight(true, Double.NaN, false),
-			"a non-finite height is rejected");
-		assertFalse(GardenPlotBordersModule.canCaptureHeight(true, Double.POSITIVE_INFINITY, false),
-			"an infinite height is rejected");
-		assertFalse(GardenPlotBordersModule.canCaptureHeight(true, 70.0, true),
-			"a floor is captured only once per session");
 	}
 
 	private static void checkDungeonStatsCommand() {
@@ -2584,10 +2563,6 @@ public final class OfflineChecks {
 		assertTrue(VisualModule.INSTANCE.booleanSettings().stream()
 				.noneMatch(setting -> setting.name().equals("Theme Macro Colors")),
 			"the renamed toggle no longer offers its old key for writing");
-		// The border floor is session state, not a choice, and must never be written to the config.
-		assertTrue(GardenPlotBordersModule.INSTANCE.booleanSettings().stream()
-				.noneMatch(setting -> setting.name().equals("Height Captured")),
-			"the garden height latch is not persisted as a user setting");
 	}
 
 	private static void checkModuleManagerMembership() {

@@ -155,6 +155,9 @@ class TikiPlanThrottle {
     /** True when the same candidate was cut off by the budget twice in a row. */
     fun isStuck(atPhase: Int, atIndex: Int): Boolean = stuck >= 2 && atPhase == phase && atIndex == index
 
+    /** True once the same candidate was cut off more than [STUCK_LIMIT] times: drop it so the pass can end. */
+    fun overStuckLimit(atPhase: Int, atIndex: Int): Boolean = stuck >= STUCK_LIMIT && atPhase == phase && atIndex == index
+
     /** A stuck candidate gets its own [STUCK_BUDGET_MS] instead of the shared deadline. */
     fun deadlineFor(atPhase: Int, atIndex: Int, shared: Long): Long =
         if (isStuck(atPhase, atIndex)) TikiRouteRepairLogic.deadlineAfterMs(STUCK_BUDGET_MS) else shared
@@ -180,10 +183,12 @@ class TikiPlanThrottle {
         const val PHASE_APPROACH = 2
         const val PHASE_ORBIT = 3
         const val PHASE_CLUSTER = 4
-        const val PHASE_CENTER = 5
         const val PHASE_NEARBY = 9
         const val TICK_BUDGET_MS = 12L
-        const val STUCK_BUDGET_MS = 40L
+        /** One stuck candidate's own time; 40 ms froze a frame (`plan tick ms=35` in the logs). */
+        const val STUCK_BUDGET_MS = 22L
+        /** Cut-offs of one candidate before it is dropped for [FAIL_TTL_MS]; 26 in a row froze the macro 13 s. */
+        const val STUCK_LIMIT = 3
         const val BACKOFF_FIRST_MS = 400L
         const val BACKOFF_MAX_MS = 2000L
         const val FAIL_TTL_MS = 3000L
@@ -198,5 +203,89 @@ class TikiPlanThrottle {
             val cz = floor(z / 2.0).toLong() and 0x1FFFFF
             return (cx shl 42) or (cy shl 21) or cz
         }
+    }
+}
+
+/**
+ * One planner call spread over several ticks: tiers already run keep their options, so a call cut by the deadline goes
+ * on with the next tier instead of starting over. A tier that runs out of a fresh budget twice is given up.
+ */
+class TikiPlanJob<T>(tierCount: Int, val createdMs: Long) {
+    private val done = BooleanArray(tierCount)
+    private val strikes = IntArray(tierCount)
+    val options = ArrayList<T>(4)
+
+    fun shouldRun(tier: Int): Boolean = !done[tier]
+
+    fun finished(tier: Int, option: T?) {
+        done[tier] = true
+        if (option != null) options.add(option)
+    }
+
+    /** The deadline hit inside [tier]; true when that gave it up (its second overrun on a [fresh] budget). */
+    fun overran(tier: Int, fresh: Boolean): Boolean {
+        if (!fresh) return false
+        if (++strikes[tier] < MAX_STRIKES) return false
+        done[tier] = true
+        return true
+    }
+
+    fun allDone(): Boolean = done.all { it }
+
+    private companion object {
+        const val MAX_STRIKES = 2
+    }
+}
+
+/** A few [TikiPlanJob]s by key (target and start cell); a job older than [TTL_MS] starts over on a changed world. */
+class TikiPlanJobs<T>(private val tierCount: Int) {
+    private val jobs = HashMap<Long, TikiPlanJob<T>>()
+
+    fun get(key: Long, nowMs: Long): TikiPlanJob<T> {
+        val cur = jobs[key]
+        if (cur != null && nowMs - cur.createdMs <= TTL_MS) return cur
+        if (jobs.size >= CAP) jobs.entries.removeIf { nowMs - it.value.createdMs > TTL_MS }
+        if (jobs.size >= CAP) jobs.clear()
+        return TikiPlanJob<T>(tierCount, nowMs).also { jobs[key] = it }
+    }
+
+    fun drop(key: Long) {
+        jobs.remove(key)
+    }
+
+    companion object {
+        const val TTL_MS = 2500L
+        private const val CAP = 16
+    }
+}
+
+/** The tiers of [TikiLivePlanner.planToTiki] in run order, and the time each takes (logged at most every 5 s). */
+object TikiPlanTiers {
+    const val DIRECT = 0
+    const val PAIR = 1
+    const val TWO_HOP = 2
+    const val CURVE = 3
+    const val ASTAR = 4
+    const val CORRIDOR = 5
+    const val COUNT = 6
+
+    /** A tier that ran this long before the deadline had a real budget; less and the overrun is not its fault. */
+    const val FAIR_MS = 8L
+    private val NAMES = arrayOf("direct", "pair", "two", "curve", "astar", "corridor")
+    private val spentMs = LongArray(COUNT)
+
+    fun addTime(tier: Int, ms: Long) {
+        spentMs[tier] += ms
+    }
+
+    fun noteSkipped(tier: Int) {
+        TikiMacro.diagnostics("plan tier skipped fn=${NAMES[tier]} after two overruns")
+    }
+
+    /** Time spent per tier since the last line: shows which tier makes planning slow. */
+    fun logTimes() {
+        if (!TikiPairRoutes.shouldLog("tiers", net.minecraft.util.Util.getMillis())) return
+        TikiMacro.diagnostics("plan tiers ms " + NAMES.indices.joinToString(" ") { "${NAMES[it]}=${spentMs[it]}" })
+        spentMs.fill(0L)
     }
 }

@@ -79,7 +79,7 @@ public abstract class ClientPacketListenerMixin {
 	@Unique private BlockPos geileraddons$blockUpdatePositionBefore;
 	@Unique private BlockState geileraddons$blockUpdateStateBefore;
 
-	/** Any Rename rewrites received stacks before vanilla stores them; each hook is a no-op without overrides. */
+	/** Item Rename rewrites received stacks before vanilla stores them; each hook is a no-op without overrides. */
 	@Inject(method = "handleContainerSetSlot", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
 	private void geileraddons$renameSlot(net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket packet,
 		CallbackInfo ci) {

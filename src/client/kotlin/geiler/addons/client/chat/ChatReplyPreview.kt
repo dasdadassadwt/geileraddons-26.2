@@ -15,6 +15,7 @@ object ChatReplyPreview {
         "3. New Reply / Local Action Value: your answer text, or the /command to run.",
         "4. Press Preview to see an example, then Add Reply to save it.",
         "Tags (Text Reply): ${ChatReplyTags.HELP}. They are filled in when the reply is sent.",
+        "{attached} is everything typed after the command: !greet Alex fills it with Alex (empty when nothing follows).",
         "Example: name rng, value \"{sender} rolled {rng:1-10}\" answers \"Steve rolled 7\".",
         "Local Action: use {args} for what you typed after the command, e.g. /warp {args}. Another player's message never runs one.",
         "A reply cannot start with the prefix, and built-in names (like help or coords) are taken.",
@@ -30,7 +31,7 @@ object ChatReplyPreview {
             val example = payload.replace("{args}", "example")
             "$trigger example  →  you run  $example"
         } else {
-            val sample = ChatReplyTags.expand(payload, "Steve", "You", ZonedDateTime.now(), Random())
+            val sample = ChatReplyTags.expand(payload, "Steve", "You", ZonedDateTime.now(), Random(), "Alex")
             "$trigger  →  you reply  \"$sample\""
         }
     }

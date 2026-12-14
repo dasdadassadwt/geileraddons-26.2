@@ -22,6 +22,7 @@ import geiler.addons.client.gui.ClickGuiSettingsLayout.ROW_HEIGHT
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.Module
+import geiler.addons.client.module.ReorderableSettings
 import geiler.addons.client.module.ModuleKeybindManager
 import geiler.addons.client.module.ModuleManager
 import geiler.addons.client.module.NumberSetting
@@ -29,6 +30,7 @@ import geiler.addons.client.module.RangeSetting
 import geiler.addons.client.module.TextSetting
 import geiler.addons.client.module.Workspace
 import geiler.addons.client.module.impl.GeneralModule
+import geiler.addons.client.module.impl.ModuleSounds
 import geiler.addons.client.module.impl.VisualModule
 import geiler.addons.client.update.UpdateChecker
 import java.util.ArrayList
@@ -119,13 +121,13 @@ internal fun ClickGuiScreen.handleMouseClicked(event: MouseButtonEvent, doubleCl
         ConfirmLinkScreen.confirmLinkNow(this, repositoryUrl())
         return true
     }
+    if (right && discordRect(panelX, panelY).contains(mouseX, mouseY)) {
+        openModulePage(geiler.addons.client.module.impl.DiscordChatModule.INSTANCE, "Discord Chat settings")
+        return true
+    }
     if (left && discordRect(panelX, panelY).contains(mouseX, mouseY)) {
         val discord = geiler.addons.client.module.impl.DiscordChatModule.INSTANCE
-        // Same as /ga discord; while Discord Chat is off, its settings page opens so it can be switched on.
-        if (!discord.isEnabled()) {
-            openModulePage(discord, "Discord Chat settings")
-            return true
-        }
+        // Same as /ga discord. Without a saved bot token the screen opens on its own settings page.
         persistView()
         markInteraction("Discord Chat")
         playClick()
@@ -352,6 +354,16 @@ internal fun ClickGuiScreen.settingsClicked(module: Module, mouseX: Int, mouseY:
                 }
             }
             is ToggleRow -> if (row.bounds.contains(mouseX, mouseY)) {
+                val reorder = module as? ReorderableSettings
+                val delta = if (row.up?.contains(mouseX, mouseY) == true) -1 else if (row.down?.contains(mouseX, mouseY) == true) 1 else 0
+                if (reorder != null && delta != 0) {
+                    if (left && reorder.canMove(row.setting, delta)) {
+                        playClick()
+                        reorder.move(row.setting, delta)
+                        invalidateSettingsLayout()
+                    }
+                    return true
+                }
                 markInteraction(row.setting); playClick()
                 val wasEnabled = row.setting.value()
                 row.setting.toggle()
@@ -366,7 +378,22 @@ internal fun ClickGuiScreen.settingsClicked(module: Module, mouseX: Int, mouseY:
                 invalidateSettingsLayout(); ModConfig.markDirty()
                 return true
             }
-            is TextRow -> if (row.field!!.contains(mouseX, mouseY)) {
+            is TextRow -> if (row.setting.soundPicker()) {
+                val play = row.play
+                val onPlay = play != null && play.contains(mouseX, mouseY)
+                if (left && (onPlay || row.field!!.contains(mouseX, mouseY))) {
+                    markInteraction(row.setting); playClick()
+                    if (onPlay) {
+                        ModuleSounds.play(row.setting.value())
+                    } else {
+                        persistView()
+                        SoundPickerScreen.open(row.setting) { ModConfig.markDirty() }
+                        followSavedView()
+                        invalidateSettingsLayout()
+                    }
+                    return true
+                }
+            } else if (row.field!!.contains(mouseX, mouseY)) {
                 markInteraction(row.setting); playClick()
                 val field = row.field!!
                 focusedTextSetting = row.setting

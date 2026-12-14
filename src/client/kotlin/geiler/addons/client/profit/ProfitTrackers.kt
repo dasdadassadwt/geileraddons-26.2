@@ -4,6 +4,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import geiler.addons.client.module.impl.CollectionTrackerModule
 import geiler.addons.client.module.impl.DianaProfitModule
 import geiler.addons.client.module.impl.DragonProfitModule
+import geiler.addons.client.module.impl.DungeonProfitModule
 import geiler.addons.client.module.impl.ExperimentProfitModule
 import geiler.addons.client.module.impl.FishingProfitModule
 import geiler.addons.client.module.impl.GhostProfitModule
@@ -22,7 +23,7 @@ object ProfitTrackers {
         listOf(
             HuntingProfitTrackerModule.INSTANCE, SlayerProfitTrackerModule.INSTANCE, TreeTrackerModule.INSTANCE,
             PestTrackerModule.INSTANCE, FishingProfitModule, MiningProfitModule, DianaProfitModule, GhostProfitModule,
-            DragonProfitModule, ExperimentProfitModule,
+            DragonProfitModule, ExperimentProfitModule, DungeonProfitModule.INSTANCE,
         )
     }
 

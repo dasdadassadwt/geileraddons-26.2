@@ -38,6 +38,8 @@ public final class SlayerRulesChecks {
 		require(SlayerRules.isLiveBossLabel("☠ Voidgloom Seraph 12M❤"), "a label with health is live");
 		require(!SlayerRules.isLiveBossLabel("☠ Voidgloom Seraph 0❤"), "a label at zero health is dead");
 		require(!SlayerRules.isLiveBossLabel("Spawned by: Steve"), "an owner label is not a boss label");
+		require(!SlayerRules.isLiveBossLabel("☠ Atoned Horror 0/10M❤"), "zero of a maximum is dead");
+		require(SlayerRules.isLiveBossLabel("☠ Atoned Horror 192.1k/10M❤"), "health of a maximum is live");
 	}
 
 	private static void checkOwnerLabel() {

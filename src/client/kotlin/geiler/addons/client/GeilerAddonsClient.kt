@@ -40,6 +40,8 @@ import geiler.addons.client.hud.MacroTitleOverlay
 import geiler.addons.client.inventory.PlayerInventoryControls
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.lod.IslandLodModule
+import geiler.addons.client.worldpaint.WorldPaintModule
+import geiler.addons.client.worldpaint.WorldPaintStore
 import geiler.addons.client.location.SafariBiome
 import geiler.addons.client.macro.MacroRunner
 import geiler.addons.client.module.Category
@@ -93,12 +95,10 @@ import geiler.addons.client.module.impl.ZoomModule
 import geiler.addons.client.module.impl.InventoryHudModule
 import geiler.addons.client.module.impl.ExperimentSolverModule
 import geiler.addons.client.module.impl.MissingEnchantsModule
-import geiler.addons.client.module.impl.GardenPlotBordersModule
 import geiler.addons.client.module.impl.GeneralModule
 import geiler.addons.client.module.impl.BossBarPercentModule
 import geiler.addons.client.module.impl.HideAllParticlesModule
 import geiler.addons.client.module.impl.HideF7BossSoundsModule
-import geiler.addons.client.module.impl.MuteEndermanSoundsModule
 import geiler.addons.client.module.impl.SoundHiderModule
 import geiler.addons.client.module.impl.BiggerSecretHitboxesModule
 import geiler.addons.client.module.impl.HuntingMethodsModule
@@ -389,6 +389,7 @@ class GeilerAddonsClient : ClientModInitializer {
         HudManager.register(GhostProfitModule.hud, 0.72f, 0.45f)
         HudManager.register(DragonProfitModule.hud, 0.72f, 0.50f)
         HudManager.register(ExperimentProfitModule.hud, 0.72f, 0.55f)
+        HudManager.register(geiler.addons.client.module.impl.DungeonProfitModule.INSTANCE.hud, 0.72f, 0.25f)
         ProfitTrackers.init()
         HudManager.register(geiler.addons.client.module.impl.BazaarModule.INSTANCE.hud, 0.02f, 0.40f)
         HudManager.register(geiler.addons.client.module.impl.ShardFusionModule.INSTANCE.hud, 0.78f, 0.45f)
@@ -460,6 +461,7 @@ class GeilerAddonsClient : ClientModInitializer {
         PlayerNamesModule.INSTANCE.tick()
         PlayerSizeModule.INSTANCE.tick()
         UpdateChecker.start()
+        geiler.addons.client.presentation.ModUserRegistry.start()
         // Subscribe before joining a server; the official API owns channel registration.
         HypixelModApi.init()
         CosmeticsRenderLayer.register()
@@ -485,13 +487,13 @@ class GeilerAddonsClient : ClientModInitializer {
             if (!overlay) guarded("GardenProfileStore") { geiler.addons.client.farming.GardenProfileStore.onChat(content) }
             guarded("ChatCommandReplyBackend") { ChatCommandReplyBackend.onIncoming(content, overlay, clientTick) }
             if (!overlay) guarded("PestApi") { geiler.addons.client.farming.PestApi.onChat(content) }
-            guarded("GardenPlotBordersModule") { GardenPlotBordersModule.INSTANCE.onChatMessage(content) }
             if (!overlay) guarded("PestSpawnModule") { geiler.addons.client.module.impl.PestSpawnModule.INSTANCE.onChatMessage(content) }
             if (!overlay) guarded("PestFinderModule") { geiler.addons.client.module.impl.PestFinderModule.INSTANCE.onChatMessage(content) }
             if (!overlay) guarded("PestTimerModule") { geiler.addons.client.module.impl.PestTimerModule.INSTANCE.onChatMessage(content) }
             if (!overlay) guarded("SprayModule") { geiler.addons.client.module.impl.SprayModule.INSTANCE.onChatMessage(content) }
             if (!overlay) guarded("MantidKillDisplayModule") { geiler.addons.client.module.impl.MantidKillDisplayModule.INSTANCE.onChatMessage(content) }
             guarded("PartyFinderStatsModule") { PartyFinderStatsModule.INSTANCE.onChatMessage(content) }
+            if (!overlay) guarded("ShitterListModule") { geiler.addons.client.module.impl.ShitterListModule.INSTANCE.onChatMessage(content) }
             if (!overlay) guarded("FriendsAutofill") { geiler.addons.client.friends.FriendsAutofill.onChatMessage(message.string) }
             if (!overlay) guarded("CritterSafari") { CritterSafari.onChat(content) }
             guarded("DungeonGuideChatDispatch") {
@@ -572,9 +574,10 @@ class GeilerAddonsClient : ClientModInitializer {
             // Observers receive normalized lines even for overlays; vanilla still owns overlay rendering.
             val suppress = TreeNotifierModule.INSTANCE.onChatMessage(content, message)
             val hideVisitor = VisitorMessageHiderModule.INSTANCE.shouldHide(content)
+            val hidePowderChest = PowderChestModule.INSTANCE.shouldHide(content)
             // Hide Spam is not here: it only drops lines from the chat display (ChatComponentHideSpamMixin), so every
             // listener, ours and other mods', still receives them.
-            overlay || (!suppress && !hideVisitor &&
+            overlay || (!suppress && !hideVisitor && !hidePowderChest &&
                 !geiler.addons.client.module.impl.PestSpawnModule.INSTANCE.shouldHide(content))
         }
 
@@ -624,6 +627,7 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("ChatCommandReplyBackend") { ChatCommandReplyBackend.tick(client, clientTick) }
             guarded("AutoKickModule") { AutoKickModule.INSTANCE.tick() }
             guarded("PartyFinderStatsModule") { PartyFinderStatsModule.INSTANCE.tick() }
+            guarded("ShitterListModule") { geiler.addons.client.module.impl.ShitterListModule.INSTANCE.tick() }
             guarded("DungeonRoomTracker") { DungeonRoomTracker.tick(client, mapGeometryConsumerEnabled) }
             guarded("DungeonHelperModule") { DungeonHelperModule.INSTANCE.tick() }
             guarded("BoxDoorsModule") { BoxDoorsModule.INSTANCE.tick(false) }
@@ -681,7 +685,6 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("BlueJayEspModule") { BlueJayEspModule.INSTANCE.tick() }
             guarded("LassoModule") { LassoModule.INSTANCE.tick() }
             guarded("PestHighlighterModule") { PestHighlighterModule.INSTANCE.tick() }
-            guarded("GardenPlotBordersModule") { GardenPlotBordersModule.INSTANCE.tick() }
             guarded("CarnivalModule") { CarnivalModule.INSTANCE.tick() }
             guarded("CollectionTrackerModule") { CollectionTrackerModule.INSTANCE.tick() }
             guarded("ItemGainFeed") { ItemGainFeed.tick() }
@@ -719,7 +722,6 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("HideAllParticlesModule") { HideAllParticlesModule.INSTANCE.tick() }
             guarded("HidePlayersModule") { HidePlayersModule.INSTANCE.tick() }
             guarded("HideF7BossSoundsModule") { HideF7BossSoundsModule.INSTANCE.tick() }
-            guarded("MuteEndermanSoundsModule") { MuteEndermanSoundsModule.INSTANCE.tick() }
             guarded("SoundHiderModule") { SoundHiderModule.INSTANCE.tick() }
             guarded("BiggerSecretHitboxesModule") { BiggerSecretHitboxesModule.INSTANCE.tick() }
             guarded("HuntingMethodsModule") { HuntingMethodsModule.INSTANCE.tick() }
@@ -747,6 +749,7 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("NoRenderModule") { NoRenderModule.INSTANCE.tick() }
             guarded("ArmorTransparencyModule") { ArmorTransparencyModule.INSTANCE.tick() }
             guarded("IslandLodModule") { IslandLodModule.INSTANCE.tick() }
+            guarded("WorldPaintModule") { WorldPaintModule.INSTANCE.tick() }
             guarded("LegacyTexturesModule") { LegacyTexturesModule.INSTANCE.tick() }
             guarded("AnimationFixModule") { AnimationFixModule.INSTANCE.tick() }
             guarded("DoubleUseFixModule") { DoubleUseFixModule.INSTANCE.tick() }
@@ -784,7 +787,6 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("PestSpawnModule") { geiler.addons.client.module.impl.PestSpawnModule.INSTANCE.tick() }
             guarded("PestFinderModule") { geiler.addons.client.module.impl.PestFinderModule.INSTANCE.tick() }
             guarded("PestTimerModule") { geiler.addons.client.module.impl.PestTimerModule.INSTANCE.tick() }
-            guarded("PestWaypointModule") { geiler.addons.client.module.impl.PestWaypointModule.INSTANCE.tick() }
             guarded("SprayModule") { geiler.addons.client.module.impl.SprayModule.INSTANCE.tick() }
             guarded("BonusChanceDisplayModule") { geiler.addons.client.module.impl.BonusChanceDisplayModule.INSTANCE.tick() }
             guarded("PestTrapModule") { geiler.addons.client.module.impl.PestTrapModule.INSTANCE.tick() }
@@ -891,9 +893,12 @@ class GeilerAddonsClient : ClientModInitializer {
             StorageOverlayModule.INSTANCE.flush()
             CollectionTrackerModule.INSTANCE.persistNow()
             ProfitTrackers.persist()
+            geiler.addons.client.party.ShitterListService.persist()
+            geiler.addons.client.presentation.ModUserRegistry.persist()
             // Slot bindings and locks are written by a background thread; write them before the game exits.
             PlayerInventoryControls.INSTANCE.flush()
             SpotifyModule.INSTANCE.shutdown()
+            WorldPaintStore.saveAll()
             // Drain queued writes from feature-local stores and caches.
             ClientJsonFile.flush()
             // After every store is on disk, so the upload carries the final state.
@@ -916,6 +921,10 @@ class GeilerAddonsClient : ClientModInitializer {
                 ModuleManager.dispatchDisconnect()
             }
             ClientThread.run(finishDisconnect)
+        }
+
+        ClientPlayConnectionEvents.JOIN.register { _, _, _ ->
+            geiler.addons.client.presentation.ModUserRegistry.onServerJoin()
         }
 
         LevelRenderEvents.COLLECT_SUBMITS.register { context ->
@@ -951,7 +960,6 @@ class GeilerAddonsClient : ClientModInitializer {
                 CrystalHollowsHelperModule.INSTANCE.render(context)
                 MiningSolversModule.INSTANCE.render(context)
                 PestHighlighterModule.INSTANCE.render(context)
-                GardenPlotBordersModule.INSTANCE.render(context)
                 DungeonHelperModule.INSTANCE.render(context)
                 BoxDoorsModule.INSTANCE.render(context)
                 DungeonKeyPickupModule.INSTANCE.render(context)
@@ -972,7 +980,6 @@ class GeilerAddonsClient : ClientModInitializer {
                 geiler.addons.client.module.impl.WormholeFinderModule.INSTANCE.render(context)
                 GreenhouseHelperModule.INSTANCE.render(context)
                 geiler.addons.client.module.impl.PestFinderModule.INSTANCE.render(context)
-                geiler.addons.client.module.impl.PestWaypointModule.INSTANCE.render(context)
                 geiler.addons.client.module.impl.SprayModule.INSTANCE.render(context)
                 DungeonLividHighlight.render(context)
                 MobHighlightModule.INSTANCE.render(context)
@@ -1024,7 +1031,6 @@ class GeilerAddonsClient : ClientModInitializer {
                 geiler.addons.client.module.impl.DamageIndicatorModule.INSTANCE.renderHud(graphics)
                 geiler.addons.client.module.impl.WormholeFinderModule.INSTANCE.renderHud(graphics)
                 geiler.addons.client.module.impl.PestFinderModule.INSTANCE.renderHud(graphics)
-                geiler.addons.client.module.impl.PestWaypointModule.INSTANCE.renderHud(graphics)
                 geiler.addons.client.module.impl.CocoonAlertModule.INSTANCE.renderHud(graphics)
             },
             "dungeon_mob_esp" to { graphics -> DungeonMobEspModule.INSTANCE.renderHud(graphics) },
@@ -1057,7 +1063,6 @@ class GeilerAddonsClient : ClientModInitializer {
             "crystal_hollows_labels" to { graphics -> CrystalHollowsHelperModule.INSTANCE.renderHud(graphics) },
             "heat_and_cold_overlay" to { graphics -> HeatAndColdModule.INSTANCE.renderHud(graphics) },
             "pest_highlighter_labels" to { graphics -> PestHighlighterModule.INSTANCE.renderHud(graphics) },
-            "garden_plot_borders" to { graphics -> GardenPlotBordersModule.INSTANCE.renderHud(graphics) },
             "secret_route_labels" to { graphics -> SecretRoutesModule.INSTANCE.renderLabels(graphics) },
             "waypoint_labels" to { graphics ->
                 WaypointsModule.INSTANCE.renderHud(graphics)
@@ -1101,9 +1106,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(geiler.addons.client.module.impl.CropMilestonesModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.PestSpawnModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.PestFinderModule.INSTANCE)
-            registerModule(geiler.addons.client.module.impl.MuteVacuumModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.PestTimerModule.INSTANCE)
-            registerModule(geiler.addons.client.module.impl.PestWaypointModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.SprayModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.BonusChanceDisplayModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.PestTrapModule.INSTANCE)
@@ -1156,7 +1159,6 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(BlueJayEspModule.INSTANCE)
             registerModule(LassoModule.INSTANCE)
             registerModule(PestHighlighterModule.INSTANCE)
-            registerModule(GardenPlotBordersModule.INSTANCE)
             registerModule(PestTrackerModule.INSTANCE)
             registerModule(SlayerAlertsModule.INSTANCE)
             registerModule(SlayerHudModule.INSTANCE)
@@ -1173,7 +1175,6 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(HideAllParticlesModule.INSTANCE)
             registerModule(HidePlayersModule.INSTANCE)
             registerModule(HideF7BossSoundsModule.INSTANCE)
-            registerModule(MuteEndermanSoundsModule.INSTANCE)
             registerModule(SoundHiderModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.ProfileViewerModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.FancyAuctionHouseModule.INSTANCE)
@@ -1238,6 +1239,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(ArmorTransparencyModule.INSTANCE)
             registerModule(IslandLodModule.INSTANCE)
             IslandLodModule.INSTANCE.register()
+            registerModule(WorldPaintModule.INSTANCE)
             registerModule(LegacyTexturesModule.INSTANCE)
             registerModule(AnimationFixModule.INSTANCE)
             registerModule(DoubleUseFixModule.INSTANCE)
@@ -1356,6 +1358,8 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(HuntingMethodsModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.ShardFusionModule.INSTANCE)
             registerModule(DungeonAutoSplitModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.DungeonProfitModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.ShitterListModule.INSTANCE)
             // The Macros workspace: its modules live in their own categories and their own config file.
             registerModule(SpeedSimModule.INSTANCE)
             registerModule(JumpBoostModule.INSTANCE)

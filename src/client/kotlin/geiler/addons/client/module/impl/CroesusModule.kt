@@ -7,6 +7,8 @@ import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.f7.ChestRollRules
 import geiler.addons.client.dungeon.f7.CroesusPrices
 import geiler.addons.client.dungeon.f7.CroesusRules
+import geiler.addons.client.gui.GuiTheme
+import geiler.addons.client.gui.InventoryTheme
 import geiler.addons.client.hud.HudElement
 import geiler.addons.client.hud.HudManager
 import geiler.addons.client.module.Category
@@ -54,6 +56,7 @@ class CroesusModule private constructor() : Module(
     private var scannedStateId = -1
     private var tint: Map<Int, Int> = emptyMap()
     private var rows: List<CroesusRules.Row> = emptyList()
+    private var openedProfit: Double? = null
     private var chestCount = 0
     private var livePrices: Map<String, Double> = emptyMap()
     private var liveKey: List<Any?> = emptyList()
@@ -113,6 +116,29 @@ class CroesusModule private constructor() : Module(
             if (chest != null) graphics.text(font, chest.display ?: Component.literal(chest.name), x, y + row.y, WHITE)
             graphics.text(font, Component.literal(row.text), x + if (chest != null) nameWidth(font) else 0, y + row.y, WHITE)
         }
+    }
+
+    /** Called by the container mixin after vanilla labels: draws the opened chest's profit right-aligned in its title bar. */
+    fun drawChestTitleProfit(
+        graphics: GuiGraphicsExtractor,
+        screen: AbstractContainerScreen<*>,
+        font: Font,
+        imageWidth: Int,
+        titleLabelX: Int,
+        titleLabelY: Int,
+    ) {
+        if (!isEnabled()) return
+        scanIfChanged(screen)
+        if (kind != "opened") return
+        val profit = openedProfit ?: return
+        if (ChestRollModule.INSTANCE.hidesResult(screen)) return
+        val text = CroesusRules.chestTitleProfitText(profit)
+        val darkSurface = InventoryTheme.applies(screen) &&
+            (((GuiTheme.TEXT_PRIMARY shr 16) and 0xFF) + ((GuiTheme.TEXT_PRIMARY shr 8) and 0xFF) + (GuiTheme.TEXT_PRIMARY and 0xFF)) > 384
+        val color = CroesusRules.chestTitleProfitColor(profit, darkSurface)
+        val minX = titleLabelX + font.width(screen.title) + 4
+        val x = CroesusRules.chestTitleProfitX(imageWidth, font.width(text), minX)
+        graphics.text(font, text, x, titleLabelY, color, false)
     }
 
     /** Called by the slot mixin at tooltip time: brings the list up to date and draws it over the screen. */
@@ -194,6 +220,7 @@ class CroesusModule private constructor() : Module(
         scannedStateId = -1
         tint = emptyMap()
         rows = emptyList()
+        openedProfit = null
     }
 
     fun tick() {
@@ -299,7 +326,9 @@ class CroesusModule private constructor() : Module(
                 },
             )
         }
-        publishFitted(listOf(CroesusRules.openedChest(slots, effectivePrices(), includeEssence.value())))
+        val result = CroesusRules.openedChest(slots, effectivePrices(), includeEssence.value())
+        openedProfit = if (CroesusRules.hasOpenedChestContent(slots)) result.profit else null
+        publishFitted(listOf(result))
     }
 
     private fun skyblockId(stack: ItemStack): String? = SkyblockItems.skyBlockIdOrNull(stack)

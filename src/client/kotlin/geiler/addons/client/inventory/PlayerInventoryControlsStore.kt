@@ -119,6 +119,9 @@ internal class PlayerInventoryControlsStoreSession(configDirectory: Path) {
     fun load(): PlayerInventoryControlsData {
         val result = readFrom(file)
         persistenceBlocked = !result.success()
+        if (persistenceBlocked) {
+            GeilerAddons.LOGGER.warn("[Inventory Controls] could not read {}; changes will not be saved this session", file)
+        }
         return if (result.success()) result.data()!! else PlayerInventoryControlsData.defaults()
     }
 
@@ -132,7 +135,7 @@ internal class PlayerInventoryControlsStoreSession(configDirectory: Path) {
     @Synchronized
     fun flushForProfileImport(data: PlayerInventoryControlsData?): Boolean {
         // Do not overwrite an invalid on-disk member with fallback defaults before the recovery snapshot.
-        return persistenceBlocked || save(data)
+        return persistenceBlocked || !readFrom(file).success() || save(data)
     }
 
     private fun readFrom(path: Path): PlayerInventoryControlsStore.LoadResult {
@@ -161,10 +164,8 @@ internal class PlayerInventoryControlsStoreSession(configDirectory: Path) {
 
     @Synchronized
     fun save(data: PlayerInventoryControlsData?): Boolean {
-        if (data == null || persistenceBlocked || !readFrom(file).success()) {
-            persistenceBlocked = true
-            return false
-        }
+        // Re-read every time, not latched: a briefly locked file must not switch saving off for the session.
+        if (data == null || persistenceBlocked || !readFrom(file).success()) return false
         try {
             Files.createDirectories(directory)
             val bytes = PlayerInventoryControlsCodec.encode(data).toByteArray(StandardCharsets.UTF_8)

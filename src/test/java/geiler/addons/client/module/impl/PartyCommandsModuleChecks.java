@@ -56,6 +56,8 @@ public final class PartyCommandsModuleChecks {
                     "Warp (!w)", "All Invite (!allinv)", "Transfer (!pt)", "Dungeon Queue (!f1-!t5)",
                     "Boop (!boop)", "Kick (!kick)", "Kick Offline (!ko)", "Promote (!promote)",
                     "Demote (!demote)", "Invite (!inv)", "Downtime (!dt)", "Reinvite (!reinvite)",
+                    "Coords (!coords)", "Coin Flip (!cf)", "8 Ball (!8ball)", "Dice (!dice)", "Ping (!ping)",
+                    "TPS (!tps)", "FPS (!fps)", "Time (!time)", "Lobby (!lobby)", "Holding (!holding)",
                     "Auto Confirm Invite").equals(
                     module.booleanSettings().stream().map(Setting::name).toList())
                 && Arrays.equals(booleans, new BooleanSetting[] {
@@ -67,12 +69,18 @@ public final class PartyCommandsModuleChecks {
                     PartyCommandsModule.presetToggles().get(6), PartyCommandsModule.presetToggles().get(7),
                     PartyCommandsModule.presetToggles().get(8), PartyCommandsModule.presetToggles().get(9),
                     PartyCommandsModule.presetToggles().get(10), PartyCommandsModule.presetToggles().get(11),
+                    PartyCommandsModule.presetToggles().get(12), PartyCommandsModule.presetToggles().get(13),
+                    PartyCommandsModule.presetToggles().get(14), PartyCommandsModule.presetToggles().get(15),
+                    PartyCommandsModule.presetToggles().get(16), PartyCommandsModule.presetToggles().get(17),
+                    PartyCommandsModule.presetToggles().get(18), PartyCommandsModule.presetToggles().get(19),
+                    PartyCommandsModule.presetToggles().get(20), PartyCommandsModule.presetToggles().get(21),
                     module.inviteAutoConfirm(),
                 }),
                 "boolean setting IDs and declaration order remain compatible");
             check(Arrays.stream(booleans).map(BooleanSetting::rawValue).toList()
                     .equals(List.of(true, true, false, false, false, false,
-                        true, true, false, true, true, false, false, false, false, true, true, false, false)),
+                        true, true, false, true, true, false, false, false, false, true, true, false,
+                        true, true, true, true, true, true, true, true, true, true, false)),
                 "reply command and Party switches default on; harmless presets on, transfer/kick/promote/demote off (Odin defaults)");
             check(List.of("Command Prefix").equals(module.textSettings().stream().map(Setting::name).toList())
                 && prefix.value().equals("!") && prefix.maxLength() == 4,
@@ -83,9 +91,8 @@ public final class PartyCommandsModuleChecks {
 
             List<ModuleAction> actions = module.actions();
             check(actions.stream().map(ModuleAction::name).toList()
-                    .equals(List.of("How Replies Work (i)", "Save Settings Edits"))
-                && "Prints a step-by-step guide to making a command, with the tags you can use.".equals(actions.get(0).description())
-                && "Save changes made to the inline reply controls.".equals(actions.get(1).description()),
+                    .equals(List.of("Save Settings Edits"))
+                && "Save changes made to the inline reply controls.".equals(actions.get(0).description()),
                 "reply editor actions retain their labels and descriptions");
 
             List<SettingGroup> groups = module.groups();
@@ -93,7 +100,7 @@ public final class PartyCommandsModuleChecks {
                 && groups.subList(0, 2).stream().map(SettingGroup::name).toList()
                     .equals(List.of("Replies", "Incoming Reply Channels"))
                 && groups.get(0).settings().equals(List.of(
-                    module.chatRepliesEnabled(), prefix, delay, actions.get(0), actions.get(1)))
+                    module.chatRepliesEnabled(), prefix, delay, actions.get(0)))
                 && groups.get(1).settings().equals(List.of(
                     module.replyPartyEnabled(), module.replyGuildEnabled(), module.replyCoopEnabled(),
                     module.replyPrivateEnabled(), module.replyCustomEnabled())),

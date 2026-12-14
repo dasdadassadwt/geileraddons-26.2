@@ -2,8 +2,6 @@ package geiler.addons.client.utility
 
 import geiler.addons.client.module.impl.HeatAndColdModule
 import geiler.addons.client.module.impl.HideF7BossSoundsModule
-import geiler.addons.client.module.impl.MuteEndermanSoundsModule
-import geiler.addons.client.module.impl.MuteVacuumModule
 import geiler.addons.client.module.impl.PestSpawnModule
 import geiler.addons.client.module.impl.SoundHiderModule
 import geiler.addons.client.module.impl.TerminalSolverModule
@@ -28,7 +26,7 @@ object SoundHooks {
     @JvmStatic
     fun pick(registryId: String?, location: String): String = registryId ?: location
 
-    /** True drops the packet before it is played: terminal pling, F7 boss sounds, heat, pest spawn and vacuum sounds. */
+    /** True drops the packet before it is played: terminal pling, F7 boss sounds, heat, pest spawn sounds and Sound Hider's vacuum mute. */
     @JvmStatic
     fun cancelsPacket(packet: ClientboundSoundPacket): Boolean {
         val id = id(packet)
@@ -36,7 +34,7 @@ object SoundHooks {
             HideF7BossSoundsModule.INSTANCE.onSound(packet, id) ||
             HeatAndColdModule.INSTANCE.onSound(packet, id) ||
             PestSpawnModule.INSTANCE.onSound(packet, id) ||
-            MuteVacuumModule.INSTANCE.onSound(id)
+            SoundHiderModule.INSTANCE.onPacketSound(id)
     }
 
     /** The volume after Sound Hider's per-sound scale (unchanged while it is off); `SoundEngine.calculateVolume`. */
@@ -44,7 +42,7 @@ object SoundHooks {
     fun scaledVolume(id: String, volume: Float): Float =
         if (SoundHiderModule.INSTANCE.isEnabled()) SoundHiderModule.INSTANCE.scale(id, volume) else volume
 
-    /** True drops the sound at the engine: the enderman sounds you pick, then Sound Hider's muted list. */
+    /** True drops the sound at the engine: Sound Hider's enderman mute, then its muted list. */
     @JvmStatic
-    fun cancelsPlay(id: String): Boolean = MuteEndermanSoundsModule.INSTANCE.onPlay(id) || SoundHiderModule.INSTANCE.onPlay(id)
+    fun cancelsPlay(id: String): Boolean = SoundHiderModule.INSTANCE.onPlay(id)
 }

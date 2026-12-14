@@ -55,7 +55,7 @@ object SkyblockItems {
     fun itemUuid(stack: ItemStack): String =
         readTag(stack)?.getStringOr("uuid", "") ?: ""
 
-    /** The item's display name as the server sent it; Any Rename overrides never leak into name-based logic. */
+    /** The item's display name as the server sent it; Item Rename overrides never leak into name-based logic. */
     @JvmStatic
     fun realName(stack: ItemStack): String = geiler.addons.client.rename.RenameApplier.original(stack).hoverName.string
 

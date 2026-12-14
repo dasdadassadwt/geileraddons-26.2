@@ -6,7 +6,7 @@ import geiler.addons.client.farming.GardenPlotGrid
 import geiler.addons.client.farming.GardenPlotState
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
-import geiler.addons.client.module.impl.GardenPlotBordersModule
+import geiler.addons.client.farming.PestApi
 import geiler.addons.client.party.PartyListBackend
 import geiler.addons.client.party.PartySnapshot
 import geiler.addons.client.utility.JavaStringSemantics
@@ -87,7 +87,8 @@ object HypixelConditionData {
             plotId = GardenPlotGrid.plotAt(player.x, player.y, player.z)
                 .map { plot -> plot.id }.orElse(-1)
         }
-        return GardenPlotBordersModule.freshPlotStatus(plotId).orElse(null)
+        if (!GardenPlotGrid.isValidId(plotId)) return null
+        return PestApi.plotStatuses(System.nanoTime() / 1_000_000L).firstOrNull { it.plotId == plotId }
     }
 
     @JvmRecord

@@ -33,7 +33,6 @@ import java.util.function.Supplier
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
-import net.minecraft.core.registries.BuiltInRegistries
 
 internal fun ScratchMacroEditorScreen.renderInspector(graphics: GuiGraphicsExtractor, pane: GuiRect, mouseX: Int, mouseY: Int) {
     drawPanel(graphics, pane, "Inspector", "Edit the selected block or event")
@@ -512,11 +511,7 @@ internal fun ScratchMacroEditorScreen.openTitleFontPicker(title: MacroStep.Title
 }
 
 internal fun ScratchMacroEditorScreen.openSoundPicker(sound: MacroStep.Sound) {
-    val ids = ArrayList(BuiltInRegistries.SOUND_EVENT.keySet())
-    ids.sortWith(Comparator { first, second -> first.compareTo(second) })
-    val options = ArrayList<PickerOption>(ids.size)
-    for (id in ids) options.add(PickerOption(id.toString()) { sound.setSoundId(id.toString()); dirty() })
-    openPicker("Choose sound event · type to search", options, true)
+    SoundPickerScreen.open("Choose sound event", sound.soundId()) { sound.setSoundId(it); dirty() }
 }
 
 internal fun ScratchMacroEditorScreen.openWorldSwitchPicker(worldSwitch: MacroStep.WorldSwitch) {

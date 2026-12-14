@@ -89,6 +89,7 @@ object SlayerBossTracker {
             } else {
                 LatchedBoss(uuid, family, own, labelId)
             }
+            entries.entries.removeAll { it.key != bodyId && it.value.labelId == labelId }
             entries[bodyId] = merged
             return merged
         }
@@ -123,6 +124,7 @@ object SlayerBossTracker {
             } else {
                 LatchedMini(uuid, name, labelId)
             }
+            entries.entries.removeAll { it.key != bodyId && it.value.labelId == labelId }
             entries[bodyId] = updated
             return updated
         }
@@ -155,12 +157,9 @@ object SlayerBossTracker {
             entries[labelId] = bodyId
         }
 
-        fun prune(labelAlive: (Int) -> Boolean, bodyAlive: (Int) -> Boolean) {
-            val it = entries.entries.iterator()
-            while (it.hasNext()) {
-                val entry = it.next()
-                if (!labelAlive(entry.key) || !bodyAlive(entry.value)) it.remove()
-            }
+        /** Forgets pairings whose stand is gone. A dead body is kept, so its stand cannot move to a bystander. */
+        fun prune(labelAlive: (Int) -> Boolean) {
+            entries.keys.removeAll { !labelAlive(it) }
         }
 
         fun size(): Int = entries.size
@@ -227,6 +226,9 @@ object SlayerBossTracker {
     private val miniLabelStands = HashMap<Int, ArmorStand>()
     var scans = 0L
         private set
+
+    /** Set by Slayer Boss Highlight while it is enabled, so each new or changed pairing reaches its log. */
+    var onPair: ((String) -> Unit)? = null
 
     /** Slayer bosses are fought on SkyBlock islands; dungeons and Kuudra reuse boss-like labels and are excluded. */
     fun eligible(): Boolean = geiler.addons.client.utility.SkyblockEligibility.isOpenWorldSkyblock()
@@ -356,7 +358,7 @@ object SlayerBossTracker {
                 continue
             }
             if (found.size >= MAX_BOSSES) continue
-            val body = pairedBody(label.entity, bodies) { matchesFamily(family, it.type) } ?: continue
+            val body = pairedBody(level, label.entity, bodies, bySize = true) { matchesFamily(family, it.type) } ?: continue
             if (!seenBossBodies.add(body.id)) continue
             val own = owners.any { isOwnerOf(it.entity, label.entity) }
             val latched = latchedBosses.latch(body.id, body.uuid, family, own, label.entity.id)
@@ -392,7 +394,7 @@ object SlayerBossTracker {
         for (label in labels) {
             if (minis.size >= MAX_MINIBOSSES) break
             if (!SlayerRules.isMinibossName(label.text, null)) continue
-            val body = pairedBody(label.entity, bodies) { it !is net.minecraft.world.entity.player.Player } ?: continue
+            val body = pairedBody(level, label.entity, bodies) { it !is net.minecraft.world.entity.player.Player } ?: continue
             if (body.id in seenBossBodies) continue
             if (!seenMiniBodies.add(body.id)) continue
             val latched = latchedMinis.latch(body.id, body.uuid, label.text, label.entity.id)
@@ -421,19 +423,13 @@ object SlayerBossTracker {
         for (label in labels) {
             if (attuned.size >= MAX_BOSSES) break
             val attunement = SlayerRules.attunement(label.text) ?: continue
-            val body = pairedBody(label.entity, bodies) { isDemonType(it.type) } ?: continue
+            val body = pairedBody(level, label.entity, bodies) { isDemonType(it.type) } ?: continue
             if (attuned.none { it.body === body }) attuned.add(Attuned(body, attunement))
         }
-        pairs.prune(
-            labelAlive = { labelId ->
-                val e = level.getEntity(labelId)
-                e != null && !e.isRemoved
-            },
-            bodyAlive = { bodyId ->
-                val e = level.getEntity(bodyId)
-                e is LivingEntity && e.isAlive && !e.isRemoved
-            },
-        )
+        pairs.prune { labelId ->
+            val e = level.getEntity(labelId)
+            e != null && !e.isRemoved
+        }
         return Snapshot(
             tick, found.firstOrNull { it.own }, java.util.List.copyOf(found), java.util.List.copyOf(minis),
             java.util.List.copyOf(labels), java.util.List.copyOf(bodies), java.util.Map.copyOf(glyphs),
@@ -449,20 +445,30 @@ object SlayerBossTracker {
         return dx * dx + dz * dz <= OWNER_XZ_SQ && Math.abs(owner.y - bossLabel.y) <= OWNER_DY
     }
 
-    /** The body [label] belongs to, kept from [pairs] while live ([SlayerPairingRules]); updates [pairs] on match. */
+    /** The body [label] belongs to ([SlayerPairingRules]), or null when that body is gone; updates [pairs]. */
     private fun pairedBody(
-        label: Entity, bodies: List<LivingEntity>, accept: (LivingEntity) -> Boolean,
+        level: ClientLevel, label: Entity, bodies: List<LivingEntity>, bySize: Boolean = false,
+        accept: (LivingEntity) -> Boolean,
     ): LivingEntity? {
         val candidates = ArrayList<SlayerPairingRules.Candidate>()
         for (body in bodies) {
             if (!body.isAlive || !accept(body)) continue
             val distance = Nameplates.labelDistanceSqr(body.x, body.y, body.z, body.bbHeight.toDouble(), label.x, label.y, label.z)
-            if (distance <= BODY_PAIR_RADIUS_SQ) candidates.add(SlayerPairingRules.Candidate(body.id, distance))
+            if (distance <= BODY_PAIR_RADIUS_SQ) {
+                val size = if (bySize) body.bbWidth.toDouble() * body.bbHeight else 0.0
+                candidates.add(SlayerPairingRules.Candidate(body.id, distance, size))
+            }
         }
-        val id = SlayerPairingRules.pick(label.id, pairs.get(label.id), candidates)
+        val previous = pairs.get(label.id)
+        val id = SlayerPairingRules.pick(label.id, previous, candidates)
         if (id < 0) return null
-        pairs.put(label.id, id)
-        return bodies.first { it.id == id }
+        // A permanent pairing can point at a body that is out of this scan (teleported) or dead.
+        val body = (level.getEntity(id) as? LivingEntity)?.takeIf { it.isAlive && !it.isRemoved }
+        if (id != previous) {
+            pairs.put(label.id, id)
+            onPair?.invoke("PAIR label=${label.id} body=$id gap=${label.id - id} type=${body?.type?.toShortString()}")
+        }
+        return body
     }
 
     /** Inferno Demonlord and its demons, the bodies an attunement label can sit on. */

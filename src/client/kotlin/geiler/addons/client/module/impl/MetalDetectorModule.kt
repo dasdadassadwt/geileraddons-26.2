@@ -48,6 +48,7 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
     private var lastSearchNanos = Long.MIN_VALUE / 2
     private var lastPlayerKey = ""
     private var playedPling = false
+    private var reached = false
     /** Halved so `now - lastFoundNanos` cannot overflow; compared by identity, never by sign (nanoTime can be negative). */
     private val NEVER_FOUND = Long.MIN_VALUE / 2
     private var lastFoundNanos = NEVER_FOUND
@@ -83,6 +84,7 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
         lastSearchNanos = Long.MIN_VALUE / 2
         lastPlayerKey = ""
         playedPling = false
+        reached = false
         lastFoundNanos = NEVER_FOUND
         lastNotice = ""
         divanTick = Long.MIN_VALUE
@@ -133,6 +135,7 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
     private fun onChat(mc: Minecraft, plain: String) {
         if (!MetalDetectorRules.isTreasureFound(plain)) return
         playedPling = false
+        reached = false
         predicted = emptyList()
         val now = System.nanoTime()
         val taken = now - lastFoundNanos
@@ -169,13 +172,20 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
         }
         val player = mc.player
         if (player != null && predicted.size == 1) {
+            // Stays marked until the chest is looted (chat line) or the player walks away from the spot.
             val spot = predicted[0]
-            if (player.distanceToSqr(spot.x.toDouble(), spot.y.toDouble(), spot.z.toDouble()) <= 25.0) {
+            val distance = player.distanceToSqr(spot.x.toDouble(), spot.y.toDouble(), spot.z.toDouble())
+            if (distance <= 25.0) {
+                if (!reached) diagnostics.event("SPOT_REACHED spot=$spot")
+                reached = true
+            } else if (reached && distance > 400.0) {
                 ignore = spot
                 predicted = emptyList()
-                diagnostics.event("SPOT_REACHED spot=$spot")
+                reached = false
+                diagnostics.event("SPOT_LEFT spot=$spot")
             }
         } else if (player != null && predicted.isEmpty()) {
+            reached = false
             val skip = ignore
             if (skip != null && player.distanceToSqr(skip.x.toDouble(), skip.y.toDouble(), skip.z.toDouble()) > 100.0) ignore = null
         }

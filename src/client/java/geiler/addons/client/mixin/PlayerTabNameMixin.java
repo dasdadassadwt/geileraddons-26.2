@@ -1,6 +1,7 @@
 package geiler.addons.client.mixin;
 
 import geiler.addons.client.module.impl.PlayerPresentationModule;
+import geiler.addons.client.presentation.ModUserBadge;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.PlayerTabOverlay;
 import net.minecraft.client.multiplayer.PlayerInfo;
@@ -29,6 +30,8 @@ public abstract class PlayerTabNameMixin {
 	private Component geileraddons$replaceTabPlayerName(PlayerTabOverlay overlay, PlayerInfo info) {
 		Component renderedName = overlay.getNameForDisplay(info);
 		if (info == null || renderedName == null) return renderedName;
-		return PlayerPresentationModule.INSTANCE.replaceRenderedName(info.getProfile().name(), renderedName);
+		Component badged = ModUserBadge.decorateTabPlayer(
+			info.getProfile().id(), info.getProfile().name(), renderedName);
+		return PlayerPresentationModule.INSTANCE.replaceRenderedName(info.getProfile().name(), badged);
 	}
 }

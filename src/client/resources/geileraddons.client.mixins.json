@@ -45,6 +45,7 @@
 		"ChunkSectionLayerGroupSpiritLeapMixin",
 		"ChunkSectionsToRenderLodOnlyMixin",
 		"RenderSectionLodFadeMixin",
+		"RenderSectionRegionPaintMixin",
 		"ChunkSectionsToRenderSpiritLeapMixin",
 		"SodiumWorldRendererSpiritLeapMixin",
 		"NvidiumWorldRendererSpiritLeapMixin",

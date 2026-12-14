@@ -60,6 +60,19 @@ public final class FancyAuctionChecks {
 		equal(Boolean.TRUE, BazaarMenus.loadingPage("Oddities ➜ Booster Cookie", true, true), "an empty product page right after the Bazaar is held");
 		equal(Boolean.FALSE, BazaarMenus.loadingPage("Oddities ➜ Booster Cookie", true, false), "an empty page long after is not");
 		equal(Boolean.FALSE, BazaarMenus.loadingPage("SkyBlock Menu", true, true), "other menus are not held");
+		equal("Sell Inv", BazaarMenus.bottomLabel("Sell Inventory Now"), "sell inventory label");
+		equal("Sell Sax", BazaarMenus.bottomLabel("Sell Sacks Now"), "sell sacks label");
+		equal("Orders", BazaarMenus.bottomLabel("Manage Orders"), "orders label");
+		equal("History", BazaarMenus.bottomLabel("Bazaar History"), "history label");
+		equal("Settings", BazaarMenus.bottomLabel("Bazaar Settings"), "settings label");
+		equal("Search", BazaarMenus.bottomLabel("Search"), "other labels unchanged");
+		equal(Boolean.TRUE, BazaarMenus.isBack("Go Back"), "back item");
+		equal(Boolean.FALSE, BazaarMenus.isBack("Close"), "close is not back");
+		equal(List.of("\u00a7aBuy 5.2", "\u00a7cSell 4.9"),
+			BazaarMenus.buySellPrices(List.of("Buy price: 5.2 coins", "Sell price: 4.9 coins", "Total: 100 coins")), "subcategory card prices are buy and sell only");
+		equal(List.of(), BazaarMenus.buySellPrices(List.of("Click to view!")), "no prices without price lore");
+		geiler.addons.client.gui.GenericMenuGrid.Layout priced = geiler.addons.client.gui.GenericMenuGrid.layout(960, 540, 7, 2, 2);
+		equal(Boolean.TRUE, priced.cellH >= 16 * (int) priced.itemScale + 12 + priced.nameLines * 10 + 20, "price lines get their own room under the name");
 		java.util.function.Function<String, Integer> width = String::length;
 		equal(List.of("Barry", "Century", "Cake"), geiler.addons.client.gui.GenericMenuGrid.wrapBy(width::apply, "Barry Century Cake", 8, 3,
 			(s, w) -> s.length() <= w ? s : s.substring(0, w - 1) + "…"), "names wrap onto three lines");

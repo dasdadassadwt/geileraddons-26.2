@@ -376,13 +376,32 @@ public final class CosmeticsChecks {
 	}
 
 	private static void checkIcons() {
+		java.util.Set<String> cardPaths = new java.util.HashSet<>();
 		for (CosmeticStyle style : CosmeticStyle.values()) {
+			String path = CosmeticIcons.cardTexturePath(style);
+			check(path.matches("[a-z0-9/._-]+"), style + " card texture path is a valid identifier path (" + path + ")");
+			check(cardPaths.add(path), "duplicate cosmetic card texture path " + path + " for " + style);
 			List<CosmeticRig.Placement> placements = CosmeticRig.place(
 				CosmeticLoadout.of(List.of(CosmeticPiece.of(style))), CosmeticRig.Motion.standing(1f, 3));
 			int[] pixels = CosmeticIconRenderer.render(placements, null, CosmeticIconRenderer.Stand.HEAD, 48, 0.6f, -0.3f);
 			int drawn = 0;
 			for (int pixel : pixels) if ((pixel >>> 24) > 0) drawn++;
 			check(pixels.length == 48 * 48 && drawn > 48 * 48 / (style.getSlot() == CosmeticSlot.TRAIL ? 80 : 10), style + " draws a visible menu picture");
+		}
+		check(!CosmeticIcons.cardTexturePath(CosmeticStyle.DEVIL_WINGS).equals(CosmeticIcons.cardTexturePath(CosmeticStyle.DEVIL_TAIL))
+			&& !CosmeticIcons.cardTexturePath(CosmeticStyle.DRAGON_WINGS).equals(CosmeticIcons.cardTexturePath(CosmeticStyle.DRAGON_TAIL)),
+			"shared style ids across slots (devil/dragon wings and tail) keep separate card textures");
+		java.nio.file.Path screenFile = java.nio.file.Path.of("src/client/kotlin/geiler/addons/client/gui/CosmeticsScreen.kt");
+		if (java.nio.file.Files.isRegularFile(screenFile)) {
+			try {
+				String src = java.nio.file.Files.readString(screenFile);
+				check(src.contains("CosmeticIcons.cardTexturePath(style)") && !src.contains("cosmetics/card_${style.id}"),
+					"CosmeticsScreen keys card DynamicTextures by slot+style so TextureManager never closes another slot's NativeImage");
+				check(src.contains("isClosed"),
+					"CosmeticsScreen checks NativeImage.isClosed before reusing a cached card texture");
+			} catch (java.io.IOException e) {
+				throw new AssertionError("reading CosmeticsScreen.kt failed", e);
+			}
 		}
 		int[] empty = CosmeticIconRenderer.render(List.of(), null, CosmeticIconRenderer.Stand.NONE, 16, 0f, 0f);
 		check(java.util.Arrays.stream(empty).allMatch(pixel -> pixel == 0), "nothing to draw leaves a transparent picture");

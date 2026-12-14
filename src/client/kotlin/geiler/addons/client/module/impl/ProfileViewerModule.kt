@@ -2,26 +2,82 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
+import geiler.addons.client.config.ModConfig
 import geiler.addons.client.module.Module
+import geiler.addons.client.module.ModuleSettingsSpec
+import geiler.addons.client.module.ReorderableSettings
+import geiler.addons.client.module.Setting
 import geiler.addons.client.profileviewer.ProfileViewerScreen
+import geiler.addons.client.profileviewer.ProfileViewerTabs
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.Component
 
 /** `/pv [name]` opens the Profile Viewer while on; off sends `/pv` on to the server. `/ga pv` always opens it. */
-class ProfileViewerModule private constructor(
-    /** Garden and Museum tabs sign in to the SkyBlockPV backend (Mojang server-join check; the token stays with Mojang). */
-    val gardenAndMuseum: BooleanSetting,
-) : Module(
+class ProfileViewerModule private constructor() : Module(
     "Profile Viewer",
     "/pv [player] (or /ga pv) shows a player's SkyBlock profiles: skills, dungeons, inventories, collections, pets, mining and slayers.",
     Category.MISCELLANEOUS,
     false,
-    gardenAndMuseum,
-) {
+    *spec.settings.toTypedArray(),
+), ReorderableSettings {
+    /** Garden and Museum tabs sign in to the SkyBlockPV backend (Mojang server-join check; the token stays with Mojang). */
+    val gardenAndMuseum: BooleanSetting = spec.toggle("gardenAndMuseum")
+    private val defaultTab = spec.choice("defaultTab")
+    private val tabOrder = spec.text("tabOrder")
+    private val tabToggles = spec.settings.filterIsInstance<BooleanSetting>()
+        .filter { it.name().startsWith(TAB_PREFIX) }.associateBy { it.name().removePrefix(TAB_PREFIX) }
+
     // Logs counts and outcomes only: no player names and no profile numbers.
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 200)
     private var lookups = 0
     private var failures = 0
+
+    init {
+        group(*spec.groups.toTypedArray())
+    }
+
+    /** The saved order is edited with the move buttons on the Tabs rows (or a right-click in the viewer), so its text box stays off the page. */
+    override fun isSettingVisible(setting: Setting): Boolean = setting !== tabOrder && super.isSettingVisible(setting)
+
+    /** The tab ids to show, in the saved order; [all] are the viewer's tabs in their default order. */
+    fun tabsShown(all: List<String>): List<String> =
+        ProfileViewerTabs.shown(ProfileViewerTabs.ordered(tabOrder.value(), all)) { tabToggles[it]?.value() ?: true }
+
+    /** The tab that opens first: the chosen default when it is shown, else the first shown tab. */
+    fun startTab(shown: List<String>): String = defaultTab.value().takeIf { it in shown } ?: shown.first()
+
+    /** Moves [id] one place left or right among the shown tabs ([hidden] true: among all tabs) and saves the new order. */
+    fun moveTab(id: String, delta: Int, all: List<String>, hidden: Boolean = false) {
+        val order = ProfileViewerTabs.ordered(tabOrder.value(), all)
+        val moved = ProfileViewerTabs.moved(order, id, delta) { hidden || (tabToggles[it]?.value() ?: true) }
+        if (moved == order) return
+        tabOrder.setValue(moved.joinToString(","))
+        ModConfig.markDirty()
+    }
+
+    private fun tabId(setting: Setting): String? = (setting as? BooleanSetting)?.let { s ->
+        s.name().removePrefix(TAB_PREFIX).takeIf { tabToggles[it] === s }
+    }
+
+    private fun allTabs(): List<String> = tabToggles.keys.toList()
+
+    override fun reorderable(setting: Setting): Boolean = tabId(setting) != null
+
+    override fun order(settings: List<Setting>): List<Setting> {
+        val position = ProfileViewerTabs.ordered(tabOrder.value(), allTabs()).withIndex().associate { it.value to it.index }
+        val sorted = settings.filter { tabId(it) != null }.sortedBy { position[tabId(it)] ?: Int.MAX_VALUE }
+        var next = 0
+        return settings.map { if (tabId(it) != null) sorted[next++] else it }
+    }
+
+    override fun canMove(setting: Setting, delta: Int): Boolean {
+        val id = tabId(setting) ?: return false
+        return ProfileViewerTabs.ordered(tabOrder.value(), allTabs()).indexOf(id) + delta in 0 until tabToggles.size
+    }
+
+    override fun move(setting: Setting, delta: Int) {
+        tabId(setting)?.let { moveTab(it, delta, allTabs(), hidden = true) }
+    }
 
     override fun onEnable() {
         diagnostics.enable("command=/pv gardenAndMuseum=${gardenAndMuseum.value()}")
@@ -92,7 +148,10 @@ class ProfileViewerModule private constructor(
     }
 
     companion object {
+        private const val TAB_PREFIX = "Tab "
+        private val spec = ModuleSettingsSpec.of("Profile Viewer")
+
         @JvmField
-        val INSTANCE = ProfileViewerModule(BooleanSetting("Garden and Museum", true))
+        val INSTANCE = ProfileViewerModule()
     }
 }

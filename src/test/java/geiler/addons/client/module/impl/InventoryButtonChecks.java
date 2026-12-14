@@ -29,7 +29,6 @@ public final class InventoryButtonChecks {
 		checkJavaAbi();
 		checkTextActionDispatchDiagnostics();
 		checkPlacementCompatibilityEdges();
-		checkEditorPanelPlacement();
 		check(InventoryButtonConfigCodec.decode(null, id -> true, name -> true).isEmpty(),
 			"configs predating Inventory Buttons migrate to an empty local layout");
 		InventoryButtonPlacement first = new InventoryButtonPlacement(4);
@@ -286,8 +285,6 @@ public final class InventoryButtonChecks {
 			InventoryButtonPlacement.class, int.class);
 		checkStaticMethod(InventoryButtonLayout.class, "inventoryBounds", InventoryButtonLayout.Bounds.class,
 			int.class, int.class, int.class, int.class);
-		checkStaticMethod(InventoryButtonLayout.class, "editorPanel", InventoryButtonLayout.EditorPanel.class,
-			int.class, int.class, int.class, int.class, int.class, List.class);
 		checkStaticMethod(InventoryButtonLayout.class, "canPlace", boolean.class, List.class,
 			int.class, int.class, int.class, int.class, int.class, int.class, int.class, List.class);
 		checkStaticMethod(InventoryButtonLayout.class, "isPlacementValid", boolean.class, List.class,
@@ -304,7 +301,6 @@ public final class InventoryButtonChecks {
 			int.class, int.class, int.class, int.class, int.class, int.class, List.class);
 		checkRecord(InventoryButtonLayout.Bounds.class, "x", "y", "width", "height");
 		checkRecord(InventoryButtonLayout.ReflowResult.class, "moved", "remaining");
-		checkRecord(InventoryButtonLayout.EditorPanel.class, "x", "y", "width", "height", "side");
 		checkInstanceMethod(InventoryButtonLayout.Bounds.class, "intersects", boolean.class,
 			int.class, int.class, int.class, int.class);
 
@@ -360,39 +356,6 @@ public final class InventoryButtonChecks {
 		} catch (ReflectiveOperationException exception) {
 			throw new AssertionError("missing layout field " + name, exception);
 		}
-	}
-
-	private static void checkEditorPanelPlacement() {
-		InventoryButtonLayout.Bounds inventory = new InventoryButtonLayout.Bounds(360, 100, 176, 166);
-		InventoryButtonLayout.EditorPanel right = InventoryButtonLayout.editorPanel(
-			900, 600, inventory.x(), inventory.y(), inventory.width(), List.of(inventory));
-		check(right.side() == InventoryButtonLayout.EditorPanelSide.RIGHT
-			&& right.x() == 688 && right.y() == 100
-			&& right.width() == InventoryButtonLayout.EDITOR_PANEL_WIDTH
-			&& right.height() == InventoryButtonLayout.EDITOR_PANEL_HEIGHT,
-			"the button editor opens in a clear, screen-fitted panel to the inventory's right");
-
-		InventoryButtonLayout.Bounds rightBlocker = new InventoryButtonLayout.Bounds(688, 100, 204, 218);
-		InventoryButtonLayout.EditorPanel left = InventoryButtonLayout.editorPanel(
-			900, 600, inventory.x(), inventory.y(), inventory.width(), List.of(inventory, rightBlocker));
-		check(left.side() == InventoryButtonLayout.EditorPanelSide.LEFT && left.x() == 8,
-			"the panel uses the left side only when the preferred right side is occupied");
-
-		InventoryButtonLayout.Bounds centeredInventory = new InventoryButtonLayout.Bounds(162, 60, 176, 166);
-		InventoryButtonLayout.EditorPanel fitted = InventoryButtonLayout.editorPanel(
-			500, 300, centeredInventory.x(), centeredInventory.y(), centeredInventory.width(),
-			List.of(centeredInventory));
-		check(fitted.side() == InventoryButtonLayout.EditorPanelSide.FITTED_OVERLAY
-			&& fitted.x() == 288 && fitted.y() == 60
-			&& fitted.x() >= 0 && fitted.y() >= 0
-			&& fitted.x() + fitted.width() <= 500 && fitted.y() + fitted.height() <= 300,
-			"when neither side is clear, the editor falls back to an overlay fully inside the screen");
-
-		InventoryButtonLayout.EditorPanel tiny = InventoryButtonLayout.editorPanel(
-			100, 80, 0, 0, 176, List.of(new InventoryButtonLayout.Bounds(0, 0, 100, 80)));
-		check(tiny.x() >= 0 && tiny.y() >= 0
-			&& tiny.x() + tiny.width() <= 100 && tiny.y() + tiny.height() <= 80,
-			"the fitted fallback remains inside narrow and short screens");
 	}
 
 	private static void checkPublicConstructor(Class<?> type, Class<?>... parameters) {

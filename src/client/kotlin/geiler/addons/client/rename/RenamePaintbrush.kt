@@ -45,7 +45,7 @@ object RenamePaintbrush {
         if (hovered) {
             graphics.setTooltipForNextFrame(
                 Minecraft.getInstance().font,
-                Component.literal(if (on) "Click an item to edit it (click again to cancel)" else "Any Rename: click, then click an item"),
+                Component.literal(if (on) "Click an item to edit it (click again to cancel)" else "Item Rename: click, then click an item"),
                 mouseX,
                 mouseY,
             )

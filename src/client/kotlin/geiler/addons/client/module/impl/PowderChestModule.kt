@@ -24,7 +24,7 @@ import net.minecraft.world.phys.Vec3
 /**
  * Powder chests in the Crystal Hollows, after SkyHanni's Powder Chest Timer: a chest that spawns where the player
  * just mined is tracked for its 60 seconds. Shows a countdown panel, an ESP box on each chest near the player, an
- * optional age or timer label on each chest, and an optional line through every chest from the oldest to the newest.
+ * optional age or timer label on each chest, and an optional single line to the nearest chest.
  */
 class PowderChestModule private constructor(private val settings: Settings) : MiningHudModule(
     "Powder Chests",
@@ -46,7 +46,7 @@ class PowderChestModule private constructor(private val settings: Settings) : Mi
 
     override fun diagnosticSettings(): String =
         "esp=${settings.highlight.value()};timer=${settings.showTimer.value()};age=${settings.showAge.value()};" +
-            "range=${settings.espRange.intValue()};connect=${settings.connect.value()};colorByTime=${settings.colorByTime.value()}"
+            "range=${settings.espRange.intValue()};connect=${settings.connect.value()};hideMessage=${settings.hideMessage.value()};colorByTime=${settings.colorByTime.value()}"
 
     override fun onEnable() {
         tracker.clear()
@@ -86,6 +86,12 @@ class PowderChestModule private constructor(private val settings: Settings) : Mi
             PowderChestTracker.Outcome.REMOVED -> diagnostics.event("CHEST_REMOVED x=${pos.x} y=${pos.y} z=${pos.z}")
             else -> Unit
         }
+    }
+
+    /** True when [plain] is a powder chest chat line the player chose to hide; the caller then drops the message. */
+    fun shouldHide(plain: String): Boolean {
+        if (!isEnabled() || !settings.hideMessage.value() || !MiningContext.on(Island.CRYSTAL_HOLLOWS)) return false
+        return plain.trim() in HIDDEN_LINES
     }
 
     /** The level-up sound is how Hypixel announces a powder chest; it vouches for the chest change beside it. */
@@ -157,19 +163,12 @@ class PowderChestModule private constructor(private val settings: Settings) : Mi
             }
         }
         if (connect) {
-            val start = WorldTracer.startWorld()
-            var fromX = start.x - cam.x
-            var fromY = start.y - cam.y
-            var fromZ = start.z - cam.z
-            for (chest in chests) {
-                val toX = chest.x + 0.5 - cam.x
-                val toY = chest.y + 0.5 - cam.y
-                val toZ = chest.z + 0.5 - cam.z
-                EspRenderer.renderLine(pose, buffer, fromX, fromY, fromZ, toX, toY, toZ, chestColor(chest.remainingNanos(now)), LINE_WIDTH)
-                fromX = toX
-                fromY = toY
-                fromZ = toZ
+            // One tracer only, to the chest closest to the player.
+            val player = client.player
+            val nearest = if (player == null) chests.first() else chests.minBy {
+                player.distanceToSqr(it.x + 0.5, it.y + 0.5, it.z + 0.5)
             }
+            WorldTracer.draw(pose, buffer, Vec3(nearest.x + 0.5, nearest.y + 0.5, nearest.z + 0.5), chestColor(nearest.remainingNanos(now)), LINE_WIDTH)
         }
         GeilerAddonsRenderTypes.endBatches(buffer)
     }
@@ -229,16 +228,20 @@ class PowderChestModule private constructor(private val settings: Settings) : Mi
         val showTimer = BooleanSetting("Timer On Chest", true)
         val showAge = BooleanSetting("Show Chest Age", false)
         val connect = BooleanSetting("Connect Chests", false)
+        val hideMessage = BooleanSetting("Hide Chat Message", false)
         val colorByTime = BooleanSetting("Color By Time Left", true)
         val chestColor = ColorSetting("Chest Color", 85, 255, 255, 255)
         val espRange = NumberSetting("ESP Range", 0f, 100f, 40f)
-        val display: List<Setting> = listOf(highlight, espRange, showTimer, showAge, connect, colorByTime, chestColor)
+        val display: List<Setting> = listOf(highlight, espRange, showTimer, showAge, connect, hideMessage, colorByTime, chestColor)
         val appearance = MiningHudAppearance()
     }
 
     companion object {
         private const val FILL_ALPHA = 0x40000000
         private const val LINE_WIDTH = 3.0f
+        private val HIDDEN_LINES = setOf(
+            "You uncovered a treasure chest!", "You have successfully picked the lock on this chest!",
+        )
 
         @JvmField
         val INSTANCE = PowderChestModule(Settings())

@@ -86,6 +86,30 @@ abstract class ProfitTrackerModule(
         return ledger.current != null && (clock.paused || clock.idle(nowMs) < common.hide.intValue() * 1000L)
     }
 
+    /** Bucket displayed in the panel for [view]; subclasses may aggregate multiple buckets (e.g. floor filters). */
+    open fun panelBucket(view: String): ProfitRules.Bucket =
+        shownKey()?.let { ledger.view(view).buckets[it] } ?: ProfitRules.Bucket()
+
+    /** Active duration in ms used for `/h` rates and the bottom time line. */
+    open fun panelActiveMs(view: String, bucket: ProfitRules.Bucket, nowMs: Long): Long {
+        val key = shownKey() ?: return 0L
+        return ledger.activeMs(view, key, nowMs)
+    }
+
+    /** Whether the Pause/Resume link is shown in Session view. */
+    open fun supportsPause(): Boolean = true
+
+    /** Removes an item id on Ctrl+click from the currently shown view. */
+    open fun removeItem(view: String, id: String) {
+        ledger.remove(view, id)
+    }
+
+    /** Optional extra clickable control rows shown when chat or a container screen is open. */
+    open fun extraControlRows(): List<ProfitHud.ControlRow> = emptyList()
+
+    /** Handles clicks on an option from [extraControlRows]; returns true if handled. */
+    open fun onExtraControlClick(action: String): Boolean = false
+
     override fun onEnable() {
         ledger.pauseMs = common.pause.intValue() * 1000L
         diagnostics.enable(
@@ -120,7 +144,7 @@ abstract class ProfitTrackerModule(
         }
         update(now)
         if (shown(now)) {
-            val shards = ProfitItems.wantsShardPrices(ledger.view(common.view.value()).buckets[shownKey()]?.items?.keys.orEmpty())
+            val shards = ProfitItems.wantsShardPrices(panelBucket(common.view.value()).items.keys)
             if (shards.isNotEmpty()) ShardPriceFeed.tick(now, true, ShardPriceFeed.extraWanted(shards))
         }
         store.save(ledger, now, false)
@@ -136,7 +160,8 @@ abstract class ProfitTrackerModule(
     }
 
     protected fun record(bucket: String, name: String, id: String, amount: Long, source: String) {
-        if (ledger.item(bucket, name, id, amount, System.currentTimeMillis())) {
+        val sack = source.equals(ItemGainFeed.Source.SACK.name, ignoreCase = true)
+        if (ledger.item(bucket, name, id, amount, System.currentTimeMillis(), sack)) {
             diagnostics.event("ITEM bucket=${bucket.take(40)} id=${id.take(48)} amount=$amount source=$source")
         } else {
             diagnostics.event("SKIP id=${id.take(48)} amount=$amount source=$source reason=paused")
@@ -185,9 +210,7 @@ abstract class ProfitTrackerModule(
     fun panel(open: Boolean, offset: Int): ProfitHud.Panel {
         val now = System.currentTimeMillis()
         val view = common.view.value()
-        val data = ledger.view(view)
-        val key = shownKey()
-        val bucket = key?.let { data.buckets[it] } ?: ProfitRules.Bucket()
+        val bucket = panelBucket(view)
         val mode = common.price.value()
         val summary = ProfitRules.summarize(bucket, ledger.total.hidden) { ProfitItems.price(it, mode) }
         val window = ProfitRules.window(summary.rows, common.rows.intValue(), open, offset)
@@ -198,7 +221,7 @@ abstract class ProfitTrackerModule(
                 if (row.priced) CoinFormat.coins(row.value) else "?", row.hidden,
             )
         }
-        val activeMs = if (key == null) 0L else ledger.activeMs(view, key, now)
+        val activeMs = panelActiveMs(view, bucket, now)
         val others = when {
             window.others > 0 -> "§7+${window.others} others: §6${CoinFormat.coins(window.othersValue)}"
             open && summary.rows.size > window.rows.size -> "§7Scroll for more items"
@@ -212,7 +235,10 @@ abstract class ProfitTrackerModule(
         )
         if (summary.costs > 0) footer.add("§7Costs: §c-${CoinFormat.coins(summary.costs)}")
         footer.addAll(footer(bucket, summary, activeMs, view == ProfitRules.TOTAL))
-        footer.add("§7$view: ${DurationText.padded(activeMs, true)}" + if (ledger.clock.paused) " §c(Paused)" else "")
+        footer.add(
+            "§7$view: ${DurationText.padded(activeMs, true)}" +
+                if (supportsPause() && ledger.clock.paused) " §c(Paused)" else "",
+        )
         val title = bucket.name.ifEmpty { fallbackTitle }
         return ProfitHud.Panel(title, rows, window.offset, others, footer)
     }

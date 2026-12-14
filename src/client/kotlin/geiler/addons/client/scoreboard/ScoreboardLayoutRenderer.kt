@@ -2,6 +2,7 @@ package geiler.addons.client.scoreboard
 
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.presentation.ComponentWidthLimiter
+import geiler.addons.client.rename.RenameApplier
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.network.chat.Component
@@ -151,7 +152,7 @@ class ScoreboardLayoutRenderer private constructor() {
                         }
                     }
                     ScoreboardLine.Type.CUSTOM_TEXT -> rows.add(
-                        Row(Component.literal(line.text() ?: ""), null, false, false),
+                        Row(RenameApplier.line(line.text() ?: ""), null, false, false),
                     )
                     ScoreboardLine.Type.SPACER -> rows.add(Row(Component.empty(), null, false, true))
                     null -> Unit

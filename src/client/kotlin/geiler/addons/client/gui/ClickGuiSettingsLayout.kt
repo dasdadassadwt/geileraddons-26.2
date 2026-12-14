@@ -10,6 +10,7 @@ import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.ModulePreview
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.RangeSetting
+import geiler.addons.client.module.ReorderableSettings
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
@@ -37,6 +38,9 @@ internal object ClickGuiSettingsLayout {
     const val SWITCH_HEIGHT = 12
     const val TEXT_FIELD_WIDTH = 64
     const val TEXT_FIELD_HEIGHT = 13
+    const val SOUND_FIELD_WIDTH = 120
+    const val SOUND_PLAY_WIDTH = 16
+    const val MOVE_BUTTON_WIDTH = 14
     const val NUMBER_FIELD_WIDTH = 64
     const val CHOICE_FIELD_WIDTH = 92
     const val CHOICE_FIELD_HEIGHT = 15
@@ -190,7 +194,8 @@ internal object ClickGuiSettingsLayout {
             if (collapsed) return cursorY
         }
 
-        for (setting in group.settings) {
+        val ordered = (module as? ReorderableSettings)?.order(group.settings) ?: group.settings
+        for (setting in ordered) {
             if (!visibleSetting(module, setting)) continue
             when (setting) {
                 is ColorSetting -> {
@@ -236,7 +241,16 @@ internal object ClickGuiSettingsLayout {
                     cursorY += ROW_HEIGHT
                 }
                 is BooleanSetting -> {
-                    rows.add(ToggleRow(setting, ClickGuiScreen.Rect(x, cursorY, moduleWidth, ROW_HEIGHT)))
+                    val bounds = ClickGuiScreen.Rect(x, cursorY, moduleWidth, ROW_HEIGHT)
+                    var up: ClickGuiScreen.Rect? = null
+                    var down: ClickGuiScreen.Rect? = null
+                    if ((module as? ReorderableSettings)?.reorderable(setting) == true) {
+                        val buttonY = cursorY + (ROW_HEIGHT - TEXT_FIELD_HEIGHT) / 2
+                        val downX = x + moduleWidth - SWITCH_WIDTH - 14 - 6 - MOVE_BUTTON_WIDTH
+                        down = ClickGuiScreen.Rect(downX, buttonY, MOVE_BUTTON_WIDTH, TEXT_FIELD_HEIGHT)
+                        up = ClickGuiScreen.Rect(downX - 2 - MOVE_BUTTON_WIDTH, buttonY, MOVE_BUTTON_WIDTH, TEXT_FIELD_HEIGHT)
+                    }
+                    rows.add(ToggleRow(setting, bounds, up, down))
                     cursorY += ROW_HEIGHT
                 }
                 is ChoiceSetting -> {
@@ -254,7 +268,14 @@ internal object ClickGuiSettingsLayout {
                     ))
                     cursorY += ROW_HEIGHT
                 }
-                is TextSetting -> {
+                is TextSetting -> if (setting.soundPicker()) {
+                    val fieldWidth = minOf(SOUND_FIELD_WIDTH, maxOf(1, moduleWidth - 18 - SOUND_PLAY_WIDTH - 4))
+                    val fieldY = cursorY + (ROW_HEIGHT - TEXT_FIELD_HEIGHT) / 2
+                    val play = ClickGuiScreen.Rect(x + moduleWidth - SOUND_PLAY_WIDTH - 14, fieldY, SOUND_PLAY_WIDTH, TEXT_FIELD_HEIGHT)
+                    val field = ClickGuiScreen.Rect(play.x - 4 - fieldWidth, fieldY, fieldWidth, TEXT_FIELD_HEIGHT)
+                    rows.add(TextRow(setting, ClickGuiScreen.Rect(x, cursorY, moduleWidth, ROW_HEIGHT), field, play))
+                    cursorY += ROW_HEIGHT
+                } else {
                     val fieldWidth = minOf(TEXT_FIELD_WIDTH, maxOf(1, moduleWidth - 18))
                     val field = ClickGuiScreen.Rect(
                         x + moduleWidth - fieldWidth - 14,

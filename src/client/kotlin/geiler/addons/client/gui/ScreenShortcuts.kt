@@ -3,6 +3,7 @@ package geiler.addons.client.gui
 import com.mojang.blaze3d.platform.InputConstants
 import geiler.addons.client.mixin.AbstractSignEditScreenAccessor
 import geiler.addons.client.module.Category
+import geiler.addons.client.module.impl.CustomMainMenuModule
 import geiler.addons.client.module.impl.GeneralModule
 import geiler.addons.client.module.impl.ModuleDiagnostics
 import geiler.addons.client.tree.ChatText
@@ -17,7 +18,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.gui.screens.inventory.AbstractSignEditScreen
 import net.minecraft.network.chat.Component
 
-/** General settings "Enter Confirms Menus" (input signs and the confirm menus below) and "Quit To Desktop Button". */
+/** General's "Enter Confirms Menus" (input signs and the confirm menus below) and Custom Main Menu's "Quit To Desktop Button". */
 object ScreenShortcuts {
     private const val NAME = "Screen Shortcuts"
 
@@ -43,7 +44,7 @@ object ScreenShortcuts {
     /** Client tick: opens or closes the diagnostics with the General switches. */
     fun tick() {
         val general = GeneralModule.INSTANCE
-        val on = general.enterConfirmsSigns().value() || general.quitToDesktopButton().value()
+        val on = general.enterConfirmsSigns().value() || CustomMainMenuModule.INSTANCE.showsQuitButton()
         if (on != diagnosticsOn) {
             diagnosticsOn = on
             if (on) diagnostics.enable("signs=${general.enterConfirmsSigns().value()}") else diagnostics.disable()
@@ -51,7 +52,7 @@ object ScreenShortcuts {
         if (!on) return
         diagnostics.advance()
         diagnostics.statusOnChange {
-            "enterSigns=${general.enterConfirmsSigns().value()} quitButton=${general.quitToDesktopButton().value()} confirmed=$confirmed"
+            "enterSigns=${general.enterConfirmsSigns().value()} quitButton=${CustomMainMenuModule.INSTANCE.showsQuitButton()} confirmed=$confirmed"
         }
     }
 
@@ -86,7 +87,7 @@ object ScreenShortcuts {
 
     /** One click closes the game, like closing the window: the world is left and saved the vanilla way. */
     private fun addQuitButton(screen: PauseScreen) {
-        if (!GeneralModule.INSTANCE.quitToDesktopButton().value()) return
+        if (!CustomMainMenuModule.INSTANCE.showsQuitButton()) return
         val widgets = Screens.getWidgets(screen)
         val buttons = widgets.filterIsInstance<AbstractWidget>().filterIsInstance<Button>()
         val bottom = buttons.maxOfOrNull { it.y + it.height } ?: (screen.height / 2 + 60)

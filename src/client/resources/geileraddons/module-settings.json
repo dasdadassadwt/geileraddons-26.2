@@ -41,16 +41,21 @@
         { "id": "presets", "type": "text", "name": "Presets", "label": "Amounts, Comma Separated (Max = Order Limit)", "default": "64, 160, Max", "maxLength": 64 }
       ]
     },
-    "Mute Enderman Sounds": {
+    "Sound Hider": {
       "settings": [
-        { "id": "ambient", "type": "toggle", "name": "Ambient", "label": "Mute Ambient", "default": true },
-        { "id": "scream", "type": "toggle", "name": "Scream", "label": "Mute Scream", "default": true },
-        { "id": "stare", "type": "toggle", "name": "Stare", "label": "Mute Stare", "default": true },
-        { "id": "teleport", "type": "toggle", "name": "Teleport", "label": "Mute Teleport (Teleport Items Can Use This Sound)", "default": false },
-        { "id": "hurt", "type": "toggle", "name": "Hurt", "label": "Mute Hurt", "default": false },
-        { "id": "death", "type": "toggle", "name": "Death", "label": "Mute Death", "default": false }
+        { "id": "vacuum", "type": "toggle", "name": "Mute Vacuum", "label": "Mute Pest Vacuum (Garden Right-Click Sound)", "default": true },
+        { "id": "enderman", "type": "toggle", "name": "Mute Enderman Sounds", "default": false },
+        { "id": "ambient", "type": "toggle", "name": "Enderman Ambient", "label": "Mute Ambient", "default": true },
+        { "id": "scream", "type": "toggle", "name": "Enderman Scream", "label": "Mute Scream", "default": true },
+        { "id": "stare", "type": "toggle", "name": "Enderman Stare", "label": "Mute Stare", "default": true },
+        { "id": "teleport", "type": "toggle", "name": "Enderman Teleport", "label": "Mute Teleport (Teleport Items Can Use This Sound)", "default": false },
+        { "id": "hurt", "type": "toggle", "name": "Enderman Hurt", "label": "Mute Hurt", "default": false },
+        { "id": "death", "type": "toggle", "name": "Enderman Death", "label": "Mute Death", "default": false }
       ],
-      "groups": [ { "name": "Sounds", "settings": ["ambient", "scream", "stare", "teleport", "hurt", "death"] } ]
+      "groups": [
+        { "name": "Mute Vacuum", "toggle": "vacuum" },
+        { "name": "Mute Enderman Sounds", "toggle": "enderman", "folded": true, "settings": ["ambient", "scream", "stare", "teleport", "hurt", "death"] }
+      ]
     },
     "Inventory Capture": {
       "settings": [
@@ -140,6 +145,8 @@
         { "id": "minibossFill", "type": "color", "name": "Miniboss Fill", "default": [255, 170, 0, 48] },
         { "id": "minibossOutline", "type": "color", "name": "Miniboss Outline", "default": [255, 170, 0, 255] },
         { "id": "hidePupNames", "type": "toggle", "name": "Hide Sven Pup Name Tags", "default": false },
+        { "id": "hideBoxed", "type": "toggle", "name": "Hide Boxed Mobs (hitboxes stay)", "default": false },
+        { "id": "hideOthers", "type": "toggle", "name": "Hide Other Mobs During Boss (hitboxes stay)", "default": false },
         { "id": "range", "type": "slider", "name": "Highlight Range", "min": 8, "max": 64, "default": 48, "integer": true },
         { "id": "depthCheck", "type": "toggle", "name": "Depth Check", "default": false }
       ],
@@ -147,6 +154,7 @@
         { "name": "Bosses", "settings": ["ownBoss", "otherBosses", "bossFill", "bossOutline"] },
         { "name": "Minibosses", "toggle": "minibosses", "settings": ["minibossFill", "minibossOutline"] },
         { "name": "Name Tags", "settings": ["hidePupNames"] },
+        { "name": "Hiding", "settings": ["hideBoxed", "hideOthers"] },
         { "name": "Visibility", "settings": ["range", "depthCheck"] }
       ]
     },
@@ -318,12 +326,12 @@
       "settings": [
         { "id": "giftEnabled", "type": "toggle", "name": "On Tree Gift", "default": true },
         { "id": "giftText", "type": "text", "name": "Gift Text", "default": "Baum Kaputt", "maxLength": 48 },
-        { "id": "giftSound", "type": "text", "name": "Gift Sound", "default": "minecraft:entity.player.levelup", "maxLength": 64 },
+        { "id": "giftSound", "type": "text", "name": "Gift Sound", "default": "minecraft:entity.player.levelup", "maxLength": 64, "sound": true },
         { "id": "giftPitch", "type": "slider", "name": "Gift Pitch", "min": 0.5, "max": 2.0, "default": 1.0 },
         { "id": "hideGiftChat", "type": "toggle", "name": "Hide Gift Message", "default": false },
         { "id": "felledEnabled", "type": "toggle", "name": "On Timber / Petalfall", "default": true },
         { "id": "felledText", "type": "text", "name": "Felled Text", "default": "Kaboom", "maxLength": 48 },
-        { "id": "felledSound", "type": "text", "name": "Felled Sound", "default": "minecraft:block.note_block.bass", "maxLength": 64 },
+        { "id": "felledSound", "type": "text", "name": "Felled Sound", "default": "minecraft:block.note_block.bass", "maxLength": 64, "sound": true },
         { "id": "felledPitch", "type": "slider", "name": "Felled Pitch", "min": 0.5, "max": 2.0, "default": 0.8 },
         { "id": "hideFelledChat", "type": "toggle", "name": "Hide Felled Message", "default": false },
         { "id": "duration", "type": "slider", "name": "Duration (s)", "min": 0.5, "max": 10.0, "default": 2.0 },
@@ -351,7 +359,7 @@
         { "id": "throughWalls", "type": "toggle", "name": "Draw Through Walls", "default": true },
         { "id": "alertTitle", "type": "toggle", "name": "Show Alert Title", "default": true },
         { "id": "playSound", "type": "toggle", "name": "Play Alert Sound", "default": true },
-        { "id": "sound", "type": "text", "name": "Alert Sound", "default": "entity.experience_orb.pickup", "maxLength": 96 },
+        { "id": "sound", "type": "text", "name": "Alert Sound", "default": "entity.experience_orb.pickup", "maxLength": 96, "sound": true },
         { "id": "volume", "type": "slider", "name": "Alert Volume", "min": 0.0, "max": 1.0, "default": 0.8 },
         { "id": "pitch", "type": "slider", "name": "Alert Pitch", "min": 0.1, "max": 2.0, "default": 1.0 },
         { "id": "witherColor", "type": "color", "name": "Wither Key Color", "default": [255, 75, 75, 255] },
@@ -369,7 +377,7 @@
         { "id": "roomClearText", "type": "text", "name": "Room Cleared Title Text", "label": "Title Text", "default": "Cleared", "maxLength": 64 },
         { "id": "roomClearColor", "type": "color", "name": "Room Cleared Title Color", "label": "Title Color", "default": [0, 220, 255, 255] },
         { "id": "roomClearSoundEnabled", "type": "toggle", "name": "Play Sound", "default": true },
-        { "id": "roomClearSound", "type": "text", "name": "Room Cleared Sound ID", "label": "Sound ID", "default": "entity.player.levelup", "maxLength": 96 },
+        { "id": "roomClearSound", "type": "text", "name": "Room Cleared Sound ID", "label": "Sound ID", "default": "entity.player.levelup", "maxLength": 96, "sound": true },
         { "id": "roomClearVolume", "type": "slider", "name": "Sound Volume", "min": 0.0, "max": 1.0, "default": 0.8 },
         { "id": "roomClearPitch", "type": "slider", "name": "Sound Pitch", "min": 0.1, "max": 2.0, "default": 1.0 },
         { "id": "secretsComplete", "type": "toggle", "name": "Secrets Complete Alert", "default": true },
@@ -377,7 +385,7 @@
         { "id": "secretsText", "type": "text", "name": "Secrets Title Text", "label": "Title Text", "default": "Secrets Done", "maxLength": 64 },
         { "id": "secretsColor", "type": "color", "name": "Secrets Complete Title Color", "label": "Title Color", "default": [85, 255, 100, 255] },
         { "id": "secretsSoundEnabled", "type": "toggle", "name": "Secrets Play Sound", "label": "Play Sound", "default": true },
-        { "id": "secretsSound", "type": "text", "name": "Secrets Complete Sound ID", "label": "Sound ID", "default": "block.note_block.pling", "maxLength": 96 },
+        { "id": "secretsSound", "type": "text", "name": "Secrets Complete Sound ID", "label": "Sound ID", "default": "block.note_block.pling", "maxLength": 96, "sound": true },
         { "id": "secretsVolume", "type": "slider", "name": "Secrets Sound Volume", "label": "Sound Volume", "min": 0.0, "max": 1.0, "default": 0.8 },
         { "id": "secretsPitch", "type": "slider", "name": "Secrets Sound Pitch", "label": "Sound Pitch", "min": 0.1, "max": 2.0, "default": 1.0 },
         { "id": "alertDuration", "type": "slider", "name": "Title Duration (ticks)", "min": 1, "max": 200, "default": 60, "integer": true }
@@ -408,7 +416,7 @@
         { "id": "alertText", "type": "text", "name": "Alert Text", "default": "Score {score}", "maxLength": 80 },
         { "id": "durationTicks", "type": "slider", "name": "Duration (Ticks)", "min": 10, "max": 300, "default": 20, "integer": true },
         { "id": "playSound", "type": "toggle", "name": "Play Sound", "default": true },
-        { "id": "soundId", "type": "text", "name": "Sound ID", "default": "block.anvil.land", "maxLength": 96 },
+        { "id": "soundId", "type": "text", "name": "Sound ID", "default": "block.anvil.land", "maxLength": 96, "sound": true },
         { "id": "chat270", "type": "toggle", "name": "Chat Message at 270", "default": false },
         { "id": "chat300", "type": "toggle", "name": "Chat Message at 300", "default": true },
         { "id": "paulBonus", "type": "dropdown", "name": "Paul Score Bonus", "default": "UNKNOWN", "choices": ["UNKNOWN", "NO", "YES"], "labels": { "UNKNOWN": "Auto (detect Paul)", "NO": "No Paul bonus", "YES": "Paul bonus active" } }
@@ -520,7 +528,7 @@
         { "id": "feedbackWindowMillis", "type": "slider", "name": "Confirmation Window (ms)", "min": 100, "max": 10000, "default": 1000, "integer": true },
         { "id": "allowSecretBlocksInBoss", "type": "toggle", "name": "Allow Secret Blocks in Boss", "label": "Track Secret Blocks in Boss", "default": false },
         { "id": "chimeInBoss", "type": "toggle", "name": "Chime In Boss", "default": false },
-        { "id": "sound", "type": "text", "name": "Chime Sound", "default": "entity.blaze.hurt", "maxLength": 96 },
+        { "id": "sound", "type": "text", "name": "Chime Sound", "default": "entity.blaze.hurt", "maxLength": 96, "sound": true },
         { "id": "volume", "type": "slider", "name": "Chime Volume", "min": 0.0, "max": 2.0, "default": 1.5 },
         { "id": "pitch", "type": "slider", "name": "Chime Pitch", "min": 0.1, "max": 2.0, "default": 1.0 }
       ],
@@ -628,11 +636,12 @@
         {"id": "distanceFog", "type": "toggle", "name": "Distance Fog", "label": "Remove Render Distance Fog", "default": false},
         {"id": "clouds", "type": "toggle", "name": "Clouds", "label": "Remove The Sky Clouds", "default": false},
         {"id": "rain", "type": "toggle", "name": "Rain", "label": "Hide Rain And Snow (drawing, splashes and sound)", "default": false},
-        {"id": "soulweaverSkulls", "type": "toggle", "name": "Soul Weaver Skulls", "label": "Hide The Skulls From Soul Weaver's Gloves", "default": false}
+        {"id": "soulweaverSkulls", "type": "toggle", "name": "Soul Weaver Skulls", "label": "Hide The Skulls From Soul Weaver's Gloves", "default": false},
+        {"id": "fireballs", "type": "toggle", "name": "Fireballs", "label": "Hide Fireballs", "default": false}
       ],
       "groups": [
         {"name": "Overlays & HUD", "settings": ["fireOverlay", "foodBar", "armorBar", "bossBar", "effectDisplay", "recipeBook", "nausea", "blindness", "darkness", "nightVision"]},
-        {"name": "Entities", "settings": ["deadEntities", "lightning", "fallingBlocks", "entityFire", "guidedSheep", "bonePlating", "treeBits", "expOrbs", "stuckArrows", "soulweaverSkulls"]},
+        {"name": "Entities", "settings": ["deadEntities", "lightning", "fallingBlocks", "entityFire", "guidedSheep", "bonePlating", "treeBits", "expOrbs", "stuckArrows", "soulweaverSkulls", "fireballs"]},
         {"name": "Particles", "settings": ["deadPoof", "mageBeam", "powderCoating"]},
         {"name": "Fog", "settings": ["underwaterFog", "lavaFog", "airFog", "distanceFog", "clouds", "rain"]}
       ]
@@ -820,6 +829,35 @@
         {"id": "highlightHarvestable", "type": "toggle", "name": "Highlight Harvestable", "label": "Highlight Harvestable Status", "default": true},
         {"id": "highlightWater", "type": "toggle", "name": "Highlight Water", "label": "Highlight Water Status", "default": true},
         {"id": "phantomleafSolver", "type": "toggle", "name": "Phantomleaf Solver", "default": true}
+      ]
+    },
+    "Profile Viewer": {
+      "settings": [
+        {"id": "gardenAndMuseum", "type": "toggle", "name": "Garden and Museum", "default": true},
+        {"id": "defaultTab", "type": "dropdown", "name": "Default Tab", "default": "BASIC", "choices": ["BASIC", "DUNGEONS", "INVENTORIES", "WARDROBE", "COLLECTIONS", "PETS", "MINING", "FORAGING", "HUNTING", "FARMING", "FISHING", "CRIMSON", "RIFT", "EXTRA", "BESTIARY", "MINIONS", "ACCESSORIES", "MUSEUM", "MISC"], "labels": {"BASIC": "Basic Info", "DUNGEONS": "Dungeons", "INVENTORIES": "Inventories", "WARDROBE": "Wardrobe and Loadouts", "COLLECTIONS": "Collections", "PETS": "Pets", "MINING": "Mining", "FORAGING": "Foraging", "HUNTING": "Hunting and Attributes", "FARMING": "Farming", "FISHING": "Fishing", "CRIMSON": "Crimson Isle", "RIFT": "Rift", "EXTRA": "Slayers", "BESTIARY": "Bestiary", "MINIONS": "Minions", "ACCESSORIES": "Missing Accessories", "MUSEUM": "Museum", "MISC": "Misc"}},
+        {"id": "tabOrder", "type": "text", "name": "Tab Order", "default": "", "maxLength": 400},
+        {"id": "tabBasic", "type": "toggle", "name": "Tab BASIC", "label": "Basic Info", "default": true},
+        {"id": "tabDungeons", "type": "toggle", "name": "Tab DUNGEONS", "label": "Dungeons", "default": true},
+        {"id": "tabInventories", "type": "toggle", "name": "Tab INVENTORIES", "label": "Inventories", "default": true},
+        {"id": "tabWardrobe", "type": "toggle", "name": "Tab WARDROBE", "label": "Wardrobe and Loadouts", "default": true},
+        {"id": "tabCollections", "type": "toggle", "name": "Tab COLLECTIONS", "label": "Collections", "default": true},
+        {"id": "tabPets", "type": "toggle", "name": "Tab PETS", "label": "Pets", "default": true},
+        {"id": "tabMining", "type": "toggle", "name": "Tab MINING", "label": "Mining", "default": true},
+        {"id": "tabForaging", "type": "toggle", "name": "Tab FORAGING", "label": "Foraging", "default": true},
+        {"id": "tabHunting", "type": "toggle", "name": "Tab HUNTING", "label": "Hunting and Attributes", "default": true},
+        {"id": "tabFarming", "type": "toggle", "name": "Tab FARMING", "label": "Farming", "default": true},
+        {"id": "tabFishing", "type": "toggle", "name": "Tab FISHING", "label": "Fishing", "default": true},
+        {"id": "tabCrimson", "type": "toggle", "name": "Tab CRIMSON", "label": "Crimson Isle", "default": true},
+        {"id": "tabRift", "type": "toggle", "name": "Tab RIFT", "label": "Rift", "default": true},
+        {"id": "tabExtra", "type": "toggle", "name": "Tab EXTRA", "label": "Slayers", "default": true},
+        {"id": "tabBestiary", "type": "toggle", "name": "Tab BESTIARY", "label": "Bestiary", "default": true},
+        {"id": "tabMinions", "type": "toggle", "name": "Tab MINIONS", "label": "Minions", "default": true},
+        {"id": "tabAccessories", "type": "toggle", "name": "Tab ACCESSORIES", "label": "Missing Accessories", "default": true},
+        {"id": "tabMuseum", "type": "toggle", "name": "Tab MUSEUM", "label": "Museum", "default": true},
+        {"id": "tabMisc", "type": "toggle", "name": "Tab MISC", "label": "Misc", "default": true}
+      ],
+      "groups": [
+        {"name": "Tabs", "folded": true, "settings": ["tabBasic", "tabDungeons", "tabInventories", "tabWardrobe", "tabCollections", "tabPets", "tabMining", "tabForaging", "tabHunting", "tabFarming", "tabFishing", "tabCrimson", "tabRift", "tabExtra", "tabBestiary", "tabMinions", "tabAccessories", "tabMuseum", "tabMisc"]}
       ]
     },
     "Pet Keybinds": {
@@ -1044,7 +1082,7 @@
     },
     "Rare Drop Effect": {
       "settings": [
-        {"id": "drops", "type": "text", "name": "Drops", "label": "Drops (comma separated)", "default": "Judgement Core, Necron's Handle, Implosion, Shadow Warp, Wither Shield", "maxLength": 300},
+        {"id": "drops", "type": "text", "name": "Drops", "label": "Drops (comma separated)", "default": "Judgement Core, Necron's Handle, Implosion, Shadow Warp, Wither Shield, Giant's Sword, Shadow Fury, Dark Claymore, Master Star, Recombobulator 3000, Scythe Blade, Warden Heart, Shard of the Shredded, Overflux Capacitor, Handy Blood Chalice, Bonzo's Staff, Red Nose, Adaptive Blade, Spirit Sword, Spirit Shortbow, Last Breath, Livid Dagger, Precursor Eye, Necromancer's Brooch, Beheaded Horror, Revenant Catalyst, Snake Rune, Digested Mosquito, Fly Swatter, Bite Rune, Red Claw Egg, Couture Rune, Grizzly Bait, Hamster Wheel, Summoning Eye, Etherwarp Merger, Void Conqueror Enderman Skin, Pocket Espresso Machine, Scorched Power Crystal, Archfiend Dice, Derelict Ashe, Subzero Inverter, Kelvin Inverter, Inferno Vertex, Inferno Apex, Bubba Blister, Hemovibe, Wheel of Fate, Burning Kuudra Core, Enrager, Tentacle Dye, Necron Dye, Livid Dye", "maxLength": 2000},
         {"id": "size", "type": "slider", "name": "Size", "min": 1, "max": 8, "default": 3},
         {"id": "growMs", "type": "slider", "name": "Grow Time", "min": 100, "max": 3000, "default": 600, "integer": true},
         {"id": "holdMs", "type": "slider", "name": "Hold Time", "min": 0, "max": 5000, "default": 2000, "integer": true},
@@ -1278,6 +1316,27 @@
       ],
       "groups": [
         {"name": "Recording", "settings": ["recordingVariantNumber", "recordingExportFile", "hudOnlyWhenRecording"]}
+      ]
+    },
+    "Dungeon Profit Tracker": {
+      "settings": [
+        {"id": "filterMode", "type": "dropdown", "name": "Mode Filter", "default": "All", "choices": ["All", "Normal", "Master"]},
+        {"id": "filterFloor", "type": "dropdown", "name": "Floor Filter", "default": "Auto", "choices": ["Auto", "All", "E", "1", "2", "3", "4", "5", "6", "7"]},
+        {"id": "croesusRadius", "type": "slider", "name": "Croesus Radius", "label": "Croesus Radius (Blocks)", "min": 1, "max": 30, "default": 5, "integer": true},
+        {"id": "includeEssence", "type": "toggle", "name": "Include Essence", "default": true},
+        {"id": "estimateLogCosts", "type": "toggle", "name": "Estimate Log Costs", "label": "Estimate Chest Costs In Log Import", "default": true},
+        {"id": "customLogsFolder", "type": "text", "name": "Extra Logs Folder", "label": "Extra Logs Folder (Optional)", "default": "", "maxLength": 260}
+      ]
+    },
+    "Shitter List": {
+      "settings": [
+        {"id": "showTitle", "type": "toggle", "name": "Show Title", "label": "Show Title On Party Join", "default": true},
+        {"id": "playSound", "type": "toggle", "name": "Play Sound", "default": true},
+        {"id": "apiUrlOverride", "type": "text", "name": "API URL Override", "label": "Custom Shared Server URL (Optional)", "default": "", "maxLength": 200}
+      ],
+      "groups": [
+        {"name": "Alerts", "settings": ["showTitle", "playSound"]},
+        {"name": "Sync", "settings": ["apiUrlOverride"]}
       ]
     }
   }

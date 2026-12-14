@@ -18,7 +18,7 @@ import net.minecraft.world.item.ItemStack
  * the server sends the stack so nothing costs anything per frame. See [RenameApplier] and [RenameStore].
  */
 class AnyRenameModule private constructor(private val paintbrush: BooleanSetting) : Module(
-    "Any Rename",
+    "Item Rename",
     "Rename items and change their icon, tooltip and look on your client only, by item uuid. Use /ga rename or the inventory brush.",
     Category.VISUAL,
     false,
@@ -33,6 +33,9 @@ class AnyRenameModule private constructor(private val paintbrush: BooleanSetting
     private val diagnostics = moduleDiagnostics(Category.VISUAL)
     private var loaded = false
     private var lastApplied = 0L
+
+    /** Saved configs were written under the old module name. */
+    override fun configName(): String = "Any Rename"
 
     fun brushEnabled(): Boolean = paintbrush.value()
 
@@ -71,7 +74,7 @@ class AnyRenameModule private constructor(private val paintbrush: BooleanSetting
 
     /** Opens the editor for [stack] (a held or hovered item). */
     fun edit(parent: Screen?, stack: ItemStack) {
-        if (!isEnabled()) return ChatNotice.send("Enable the Any Rename module first.")
+        if (!isEnabled()) return ChatNotice.send("Enable the Item Rename module first.")
         val real = RenameApplier.original(stack)
         if (real.isEmpty) return ChatNotice.send("Hold or pick an item to rename.")
         if (SkyblockItems.itemUuid(real).isEmpty() && SkyblockItems.skyBlockId(real).isEmpty()) {

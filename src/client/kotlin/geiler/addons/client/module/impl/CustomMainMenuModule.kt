@@ -86,6 +86,7 @@ class CustomMainMenuModule private constructor() : Module(
     VERSION,
     COPYRIGHT,
     EXTRA_BUTTONS,
+    QUIT_BUTTON,
 ) {
     private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 200L, 300)
     private val startNanos = System.nanoTime()
@@ -150,6 +151,7 @@ class CustomMainMenuModule private constructor() : Module(
         VERSION -> "The version line in the title screen's bottom-left corner, including mod counts other mods add."
         COPYRIGHT -> "The Mojang copyright line in the title screen's bottom-right corner."
         EXTRA_BUTTONS -> "Minecraft Realms (and its notification icons), friends, language and accessibility buttons on the title screen; in the pause menu the advancements, statistics, feedback, bug report, friends, player reporting, Mods and server links buttons. Off removes them and closes the gaps."
+        QUIT_BUTTON -> "Adds a Quit to Desktop button under the pause menu's buttons; one click closes the game the vanilla way."
         else -> null
     }
 
@@ -316,6 +318,9 @@ class CustomMainMenuModule private constructor() : Module(
     fun showCopyright(): Boolean = !isEnabled() || COPYRIGHT.value()
 
     fun showExtraButtons(): Boolean = !isEnabled() || EXTRA_BUTTONS.value()
+
+    /** The pause menu's Quit to Desktop button; it only exists while this module is on. */
+    fun showsQuitButton(): Boolean = isEnabled() && QUIT_BUTTON.value()
 
     /**
      * Runs after other mods have laid out the title screen: Mod Menu moves every lower widget down, which
@@ -518,6 +523,8 @@ class CustomMainMenuModule private constructor() : Module(
         private val VERSION = BooleanSetting("Version text", false)
         private val COPYRIGHT = BooleanSetting("Copyright", false)
         private val EXTRA_BUTTONS = BooleanSetting("Realms and icon buttons", true)
+        // Moved here from General; ModConfigMigrations carries the saved value over.
+        private val QUIT_BUTTON = BooleanSetting("Quit To Desktop Button", true)
 
         /**
          * New top of every widget after the [hidden] ones go: a row with nothing left in it is closed, and
