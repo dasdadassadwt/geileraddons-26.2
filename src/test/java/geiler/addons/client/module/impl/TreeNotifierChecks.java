@@ -76,7 +76,7 @@ public final class TreeNotifierChecks {
 		String[] textDefaults = {
 			"Baum Kaputt", "minecraft:entity.player.levelup", "Kaboom", "minecraft:block.note_block.bass",
 		};
-		int[] textMaxLengths = {48, 64, 48, 64};
+		int[] textMaxLengths = {48, 128, 48, 128};
 		for (int i = 0; i < texts.size(); i++) {
 			TextSetting setting = texts.get(i);
 			if (!setting.value().equals(textDefaults[i]) || setting.maxLength() != textMaxLengths[i]) {

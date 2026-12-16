@@ -8,7 +8,6 @@ import geiler.addons.client.dungeon.DungeonStatsCommand
 import geiler.addons.client.hud.TitleAlertStack
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
-import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.party.PartyListBackend
 import geiler.addons.client.party.ShitterListRules
@@ -35,7 +34,6 @@ class ShitterListModule private constructor() : Module(
     Category.F7,
     false,
     *spec.settings.toTypedArray(),
-    refreshAction,
 ) {
     private val showTitle = spec.toggle("showTitle")
     private val playSound = spec.toggle("playSound")
@@ -44,7 +42,6 @@ class ShitterListModule private constructor() : Module(
     private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 320)
     private val alertedInGeneration = HashSet<String>()
     private var trackedGeneration = Long.MIN_VALUE
-    private var tickCount = 0L
 
     init {
         group(*spec.groups.toTypedArray())
@@ -54,9 +51,6 @@ class ShitterListModule private constructor() : Module(
         alertedInGeneration.clear()
         trackedGeneration = PartyListBackend.snapshot().generation()
         diagnostics.enable("title=${showTitle.value()} sound=${playSound.value()} shared=${ShitterListService.data().shared.size} local=${ShitterListService.data().local.size}")
-        ShitterListService.refreshIfStale(apiUrlOverride.value()) { status ->
-            diagnostics.event("SYNC $status")
-        }
     }
 
     override fun onDisable() {
@@ -88,11 +82,6 @@ class ShitterListModule private constructor() : Module(
                 if (alertedInGeneration.add(key)) {
                     checkAndAlert(member.uuid()?.toString(), name)
                 }
-            }
-        }
-        if (++tickCount % SYNC_POLL_TICKS == 0L) {
-            ShitterListService.refreshIfStale(apiUrlOverride.value()) { status ->
-                diagnostics.event("SYNC $status")
             }
         }
         diagnostics.statusOnChange {
@@ -135,13 +124,8 @@ class ShitterListModule private constructor() : Module(
         diagnostics.event("ALERT player=$displayName reports=${record.entries.size}")
     }
 
-    fun refreshNow() {
-        ChatNotice.sendGold("§eRefreshing Shitter List...")
-        ShitterListService.refresh(apiUrlOverride.value(), force = true) { status ->
-            diagnostics.event("MANUAL_SYNC $status")
-            ChatNotice.sendGold("§aShitter List: $status")
-        }
-    }
+    /** The optional custom server URL; the sync service reads it once when the game starts. */
+    fun apiUrlOverride(): String = apiUrlOverride.value()
 
     // ---- commands ----
 
@@ -223,13 +207,6 @@ class ShitterListModule private constructor() : Module(
                             .executes { ctx -> cmdList(IntegerArgumentType.getInteger(ctx, "page")) },
                     ),
             )
-            .then(
-                ClientCommands.literal("refresh")
-                    .executes {
-                        refreshNow()
-                        1
-                    },
-            )
 
     private fun suggestPlayers(builder: com.mojang.brigadier.suggestion.SuggestionsBuilder): java.util.concurrent.CompletableFuture<com.mojang.brigadier.suggestion.Suggestions> {
         val names = LinkedHashSet<String>()
@@ -249,7 +226,7 @@ class ShitterListModule private constructor() : Module(
                 "§7/ga shitter remove <name> §8- remove your own report\n" +
                 "§7/ga shitter check <name> [page] §8- view reports (5/page)\n" +
                 "§7/ga shitter list [page] §8- browse flagged players\n" +
-                "§7/ga shitter refresh §8- sync shared list now",
+                "§8Reports sync when the game starts and closes.",
         )
         return 1
     }
@@ -264,17 +241,16 @@ class ShitterListModule private constructor() : Module(
             ChatNotice.sendGold("§cPlease enter a reason.")
             return 0
         }
-        ShitterListService.addEntry(name, clean, apiUrlOverride.value()) { result ->
+        ShitterListService.addEntry(name, clean) { result ->
             val verb = if (result.overwritten) "Updated your entry for" else "Added"
-            val color = if (result.sharedSynced) "§a" else "§e"
-            ChatNotice.sendGold("$color$verb §f${result.targetName}§7: §f$clean §8(${result.detail})")
-            diagnostics.event("ADD target=${result.targetName} overwrite=${result.overwritten} synced=${result.sharedSynced}")
+            ChatNotice.sendGold("§a$verb §f${result.targetName}§7: §f$clean §8(${result.detail})")
+            diagnostics.event("ADD target=${result.targetName} overwrite=${result.overwritten} resolved=${result.targetUuid != null}")
         }
         return 1
     }
 
     private fun cmdRemove(name: String): Int {
-        ShitterListService.removeOwnEntry(name, apiUrlOverride.value()) { ok, msg ->
+        ShitterListService.removeOwnEntry(name) { ok, msg ->
             ChatNotice.sendGold((if (ok) "§a" else "§c") + msg)
             diagnostics.event("REMOVE target=$name ok=$ok")
         }
@@ -400,17 +376,10 @@ class ShitterListModule private constructor() : Module(
         PartyListBackend.snapshot().members().any { it.name().equals(name, ignoreCase = true) }
 
     companion object {
-        private const val SYNC_POLL_TICKS = 20L * 60L
         private const val TITLE_STAY_TICKS = 60
         private const val TITLE_FADE_IN_TICKS = 5
         private const val TITLE_FADE_OUT_TICKS = 10
         private val spec = ModuleSettingsSpec.of("Shitter List")
-
-        private val refreshAction = ModuleAction(
-            "Refresh Shared List",
-            "Downloads the latest shared Shitter List from the server right now.",
-            Runnable { INSTANCE.refreshNow() },
-        )
 
         @JvmField
         val INSTANCE = ShitterListModule()

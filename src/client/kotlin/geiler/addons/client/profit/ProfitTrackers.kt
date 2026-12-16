@@ -40,7 +40,10 @@ object ProfitTrackers {
 
     fun persist() = all.forEach { it.persistNow() }
 
-    /** `/ga profit <tracker> reset` starts a new session; `... reset total` clears that tracker's all-time total. */
+    /**
+     * `/ga profit <tracker> reset` starts a new session; `... reset total` clears that tracker's all-time total.
+     * `/ga diana events` opens the past Diana events.
+     */
     fun appendTo(root: LiteralArgumentBuilder<FabricClientCommandSource>) {
         val profit = ClientCommands.literal("profit")
         for (module in all) profit.then(resetCommand(module.key, module))
@@ -48,6 +51,8 @@ object ProfitTrackers {
         // The two commands the replaced trackers had.
         root.then(resetCommand("huntprofit", HuntingProfitTrackerModule.INSTANCE))
         root.then(resetCommand("slayerprofit", SlayerProfitTrackerModule.INSTANCE))
+        // Its own `diana` literal: Brigadier merges it with other `/ga diana ...` subcommands.
+        root.then(ClientCommands.literal("diana").then(ClientCommands.literal("events").executes { DianaProfitModule.openEvents() }))
     }
 
     private fun resetCommand(name: String, module: ProfitTrackerModule) = ClientCommands.literal(name).then(

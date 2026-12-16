@@ -23,10 +23,14 @@ object PlayerAlerts {
 
     /** Adds a line to the local chat only; nothing is sent to the server. */
     @JvmStatic
-    fun chat(message: String) {
+    fun chat(message: String) = chat(Component.literal(message))
+
+    /** [chat] for a line that already carries its own styles. */
+    @JvmStatic
+    fun chat(message: Component) {
         val client = Minecraft.getInstance()
         if (!client.isSameThread || client.gui == null) return
-        client.gui.hud.chat.addClientSystemMessage(Component.literal(message))
+        client.gui.hud.chat.addClientSystemMessage(message)
     }
 
     /** Sends a slashless command such as `pc Mimic Killed!` as the player. */

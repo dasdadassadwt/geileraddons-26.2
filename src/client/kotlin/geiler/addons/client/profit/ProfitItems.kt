@@ -83,6 +83,10 @@ object ProfitItems {
     class Display(val name: String, val argb: Int)
 
     fun display(id: String): Display {
+        if (id.endsWith(ProfitRules.LOOTSHARE_SUFFIX)) {
+            val item = display(id.removeSuffix(ProfitRules.LOOTSHARE_SUFFIX))
+            return Display("${item.name} (Lootshare)", item.argb)
+        }
         if (id == ProfitRules.COINS) return Display("Coins", COIN_COLOR)
         if (shardBazaarId(id) != null) {
             shards()
@@ -118,6 +122,7 @@ object ProfitItems {
 
     /** Coins one of [id] sells for in [mode] (Bazaar sales after tax, else lowest BIN), or null when unknown. */
     fun price(id: String, mode: String): Double? {
+        if (id.endsWith(ProfitRules.LOOTSHARE_SUFFIX)) return price(id.removeSuffix(ProfitRules.LOOTSHARE_SUFFIX), mode)
         if (id == ProfitRules.COINS) return 1.0
         // Fossil Dust is not sold; 500 of it make a Suspicious Scrap.
         if (id == FOSSIL_DUST) return price("SUSPICIOUS_SCRAP", mode)?.div(500.0)

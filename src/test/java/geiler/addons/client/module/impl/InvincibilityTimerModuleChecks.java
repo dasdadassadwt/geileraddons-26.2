@@ -142,7 +142,7 @@ public final class InvincibilityTimerModuleChecks {
 				&& display.displayValue().equals("Both"), "display values and default label remain stable");
 			require(titleDuration.value() == 4f && titleDuration.min() == 1f && titleDuration.max() == 40f
 				&& titleDuration.isInteger(), "centered title refresh defaults to four ticks in the 1–40 integer range");
-			require(soundId.value().equals("block.note_block.pling") && soundId.maxLength() == 96
+			require(soundId.value().equals("block.note_block.pling") && soundId.maxLength() == 128
 				&& soundVolume.value() == 0.8f && soundVolume.min() == 0f && soundVolume.max() == 1f
 				&& soundPitch.value() == 1f && soundPitch.min() == 0.5f && soundPitch.max() == 2f,
 				"sound defaults, bounds, and text limit remain stable");

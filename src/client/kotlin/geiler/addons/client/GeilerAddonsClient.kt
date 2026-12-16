@@ -3,6 +3,7 @@ package geiler.addons.client
 import geiler.addons.GeilerAddons
 import geiler.addons.client.chat.ChatChannelsLocalStore
 import geiler.addons.client.chat.ChatCommandReplyBackend
+import geiler.addons.client.chat.OutgoingChat
 import geiler.addons.client.command.CritterCommands
 import geiler.addons.client.command.GeilerAddonsCommand
 import geiler.addons.client.macros.MacroRuntime
@@ -246,6 +247,7 @@ import geiler.addons.client.cosmetics.CosmeticsRenderLayer
 import geiler.addons.client.module.impl.SafariFloorDropsModule
 import geiler.addons.client.module.impl.ScoreboardModule
 import geiler.addons.client.module.impl.SecretClickedModule
+import geiler.addons.client.module.impl.SecretCountModule
 import geiler.addons.client.module.impl.SecretRoutesModule
 import geiler.addons.client.profit.ItemGainFeed
 import geiler.addons.client.profit.ProfitTrackers
@@ -320,7 +322,10 @@ class GeilerAddonsClient : ClientModInitializer {
         GeilerAddonsCommand.register()
         AliasesModule.INSTANCE.registerCommands()
         CritterCommands.register()
+        geiler.addons.client.command.DianaCommands.register()
+        geiler.addons.client.diana.DianaCore.register()
         SpiritLeapResourceReloadListener.register()
+        geiler.addons.client.utility.CustomSounds.ensureFolder()
         // Register first so ModConfig can restore the global gate before loading module state.
         registerModules()
         SimRuntime.init()
@@ -386,6 +391,9 @@ class GeilerAddonsClient : ClientModInitializer {
         HudManager.register(FishingProfitModule.hud, 0.72f, 0.30f)
         HudManager.register(MiningProfitModule.hud, 0.72f, 0.35f)
         HudManager.register(DianaProfitModule.hud, 0.72f, 0.40f)
+        HudManager.register(geiler.addons.client.module.impl.DianaBurrowsModule.INSTANCE.hud, 0.72f, 0.60f)
+        HudManager.register(geiler.addons.client.module.impl.DianaWarpModule.INSTANCE.hud, 0.45f, 0.62f)
+        HudManager.register(geiler.addons.client.module.impl.RareMobSpawnModule.INSTANCE.hud, 0.45f, 0.30f)
         HudManager.register(GhostProfitModule.hud, 0.72f, 0.45f)
         HudManager.register(DragonProfitModule.hud, 0.72f, 0.50f)
         HudManager.register(ExperimentProfitModule.hud, 0.72f, 0.55f)
@@ -461,7 +469,7 @@ class GeilerAddonsClient : ClientModInitializer {
         PlayerNamesModule.INSTANCE.tick()
         PlayerSizeModule.INSTANCE.tick()
         UpdateChecker.start()
-        geiler.addons.client.presentation.ModUserRegistry.start()
+        geiler.addons.client.sync.SyncService.start()
         // Subscribe before joining a server; the official API owns channel registration.
         HypixelModApi.init()
         CosmeticsRenderLayer.register()
@@ -510,8 +518,11 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("SecretRoutesModule") { SecretRoutesModule.INSTANCE.onChatMessage(content, overlay) }
             if (!overlay) guarded("DungeonAutoRecordModule") { geiler.addons.client.module.impl.DungeonAutoRecordModule.INSTANCE.onChatMessage(content) }
             guarded("SecretClickedFeedback") { geiler.addons.client.dungeon.SecretClickedFeedback.onChat(content) }
+            if (!overlay) guarded("SecretCountModule") { SecretCountModule.INSTANCE.onChatMessage(content) }
             guarded("PestTrackerModule") { PestTrackerModule.INSTANCE.onChatMessage(content) }
             if (!overlay) guarded("GreenhouseHelperModule") { GreenhouseHelperModule.INSTANCE.onChatMessage(content) }
+            // Before ItemGainFeed: the announcer reads the Diana since stats before the tracker restarts them.
+            if (!overlay) guarded("DianaDropAnnouncerModule") { geiler.addons.client.module.impl.DianaDropAnnouncerModule.onChat(content) }
             if (!overlay) guarded("ItemGainFeed") { ItemGainFeed.onChat(message) }
             if (!overlay) guarded("CarnivalModule") { CarnivalModule.INSTANCE.onChatMessage(content) }
             if (!overlay) guarded("DojoHelperModule") { DojoHelperModule.INSTANCE.onChatMessage(content) }
@@ -550,11 +561,15 @@ class GeilerAddonsClient : ClientModInitializer {
             if (proc != null) DungeonInvincibilityTimerModule.INSTANCE.onProc(proc)
             if (odin.takeLeapSound()) odin.playLeapSound()
             val partyAnnouncement = odin.takePartyAnnouncement()
-            val player = Minecraft.getInstance().player
-            if (!partyAnnouncement.isNullOrBlank() && player != null) {
-                player.connection.sendCommand(partyAnnouncement)
+            if (!partyAnnouncement.isNullOrBlank() && Minecraft.getInstance().player != null) {
+                OutgoingChat.send("/$partyAnnouncement")
             }
             guarded("InstanceRequeueModule") { InstanceRequeueModule.INSTANCE.onChatMessage(content) }
+            if (!overlay) guarded("DianaCore") { geiler.addons.client.diana.DianaCore.onChat(content) }
+            if (!overlay) guarded("DianaWarpModule") { geiler.addons.client.module.impl.DianaWarpModule.INSTANCE.onChat(content) }
+            if (!overlay) guarded("DianaMobs") { geiler.addons.client.diana.DianaMobs.onChat(content) }
+            if (!overlay) guarded("DianaMobSharingModule") { geiler.addons.client.module.impl.DianaMobSharingModule.INSTANCE.onChat(content) }
+            if (!overlay) guarded("RareMobSpawnModule") { geiler.addons.client.module.impl.RareMobSpawnModule.INSTANCE.onChat(content) }
             if (overlay) ItemCooldownsModule.INSTANCE.onActionBar(content)
             else {
                 MimicAnnouncerModule.INSTANCE.onChatMessage(content)
@@ -570,18 +585,21 @@ class GeilerAddonsClient : ClientModInitializer {
             if (!overlay) guarded("AshfangHelperModule") { AshfangHelperModule.INSTANCE.onChatMessage(content) }
             if (!overlay) guarded("DamageIndicatorModule") { geiler.addons.client.module.impl.DamageIndicatorModule.INSTANCE.onChatMessage(content) }
             if (!overlay) guarded("ReputationHelperModule") { ReputationHelperModule.INSTANCE.onChatMessage(content) }
+            if (!overlay) guarded("SphinxSolverModule") { geiler.addons.client.module.impl.SphinxSolverModule.INSTANCE.onChatMessage(content) }
             guarded("MacroRunner") { MacroRunner.onChatMessage(content) }
             // Observers receive normalized lines even for overlays; vanilla still owns overlay rendering.
             val suppress = TreeNotifierModule.INSTANCE.onChatMessage(content, message)
             val hideVisitor = VisitorMessageHiderModule.INSTANCE.shouldHide(content)
             val hidePowderChest = PowderChestModule.INSTANCE.shouldHide(content)
+            val refusalAnswered = !overlay && OutgoingChat.onChat(content)
             // Hide Spam is not here: it only drops lines from the chat display (ChatComponentHideSpamMixin), so every
             // listener, ours and other mods', still receives them.
-            overlay || (!suppress && !hideVisitor && !hidePowderChest &&
+            overlay || (!suppress && !hideVisitor && !hidePowderChest && !refusalAnswered &&
                 !geiler.addons.client.module.impl.PestSpawnModule.INSTANCE.shouldHide(content))
         }
 
         ClientTickEvents.END_CLIENT_TICK.register { client ->
+            geiler.addons.client.render.EntityGlow.beginTick()
             // Pause live feature mutation during profile transactions so periodic writers cannot race them.
             if (ConfigTransferService.isBusy()) {
                 ChatCommandReplyBackend.clear()
@@ -625,6 +643,7 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("PartyListBackend") { PartyListBackend.tick() }
             guarded("PartyCommandsModule") { PartyCommandsModule.INSTANCE.tickDiagnostics() }
             guarded("ChatCommandReplyBackend") { ChatCommandReplyBackend.tick(client, clientTick) }
+            guarded("OutgoingChat") { OutgoingChat.tick() }
             guarded("AutoKickModule") { AutoKickModule.INSTANCE.tick() }
             guarded("PartyFinderStatsModule") { PartyFinderStatsModule.INSTANCE.tick() }
             guarded("ShitterListModule") { geiler.addons.client.module.impl.ShitterListModule.INSTANCE.tick() }
@@ -658,6 +677,7 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("DungeonRoomOverlayModule") { DungeonRoomOverlayModule.INSTANCE.tick() }
             guarded("DungeonRoomAlertModule") { DungeonRoomAlertModule.INSTANCE.tick() }
             guarded("DungeonKeyPickupModule") { DungeonKeyPickupModule.INSTANCE.tick() }
+            guarded("SecretCountModule") { SecretCountModule.INSTANCE.tick() }
             guarded("SecretRoutesModule") { SecretRoutesModule.INSTANCE.tick(client) }
             guarded("SecretClickedFeedback") { geiler.addons.client.dungeon.SecretClickedFeedback.tick(client) }
             guarded("SafariBiome") { SafariBiome.tick() }
@@ -729,6 +749,7 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("DungeonAutoSplitModule") { DungeonAutoSplitModule.INSTANCE.tick() }
             guarded("BazaarBuyPresetsModule") { BazaarBuyPresetsModule.INSTANCE.tick() }
             guarded("HideSpamModule") { HideSpamModule.INSTANCE.tick() }
+            guarded("SphinxSolverModule") { geiler.addons.client.module.impl.SphinxSolverModule.INSTANCE.tick() }
             guarded("ChatStackingModule") { geiler.addons.client.module.impl.ChatStackingModule.INSTANCE.tick() }
             guarded("ScreenshotCopyModule") { geiler.addons.client.module.impl.ScreenshotCopyModule.INSTANCE.tick() }
             guarded("AttributeMenuHelperModule") { geiler.addons.client.module.impl.AttributeMenuHelperModule.INSTANCE.tick() }
@@ -811,6 +832,13 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("ReputationHelperModule") { ReputationHelperModule.INSTANCE.tick() }
             guarded("MatriarchHelperModule") { MatriarchHelperModule.INSTANCE.tick() }
             guarded("HotspotRadarModule") { HotspotRadarModule.INSTANCE.tick() }
+            guarded("DianaCore") { geiler.addons.client.diana.DianaCore.tick() }
+            guarded("DianaBurrowsModule") { geiler.addons.client.module.impl.DianaBurrowsModule.INSTANCE.tick() }
+            guarded("DianaWarpModule") { geiler.addons.client.module.impl.DianaWarpModule.INSTANCE.tick() }
+            guarded("DianaMobs") { geiler.addons.client.diana.DianaMobs.tick() }
+            guarded("DianaMobHighlightModule") { geiler.addons.client.module.impl.DianaMobHighlightModule.INSTANCE.tick() }
+            guarded("DianaMobSharingModule") { geiler.addons.client.module.impl.DianaMobSharingModule.INSTANCE.tick() }
+            guarded("RareMobSpawnModule") { geiler.addons.client.module.impl.RareMobSpawnModule.INSTANCE.tick() }
             guarded("MiningCommissionsModule") { MiningCommissionsModule.INSTANCE.tick() }
             guarded("TabWidgetModule") { TabWidgetModule.INSTANCE.tick() }
             guarded("MiningPowderModule") { MiningPowderModule.INSTANCE.tick() }
@@ -894,14 +922,14 @@ class GeilerAddonsClient : ClientModInitializer {
             CollectionTrackerModule.INSTANCE.persistNow()
             ProfitTrackers.persist()
             geiler.addons.client.party.ShitterListService.persist()
-            geiler.addons.client.presentation.ModUserRegistry.persist()
             // Slot bindings and locks are written by a background thread; write them before the game exits.
             PlayerInventoryControls.INSTANCE.flush()
             SpotifyModule.INSTANCE.shutdown()
             WorldPaintStore.saveAll()
             // Drain queued writes from feature-local stores and caches.
             ClientJsonFile.flush()
-            // After every store is on disk, so the upload carries the final state.
+            // After every store is on disk, so the uploads carry the final state.
+            geiler.addons.client.sync.SyncService.uploadOnClose()
             geiler.addons.client.config.ConfigSync.pushOnClose()
             GeilerAddonsLog.close()
         }
@@ -921,10 +949,6 @@ class GeilerAddonsClient : ClientModInitializer {
                 ModuleManager.dispatchDisconnect()
             }
             ClientThread.run(finishDisconnect)
-        }
-
-        ClientPlayConnectionEvents.JOIN.register { _, _, _ ->
-            geiler.addons.client.presentation.ModUserRegistry.onServerJoin()
         }
 
         LevelRenderEvents.COLLECT_SUBMITS.register { context ->
@@ -949,6 +973,9 @@ class GeilerAddonsClient : ClientModInitializer {
                 ReputationHelperModule.INSTANCE.render(context)
                 MatriarchHelperModule.INSTANCE.render(context)
                 HotspotRadarModule.INSTANCE.render(context)
+                geiler.addons.client.module.impl.DianaBurrowsModule.INSTANCE.render(context)
+                geiler.addons.client.module.impl.DianaMobHighlightModule.INSTANCE.render(context)
+                geiler.addons.client.module.impl.DianaMobSharingModule.INSTANCE.render(context)
                 PowderChestModule.INSTANCE.render(context)
                 CorpseFinderModule.INSTANCE.render(context)
                 MetalDetectorModule.INSTANCE.render(context)
@@ -1055,6 +1082,11 @@ class GeilerAddonsClient : ClientModInitializer {
             },
             "critter_marker_labels" to { graphics -> CritterMarkersModule.INSTANCE.renderHud(graphics) },
             "hotspot_radar_labels" to { graphics -> HotspotRadarModule.INSTANCE.renderHud(graphics) },
+            "diana_burrow_labels" to { graphics -> geiler.addons.client.module.impl.DianaBurrowsModule.INSTANCE.renderHud(graphics) },
+            "diana_mob_labels" to { graphics ->
+                geiler.addons.client.diana.DianaMobs.renderFloating(graphics)
+                geiler.addons.client.module.impl.DianaMobSharingModule.INSTANCE.renderHud(graphics)
+            },
             "powder_chest_labels" to { graphics -> PowderChestModule.INSTANCE.renderHud(graphics) },
             "corpse_finder_labels" to { graphics -> CorpseFinderModule.INSTANCE.renderHud(graphics) },
             "metal_detector_labels" to { graphics -> MetalDetectorModule.INSTANCE.renderHud(graphics) },
@@ -1145,6 +1177,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(DungeonTerminalStatsModule.INSTANCE)
             registerModule(DungeonTerminalTitlesModule.INSTANCE)
             registerModule(SecretClickedModule.INSTANCE)
+            registerModule(SecretCountModule.INSTANCE)
             registerModule(SecretRoutesModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.SecretRouteRecorderModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.DungeonAutoRecordModule.INSTANCE)
@@ -1180,6 +1213,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(geiler.addons.client.module.impl.FancyAuctionHouseModule.INSTANCE)
             registerModule(BazaarBuyPresetsModule.INSTANCE)
             registerModule(HideSpamModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.SphinxSolverModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.ChatStackingModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.ScreenshotCopyModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.AttributeMenuHelperModule.INSTANCE)
@@ -1317,6 +1351,12 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(ReputationHelperModule.INSTANCE)
             registerModule(MatriarchHelperModule.INSTANCE)
             registerModule(HotspotRadarModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.DianaBurrowsModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.DianaWarpModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.DianaDropAnnouncerModule)
+            registerModule(geiler.addons.client.module.impl.DianaMobHighlightModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.DianaMobSharingModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.RareMobSpawnModule.INSTANCE)
             registerModule(LavaReplacementModule.INSTANCE)
             registerModule(MiningCommissionsModule.INSTANCE)
             registerModule(MiningPowderModule.INSTANCE)

@@ -74,6 +74,10 @@ public final class Audit2dChecks {
 		require(rename.contains("working.icon, MAX_LONG_FIELD)") && rename.contains("lore.setCharacterLimit(MAX_LONG_FIELD)"), "M-57 lore and icon take 4096 characters");
 		require(read(KT + "slayer/SlayerBossTracker.kt").contains("nearby.sortedBy { it.distanceToSqr(player) }"), "M-59 nearest entities first");
 		require(read(KT + "scoreboard/ScoreboardHudElement.kt").contains("override fun previewWidth("), "M-60 live and preview sizes differ");
+		String textPanel = read(KT + "hud/TextLinesPanel.kt");
+		require(textPanel.contains("widthOf(font!!, previewRows())") && textPanel.contains("heightOf(font!!, previewRows())")
+			&& textPanel.contains("draw(graphics, font, x, y, previewRows())"), "Move Elements box matches the rows drawn in it");
+		require(read(KT + "module/impl/BazaarModule.kt").contains("fixedCorner = true"), "Bazaar panel stays put as orders change");
 		String panorama = read(KT + "render/PanoramaRenderer.kt");
 		require(panorama.contains("if (desertFailure != null) return false") && panorama.contains("if (fluidFailure != null) return false"), "M-61 per-scene failures");
 		require(read(KT + "dungeon/SecretClickedFeedback.kt").contains("SecretClickedModule.feedbackWindowMillis.value()")

@@ -52,6 +52,12 @@ public abstract class ChatScreenMixin {
 		if (geiler.addons.client.hud.HudManager.click(event.x(), event.y(), event.button())) cir.setReturnValue(true);
 	}
 
+	/** Sphinx Solver's Click Anywhere: while a Sphinx question is open, a left click in chat answers it. */
+	@Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
+	private void geileraddons$answerSphinx(MouseButtonEvent event, boolean doubleClick, CallbackInfoReturnable<Boolean> cir) {
+		if (geiler.addons.client.module.impl.SphinxSolverModule.INSTANCE.onChatClick(event.button())) cir.setReturnValue(true);
+	}
+
 	@Inject(method = "mouseClicked", at = @At("HEAD"), cancellable = true)
 	private void geileraddons$selectChannelTab(MouseButtonEvent event, boolean doubleClick,
 		CallbackInfoReturnable<Boolean> cir) {

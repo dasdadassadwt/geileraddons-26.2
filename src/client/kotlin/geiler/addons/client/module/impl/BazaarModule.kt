@@ -68,6 +68,7 @@ class BazaarModule private constructor() : Module(
             HudLine("Matched SELL Hyperion", YELLOW),
         ),
         background = { backgroundSetting.value() },
+        fixedCorner = true,
     )
 
     override fun onEnable() {

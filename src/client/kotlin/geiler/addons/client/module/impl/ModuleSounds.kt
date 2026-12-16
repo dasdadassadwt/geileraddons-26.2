@@ -1,5 +1,7 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.CustomSoundPlayback
+import geiler.addons.client.utility.CustomSounds
 import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
@@ -7,8 +9,8 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
 
 /**
- * Plays a registered UI sound by its id string (surrounding whitespace is ignored). Callers keep their own
- * diagnostics from the [outcome]. Call on the client thread.
+ * Plays a UI sound by its id string (surrounding whitespace is ignored): a registered game sound, or a `custom:` file
+ * of the player's ([CustomSounds]). Callers keep their own diagnostics from the [outcome]. Call on the client thread.
  */
 object ModuleSounds {
     const val PLAYED = "played"
@@ -19,7 +21,14 @@ object ModuleSounds {
     @JvmStatic
     @JvmOverloads
     fun outcome(id: String?, volume: Float = 1f, pitch: Float = 1f): String {
-        val identifier = Identifier.tryParse(JavaStringSemantics.trim(id ?: return INVALID_ID)) ?: return INVALID_ID
+        val value = JavaStringSemantics.trim(id ?: return INVALID_ID)
+        // Before parsing: file names may hold spaces and capitals, which a game sound id cannot.
+        if (CustomSounds.isCustom(value)) {
+            val file = CustomSounds.file(value) ?: return UNREGISTERED
+            CustomSoundPlayback.play(file, volume, pitch)
+            return PLAYED
+        }
+        val identifier = Identifier.tryParse(value) ?: return INVALID_ID
         val event = BuiltInRegistries.SOUND_EVENT.getValue(identifier) ?: return UNREGISTERED
         Minecraft.getInstance().soundManager.play(SimpleSoundInstance.forUI(event, pitch, volume))
         return PLAYED

@@ -36,6 +36,8 @@ class TextLinesPanel(
     private val islandsProvider: (() -> Set<Island>)? = null,
     /** Draws over an open container screen instead of under it, see [HudElement.drawsOverScreens]. */
     private val overScreens: Boolean = false,
+    /** For a panel whose rows come and go: the saved position is its top-left corner, whatever its size. */
+    private val fixedCorner: Boolean = false,
 ) : HudElement {
     override fun drawsOverScreens(): Boolean = overScreens
     override fun mouseClicked(localX: Double, localY: Double, button: Int): Boolean = onClick?.invoke(localX, localY, button) ?: false
@@ -52,12 +54,17 @@ class TextLinesPanel(
     override fun visible(): Boolean = owner.isEnabled() && wanted() && rows.get().isNotEmpty()
     override fun width(font: Font?): Int = widthOf(font!!, rows.get())
     override fun height(font: Font?): Int = heightOf(font!!, rows.get())
-    override fun previewWidth(font: Font?): Int = widthOf(font!!, sample)
-    override fun previewHeight(font: Font?): Int = heightOf(font!!, sample)
+    override fun previewWidth(font: Font?): Int = widthOf(font!!, previewRows())
+    override fun previewHeight(font: Font?): Int = heightOf(font!!, previewRows())
+    override fun anchorWidth(font: Font?, preview: Boolean): Int = if (fixedCorner) 0 else super.anchorWidth(font, preview)
+    override fun anchorHeight(font: Font?, preview: Boolean): Int = if (fixedCorner) 0 else super.anchorHeight(font, preview)
     override fun previewMode(): String = if (visible()) "live" else "sample"
     override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) = draw(graphics, font, x, y, rows.get())
     override fun renderPreview(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) =
-        draw(graphics, font, x, y, if (visible()) rows.get() else sample)
+        draw(graphics, font, x, y, previewRows())
+
+    /** What Move Elements draws, so its box has to be measured from the same rows. */
+    private fun previewRows(): List<HudLine> = if (visible()) rows.get() else sample
 
     private fun pad(): Int = if (background()) 4 else 0
 

@@ -15,7 +15,12 @@ object ProfitRules {
 
     const val SESSION = "Session"
     const val TOTAL = "Total"
+    /** The running mayor term, only where a tracker keeps one ([Ledger.term]). */
+    const val MAYOR = "Mayor"
     val VIEWS = listOf(SESSION, TOTAL)
+
+    /** Marks the lootshared part of an item as its own row; priced and named like the item. */
+    const val LOOTSHARE_SUFFIX = "@LS"
 
     private const val MIN_RATE_MS = 1_000L
     /** A sack report covers the last 30 s, so one this soon after a pause is from before it. */
@@ -101,6 +106,9 @@ object ProfitRules {
         var current: String? = null
             private set
         var pauseMs = 60_000L
+        /** A third view every write also goes to (Diana's mayor term); null: none. */
+        var term: Data? = null
+        private val noTerm = Data()
         /** Grows with every counted change; the owner saves the total when it moved. */
         var changes = 0L
             private set
@@ -122,6 +130,7 @@ object ProfitRules {
         private fun apply(key: String, name: String, change: (Bucket) -> Unit) {
             change(session.bucket(key, name))
             change(total.bucket(key, name))
+            term?.let { change(it.bucket(key, name)) }
             changes++
         }
 
@@ -157,6 +166,7 @@ object ProfitRules {
         fun zero(key: String, counter: String) {
             session.buckets[key]?.counters?.remove(counter)
             total.buckets[key]?.counters?.remove(counter)
+            term?.buckets?.get(key)?.counters?.remove(counter)
             changes++
         }
 
@@ -172,7 +182,11 @@ object ProfitRules {
             return true
         }
 
-        fun view(view: String): Data = if (view == TOTAL) total else session
+        fun view(view: String): Data = when (view) {
+            TOTAL -> total
+            MAYOR -> term ?: noTerm
+            else -> session
+        }
 
         /** [key]'s active time in [view], including the running gap when it is the current sub-activity. */
         fun activeMs(view: String, key: String, nowMs: Long): Long =
@@ -215,6 +229,7 @@ object ProfitRules {
             val key = current ?: return
             session.buckets[key]?.items?.remove(id)
             if (view == TOTAL) total.buckets[key]?.items?.remove(id)
+            if (view == MAYOR) term?.buckets?.get(key)?.items?.remove(id)
             changes++
         }
     }

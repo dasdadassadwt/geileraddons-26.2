@@ -4,31 +4,31 @@ import geiler.addons.client.utility.ClientJsonFile
 import geiler.addons.client.utility.ModPaths
 import java.nio.file.Path
 
-/** One tracker's saved total, `profit-<key>.json`. A file that cannot be read is never overwritten. */
-class ProfitStore(private val key: String) {
+/** One saved tracker file (a total is `profit-<key>.json`). A file that cannot be read is never overwritten. */
+class ProfitStore<T : Any>(private val file: String, private val type: Class<T>, private val empty: () -> T) {
     var failed = false
         private set
     private var savedChanges = 0L
     private var lastSaveMs = 0L
 
-    fun load(): ProfitRules.Data {
-        val path = path() ?: return ProfitRules.Data()
-        val result = ClientJsonFile.readResult(path, ProfitRules.Data::class.java)
+    fun load(): T {
+        val path = path() ?: return empty()
+        val result = ClientJsonFile.readResult(path, type)
         failed = result.exists && !result.valid()
-        return result.value ?: ProfitRules.Data()
+        return result.value ?: empty()
     }
 
-    /** Saves when something changed; unforced saves are at most one per minute. */
-    fun save(ledger: ProfitRules.Ledger, nowMs: Long, force: Boolean) {
-        if (failed || ledger.changes == savedChanges) return
+    /** Saves [value] when [changes] moved; unforced saves are at most one per minute. */
+    fun save(value: T, changes: Long, nowMs: Long, force: Boolean) {
+        if (failed || changes == savedChanges) return
         if (!force && nowMs - lastSaveMs < SAVE_MS) return
         val path = path() ?: return
-        ClientJsonFile.writeAsync(path, ClientJsonFile.GSON.toJson(ledger.total))
-        savedChanges = ledger.changes
+        ClientJsonFile.writeAsync(path, ClientJsonFile.GSON.toJson(value))
+        savedChanges = changes
         lastSaveMs = nowMs
     }
 
-    private fun path(): Path? = ModPaths.fileOrNull("profit-$key.json")
+    private fun path(): Path? = ModPaths.fileOrNull(file)
 
     companion object {
         private const val SAVE_MS = 60_000L

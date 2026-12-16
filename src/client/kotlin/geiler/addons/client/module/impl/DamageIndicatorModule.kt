@@ -18,6 +18,7 @@ import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
+import geiler.addons.client.render.EntityLabelLines
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.tree.ChatText
 import geiler.addons.client.utility.SkyblockEligibility
@@ -140,6 +141,7 @@ class DamageIndicatorModule private constructor(private val s: Settings) : Modul
             SettingGroup.folded("Spider Slayer", s.showInvincible),
             SettingGroup.folded("Ender Slayer", s.laserTimer, s.healthDuringLaser),
             SettingGroup.folded("Vampire Slayer", s.hpTillSteak, s.maniaCircles, s.percentage),
+            SettingGroup.folded("Diana", s.dianaShuriken, s.dianaDespawn),
         )
     }
 
@@ -150,6 +152,8 @@ class DamageIndicatorModule private constructor(private val s: Settings) : Modul
         s.hideNametag -> "Hide the vanilla nametag of bosses with damage indicator enabled."
         s.shuriken -> "Indicate if an Extremely Real Shuriken has been used."
         s.twilight -> "Indicate if Twilight Arrow Poison has been used."
+        s.dianaShuriken -> "Show Diana Mob Highlight's missing shuriken warning under the label instead of floating on the mob."
+        s.dianaDespawn -> "Show Diana Mob Sharing's despawn timer under the label instead of floating on the mob."
         s.compactStatus -> "Use the icons of Extremely Real Shuriken and Twilight Arrow Poison instead of their names for the indicator."
         s.timeToKill -> "Show the time it takes to kill the slayer boss."
         s.bactePhase -> "Show the current phase of Bacte in the Rift."
@@ -481,6 +485,24 @@ class DamageIndicatorModule private constructor(private val s: Settings) : Modul
 
     private fun showNameAndHealth(d: Data): Boolean = s.categories.getValue(d.type.category).value()
 
+    /** Lines other modules add under a label ([EntityLabelLines]); reused every frame. */
+    private val extraLines = ArrayList<String>()
+
+    /** Whether the [EntityLabelLines] provider [id] shows under this module's labels; switched-off lines float instead. */
+    fun showsLine(id: String): Boolean = when (id) {
+        DIANA_SHURIKEN -> s.dianaShuriken.value()
+        DIANA_DESPAWN -> s.dianaDespawn.value()
+        else -> true
+    }
+
+    /** True while this module draws [entity]'s label, so its [EntityLabelLines] show here instead of floating. */
+    fun showsLabelFor(entity: Entity): Boolean {
+        if (!isActive()) return false
+        val d = data[entity.id]?.takeIf { it.body === entity } ?: return false
+        val player = Minecraft.getInstance().player ?: return false
+        return d.ignoreBlocks || (player.distanceTo(d.body) <= SEE_RANGE && player.hasLineOfSight(d.body))
+    }
+
     fun renderHud(graphics: GuiGraphicsExtractor) {
         drawn = 0
         if (!isActive() || data.isEmpty()) return
@@ -523,6 +545,12 @@ class DamageIndicatorModule private constructor(private val s: Settings) : Modul
                 line(icons, sizeName, diff)
                 diff += 22f
             } else diff += 4f
+            extraLines.clear()
+            EntityLabelLines.collect(d.body, extraLines, ::showsLine)
+            for (extra in extraLines) {
+                line(extra, sizeResults, diff)
+                diff += 9f
+            }
             if (show && s.damageOverTime.value()) {
                 val current = DamageIndicatorRules.DamageCounter.line(d.counter.currentDamage, d.counter.currentHealing, false)
                 if (current.isNotEmpty()) {
@@ -597,14 +625,18 @@ class DamageIndicatorModule private constructor(private val s: Settings) : Modul
         val hpTillSteak = BooleanSetting("HP Until Steak", false)
         val maniaCircles = BooleanSetting("Mania Circles", false)
         val percentage = BooleanSetting("Percentage HP", false)
+        val dianaShuriken = BooleanSetting("Diana Shuriken Warning", true)
+        val dianaDespawn = BooleanSetting("Diana Despawn Timer", true)
 
         fun all(): List<Setting> = listOf<Setting>(bossName) + categories.values + listOf(
             hideDamageSplash, damageOverTime, hideNametag, shuriken, twilight, compactStatus, timeToKill, bactePhase,
-            showInvincible, laserTimer, healthDuringLaser, hpTillSteak, maniaCircles, percentage,
+            showInvincible, laserTimer, healthDuringLaser, hpTillSteak, maniaCircles, percentage, dianaShuriken, dianaDespawn,
         )
     }
 
     companion object {
+        const val DIANA_SHURIKEN = "dianaShuriken"
+        const val DIANA_DESPAWN = "dianaDespawn"
         private const val HIDDEN = "Hidden"
         private const val FULL = "Full Name"
         private const val SHORT = "Short Name"

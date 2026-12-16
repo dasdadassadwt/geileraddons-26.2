@@ -153,6 +153,7 @@ object DungeonStatsService {
         .followRedirects(HttpClient.Redirect.NEVER)
         .build()
     private val CACHE = ConcurrentHashMap<String, CacheEntry>()
+    private val SECRET_IDS = ConcurrentHashMap<String, String>()
     private val IN_FLIGHT = ConcurrentHashMap<String, CompletableFuture<DungeonStatsService.Result>>()
 
     fun fetch(name: String?, callback: Consumer<DungeonStatsService.Result>?, forceRefresh: Boolean) {
@@ -195,6 +196,36 @@ object DungeonStatsService {
     @JvmStatic
     fun clearCache() {
         CACHE.clear()
+        SECRET_IDS.clear()
+    }
+
+    /** Uncached lifetime secret total per name; a failed lookup is left out. Callback on the client thread. */
+    fun fetchSecretTotals(names: List<String>, callback: Consumer<Map<String, Long>>) {
+        val finish = { totals: Map<String, Long> -> Minecraft.getInstance().execute { callback.accept(totals) } }
+        submit(onQueueFull = { finish(emptyMap()) }, onError = { finish(emptyMap()) }) {
+            val totals = LinkedHashMap<String, Long>()
+            for (name in names) {
+                val id = secretId(name) ?: continue
+                fetchEndpointSecrets(id)?.let { totals[name] = it }
+            }
+            finish(totals)
+        }
+    }
+
+    /** The UUID behind [name], remembered so a run's closing read skips the lookup. */
+    private fun secretId(name: String): String? {
+        val key = name.lowercase(Locale.ROOT)
+        SECRET_IDS[key]?.let { return it }
+        val id = try {
+            string(getJson(UUID_BASE + encodePath(name)), "id")
+        } catch (exception: IOException) {
+            null
+        } catch (exception: RuntimeException) {
+            null
+        } ?: return null
+        if (SECRET_IDS.size >= MAX_CACHE_ENTRIES) SECRET_IDS.clear()
+        SECRET_IDS[key] = id
+        return id
     }
 
     /** Cancels profile work when the client is stopping; callbacks stay detached from Minecraft state. */

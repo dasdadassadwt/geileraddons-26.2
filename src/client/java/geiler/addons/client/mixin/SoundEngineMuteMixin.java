@@ -16,6 +16,14 @@ public abstract class SoundEngineMuteMixin {
 		if (SoundHooks.cancelsPlay(sound.getIdentifier().toString())) result.setReturnValue(SoundEngine.PlayResult.NOT_STARTED);
 	}
 
+	/** After the sound is resolved, so its pitch can be read (the bugged spade music). */
+	@Inject(method = "play", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/resources/sounds/SoundInstance;getVolume()F"), cancellable = true)
+	private void geileraddons$muteResolved(SoundInstance sound, CallbackInfoReturnable<SoundEngine.PlayResult> result) {
+		if (SoundHooks.cancelsResolvedPlay(sound.getIdentifier().toString(), sound.getPitch(), sound.isRelative())) {
+			result.setReturnValue(SoundEngine.PlayResult.NOT_STARTED);
+		}
+	}
+
 	/** Sound Hider's per-sound volume; also re-applied when tickable sounds update their volume. */
 	@Inject(method = "calculateVolume(Lnet/minecraft/client/resources/sounds/SoundInstance;)F", at = @At("RETURN"), cancellable = true)
 	private void geileraddons$scale(SoundInstance sound, CallbackInfoReturnable<Float> result) {

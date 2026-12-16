@@ -63,6 +63,46 @@ object CosmeticProfileCodec {
         return Result(CosmeticLoadout.of(pieces, body), problems)
     }
 
+    /**
+     * The inverse of [parse]'s `cosmetics` object, for the sync upload. Fields equal to the style's own defaults are left
+     * out to keep the upload small; the custom cape is local-only and never written.
+     */
+    @JvmStatic
+    fun encode(loadout: CosmeticLoadout): JsonObject {
+        val out = JsonObject()
+        for (piece in loadout.pieces()) {
+            val style = piece.style
+            if (style == CosmeticStyle.CUSTOM_CAPE) continue
+            val slot = style.slot
+            val json = JsonObject()
+            json.addProperty("style", style.id)
+            if (piece.color != style.color) json.addProperty("color", hex(piece.color))
+            if (piece.color2 != style.color2) json.addProperty("color2", hex(piece.color2))
+            number(json, "size", piece.size, slot.defaultSize)
+            number(json, "up", piece.up, slot.defaultUp)
+            number(json, "back", piece.back, slot.defaultBack)
+            number(json, "speed", piece.speed, slot.defaultSpeed)
+            out.add(slot.id, json)
+        }
+        val body = loadout.body()
+        if (body != null) {
+            val json = JsonObject()
+            if (body.chest != 0f) json.addProperty("chest", round(body.chest))
+            if (body.waist != 0f) json.addProperty("waist", round(body.waist))
+            if (body.belly != 0f) json.addProperty("belly", round(body.belly))
+            if (json.size() > 0) out.add("body", json)
+        }
+        return out
+    }
+
+    private fun hex(rgb: Int): String = String.format(java.util.Locale.ROOT, "#%06X", rgb and 0xFFFFFF)
+
+    private fun round(value: Float): Float = Math.round(value * 100f) / 100f
+
+    private fun number(json: JsonObject, key: String, value: Float, default: Float) {
+        if (Math.abs(value - default) > 0.005f) json.addProperty(key, round(value))
+    }
+
     /** `"body": {"chest": 0.5, "waist": 0.3, "belly": 0.4}`, each 0..1 and optional. */
     private fun body(value: JsonElement): BodyShape {
         require(value.isJsonObject) { "must be an object" }

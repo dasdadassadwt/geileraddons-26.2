@@ -3,6 +3,7 @@ package geiler.addons.client.gui
 import geiler.addons.client.module.TextSetting
 import geiler.addons.client.module.impl.ModuleSounds
 import geiler.addons.client.module.impl.SoundHiderModule
+import geiler.addons.client.utility.CustomSounds
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.Screen
@@ -10,7 +11,8 @@ import net.minecraft.core.registries.BuiltInRegistries
 import java.util.Locale
 
 /**
- * Searchable list of every sound: a "Recent" section (the last sounds played, newest first) above the full registry.
+ * Searchable list of every sound: the player's own files ("Custom", [CustomSounds]) and a "Recent" section (the last
+ * sounds played, newest first) above the full registry.
  * Clicking a row hands its id back and returns to [parent]; the play button at the end of a row previews it. The one
  * sound picker: Sound Hider's "Add Sound" and every sound-id setting ([forSetting]) open it.
  */
@@ -19,6 +21,7 @@ class SoundPickerScreen(
     heading: String,
     private val recent: List<String>,
     private val taken: Set<String>,
+    private val custom: List<String> = emptyList(),
     private val picked: (String) -> Unit,
 ) : SearchPickerScreen<SoundPickerScreen.Row>(parent, heading, 520, 18, "Search sounds", 96, false) {
     /** A row is either a section heading (id null) or a sound. */
@@ -28,19 +31,7 @@ class SoundPickerScreen(
 
     override fun hint(): String = "Click a sound to pick it, the play button to hear it. Escape goes back."
 
-    override fun rows(): List<Row> {
-        val needle = filter.trim().lowercase(Locale.ROOT)
-        fun matches(id: String) = needle.isEmpty() || id.contains(needle)
-        val out = ArrayList<Row>()
-        val recentHits = recent.filter(::matches)
-        if (recentHits.isNotEmpty()) {
-            out += Row(null, "Recent")
-            recentHits.forEach { out += Row(it, it) }
-            out += Row(null, "All sounds")
-        }
-        all.filter(::matches).forEach { out += Row(it, it) }
-        return out
-    }
+    override fun rows(): List<Row> = rowsFor(filter, custom, recent, all)
 
     override fun drawRow(graphics: GuiGraphicsExtractor, row: Row, x: Int, y: Int, w: Int, hover: Boolean) {
         if (row.id == null) {
@@ -70,6 +61,28 @@ class SoundPickerScreen(
         private const val PLAY = "▶"
         private const val PLAY_WIDTH = 16
 
+        /** The rows for [filter]: each section only when something in it matches; headings only when there are sections. */
+        @JvmStatic
+        fun rowsFor(filter: String, custom: List<String>, recent: List<String>, all: List<String>): List<Row> {
+            val needle = filter.trim().lowercase(Locale.ROOT)
+            fun matches(text: String) = needle.isEmpty() || text.lowercase(Locale.ROOT).contains(needle)
+            val out = ArrayList<Row>()
+            val customHits = custom.map { Row(it, CustomSounds.name(it)) }.filter { matches(it.label) }
+            if (customHits.isNotEmpty()) {
+                out += Row(null, "Custom")
+                out += customHits
+            }
+            val recentHits = recent.filter(::matches)
+            if (recentHits.isNotEmpty()) {
+                out += Row(null, "Recent")
+                recentHits.forEach { out += Row(it, it) }
+            }
+            val allHits = all.filter(::matches)
+            if (out.isNotEmpty() && allHits.isNotEmpty()) out += Row(null, "All sounds")
+            allHits.forEach { out += Row(it, it) }
+            return out
+        }
+
         /** The id to store for [id]: a value saved without the `minecraft:` namespace stays without it. */
         @JvmStatic
         fun storedId(current: String?, id: String): String =
@@ -91,7 +104,7 @@ class SoundPickerScreen(
         fun open(heading: String, current: String, picked: (String) -> Unit) {
             val mc = Minecraft.getInstance()
             mc.gui.setScreen(SoundPickerScreen(mc.gui.screen(), heading, SoundHiderModule.INSTANCE.recent.list(),
-                setOf(current.trim(), "minecraft:" + current.trim()), picked))
+                setOf(current.trim(), "minecraft:" + current.trim()), CustomSounds.list(), picked))
         }
     }
 }

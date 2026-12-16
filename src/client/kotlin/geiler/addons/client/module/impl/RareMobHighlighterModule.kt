@@ -213,7 +213,7 @@ class RareMobHighlighterModule private constructor(private val s: Settings) : Mo
             ) {
                 lastPartyNanos = now
                 val at = sighting.body.position()
-                player.connection.sendCommand("pc " + partyText(mob, at.x, at.y, at.z))
+                geiler.addons.client.chat.OutgoingChat.party(partyText(mob, at.x, at.y, at.z))
                 diagnostics.event("PARTY_MESSAGE $mob")
             }
         }

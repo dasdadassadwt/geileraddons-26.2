@@ -70,7 +70,6 @@ class CosmeticsModule private constructor(private val settings: Settings) :
     fun showHostedSetting(): BooleanSetting = settings.showHosted
 
     fun tick() {
-        if (settings.showHosted.value()) PlayerPresentationProfileStore.INSTANCE.refreshIfDue()
         if (!diagnostics.active) {
             diagnostics.enable("hosted=${settings.showHosted.value()}")
             geiler.addons.client.cosmetics.CustomCapeStore.ensureLoaded()
@@ -103,6 +102,13 @@ class CosmeticsModule private constructor(private val settings: Settings) :
         val remote = if (settings.showHosted.value()) hostedLoadouts()[playerName.lowercase(Locale.ROOT)] else null
         val own = Minecraft.getInstance().user.name
         if (!own.equals(playerName, ignoreCase = true)) return remote ?: CosmeticLoadout.EMPTY
+        return merge(localLoadout(), remote, settings.slots.filter { it.isOff() }.mapTo(HashSet()) { it.slot })
+    }
+
+    /** What you would share: your pieces over the ones the server holds for you, minus slots you switched off. */
+    fun syncedLoadout(): CosmeticLoadout {
+        val own = Minecraft.getInstance()?.user?.name ?: return localLoadout()
+        val remote = hostedLoadouts()[own.lowercase(Locale.ROOT)]
         return merge(localLoadout(), remote, settings.slots.filter { it.isOff() }.mapTo(HashSet()) { it.slot })
     }
 

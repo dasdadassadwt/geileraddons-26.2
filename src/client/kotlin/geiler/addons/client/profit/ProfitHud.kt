@@ -185,7 +185,7 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
         val tip = when {
             over == null -> null
             over.action == PRICE -> "Click for ${ProfitRules.next(ProfitRules.PRICE_MODES, module.common.price.value())}"
-            over.action == VIEW -> "Click for ${ProfitRules.next(ProfitRules.VIEWS, module.common.view.value())}"
+            over.action == VIEW -> "Click for ${ProfitRules.next(module.common.views, module.common.view.value())}"
             over.action.startsWith(ROW) -> "Click: hide or show. Ctrl+click: remove."
             over.tooltip.isNotEmpty() -> over.tooltip
             else -> null
@@ -216,7 +216,7 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
         when {
             action == PRICE -> common.price.setValue(ProfitRules.next(ProfitRules.PRICE_MODES, common.price.value()))
             action == VIEW -> {
-                common.view.setValue(ProfitRules.next(ProfitRules.VIEWS, common.view.value()))
+                common.view.setValue(ProfitRules.next(common.views, common.view.value()))
                 confirmUntilMs = 0L
                 offset = 0
             }

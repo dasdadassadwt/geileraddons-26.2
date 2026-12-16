@@ -107,7 +107,7 @@ class QueenAntAlertModule private constructor(private val s: Settings) : Module(
         if (s.title.value()) TitleAlertStack.submit(name(), "§c§lQUEEN ANT!", 60, 0xFFFF5555.toInt())
         if (s.sound.value()) mc.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_PLING.value(), 1.5f, 1.0f))
         if (s.party.value() && geiler.addons.client.party.PartyListBackend.snapshot().inParty()) {
-            mc.player?.connection?.sendCommand("pc ${QueenAnt.partyMessage(x, y, z)}")
+            geiler.addons.client.chat.OutgoingChat.party(QueenAnt.partyMessage(x, y, z))
             partySent++
         }
         diagnostics.event("ALERT title=${s.title.value()} sound=${s.sound.value()} party=${s.party.value()}")

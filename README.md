@@ -50,7 +50,7 @@ A feature-packed **Hypixel SkyBlock** client mod for **Minecraft 26.2 (Fabric)**
 | `/ga spin` | Open the custom lucky wheel |
 | `/ga mouselock` | Toggle Farming Mouse Lock |
 | `/ga profit <tracker> reset [total]` | Reset a Profit Tracker session or all-time total |
-| `/ga shitter add\|remove\|check\|list\|refresh` | Manage the shared Shitter List (aliases: `/ga sl`, `/gashitter`) |
+| `/ga shitter add\|remove\|check\|list` | Manage the shared Shitter List (aliases: `/ga sl`, `/gashitter`) |
 | `/ga dungeonrec draft\|show\|hide` | Draft a Dungeon Guide route or show your last recorded boss path |
 | `/ga pathfind <x> <y> <z> \| stop` | Run or stop the Pathfinder |
 | `/ga areakiller` / `/ga area` / `/ga tiki` | Control Area Killer, painted areas, and Tiki Macro |
@@ -119,6 +119,13 @@ Boxes and traces `Wither Key` and `Blood Key` armor stands, plays a spawn alert 
 <summary><b>Secret Routes</b> — step-by-step secret routes, F7/M7 predev & room PBs</summary>
 
 Full secret-routes engine with GitHub-synced packs (**FlameOfWar**, **3ppopka**) plus custom JSON packs in `config/geileraddons/secretroutes/routes/`. Advances automatically on clicks, item pickups, bat kills, and etherwarps. Includes F7/M7 **ADG** and **Classic** boss predev routes, **Etherwarp Aim Assist**, **Locked Chest Lever Finder**, per-room PBs/HUD, and a separate **Secret Route Recorder** in Dev. Managed via `/ga routes` (`/ga sr`) and keybinds.
+
+</details>
+
+<details>
+<summary><b>Secret Count</b> — each party member's secrets when a run ends</summary>
+
+Prints how many secrets everyone in the party found, you included, most first, with each name in the class colors set in Spirit Leap Menu. It reads each member's lifetime secret total at the start and end of the run through the same third-party profile API as Party Finder stats; a total that cannot be read shows as unknown.
 
 </details>
 
@@ -406,7 +413,7 @@ Tracks actually opened dungeon reward chests and Kismet Feather rerolls per floo
 <details>
 <summary><b>Shitter List</b> — shared party warning list</summary>
 
-Flag teammates with `/ga shitter add <name> <reason>` (aliases `/ga sl`, `/gashitter`). Each reporter keeps one entry per player (re-adding overwrites your previous reason). When a flagged player joins your party, displays a `<Name> is a shitter` title and a scrollable chat list (max 5 entries per page with `[◀ Prev]` / `[Next ▶]` buttons) showing who reported them and why, synced across mod users.
+Flag teammates with `/ga shitter add <name> <reason>` (aliases `/ga sl`, `/gashitter`). Each reporter keeps one entry per player (re-adding overwrites your previous reason). When a flagged player joins your party, displays a `<Name> is a shitter` title and a scrollable chat list (max 5 entries per page with `[◀ Prev]` / `[Next ▶]` buttons) showing who reported them and why. Reports are shared with other mod users through the General **Share Shitter List** and **Show Shitter List** switches (both off by default); they are read once when the game starts and your changes are sent once when it closes.
 
 </details>
 
@@ -745,6 +752,15 @@ Shows separate customizable titles and sounds for tree gifts and `TIMBER!`/`PETA
 
 Dedicated session/total profit panels for Slayers (`/ga slayerprofit`), Ghosts in The Mist (with kill combo & Magic Find), Dragons (per-dragon loot minus eyes), and Diana rituals.
 
+The **Diana Profit Tracker** adds a **Mayor** view next to Session and Total: it counts the current mayor term and starts over when the next election ends. It counts burrows and dug-out mobs (with each creature's share), can show since stats (mobs since Inquisitor, Inquisitors since Chimera, Minotaurs since Stick and more), keeps lootshared rare drops on their own lines unless **Merge Lootshare Lines** is on, skips the items in **Excluded Items** (Crown of Avarice by default) and can keep the session over a restart. `/ga diana events` lists every past term with its profit, burrows per hour and mobs; pick two to compare them.
+
+</details>
+
+<details>
+<summary><b>Sphinx Solver</b> — Diana's Sphinx question</summary>
+
+Highlights the right answer to the Sphinx's question in green. With **Click Anywhere**, a left click anywhere while chat is open answers it; **Auto Answer** answers by itself after a random delay between **Min Delay** and **Max Delay**.
+
 </details>
 
 #### Mobs, Weapons & Crimson Isle
@@ -760,7 +776,7 @@ Dedicated session/total profit panels for Slayers (`/ga slayerprofit`), Ghosts i
 <details>
 <summary><b>Damage Indicator, Compact Damage & Hide Damage Splash</b> — combat feedback</summary>
 
-* **Damage Indicator:** Floating boss health, phase indicators, DoT/healing, Shuriken/Twilight status, slayer-specific timers, and Time to Kill.
+* **Damage Indicator:** Floating boss health, phase indicators, DoT/healing, Shuriken/Twilight status, slayer-specific timers, and Time to Kill. Its Diana switches show the missing shuriken warning and the shared mob despawn timer under the label (off: they float on the mob).
 * **Compact Damage:** Formats damage numbers (`3.825k`) with a crit color gradient.
 * **Hide Damage Splash:** Hides all SkyBlock damage numbers.
 
@@ -769,7 +785,7 @@ Dedicated session/total profit panels for Slayers (`/ga slayerprofit`), Ghosts i
 <details>
 <summary><b>Cocoon Alert, Legion Display, Lootshare Range, Gyro Wand, Ragnarock, Quiver & Ghost Vision</b> — combat utilities</summary>
 
-* **Cocoon Alert:** Alerts when cocooning a slayer boss or rare sea creature and shows a ~6.4s hatch countdown over cocoons.
+* **Cocoon Alert:** Alerts when cocooning a slayer boss, rare sea creature or rare Diana mob (optional party message for Diana) and shows a ~6.4s hatch countdown over cocoons.
 * **Legion Display:** HUD showing nearby Legion players, Bobbin' Time bobbers, armor bonus, and an optional 30-block sphere.
 * **Lootshare Range:** Draws a 30-block sphere around rare mobs/sea creatures (turns green inside) with hit/not-hit status.
 * **Gyro Wand:** Shows the 10-block landing zone and 30s cooldown color.
@@ -796,6 +812,18 @@ Dedicated session/total profit panels for Slayers (`/ga slayerprofit`), Ghosts i
 </details>
 
 </blockquote>
+</details>
+
+<details>
+<summary><b>Diana Burrows, Warp, Mob Highlight, Mob Sharing, Rare Mob Spawn & Drop Announcer</b> — Griffin burrows and Diana mobs</summary>
+
+* **Diana Burrows:** While you dig on the Hub, marks the Griffin burrows around you from their particles: Start, Mob and Treasure in their own colours (unknown until the kind shows), a line to the nearest one, optional Depth Check. Spade Guess marks the exact burrow your spade points at from its trail (Remember Old Guesses keeps earlier ones). Arrow Guess follows the dust arrow a dug burrow shows to the next one, with sub-guesses along the arrow, an optional fail title, and a one-time chat hint with a click for `/pq extreme` when your spade shows no trail. Waypoints show their chain step (2/4) and chain ends get their own colour; the line goes to the best next stop (the nearest within 130 blocks, farther out the one that reaches a group soonest, a chain end after the burrows around it), with an optional Chain Panel and a Use Spade title when a chain ends with nothing close. Burrows and guesses disappear when dug or gone; `/ga diana clear` clears them.
+* **Diana Warp:** Suggests the Hub warp closest to the next burrow (Title, Subtitle or Panel) and sends it on your Warp Key. Each warp has a switch, and a warp Hypixel refuses as not unlocked turns itself off. Don't Warp Within keeps you flying when the burrow is close, and Warp By Travel Time compares times learned from your own flights instead of distances.
+* **Diana Mob Highlight:** Glow, box or both on Inquisitors, King Minos, Manticores and Sphinxes (each with its own switch and colour) and on the common Diana mobs you dug out, with optional tracers and Hide Original Mob for boxes. Siamese Lynx glows the cat you can hit right now (Hide Wrong Cats hides the other), and Shuriken Alert puts a crossed-out shuriken on rare mobs no Extremely Real Shuriken has hit yet.
+* **Diana Mob Sharing:** Sends your rare mob's coordinates to Party, Guild, Co-op or All chat when it spawns or on your Share Key (once every 5 s), and turns the ones others share in party chat (optionally all chat) into waypoints with a title and sound for 75 s, removed early when they say it died. Focus hides burrow waypoints while a rare mob is up, and Despawn Timer counts down those 75 s on the mob.
+* **Rare Mob Spawn:** A big title and your own party message when you dig out an Inquisitor, King Minos, Manticore or Sphinx, and a Kill Timer panel from spawn to death with the time in chat, your personal best per mob and an optional party message.
+* **Diana Drop Announcer:** Announces your rare Diana drops (Chimera, Shimmering Wool, Manti-core, Fateful Stinger, Brain Food, Looting 7, Minos Relic, Daedalus Stick) in chat, as a title and in party chat, each with its own switch and message. Messages take `{mf}`, `{amount}` (your count this mayor), `{since}` (mobs it took), `{price}`, `{percentage}` and `{lstext}` (lootshares), with `&` colours that party chat drops. It can also say how many mobs a rare mob took ("Took 120 mobs to get a Minos Inquisitor!"). Counts come from the Diana Profit Tracker.
+
 </details>
 
 <details>
@@ -974,7 +1002,7 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 <details>
 <summary><b>General Settings</b> — mod-wide switches, autofill & menu QoL</summary>
 
-Controls **Check for Updates** & **Auto Update**, **Island Detection API**, **Chat Triggers In Text Screens**, **Show Availability Notices**, **Custom Window Icon**, **Friends Autofill** (merges `/fl` friends into command Tab suggestions), **Call Autofill** (Abiphone `/call` contacts, off by default), **Enter Confirms Menus** (Enter confirms Hypixel input signs and clicks confirm in the Undersized party, Confirm Instant Buy, Confirm Purchase and Confirm BIN Auction menus), **Pet Candy Number** and **Skill Level Number** (both off by default), and **Mod User Icon** (on by default; shows the GeilerAddons icon before mod users' names in nametags, tab list, and chat).
+Controls **Check for Updates** & **Auto Update**, **Island Detection API**, **Chat Triggers In Text Screens**, **Show Availability Notices**, **Custom Window Icon**, **Friends Autofill** (merges `/fl` friends into command Tab suggestions), **Call Autofill** (Abiphone `/call` contacts, off by default), **Enter Confirms Menus** (Enter confirms Hypixel input signs and clicks confirm in the Undersized party, Confirm Instant Buy, Confirm Purchase and Confirm BIN Auction menus), **Pet Candy Number** and **Skill Level Number** (both off by default), and the sync switches, all off by default: **Share** Cosmetics, Player Names, Player Size, Mod User Icon and Shitter List (sends your own data), and **Show** the same five (applies other mod users' cosmetics with their colors and settings, name alias and colors, model size, the GeilerAddons icon before their names, and shitter reports; turned off, you see none of their configuration). Everything is read in one request when the game starts and your changes are sent in one request when it closes; nothing is sent while you play, and a change to a switch applies from the next game start. An upload that failed is retried at the next close. **Clear My Shared Data** turns every Share switch off and removes your cosmetics, name, size, icon and shitter reports from the shared list when the game closes.
 
 </details>
 
@@ -1030,7 +1058,7 @@ Displays the full NEU item repository beside inventories and chests. Includes ad
 <details>
 <summary><b>Party Commands</b> — chat commands, queue triggers & custom replies</summary>
 
-Responds to incoming prefix commands (`!help`, `!coords`, `!cf`, `!8ball`, `!dice`, `!ping`, `!tps`, `!fps`, `!time`, `!holding`) plus party/leader helpers (`!pt`, `!warp`, `!allinv`, `!boop`, `!kick`, `!promote`, `!demote`, `!ko`, `!f1`–`!t5`, `!dt`/`!undt`, `!reinvite`, private `!inv`). Includes a custom **Manage Replies** editor (up to 16 commands with `{sender}`, `{attached}`, `{rng}`, `{pick}` tags; every answer command has its own switch, and the tag guide sits under the editor) and a 32-player blocklist.
+Responds to incoming prefix commands (`!help`, `!coords`, `!cf`, `!8ball`, `!dice`, `!ping`, `!tps`, `!fps`, `!time`, `!holding`) plus party/leader helpers (`!pt`, `!warp`, `!allinv`, `!boop`, `!kick`, `!promote`, `!demote`, `!ko`, `!f1`–`!t5`, `!dt`/`!undt`, `!reinvite`, private `!inv`). Includes a custom **Manage Replies** editor (up to 16 commands with `{sender}`, `{attached}`, `{rng}`, `{pick}` tags; every answer command has its own switch, and the tag guide sits under the editor) and a 32-player blocklist. A Diana group adds `!chim`, `!inq`, `!king`, `!manti`, `!sphinx`, `!relic`, `!stick`, `!since <drop>`, `!burrow` and `!mob`, each off by default, answered from your Diana Profit Tracker for the current mayor.
 
 </details>
 
@@ -1038,7 +1066,7 @@ Responds to incoming prefix commands (`!help`, `!coords`, `!cf`, `!8ball`, `!dic
 <summary><b>Aliases, Hide Spam & Chat Stacking</b> — chat shortcuts and cleanup</summary>
 
 * **Aliases:** Map short words to full commands (up to 128 saved) plus built-in `f1`–`f7`, `m1`–`m7`, and `t1`–`t5` queue aliases with Tab completion.
-* **Hide Spam:** 16 toggles to hide repetitive SkyBlock chat lines (ability cooldown/damage, sacks, GEXP, blessings, Sky Mall, Autopet, etc.) without breaking other modules.
+* **Hide Spam:** 19 toggles to hide repetitive SkyBlock chat lines (ability cooldown/damage, sacks, GEXP, blessings, Sky Mall, Autopet, etc.) without breaking other modules. The Diana spade, burrow and burrow loot toggles start off.
 * **Chat Stacking:** Collapses repeated chat lines within 60 seconds with a grey `(xN)` counter.
 
 </details>
@@ -1112,7 +1140,7 @@ Displays album art, track info, clickable seek bar, playback controls, and up to
 * **Performance HUD, System Clock, Contest Timer, Speed Display & Spring Boots:** Movable HUDs for Ping/TPS/FPS/RAM, local clock, SkyBlock day / Agatha's Contest countdown, Speed stat, and Spring Boots jump height (with a small outlined square at the landing height).
 * **Command Keybinds:** Single-key world shortcuts for `/pets`, Storage, `/wardrobe`, `/equipment`, `/loadout`, `/stats`, Dungeon Hub, and Potion Bag.
 * **Supply & Timer Commands:** `/ga ep`, `/ga sb`, cross-instance `/ga timer`, `/ga cata`, `/ga spin` (lucky wheel), and **Lobby Sniper** (alerts when chosen players are in your lobby).
-* **Screenshot Copy & Sound Hider:** Auto-copy F2 screenshots to clipboard; mute or adjust volume on any game sound, with built-in mutes for the pest vacuum (Garden) and the enderman sounds you pick. Every sound setting in the mod opens the same searchable list, with a play button to preview each sound.
+* **Screenshot Copy & Sound Hider:** Auto-copy F2 screenshots to clipboard; mute or adjust volume on any game sound, with built-in mutes for the pest vacuum (Garden), the enderman sounds you pick, and the low music a bugged Diana spade starts (Hub). Every sound setting in the mod opens the same searchable list, with a play button to preview each sound. Your own `.ogg` and `.wav` files in `config/geileraddons/sounds/` are listed at the top under "Custom".
 
 </details>
 

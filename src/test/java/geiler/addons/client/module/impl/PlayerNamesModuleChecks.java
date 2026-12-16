@@ -330,9 +330,7 @@ public final class PlayerNamesModuleChecks {
 	private static void checkModuleTransformBehavior(PlayerNamesModule module) {
 		PlayerPresentationProfileStore store = PlayerPresentationProfileStore.INSTANCE;
 		java.lang.reflect.Field profilesField = privateField(store.getClass(), "currentProfiles");
-		java.lang.reflect.Field refreshAfterField = privateField(store.getClass(), "refreshAfterMillis");
 		Object originalProfiles = get(profilesField, store);
-		long originalRefreshAfter = getLong(refreshAfterField, store);
 		boolean originalEnabled = module.isEnabled();
 		BooleanSetting replaceNames = module.booleanSettings().get(0);
 		BooleanSetting applyNameStyles = module.booleanSettings().get(1);
@@ -350,7 +348,6 @@ public final class PlayerNamesModuleChecks {
 		Component source = Component.literal(targetName);
 		try {
 			// Keep the module's normal enable callback deterministic without starting an HTTP refresh.
-			refreshAfterField.setLong(store, Long.MAX_VALUE);
 			profilesField.set(store, profileWithAlias(targetName, "FriendlyTarget", "#123456"));
 			replaceNames.setValue(true);
 			applyNameStyles.setValue(true);
@@ -408,7 +405,6 @@ public final class PlayerNamesModuleChecks {
 			try {
 				profilesField.set(store, originalProfiles);
 				module.setEnabled(originalEnabled);
-				refreshAfterField.setLong(store, originalRefreshAfter);
 			} catch (IllegalAccessException failure) {
 				throw new AssertionError("Could not restore the Player Names profile fixture", failure);
 			}

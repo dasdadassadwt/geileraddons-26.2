@@ -28,6 +28,14 @@ public final class SoundHiderBuiltInChecks {
 		}
 		check(module.islandAllowed(Island.NONE) && module.islandAllowed(Island.OTHER), "unknown islands are muted too");
 		check(!module.onPacketSound("minecraft:entity.wither.shoot"), "disabled module drops no vacuum sound");
+		check(!module.getBuggedSpade().value(), "Mute Bugged Spade defaults off");
+		check(SoundHiderRules.buggedSpadeMusic("minecraft:music.game", 0.5f, true)
+			&& SoundHiderRules.buggedSpadeMusic("minecraft:music.menu", 1f, false),
+			"music with a changed pitch or a world position is the bugged spade's");
+		check(!SoundHiderRules.buggedSpadeMusic("minecraft:music.game", 1f, true)
+			&& !SoundHiderRules.buggedSpadeMusic("minecraft:music_disc.cat", 0.5f, false)
+			&& !SoundHiderRules.buggedSpadeMusic("minecraft:entity.player.levelup", 0.5f, false),
+			"real music, music discs and other sounds are kept");
 
 		check(!module.shouldMuteEnderman("minecraft:entity.enderman.ambient", Island.THE_END), "disabled module mutes nothing");
 		module.setEnabled(true);

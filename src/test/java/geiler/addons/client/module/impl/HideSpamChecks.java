@@ -95,9 +95,28 @@ public final class HideSpamChecks {
 			&& HideSpamModule.match("[MVP+] Steve: You took 90 true damage from a fire pit!") == null,
 			"true damage lines match any source");
 
+		// Diana: spade, burrow and burrow loot lines (wording from SBO's MessageHider and tracker).
+		check(HideSpamModule.match("Follow the arrows!") == Line.SPADE
+			&& HideSpamModule.match("Couldn't find an appropriate burrow, try again!") == Line.SPADE,
+			"spade lines match");
+		check(HideSpamModule.match("You dug out a Griffin Burrow! (1/4)") == Line.BURROWS
+			&& HideSpamModule.match("You finished the Griffin burrow chain! (4/4)") == Line.BURROWS
+			&& HideSpamModule.match("Defeat all the burrow defenders in order to dig it!") == Line.BURROWS
+			&& HideSpamModule.match("Uh oh! You dug out a Minos Hunter!") == Line.BURROWS
+			&& HideSpamModule.match("Woah! You dug out a Sphinx!") == Line.BURROWS
+			&& HideSpamModule.match("[MVP+] Steve: Uh oh! You dug out a Minos Hunter!") == null,
+			"burrow and dug-out mob lines match");
+		check(HideSpamModule.match("RARE DROP! You dug out a Griffin Feather!") == Line.BURROW_LOOT
+			&& HideSpamModule.match("RARE DROP! You dug out a Mythos Fragment!") == Line.BURROW_LOOT
+			&& HideSpamModule.match("Wow! You dug out 12,500 coins!") == Line.BURROW_LOOT
+			&& HideSpamModule.match("RARE DROP! You dug out a Minos Relic!") == null
+			&& HideSpamModule.match("[MVP+] Steve: Wow! You dug out 12,500 coins!") == null,
+			"common burrow loot matches, rare drops and player chat pass");
+
 		HideSpamModule module = HideSpamModule.INSTANCE;
-		check(module.booleanSettings().size() == 16 && module.booleanSettings().stream().allMatch(s -> s.value()),
-			"all sixteen line toggles default on");
+		check(module.booleanSettings().size() == 19
+			&& module.booleanSettings().stream().filter(s -> s.value()).count() == 16,
+			"the sixteen original toggles default on, the three Diana toggles off");
 		check(!module.isEnabled() && !module.shouldHide("There are blocks in the way!"),
 			"Hide Spam is off by default and hides nothing while off");
 	}

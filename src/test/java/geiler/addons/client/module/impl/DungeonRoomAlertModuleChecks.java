@@ -46,7 +46,7 @@ public final class DungeonRoomAlertModuleChecks {
 		List<TextSetting> texts = module.textSettings();
 		equals(List.of("Cleared", "entity.player.levelup", "Secrets Done", "block.note_block.pling"),
 			texts.stream().map(TextSetting::value).toList(), "title and sound defaults remain distinct");
-		equals(List.of(64, 96, 64, 96), texts.stream().map(TextSetting::maxLength).toList(),
+		equals(List.of(64, 128, 64, 128), texts.stream().map(TextSetting::maxLength).toList(),
 			"title and sound text bounds remain unchanged");
 
 		List<String> colorIds = module.colorSettings().stream().map(ColorSetting::name).toList();

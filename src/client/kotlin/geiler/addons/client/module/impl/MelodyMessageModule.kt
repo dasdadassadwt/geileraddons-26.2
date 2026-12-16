@@ -90,14 +90,9 @@ class MelodyMessageModule private constructor() : Module(
     private fun send(text: String, event: String) {
         val value = text.trim()
         if (value.isEmpty()) return
-        val connection = Minecraft.getInstance().player?.connection ?: return
-        if (value.startsWith("/")) {
-            val command = value.substring(1).trim()
-            if (command.isEmpty()) return
-            connection.sendCommand(command)
-        } else {
-            connection.sendChat(value)
-        }
+        if (Minecraft.getInstance().player == null) return
+        if (value.startsWith("/") && value.substring(1).isBlank()) return
+        geiler.addons.client.chat.OutgoingChat.send(if (value.startsWith("/")) "/" + value.substring(1).trim() else value)
         sent++
         diagnostics.event("SENT $event chars=${value.length}")
     }

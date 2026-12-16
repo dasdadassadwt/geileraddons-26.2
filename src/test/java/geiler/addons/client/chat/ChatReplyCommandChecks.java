@@ -150,7 +150,7 @@ public final class ChatReplyCommandChecks {
 				"HELP", "COORDS", "COIN_FLIP", "EIGHT_BALL", "DICE", "PING", "TPS", "FPS",
 				"TIME", "LOBBY", "HOLDING", "PARTY_TRANSFER", "PARTY_WARP", "PARTY_ALLINVITE", "PARTY_BOOP",
 				"PARTY_KICK", "PARTY_PROMOTE", "PARTY_DEMOTE", "PARTY_KICK_OFFLINE", "PARTY_QUEUE_INSTANCE",
-				"PRIVATE_INVITE", "PARTY_DOWNTIME", "PARTY_UNDOWNTIME", "PARTY_REINVITE", "CUSTOM_REPLY")),
+				"PRIVATE_INVITE", "PARTY_DOWNTIME", "PARTY_UNDOWNTIME", "PARTY_REINVITE", "CUSTOM_REPLY", "DIANA")),
 				"reply command enum names and declaration order remain stable");
 			check(!ChatReplyCommandRules.LocalPartyTransfer.class.isRecord()
 				&& !ChatReplyCommandRules.LocalActionRequest.class.isRecord()

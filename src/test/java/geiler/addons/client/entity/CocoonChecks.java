@@ -50,8 +50,8 @@ public final class CocoonChecks {
 
 		CocoonAlertModule module = CocoonAlertModule.INSTANCE;
 		check(module.category() == Category.COMBAT && !module.defaultEnabled(), "a Combat module, off by default");
-		check(module.booleanSettings().stream().map(Setting::name).toList().equals(List.of("Slayer Boss Warning", "Sea Creature Warning", "Cocoon Overlay")),
-			"one module with three toggles");
+		check(module.booleanSettings().stream().map(Setting::name).toList().equals(List.of("Slayer Boss Warning", "Sea Creature Warning", "Diana Rare Mob Warning", "Diana Party Message", "Cocoon Overlay")),
+			"one module with five toggles");
 	}
 
 	private static void check(boolean condition, String message) {

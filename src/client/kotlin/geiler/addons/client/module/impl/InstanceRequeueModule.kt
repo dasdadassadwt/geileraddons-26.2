@@ -59,7 +59,7 @@ class InstanceRequeueModule private constructor(
                 diagnostics.event("RUN_END scheduled delayTicks=$pendingTicks")
             }
             InstanceRequeueLogic.Action.ANNOUNCE_KICK -> {
-                Minecraft.getInstance().player?.connection?.sendCommand("pc I was kicked!")
+                geiler.addons.client.chat.OutgoingChat.party("I was kicked!")
                 diagnostics.event("KICK announced")
             }
             InstanceRequeueLogic.Action.NONE -> {

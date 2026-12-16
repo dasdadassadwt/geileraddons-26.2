@@ -49,7 +49,6 @@ class PlayerSizeModule private constructor(settings: Settings) : Module(
 
     override fun onEnable() {
         diagnostics.enable(settingsText())
-        PlayerPresentationProfileStore.INSTANCE.refreshIfDue()
     }
 
     override fun onDisable() {
@@ -57,8 +56,6 @@ class PlayerSizeModule private constructor(settings: Settings) : Module(
     }
 
     fun tick() {
-        // Hosted sizes of other players apply with the module off, so the profile must keep loading.
-        if (useRemoteSizes.value()) PlayerPresentationProfileStore.INSTANCE.refreshIfDue()
         if (!isEnabled()) return
         diagnostics.advance()
         diagnostics.status { "enabled=true;${settingsText()}" }
@@ -89,6 +86,15 @@ class PlayerSizeModule private constructor(settings: Settings) : Module(
         val sizeY = remote.sizeY() ?: return SizeScale.UNIT
         val sizeZ = remote.sizeZ() ?: return SizeScale.UNIT
         return SizeScale(sizeX, sizeY, sizeZ)
+    }
+
+    /** Your own size as it would be shared: your resize setting, else the size the server holds for you, else null. */
+    fun syncedOwnSize(): FloatArray? {
+        if (isEnabled() && resizeOwnPlayer.value()) return floatArrayOf(ownSizeX.value(), ownSizeY.value(), ownSizeZ.value())
+        val own = Minecraft.getInstance()?.user?.name ?: return null
+        val remote = PlayerPresentationProfileStore.INSTANCE.current().find(own)
+        if (remote == null || !remote.hasSizeOverride()) return null
+        return floatArrayOf(remote.sizeX()!!, remote.sizeY()!!, remote.sizeZ()!!)
     }
 
     /** Compatibility accessor for existing uniform-scale callers. */

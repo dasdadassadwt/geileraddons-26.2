@@ -28,7 +28,7 @@ public final class ClickGuiWorkspaceChecks {
 	private static void checkCategorySplit() {
 		check(Category.Companion.of(Workspace.NORMAL).equals(List.of(
 			Category.F7, Category.COMBAT, Category.ENCHANTING, Category.SLAYER, Category.HUNTING, Category.FISHING, Category.FARMING,
-			Category.FORAGING, Category.MINING, Category.KUUDRA, Category.MISCELLANEOUS, Category.VISUAL, Category.DEV,
+			Category.FORAGING, Category.MINING, Category.KUUDRA, Category.DIANA, Category.MISCELLANEOUS, Category.VISUAL, Category.DEV,
 			Category.FAVORITES)),
 			"the Normal workspace lists its categories in their declared order");
 		check(Category.Companion.of(Workspace.MACROS).equals(List.of(

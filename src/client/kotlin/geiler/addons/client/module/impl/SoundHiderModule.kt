@@ -21,13 +21,14 @@ import java.util.EnumMap
  * The list persists in the hidden [entries] text; each row's controls write back to it (like Aliases).
  * Two built-in mutes sit beside the list: the pest vacuum's right-click sound (Garden only) and the enderman sounds you
  * pick on the islands you pick. The enderman mute is dropped at `SoundEngine.play` with the list's mutes; the vacuum sound at `handleSoundEvent`.
+ * Mute Bugged Spade drops, in the Hub, the music the spade sometimes starts (SkyHanni's and SBO's rule, behavior only).
  */
 class SoundHiderModule private constructor(
     private val spec: ModuleSettingsSpec.Spec,
     private val islands: Map<Island, BooleanSetting>,
 ) : Module(
     "Sound Hider",
-    "Mutes or changes the volume of the sounds you pick, plus built-in mutes for the pest vacuum and enderman sounds. Add Sound opens a searchable list with recent sounds on top.",
+    "Mutes or changes the volume of the sounds you pick, plus built-in mutes for the pest vacuum, enderman sounds and the bugged Diana spade music. Add Sound opens a searchable list with recent sounds on top.",
     Category.MISCELLANEOUS,
     false,
     *(listOf<Setting>(entries, addSound) + spec.settings + islands.values).toTypedArray<Setting>(),
@@ -44,6 +45,8 @@ class SoundHiderModule private constructor(
     /** Mute Vacuum: the pest vacuum's right-click sound in the Garden. */
     val vacuum = spec.toggle("vacuum")
     val enderman = spec.toggle("enderman")
+    val buggedSpade = spec.toggle("buggedSpade")
+    private var spadeMuted = 0L
     private val endermanSounds: Map<String, BooleanSetting> =
         ENDERMAN_KEYS.associate { "minecraft:entity.enderman.$it" to spec.toggle(it) }
 
@@ -77,6 +80,7 @@ class SoundHiderModule private constructor(
         return listOf(
             spec.groups[0],
             spec.groups[1].containing(SettingGroup.folded("Islands", *islands.values.toTypedArray<Setting>())),
+            spec.groups[2],
             SettingGroup("Add", addSound),
             SettingGroup("Sounds • ${children.size}", null, false, emptyList<Setting>(), children, false, "sound-list"),
         )
@@ -128,7 +132,7 @@ class SoundHiderModule private constructor(
         syncRows()
         diagnostics.status {
             "entries=${list().size} vacuum=${vacuum.value()} enderman=${enabledEndermanSounds()} islandsOff=${islandsOff()} " +
-                "island=${HypixelModApi.currentIsland()} muted=$muted scaled=$scaled recent=${recent.list().size} suppressedEvents=$it"
+                "buggedSpade=${buggedSpade.value()} spadeMuted=$spadeMuted island=${HypixelModApi.currentIsland()} muted=$muted scaled=$scaled recent=${recent.list().size} suppressedEvents=$it"
         }
     }
 
@@ -156,7 +160,8 @@ class SoundHiderModule private constructor(
 
     /** `SoundEngine.play` HEAD (client thread): remembers the id for the picker even while off; true = drop it. */
     fun onPlay(soundId: String): Boolean {
-        recent.add(soundId)
+        // Custom sounds are the player's own files: never offered for muting.
+        if (soundId != geiler.addons.client.utility.CustomSoundPlayback.INSTANCE_ID) recent.add(soundId)
         if (!isEnabled()) return false
         if (soundId in endermanSounds && shouldMuteEnderman(soundId, HypixelModApi.currentIsland())) {
             muted++
@@ -166,6 +171,14 @@ class SoundHiderModule private constructor(
         if (!SoundHiderRules.isMuted(list(), soundId)) return false
         muted++
         diagnostics.event("MUTE sound=$soundId")
+        return true
+    }
+
+    /** `SoundEngine.play` after the sound is resolved (client thread): true drops the bugged spade's music in the Hub. */
+    fun onResolvedPlay(soundId: String, pitch: Float, relative: Boolean): Boolean {
+        if (!isEnabled() || !buggedSpade.value() || !SoundHiderRules.buggedSpadeMusic(soundId, pitch, relative)) return false
+        if (HypixelModApi.currentIsland() != Island.HUB) return false
+        if (++spadeMuted % 20 == 1L) diagnostics.event("MUTE buggedSpade sound=$soundId pitch=$pitch relative=$relative count=$spadeMuted")
         return true
     }
 
@@ -223,6 +236,14 @@ object SoundHiderRules {
 
     @JvmStatic
     fun isMuted(list: List<Entry>, id: String): Boolean = list.any { it.id == id && (it.muted || it.volume == 0) }
+
+    /**
+     * The spade's bugged music: a `music.` sound that is not the client's own background music, which plays relative to
+     * the listener at pitch 1. Music discs (`music_disc.`) are kept.
+     */
+    @JvmStatic
+    fun buggedSpadeMusic(id: String, pitch: Float, relative: Boolean): Boolean =
+        id.startsWith("minecraft:music.") && (!relative || pitch != 1f)
 
     @JvmStatic
     fun factor(list: List<Entry>, id: String): Float {

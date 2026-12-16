@@ -27,13 +27,15 @@ import net.minecraft.world.phys.Vec3
  */
 class CocoonAlertModule private constructor(spec: ModuleSettingsSpec.Spec) : Module(
     "Cocoon Alert",
-    "Warns when you cocoon a Slayer boss or rare sea creature and shows a hatch timer on cocoons.",
+    "Warns when you cocoon a Slayer boss, rare sea creature or rare Diana mob and shows a hatch timer on cocoons.",
     Category.COMBAT,
     false,
     *spec.settings.toTypedArray(),
 ) {
     private val slayerWarning = spec.toggle("slayerWarning")
     private val seaCreatureWarning = spec.toggle("seaCreatureWarning")
+    private val dianaWarning = spec.toggle("dianaWarning")
+    private val dianaParty = spec.toggle("dianaParty")
     private val overlay = spec.toggle("overlay")
 
     private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
@@ -45,7 +47,10 @@ class CocoonAlertModule private constructor(spec: ModuleSettingsSpec.Spec) : Mod
 
     override fun onEnable() {
         reset()
-        diagnostics.enable("slayer=${slayerWarning.value()} seaCreature=${seaCreatureWarning.value()} overlay=${overlay.value()}")
+        diagnostics.enable(
+            "slayer=${slayerWarning.value()} seaCreature=${seaCreatureWarning.value()} diana=${dianaWarning.value()} " +
+                "dianaParty=${dianaParty.value()} overlay=${overlay.value()}",
+        )
     }
 
     override fun onDisable() {
@@ -75,6 +80,17 @@ class CocoonAlertModule private constructor(spec: ModuleSettingsSpec.Spec) : Mod
             return
         }
         val name = CocoonRules.cocoonedMob(content) ?: return
+        if (geiler.addons.client.diana.DianaMobs.rareOf(name) != null) {
+            diagnostics.event("CHAT dianaRare=$name warn=${dianaWarning.value()} party=${dianaParty.value()}")
+            if (dianaWarning.value()) {
+                PlayerAlerts.alert("§bCocooned a $name!", playSound = false)
+                plingsLeft = SEA_CREATURE_PLINGS
+            }
+            if (dianaParty.value() && geiler.addons.client.party.PartyListBackend.snapshot().inParty()) {
+                geiler.addons.client.chat.OutgoingChat.party("Cocooned a $name!")
+            }
+            return
+        }
         val rare = SeaCreatureRules.byName(name) != null
         diagnostics.event("CHAT mob=$name rareSeaCreature=$rare warn=${seaCreatureWarning.value()}")
         if (!rare || !seaCreatureWarning.value()) return

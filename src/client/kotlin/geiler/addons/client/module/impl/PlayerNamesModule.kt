@@ -160,16 +160,10 @@ class PlayerNamesModule private constructor(settings: Settings) : Module(
         return true
     }
 
-    override fun onEnable() {
-        PlayerPresentationProfileStore.INSTANCE.refreshIfDue()
-    }
-
     fun tick() {
         val tick = ++diagnosticTick
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.VISUAL, name(), isEnabled())
         migrateLegacyGradientStops()
-        // Hosted names of other players apply with the module off, so the profile keeps loading.
-        PlayerPresentationProfileStore.INSTANCE.refreshIfDue()
         if (!isEnabled()) return
         if (lastDiagnosticTick == Long.MIN_VALUE || tick - lastDiagnosticTick >= 100L) {
             val profiles = PlayerPresentationProfileStore.INSTANCE.current()
@@ -544,6 +538,13 @@ class PlayerNamesModule private constructor(settings: Settings) : Module(
         profileSnapshot = java.util.Map.copyOf(resolved)
         presentationNameKeys = java.util.Set.copyOf(presentationNames)
         aliasNameKeys = java.util.Set.copyOf(aliasNames)
+    }
+
+    /** Your own name data as it would be shared: your settings over what the server holds for you; null when neither has any. */
+    fun syncedOwnEntry(): PlayerPresentationProfiles.Entry? {
+        val own = ownName() ?: return null
+        val remote = PlayerPresentationProfileStore.INSTANCE.current().find(own)
+        return if (isEnabled()) resolveProfile(own, remote, own) else remote
     }
 
     fun effectMetadata(playerName: String?): String? {

@@ -107,7 +107,7 @@ public final class ExperimentSolverModuleChecks {
 			&& Float.compare(numbers.get(7).value(), 1f) == 0 && Float.compare(numbers.get(8).value(), 1f) == 0,
 			"preview, serum, geometry, and sound setting defaults are unchanged");
 		TextSetting completeSound = module.textSettings().getFirst();
-		check("entity.experience_orb.pickup".equals(completeSound.value()) && completeSound.maxLength() == 96,
+		check("entity.experience_orb.pickup".equals(completeSound.value()) && completeSound.maxLength() == 128,
 			"the completion sound value and input bound remain unchanged");
 		check(module.colorSettings().stream().map(ColorSetting::argb).toList().equals(List.of(
 			0xF01B1B22, 0xFFF0F0F4, 0xFFFFFFFF, 0xFF7D7D7D, 0xFF3D3D3D, 0xFF101010,

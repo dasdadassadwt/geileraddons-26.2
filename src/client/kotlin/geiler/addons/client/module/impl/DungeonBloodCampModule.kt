@@ -267,7 +267,7 @@ class DungeonBloodCampModule private constructor() : Module(
         }
         val connection = client.player?.connection
         if (partyMoveMessage.value() && connection != null) {
-            connection.sendCommand("pc Watcher will move in " + formatted + "s.")
+            geiler.addons.client.chat.OutgoingChat.party("Watcher will move in " + formatted + "s.")
             detail("party-move-message result=submitted,seconds=$formatted")
         } else if (partyMoveMessage.value()) {
             detail("party-move-message result=suppressed,reason=connection-unavailable")

@@ -105,7 +105,7 @@ public final class SecretClickedModuleChecks {
                 && SecretClickedModule.pitch.max() == 2f,
                 "timer, confirmation, and sound numeric IDs, aliases, defaults, and bounds remain stable");
             check(List.of("Chime Sound").equals(module.textSettings().stream().map(Setting::name).toList())
-                && sound.value().equals("entity.blaze.hurt") && sound.maxLength() == 96,
+                && sound.value().equals("entity.blaze.hurt") && sound.maxLength() == 128,
                 "chime sound ID, default, and text bound remain stable");
 
             List<SettingGroup> groups = module.groups();

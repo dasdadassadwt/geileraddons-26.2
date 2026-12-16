@@ -91,7 +91,7 @@ public final class DungeonKeyPickupModuleChecks {
 
 		List<TextSetting> texts = module.textSettings();
 		assertNames(texts, List.of("Alert Sound"), "text setting IDs");
-		if (!texts.get(0).value().equals("entity.experience_orb.pickup") || texts.get(0).maxLength() != 96) {
+		if (!texts.get(0).value().equals("entity.experience_orb.pickup") || texts.get(0).maxLength() != 128) {
 			throw new AssertionError("Alert sound setting default or length changed");
 		}
 

@@ -1,5 +1,7 @@
 package geiler.addons.client.module
 
+import geiler.addons.client.utility.CustomSounds
+
 class TextSetting(
     private val settingName: String,
     private val label: String,
@@ -8,7 +10,7 @@ class TextSetting(
     private val keybindCapture: Boolean,
 ) : Setting {
     private val defaultValue = defaultValue ?: ""
-    private val maxLength = maxLength.coerceAtLeast(0)
+    private var maxLength = maxLength.coerceAtLeast(0)
     private var currentValue = this.defaultValue.take(this.maxLength)
     private var soundPicker = false
 
@@ -31,8 +33,11 @@ class TextSetting(
     /** True when the value is a sound id: the Click GUI shows a picker button and a preview button instead of a text field. */
     fun soundPicker(): Boolean = soundPicker
 
-    /** Marks this setting as a sound id (see [soundPicker]); the stored text stays the plain id. */
-    fun asSound(): TextSetting = apply { soundPicker = true }
+    /** Marks this setting as a sound id (see [soundPicker]); the stored text stays the plain id, custom file names included. */
+    fun asSound(): TextSetting = apply {
+        soundPicker = true
+        maxLength = maxOf(maxLength, CustomSounds.MAX_ID_LENGTH)
+    }
 
     fun setValue(value: String?) {
         if (value != null) currentValue = value.take(maxLength)

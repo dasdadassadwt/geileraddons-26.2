@@ -57,7 +57,7 @@ object ChatCommandReplyBackend {
             store.enabledChatReplies(),
         ).orElse(null) ?: return
         if (!module.allowsIncomingReply(request.channel()!!)) return
-        if (!module.presetEnabled(request.command())) {
+        if (!module.requestEnabled(request)) {
             module.recordRequestDropped("preset_off command=${request.command()!!.name}")
             return
         }
@@ -136,7 +136,7 @@ object ChatCommandReplyBackend {
         }
 
         val request = queued.request
-        if (!module.allowsIncomingReply(request.channel()!!) || !module.presetEnabled(request.command())) return
+        if (!module.allowsIncomingReply(request.channel()!!) || !module.requestEnabled(request)) return
         val store = ChatChannelsLocalStore.instance()
         val localPlayerName = localName(client)
         if (!senderAllowed(request, store)) return
@@ -209,6 +209,9 @@ object ChatCommandReplyBackend {
                 }
                 expanded
             }
+            ChatReplyCommandRules.Command.DIANA ->
+                geiler.addons.client.module.impl.DianaProfitModule.partyReply(request.argument()!!, request.attached())
+                    ?: return module.recordRequestDropped("diana_no_answer command=${request.argument()}")
             ChatReplyCommandRules.Command.PARTY_TRANSFER,
             ChatReplyCommandRules.Command.PARTY_WARP,
             ChatReplyCommandRules.Command.PARTY_ALLINVITE,
@@ -238,7 +241,7 @@ object ChatCommandReplyBackend {
             ChatReplyCommandRules.replyCommand(request.replyChannel(), response)
         }
         if (command != null) {
-            player.connection.sendCommand(command)
+            OutgoingChat.send("/$command")
             module.recordQueueDiagnostic(PartyCommandsModule.QueueDiagnosticOutcome.COMMAND_SUBMITTED, pending.size())
             if (ChatReplyCommandRules.isPartyAction(request.command())) {
                 module.recordPartyActionDiagnostic(
@@ -331,7 +334,7 @@ object ChatCommandReplyBackend {
             showLocalMessage(client, "Transfer needs you as party leader and a valid username.")
             return true
         }
-        player.connection.sendCommand(command)
+        OutgoingChat.send("/$command")
         module.recordQueueDiagnostic(PartyCommandsModule.QueueDiagnosticOutcome.COMMAND_SUBMITTED, pending.size())
         return true
     }
@@ -368,7 +371,7 @@ object ChatCommandReplyBackend {
             showLocalMessage(client, "Local action is unavailable while disconnected.")
             return true
         }
-        player.connection.sendCommand(command)
+        OutgoingChat.send("/$command")
         module.recordQueueDiagnostic(PartyCommandsModule.QueueDiagnosticOutcome.COMMAND_SUBMITTED, pending.size())
         showLocalMessage(client, "Local action sent: /$command")
         return true
@@ -445,12 +448,12 @@ object ChatCommandReplyBackend {
         val due = reinvites.firstOrNull()
         if (due != null && clientTick >= due.first) {
             reinvites.removeFirst()
-            player.connection.sendCommand("party invite ${due.second}")
+            OutgoingChat.send("/party invite ${due.second}")
             module.recordFeatureOutcome("REINVITE_SENT")
         }
         if (reminderTick in 0..clientTick) {
             reminderTick = -1L
-            PartyDowntime.reasonFor(localName(client))?.let { player.connection.sendCommand("pc Downtime needed: $it") }
+            PartyDowntime.reasonFor(localName(client))?.let { OutgoingChat.party("Downtime needed: $it") }
             module.showFeedbackPublic("Downtime reasons: ${PartyDowntime.summary()}")
             module.recordFeatureOutcome("DT_REMINDER")
             PartyDowntime.clear()

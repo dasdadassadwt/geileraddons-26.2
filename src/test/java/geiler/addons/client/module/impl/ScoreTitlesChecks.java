@@ -94,7 +94,7 @@ public final class ScoreTitlesChecks {
 			&& texts.get(0).maxLength() == 80,
 			"alert text keeps its placeholder, default, and length limit");
 		check(texts.get(1) == DungeonScorerModule.soundId && "block.anvil.land".equals(texts.get(1).value())
-			&& texts.get(1).maxLength() == 96,
+			&& texts.get(1).maxLength() == 128,
 			"the Odin sound adapter keeps the default event ID and length limit");
 
 		List<ChoiceSetting> choices = module.choiceSettings();

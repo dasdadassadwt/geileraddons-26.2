@@ -128,6 +128,7 @@ public final class OfflineChecks {
 		step("Audit4bChecks.run", () -> Audit4bChecks.run());
 		step("Audit5aChecks.run", () -> Audit5aChecks.run());
 		step("DungeonClassChecks.run", () -> DungeonClassChecks.run());
+		step("SecretCountModuleChecks.run", () -> SecretCountModuleChecks.run());
 		step("DungeonEspSplitChecks.run", () -> DungeonEspSplitChecks.run());
 		step("NoFogMigrationChecks.run", () -> NoFogMigrationChecks.run());
 		step("ClickGuiHitRectChecks.run", () -> geiler.addons.client.gui.ClickGuiHitRectChecks.run());
@@ -214,6 +215,8 @@ public final class OfflineChecks {
 		step("CompactTabListChecks.run", () -> geiler.addons.client.tablist.CompactTabListChecks.run());
 		step("SlayerProfitChecks.run", () -> geiler.addons.client.slayer.SlayerProfitChecks.run());
 		step("ProfitChecks.run", () -> geiler.addons.client.profit.ProfitChecks.run());
+		step("DianaTrackerChecks.run", () -> geiler.addons.client.profit.DianaTrackerChecks.run());
+		step("DianaAnnouncerChecks.run", () -> geiler.addons.client.profit.DianaAnnouncerChecks.run());
 		step("LavaReplacementChecks.run", () -> geiler.addons.client.fishing.LavaReplacementChecks.run());
 		step("HudFeatureChecks.run", () -> HudFeatureChecks.run());
 		step("CarnivalChecks.run", () -> geiler.addons.client.carnival.CarnivalChecks.run());
@@ -289,6 +292,7 @@ public final class OfflineChecks {
 		step("DungeonProfitChecks.run", () -> geiler.addons.client.dungeon.DungeonProfitChecks.run());
 		step("ShitterListChecks.run", () -> geiler.addons.client.party.ShitterListChecks.run());
 		step("ModUserBadgeChecks.run", () -> geiler.addons.client.presentation.ModUserBadgeChecks.run());
+		step("SyncChecks.run", () -> geiler.addons.client.sync.SyncChecks.run());
 		step("ChestRollChecks.run", () -> geiler.addons.client.dungeon.f7.ChestRollChecks.run());
 		step("SpeedGhostChecks.run", () -> SpeedGhostChecks.run());
 		step("QuiverChecks.run", () -> QuiverChecks.run());
@@ -486,6 +490,7 @@ public final class OfflineChecks {
 		step("PathingChecks.run", () -> geiler.addons.client.macros.pathing.PathingChecks.run());
 		step("GateAreaChecks.run", () -> geiler.addons.client.macros.area.GateAreaChecks.run());
 		step("SoundHiderBuiltInChecks.run", () -> SoundHiderBuiltInChecks.run());
+		step("SphinxSolverChecks.run", () -> SphinxSolverChecks.run());
 		step("PestFinderBuiltInChecks.run", () -> PestFinderBuiltInChecks.run());
 		step("SoundHiderChecks.run", () -> SoundHiderChecks.run());
 		step("DamageSplashChecks.run", () -> geiler.addons.client.combat.DamageSplashChecks.run());
@@ -495,6 +500,8 @@ public final class OfflineChecks {
 		step("SoundHooksChecks.run", () -> geiler.addons.client.utility.SoundHooksChecks.run());
 		step("ShutdownReloadChecks.run", () -> geiler.addons.client.utility.ShutdownReloadChecks.run());
 		step("SearchPickerChecks.run", () -> geiler.addons.client.gui.SearchPickerChecks.run());
+		step("CustomSoundsChecks.run", () -> geiler.addons.client.utility.CustomSoundsChecks.run());
+		step("CustomSoundPlaybackChecks.run", () -> geiler.addons.client.utility.CustomSoundPlaybackChecks.run());
 		step("HuntingMethodsChecks.run", () -> geiler.addons.client.hunting.HuntingMethodsChecks.run());
 		step("ItemPullOutChecks.run", () -> ItemPullOutChecks.run());
 		step("ItemAnimationScaleChecks.run", () -> ItemAnimationScaleChecks.run());
@@ -536,6 +543,16 @@ public final class OfflineChecks {
 		step("SlayerLatchChecks.run", () -> geiler.addons.client.slayer.SlayerLatchChecks.run());
 		step("PerFrameCacheAndLatchChecks.run", () -> geiler.addons.client.combat.PerFrameCacheAndLatchChecks.run());
 		step("DungeonLatchCleanupChecks.run", () -> geiler.addons.client.dungeon.DungeonLatchCleanupChecks.run());
+		step("SkyblockCalendarChecks.run", () -> geiler.addons.client.utility.SkyblockCalendarChecks.run());
+		step("EntityHidingChecks.run", () -> geiler.addons.client.entity.EntityHidingChecks.run());
+		step("OutgoingChatChecks.run", () -> geiler.addons.client.chat.OutgoingChatChecks.run());
+		step("BurrowMapChecks.run", () -> geiler.addons.client.diana.BurrowMapChecks.run());
+		step("SpadeGuessChecks.run", () -> geiler.addons.client.diana.SpadeGuessChecks.run());
+		step("ArrowGuessChecks.run", () -> geiler.addons.client.diana.ArrowGuessChecks.run());
+		step("DianaRouteChecks.run", () -> geiler.addons.client.diana.DianaRouteChecks.run());
+		step("DianaMobsChecks.run", () -> geiler.addons.client.diana.DianaMobsChecks.run());
+		step("EntityGlowChecks.run", () -> geiler.addons.client.render.EntityGlowChecks.run());
+		step("EntityLabelLinesChecks.run", () -> geiler.addons.client.render.EntityLabelLinesChecks.run());
 		if (!FAILURES.isEmpty()) {
 			System.err.println(FAILURES.size() + " offline check(s) failed:");
 			FAILURES.forEach((name, error) -> {

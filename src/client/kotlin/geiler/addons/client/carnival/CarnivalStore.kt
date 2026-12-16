@@ -3,6 +3,7 @@ package geiler.addons.client.carnival
 import com.google.gson.JsonParser
 import geiler.addons.client.utility.ClientJsonFile
 import geiler.addons.client.utility.ModPaths
+import geiler.addons.client.utility.SkyblockCalendar
 import java.nio.file.Path
 import java.time.Duration
 import java.time.LocalDate
@@ -36,7 +37,7 @@ class CarnivalStore {
 
     /** Goals not yet reached this SkyBlock year (a new year clears them, as SkyHanni does). */
     fun openGoals(): List<CarnivalGoal> {
-        val year = skyblockYear(System.currentTimeMillis())
+        val year = SkyblockCalendar.year(System.currentTimeMillis())
         val reached = if (data.goalsYear == year) data.goals.toSet() else emptySet()
         return CarnivalGoal.entries.filter { it.name !in reached }
     }
@@ -75,8 +76,6 @@ class CarnivalStore {
 
     companion object {
         // SkyBlock time: year 1 began 2019-06-11 17:55 UTC and a year lasts 124 real hours (SkyHanni SkyBlockTime).
-        private const val SKYBLOCK_EPOCH_MS = 1_560_275_700_000L
-        private const val SKYBLOCK_YEAR_MS = 446_400_000L
         private const val ELECTION_URL = "https://api.hypixel.net/v2/resources/skyblock/election"
         private const val MAYOR_REFRESH_MS = 60 * 60_000L
         private const val PERK = "Chivalrous Carnival"
@@ -84,9 +83,6 @@ class CarnivalStore {
         @Volatile private var perkActive = false
         @Volatile private var lastMayorFetch = 0L
         @Volatile private var fetching = false
-
-        @JvmStatic
-        fun skyblockYear(nowMs: Long): Int = ((nowMs - SKYBLOCK_EPOCH_MS) / SKYBLOCK_YEAR_MS).toInt() + 1
 
         @JvmStatic
         fun carnivalPerkActive(): Boolean = perkActive

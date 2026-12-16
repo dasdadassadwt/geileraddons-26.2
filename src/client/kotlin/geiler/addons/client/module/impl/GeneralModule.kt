@@ -37,7 +37,17 @@ class GeneralModule private constructor(private val settings: Settings) : Module
     settings.petCandyNumber,
     settings.skillLevelNumber,
     settings.callAutofill,
+    settings.shareCosmetics,
+    settings.shareNames,
+    settings.shareSize,
+    settings.sharePrefix,
+    settings.shareShitter,
+    settings.clearShared,
+    settings.showCosmetics,
+    settings.showNames,
+    settings.showSize,
     settings.modUserIcon,
+    settings.showShitter,
     settings.openDiscord,
 ) {
     /** Chat feedback for /ga ep and /ga sb; the withdrawal itself is unaffected. */
@@ -67,7 +77,24 @@ class GeneralModule private constructor(private val settings: Settings) : Module
             SettingGroup("Window", settings.customWindowIcon),
             SettingGroup("Autofill", settings.friendsAutofill, settings.clearFriends, settings.callAutofill),
             SettingGroup("Menus", settings.enterConfirmsSigns, settings.petCandyNumber, settings.skillLevelNumber),
-            SettingGroup("Community", settings.modUserIcon, settings.openDiscord),
+            SettingGroup(
+                "Share My Data",
+                settings.shareCosmetics,
+                settings.shareNames,
+                settings.shareSize,
+                settings.sharePrefix,
+                settings.shareShitter,
+                settings.clearShared,
+            ),
+            SettingGroup(
+                "Show Other Players' Data",
+                settings.showCosmetics,
+                settings.showNames,
+                settings.showSize,
+                settings.modUserIcon,
+                settings.showShitter,
+            ),
+            SettingGroup("Community", settings.openDiscord),
         )
     }
 
@@ -115,7 +142,29 @@ class GeneralModule private constructor(private val settings: Settings) : Module
         val petCandyNumber = BooleanSetting("Pet Candy Number", false)
         val skillLevelNumber = BooleanSetting("Skill Level Number", false)
         val callAutofill = BooleanSetting("Call Autofill", false)
-        val modUserIcon = BooleanSetting("Mod User Icon", true)
+        /**
+         * Ten sync switches, all off by default (see `sync/SyncService`): Share sends your own data when the game closes,
+         * Show applies other players' data read when the game starts. A change applies from the next game start. The
+         * icon's saved key stays "Mod User Icon"; it is the Show switch for the prefix.
+         */
+        val shareCosmetics = BooleanSetting("Share Cosmetics", false)
+        val shareNames = BooleanSetting("Share Player Names", false)
+        val shareSize = BooleanSetting("Share Player Size", false)
+        val sharePrefix = BooleanSetting("Share Mod User Icon", false)
+        val shareShitter = BooleanSetting("Share Shitter List", false)
+        val clearShared = ModuleAction(
+            "Clear My Shared Data",
+            "Switches every Share switch off and removes your cosmetics, name, size, icon and shitter reports from the shared list when the game closes.",
+            Runnable {
+                geiler.addons.client.sync.SyncService.requestClear()
+                geiler.addons.client.utility.ChatNotice.sendGold("§aYour shared data will be removed when the game closes. All Share switches are off.")
+            },
+        )
+        val showCosmetics = BooleanSetting("Show Cosmetics", false)
+        val showNames = BooleanSetting("Show Player Names", false)
+        val showSize = BooleanSetting("Show Player Size", false)
+        val modUserIcon = BooleanSetting("Mod User Icon", "Show Mod User Icon", false)
+        val showShitter = BooleanSetting("Show Shitter List", false)
         val openDiscord = ModuleAction(
             "Open Discord",
             "Open the official GeilerAddons Discord server.",
@@ -131,6 +180,32 @@ class GeneralModule private constructor(private val settings: Settings) : Module
     }
 
     fun islandDetectionApi(): BooleanSetting = settings.islandDetectionApi
+
+    /** Turns every Share switch off (used by "Clear My Shared Data"). */
+    fun disableSharing() {
+        for (setting in listOf(settings.shareCosmetics, settings.shareNames, settings.shareSize, settings.sharePrefix, settings.shareShitter)) {
+            setting.setValue(false)
+        }
+        geiler.addons.client.config.ModConfig.markDirty()
+    }
+
+    /** Categories whose own data is uploaded when the game closes. */
+    fun shareToggles(): geiler.addons.client.sync.SyncRules.Toggles = geiler.addons.client.sync.SyncRules.Toggles(
+        settings.shareCosmetics.value(),
+        settings.shareNames.value(),
+        settings.shareSize.value(),
+        settings.sharePrefix.value(),
+        settings.shareShitter.value(),
+    )
+
+    /** Categories whose other-player data is applied after the game-start read. */
+    fun showToggles(): geiler.addons.client.sync.SyncRules.Toggles = geiler.addons.client.sync.SyncRules.Toggles(
+        settings.showCosmetics.value(),
+        settings.showNames.value(),
+        settings.showSize.value(),
+        settings.modUserIcon.value(),
+        settings.showShitter.value(),
+    )
 
     fun chatTriggersInTextScreens(): BooleanSetting = settings.chatTriggersInTextScreens
 

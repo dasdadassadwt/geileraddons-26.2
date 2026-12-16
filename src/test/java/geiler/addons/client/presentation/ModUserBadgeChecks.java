@@ -25,7 +25,7 @@ public final class ModUserBadgeChecks {
 		boolean originalToggle = GeneralModule.INSTANCE.modUserIcon().value();
 		try {
 			GeneralModule.INSTANCE.modUserIcon().setValue(true);
-			checkRegistryParsingAndRegistrationRules();
+			checkRegistryNormalizesUsers();
 			checkNameTagDecorationAndAliasInterop();
 			checkTabDecoration();
 			checkChatDecorationWordBoundariesAndToggle();
@@ -35,25 +35,16 @@ public final class ModUserBadgeChecks {
 		}
 	}
 
-	private static void checkRegistryParsingAndRegistrationRules() {
-		String sample = "{\"version\":1,\"updatedAt\":12345,\"users\":{"
-			+ "\"01234567-89ab-cdef-0123-456789abcdef\":\"Alice\","
-			+ "\"bad-uuid\":\"Ignored\","
-			+ "\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\":\"Valid_User1\""
-			+ "}}";
-		LinkedHashMap<String, String> parsed = ModUserRegistry.parseRemoteUsers(sample);
-		require(parsed != null && parsed.size() == 2, "valid entries parsed and bad UUID skipped");
-		require("Alice".equals(parsed.get(ALICE_RAW)), "UUID normalized to 32-hex lowercase");
-		require(ModUserRegistry.parseRemoteUsers("not json") == null, "malformed JSON returns null");
-
-		require(!ModUserRegistry.needsRegistration(parsed, ALICE_UUID.toString(), "Alice"),
-			"already-registered user with unchanged name needs no re-registration");
-		require(ModUserRegistry.needsRegistration(parsed, ALICE_UUID.toString(), "AliceRenamed"),
-			"renamed user triggers update registration");
-		require(ModUserRegistry.needsRegistration(parsed, BOB_UUID.toString(), "Bob"),
-			"missing user triggers one-time registration");
-		require(!ModUserRegistry.needsRegistration(parsed, "invalid", "Bob"),
-			"invalid UUID rejected");
+	private static void checkRegistryNormalizesUsers() {
+		ModUserRegistry.setUsersForChecks(Map.of(
+			"01234567-89ab-cdef-0123-456789abcdef", "Alice",
+			"bad-uuid", "Ignored",
+			"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "Valid_User1",
+			"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "bad name!"));
+		require(ModUserRegistry.isModUser(null, "Alice"), "UUID normalized to 32-hex lowercase, name known");
+		require(ModUserRegistry.isModUser(null, "valid_user1"), "valid entry kept");
+		require(!ModUserRegistry.isModUser(null, "Ignored"), "bad UUID skipped");
+		require(!ModUserRegistry.isModUser(null, "bad name!"), "invalid name skipped");
 	}
 
 	private static void checkNameTagDecorationAndAliasInterop() {

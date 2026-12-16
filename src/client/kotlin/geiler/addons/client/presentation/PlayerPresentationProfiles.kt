@@ -121,6 +121,14 @@ class PlayerPresentationProfiles private constructor(players: Map<String, Entry>
         @JvmStatic
         fun empty(): PlayerPresentationProfiles = EMPTY
 
+        /** Builds profiles from already-validated entries (the sync list); a later entry for the same name wins. */
+        @JvmStatic
+        fun fromEntries(entries: Collection<Entry>): PlayerPresentationProfiles {
+            val byName = LinkedHashMap<String, Entry>(entries.size)
+            for (entry in entries) byName[entry.playerName()!!.lowercase(java.util.Locale.ROOT)] = entry
+            return if (byName.isEmpty()) EMPTY else PlayerPresentationProfiles(byName)
+        }
+
         /** Decodes a bounded UTF-8 profile, rejecting malformed bytes rather than replacing them. */
         @JvmStatic
         @Throws(IOException::class)

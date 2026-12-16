@@ -206,6 +206,8 @@ class LabeledMobTracker<T : Any>(
         lineWidth: Float = 2.0f,
         fillColor: (T) -> Int,
         outlineColor: (T) -> Int = fillColor,
+        tracerWidth: Float = lineWidth,
+        boxes: Boolean = true,
     ): Int {
         if (sightings.isEmpty()) return 0
         val mc = Minecraft.getInstance()
@@ -221,10 +223,12 @@ class LabeledMobTracker<T : Any>(
             val box = ProjectedLabelRenderer.entityBox(s.body)
             val fill = fillColor(s.tag)
             val outline = outlineColor(s.tag)
-            EspRenderer.renderBox(poseStack, buffer, box.minX - cam.x, box.minY - cam.y, box.minZ - cam.z,
-                box.xsize, box.ysize, box.zsize, fill, outline, lineWidth)
+            if (boxes) {
+                EspRenderer.renderBox(poseStack, buffer, box.minX - cam.x, box.minY - cam.y, box.minZ - cam.z,
+                    box.xsize, box.ysize, box.zsize, fill, outline, lineWidth)
+            }
             if (tracer) {
-                WorldTracer.draw(poseStack, buffer, box.center, outline, lineWidth)
+                WorldTracer.draw(poseStack, buffer, box.center, outline, tracerWidth)
             }
             drawn++
         }

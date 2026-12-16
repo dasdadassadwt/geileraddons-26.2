@@ -13,9 +13,9 @@ import geiler.addons.client.utility.DurationText
 import java.util.Locale
 
 /** The settings every profit tracker has; each module owns its own instances. */
-class ProfitSettings {
+class ProfitSettings(val views: List<String> = ProfitRules.VIEWS) {
     val price = ChoiceSetting("Price", ProfitRules.INSTA_SELL, *ProfitRules.PRICE_MODES.toTypedArray())
-    val view = ChoiceSetting("View", ProfitRules.SESSION, *ProfitRules.VIEWS.toTypedArray())
+    val view = ChoiceSetting("View", ProfitRules.SESSION, *views.toTypedArray())
     val rows = NumberSetting("Item Rows", 1f, 20f, 8f, true)
     val pause = NumberSetting("Pause After (s)", 5f, 600f, 60f, true)
     val hide = NumberSetting("Hide After Idle (s)", 10f, 1800f, 120f, true)
@@ -38,7 +38,7 @@ abstract class ProfitTrackerModule(
     extra: List<Setting> = emptyList(),
 ) : Module(moduleName, description, category, false, *(common.all() + extra).toTypedArray()), ItemGainFeed.Consumer {
     protected val diagnostics = moduleDiagnostics(category, 12, 200L, 400)
-    private val store = ProfitStore(key)
+    private val store = ProfitStore("profit-$key.json", ProfitRules.Data::class.java, ProfitRules::Data)
     private var loaded: ProfitRules.Ledger? = null
     private var lastImportTry = 0L
 
@@ -125,7 +125,7 @@ abstract class ProfitTrackerModule(
     }
 
     override fun onWorldChanged() {
-        loaded?.let { store.save(it, System.currentTimeMillis(), true) }
+        loaded?.let { store.save(it.total, it.changes, System.currentTimeMillis(), true) }
     }
 
     open fun tick() {
@@ -147,7 +147,7 @@ abstract class ProfitTrackerModule(
             val shards = ProfitItems.wantsShardPrices(panelBucket(common.view.value()).items.keys)
             if (shards.isNotEmpty()) ShardPriceFeed.tick(now, true, ShardPriceFeed.extraWanted(shards))
         }
-        store.save(ledger, now, false)
+        store.save(ledger.total, ledger.changes, now, false)
         diagnostics.statusOnChange {
             "current=${ledger.current ?: "none"} changes=${ledger.changes} paused=${ledger.clock.paused} " +
                 "price=${common.price.value()} view=${common.view.value()} island=${HypixelModApi.currentIsland()} " +
@@ -155,8 +155,8 @@ abstract class ProfitTrackerModule(
         }
     }
 
-    fun persistNow() {
-        loaded?.let { store.save(it, System.currentTimeMillis(), true) }
+    open fun persistNow() {
+        loaded?.let { store.save(it.total, it.changes, System.currentTimeMillis(), true) }
     }
 
     protected fun record(bucket: String, name: String, id: String, amount: Long, source: String) {

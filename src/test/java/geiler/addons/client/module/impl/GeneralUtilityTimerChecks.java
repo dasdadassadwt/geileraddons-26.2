@@ -53,9 +53,12 @@ public final class GeneralUtilityTimerChecks {
 			"Chat Triggers In Text Screens", "Check for Updates", "Auto Update", "Island Detection API",
 			"Show Availability Notices", "Supply Command Messages", "Show Timer HUD", "Completion Alert", "Chat Alert",
 			"Title Alert", "Sound Alert", "Custom Window Icon", "Friends Autofill", "Enter Confirms Signs",
-			"Pet Candy Number", "Skill Level Number", "Call Autofill", "Mod User Icon"), "boolean setting IDs");
+			"Pet Candy Number", "Skill Level Number", "Call Autofill",
+			"Share Cosmetics", "Share Player Names", "Share Player Size", "Share Mod User Icon", "Share Shitter List",
+			"Show Cosmetics", "Show Player Names", "Show Player Size", "Mod User Icon", "Show Shitter List"), "boolean setting IDs");
 		check(module.friendsAutofill().value(), "Friends Autofill is on by default in General settings");
-		check(module.modUserIcon().value(), "Mod User Icon is on by default in General settings");
+		check(!module.modUserIcon().value() && !module.shareToggles().any() && !module.showToggles().any(),
+			"every sync switch is off by default in General settings");
 		java.util.Map<String, Boolean> toggles = new java.util.HashMap<>();
 		toggles.put("General.Quit To Desktop Button", false);
 		check(geiler.addons.client.config.ModConfigMigrations.migrateQuitToDesktopButton(toggles)
@@ -83,7 +86,7 @@ public final class GeneralUtilityTimerChecks {
 
 		List<String> groupNames = new ArrayList<>();
 		for (SettingGroup group : module.groups()) groupNames.add(group.name());
-		check(groupNames.equals(List.of("Macros", "Island Detection", "Updates", "Click GUI", "Timer Settings", "Window", "Autofill", "Menus", "Community")),
+		check(groupNames.equals(List.of("Macros", "Island Detection", "Updates", "Click GUI", "Timer Settings", "Window", "Autofill", "Menus", "Share My Data", "Show Other Players' Data", "Community")),
 			"General keeps its ordered setting groups: " + groupNames);
 		SettingGroup timerSettings = module.groups().get(4);
 		assertNames(timerSettings.settings(), List.of("Show Timer HUD", "Completion Alert", "Chat Alert",

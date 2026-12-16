@@ -370,6 +370,7 @@ public abstract class ClientPacketListenerMixin {
 		geiler.addons.client.module.impl.HotspotRadarModule.INSTANCE.onParticle(packet);
 		geiler.addons.client.module.impl.DojoHelperModule.INSTANCE.onParticle(packet);
 		geiler.addons.client.module.impl.WolfSlayerModule.INSTANCE.onParticle(packet);
+		geiler.addons.client.diana.DianaCore.onParticle(packet);
 	}
 
 	/** The one cancel path for server sounds (terminal pling, F7 boss, heat, pest spawn, vacuum); see SoundHooks. */

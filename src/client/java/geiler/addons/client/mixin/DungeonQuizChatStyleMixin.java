@@ -1,13 +1,14 @@
 package geiler.addons.client.mixin;
 
 import geiler.addons.client.module.impl.DungeonAssistModule;
+import geiler.addons.client.module.impl.SphinxSolverModule;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.network.chat.Component;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
-/** Recolors the recognized correct Quiz option marker without replacing the chat message. */
+/** Recolors the recognized correct Quiz option, and the Sphinx Solver's right choice, without replacing the chat message. */
 @Mixin(ChatComponent.class)
 public abstract class DungeonQuizChatStyleMixin {
 	@ModifyVariable(
@@ -17,6 +18,7 @@ public abstract class DungeonQuizChatStyleMixin {
 		ordinal = 0
 	)
 	private Component geileraddons$highlightCorrectQuizOption(Component component) {
-		return DungeonAssistModule.INSTANCE.styleQuizChatOption(component);
+		Component quiz = DungeonAssistModule.INSTANCE.styleQuizChatOption(component);
+		return quiz == null ? null : SphinxSolverModule.INSTANCE.style(quiz);
 	}
 }

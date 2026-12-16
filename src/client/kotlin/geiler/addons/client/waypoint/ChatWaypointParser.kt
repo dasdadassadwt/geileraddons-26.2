@@ -4,7 +4,8 @@ package geiler.addons.client.waypoint
 object ChatWaypointParser {
     enum class Channel { PARTY, GUILD, ALL }
 
-    class Parsed(val channel: Channel, val sender: String, val x: Int, val y: Int, val z: Int)
+    /** [tail] is the text after the coordinates, e.g. ` | Minos Inquisitor`. */
+    class Parsed(val channel: Channel, val sender: String, val x: Int, val y: Int, val z: Int, val tail: String = "")
 
     const val MAX_ABS_COORD = 5000
     const val MIN_Y = -64
@@ -12,7 +13,7 @@ object ChatWaypointParser {
 
     private val LINE = Regex(
         """^(Party > |Guild > )?(?:\[[^\]]*\] ?)*(\w{1,16})(?: \[[^\]]*\])?(?: [^\w\s]{1,2})?: """ +
-            """x:\s*(-?\d+),?\s*y:\s*(-?\d+),?\s*z:\s*(-?\d+)""",
+            """(?:\[[^\]]{1,16}] )?x:\s*(-?\d+),?\s*y:\s*(-?\d+),?\s*z:\s*(-?\d+)(.*)""",
         RegexOption.IGNORE_CASE,
     )
 
@@ -22,6 +23,7 @@ object ChatWaypointParser {
         if (plain.isNullOrBlank()) return null
         val match = LINE.find(plain.trim()) ?: return null
         val (prefix, sender, xs, ys, zs) = match.destructured
+        val tail = match.groupValues[6]
         val x = xs.toIntOrNull() ?: return null
         val y = ys.toIntOrNull() ?: return null
         val z = zs.toIntOrNull() ?: return null
@@ -32,6 +34,6 @@ object ChatWaypointParser {
             trimmedPrefix.equals("Guild >", ignoreCase = true) -> Channel.GUILD
             else -> Channel.ALL
         }
-        return Parsed(channel, sender, x, y, z)
+        return Parsed(channel, sender, x, y, z, tail)
     }
 }

@@ -42,6 +42,7 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
     settings.commandPrefix,
     settings.responseDelayTicks,
     settings.saveReplyEdits,
+    *settings.diana.settings.toTypedArray(),
 ) {
     companion object {
         private const val MAX_DIAGNOSTIC_EVENTS_PER_TICK = 16
@@ -128,6 +129,8 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
     private val responseDelayTicksSetting = settings.responseDelayTicks
     private val presets = settings.presets
     private val presetByCommand = settings.presetByCommand
+    private val dianaCommands = listOf("chim", "inq", "king", "manti", "sphinx", "relic", "stick", "since", "burrow", "mob")
+        .associateWith { settings.diana.toggle(it) }
     private val inviteAutoConfirmSetting = settings.inviteAutoConfirm
     private val replyControls = HashMap<String, ReplyControls>()
     private val folderControls = HashMap<String, BooleanSetting>()
@@ -171,6 +174,7 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
                 replyCustomEnabledSetting,
             ),
             SettingGroup("Preset Commands", *presets.toTypedArray(), inviteAutoConfirmSetting),
+            *settings.diana.groups.toTypedArray(),
         )
     }
 
@@ -211,6 +215,11 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
     /** Per-command switch for the built-in Odin-style presets; informational commands are always on. */
     fun presetEnabled(command: ChatReplyCommandRules.Command?): Boolean =
         command == null || presetByCommand[command]?.value() ?: true
+
+    /** [presetEnabled], and for a Diana command its own switch. */
+    fun requestEnabled(request: ChatReplyCommandRules.Request): Boolean =
+        if (request.command() == ChatReplyCommandRules.Command.DIANA) dianaCommands[request.argument()]?.value() == true
+        else presetEnabled(request.command())
 
     /** When off, a private `!inv` shows a clickable invite instead of inviting at once (Odin's default). */
     fun inviteAutoConfirm(): BooleanSetting = inviteAutoConfirmSetting
@@ -640,6 +649,8 @@ class PartyCommandsModule private constructor(settings: Settings) : Module(
         val presetByCommand: Map<ChatReplyCommandRules.Command, BooleanSetting> =
             presetRows.flatMap { (setting, commands) -> commands.map { it to setting } }.toMap()
         val inviteAutoConfirm = BooleanSetting("Auto Confirm Invite", false)
+        /** The Diana group: one switch per command, answered from the Diana Profit Tracker. */
+        val diana = geiler.addons.client.module.ModuleSettingsSpec.of("Party Commands")
         val commandPrefix = TextSetting("Command Prefix", "!", 4)
         val responseDelayTicks = NumberSetting("Reply Delay (Ticks)", 0f, 40f, 4f, true)
         val saveReplyEdits = ModuleAction(

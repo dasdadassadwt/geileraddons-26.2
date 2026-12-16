@@ -329,7 +329,7 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
                 // Debug previews locally and never sends, even when party announcements are on.
                 if (chat(message)) localPreviewSubmitted++ else localPreviewSkipped++
             } else {
-                player.connection.sendCommand(SparklingCritterDecisions.partyCommand(message))
+                geiler.addons.client.chat.OutgoingChat.send("/" + SparklingCritterDecisions.partyCommand(message))
                 partySubmitted++
             }
         }

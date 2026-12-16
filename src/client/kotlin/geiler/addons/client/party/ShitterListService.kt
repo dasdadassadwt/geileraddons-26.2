@@ -1,6 +1,5 @@
 package geiler.addons.client.party
 
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import geiler.addons.GeilerAddons
 import geiler.addons.client.net.BoundedHttpBodyReader
@@ -14,54 +13,34 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.nio.charset.StandardCharsets
 import java.nio.file.Path
-import java.security.SecureRandom
 import java.time.Duration
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.Executors
 
 /**
- * Local storage + shared Cloudflare Worker sync for the Shitter List.
+ * Local storage for the Shitter List. Your own reports live in [ShitterListRules.StoreData.local]; everyone's reports
+ * come from the sync list once per session into `shared` (`sync/SyncService`). Nothing here talks to the sync server:
+ * a new or removed report is uploaded when the game closes.
  *
- * The active API URL comes from (1) an explicit setting override, (2) a tiny JSON config hosted on GitHub
- * (`data/shitter-list-config.json` on `dasdadassadwt/geileraddons-26.2`, so the owner can update/swap the backend
- * without shipping a new mod build), or (3) [DEFAULT_API_URL]. Writes authenticate the reporter via Mojang's
- * standard `joinServer` / `hasJoined` proof (no tokens or secrets in the mod).
+ * The one request left is the user-started name-to-UUID lookup of `/ga shitter add`, sent to Mojang, not to the
+ * sync server, and only when the name is not already known from the lists or the online players.
  */
 object ShitterListService {
-    const val GITHUB_CONFIG_URL =
-        "https://raw.githubusercontent.com/dasdadassadwt/geileraddons-26.2/main/src/client/resources/data/shitter-list-config.json"
-
-    /** Fallback Worker URL when GitHub config has not loaded yet. */
-    const val DEFAULT_API_URL = "https://geiler-shitter-list.shitter-worker.workers.dev"
-
     private const val STORE_FILE = "shitter-list.json"
     private const val MOJANG_LOOKUP = "https://api.minecraftservices.com/minecraft/profile/lookup/name/"
-    private const val MAX_BODY_BYTES = 4 * 1024 * 1024
-    private const val REFRESH_INTERVAL_MS = 10 * 60 * 1000L
-    private const val CONFIG_REFRESH_MS = 60 * 60 * 1000L
     private val TIMEOUT: Duration = Duration.ofSeconds(10)
 
     private val http by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build() }
     private val worker = Executors.newSingleThreadExecutor { r ->
         Thread(r, "geileraddons-shitter-list").also { it.isDaemon = true }
     }
-    private val rng = SecureRandom()
 
     private var loaded: ShitterListRules.StoreData? = null
     var storeLoadFailed = false
         private set
 
-    @Volatile var githubApiUrl: String? = null
-        private set
-    @Volatile var lastSyncMs = 0L
-        private set
-    @Volatile var lastConfigMs = 0L
-        private set
+    /** Short text for `/ga shitter list` and the diagnostics; set by the sync service. */
     @Volatile var lastStatus = "Not synced yet"
-        private set
-    @Volatile var syncing = false
-        private set
 
     fun data(): ShitterListRules.StoreData {
         loaded?.let { return it }
@@ -81,300 +60,77 @@ object ShitterListService {
         ClientJsonFile.writeAsync(path, ClientJsonFile.GSON.toJson(current))
     }
 
-    fun resolvedApiUrl(overrideUrl: String): String {
-        val custom = overrideUrl.trim().trimEnd('/')
-        if (custom.startsWith("https://")) return custom
-        githubApiUrl?.let { return it }
-        val saved = data().lastApiUrl.trim().trimEnd('/')
-        if (saved.startsWith("https://")) return saved
-        return DEFAULT_API_URL.trim().trimEnd('/')
-    }
-
-    fun refreshIfStale(overrideUrl: String, onDone: (String) -> Unit = {}) {
-        val now = System.currentTimeMillis()
-        if (!syncing && now - lastSyncMs >= REFRESH_INTERVAL_MS) {
-            refresh(overrideUrl, force = false, onDone = onDone)
-        }
-    }
-
-    fun refresh(overrideUrl: String, force: Boolean = true, onDone: (String) -> Unit = {}) {
-        if (syncing) return
-        syncing = true
-        val etagSnapshot = if (force) "" else data().etag
-        worker.execute {
-            try {
-                maybeFetchGithubConfig(force)
-                val apiUrl = resolvedApiUrl(overrideUrl)
-                if (apiUrl.isEmpty()) {
-                    lastStatus = "Local only (no shared URL configured yet)"
-                    lastSyncMs = System.currentTimeMillis()
-                    ClientThread.run { onDone(lastStatus) }
-                    return@execute
-                }
-                val builder = HttpRequest.newBuilder(URI.create("$apiUrl/list"))
-                    .timeout(TIMEOUT)
-                    .header("User-Agent", "${GeilerAddons.MOD_ID}-ShitterList")
-                    .GET()
-                if (etagSnapshot.isNotEmpty()) builder.header("If-None-Match", etagSnapshot)
-                val reply = BoundedHttpBodyReader.send(http, builder.build(), MAX_BODY_BYTES, TIMEOUT)
-                when (reply.statusCode()) {
-                    304 -> {
-                        lastSyncMs = System.currentTimeMillis()
-                        lastStatus = "Up to date (${data().shared.size} players)"
-                    }
-                    in 200..299 -> {
-                        val body = String(reply.body(), StandardCharsets.UTF_8)
-                        val parsed = ShitterListRules.parseRemoteList(body)
-                        if (parsed == null) {
-                            lastStatus = "Bad JSON from shared list"
-                        } else {
-                            val newEtag = reply.headers().firstValue("etag").orElse("")
-                            lastSyncMs = System.currentTimeMillis()
-                            ClientThread.run {
-                                val store = data()
-                                store.shared = parsed
-                                store.sharedUpdatedAt = lastSyncMs
-                                store.etag = newEtag
-                                store.lastApiUrl = apiUrl
-                                persist()
-                                lastStatus = "Synced ${parsed.size} players"
-                                onDone(lastStatus)
-                            }
-                            return@execute
-                        }
-                    }
-                    else -> lastStatus = "Sync HTTP ${reply.statusCode()}"
-                }
-            } catch (error: Exception) {
-                lastStatus = "Sync failed: ${error.javaClass.simpleName}"
-            } finally {
-                syncing = false
-            }
-            ClientThread.run { onDone(lastStatus) }
-        }
+    /** Replaces everyone's reports with the list read at game start. Client thread only. */
+    fun setShared(records: LinkedHashMap<String, ShitterListRules.PlayerRecord>) {
+        val store = data()
+        store.shared = records
+        store.sharedUpdatedAt = System.currentTimeMillis()
+        persist()
     }
 
     class SubmitResult(
         val targetName: String,
         val targetUuid: String?,
         val overwritten: Boolean,
-        val sharedSynced: Boolean,
         val detail: String,
     )
 
     /**
-     * Resolves [targetName] to a Minecraft UUID, saves the entry locally right away (overwriting the local
-     * player's previous entry for that target), and publishes it to the shared Worker using Mojang session auth.
+     * Saves your report locally right away (overwriting your previous report for that target), then resolves the target's
+     * UUID so the report can be uploaded at game close. Reports without a UUID stay local.
      */
-    fun addEntry(
-        targetName: String,
-        reason: String,
-        overrideUrl: String,
-        onDone: (SubmitResult) -> Unit,
-    ) {
-        val mc = Minecraft.getInstance()
-        val user = mc.user
+    fun addEntry(targetName: String, reason: String, onDone: (SubmitResult) -> Unit) {
+        val user = Minecraft.getInstance().user
         val reporterName = user.name
-        val reporterUuid = user.profileId
-        val accessToken = user.accessToken
+        val reporterUuid = user.profileId.toString()
         val cleanTarget = targetName.trim()
         val cleanReason = ShitterListRules.sanitizeReason(reason)
         val now = System.currentTimeMillis()
 
-        // Save locally immediately so the player sees it even before network completes.
-        val store = data()
-        val overwrittenLocal = ShitterListRules.upsert(
-            store.local,
-            null,
-            cleanTarget,
-            reporterUuid.toString(),
-            reporterName,
-            cleanReason,
-            now,
-        )
+        val overwritten = ShitterListRules.upsert(data().local, null, cleanTarget, reporterUuid, reporterName, cleanReason, now)
         persist()
+        val known = knownUuid(cleanTarget)
 
         worker.execute {
-            val resolved = lookupMojangProfile(cleanTarget)
+            val resolved = if (known != null) known to cleanTarget else lookupMojangProfile(cleanTarget)
             val canonicalName = resolved?.second ?: cleanTarget
             val targetUuid = resolved?.first
-
-            if (targetUuid != null) {
-                ClientThread.run {
-                    ShitterListRules.upsert(
-                        data().local,
-                        targetUuid,
-                        canonicalName,
-                        reporterUuid.toString(),
-                        reporterName,
-                        cleanReason,
-                        now,
-                    )
-                    persist()
-                }
-            }
-
-            maybeFetchGithubConfig(false)
-            val apiUrl = resolvedApiUrl(overrideUrl)
-            if (apiUrl.isEmpty()) {
-                ClientThread.run {
-                    onDone(SubmitResult(canonicalName, targetUuid, overwrittenLocal, false, "Saved locally (shared URL not set yet)."))
-                }
-                return@execute
-            }
-            if (targetUuid == null) {
-                ClientThread.run {
-                    onDone(SubmitResult(canonicalName, null, overwrittenLocal, false, "Saved locally (could not resolve Mojang UUID for shared upload)."))
-                }
-                return@execute
-            }
-
-            val uploadError = try {
-                val serverId = randomServerId()
-                mc.services().sessionService().joinServer(reporterUuid, accessToken, serverId)
-                val payload = JsonObject().apply {
-                    addProperty("targetUuid", targetUuid)
-                    addProperty("targetName", canonicalName)
-                    addProperty("reason", cleanReason)
-                    addProperty("reporterName", reporterName)
-                    addProperty("serverId", serverId)
-                }
-                val request = HttpRequest.newBuilder(URI.create("$apiUrl/entry"))
-                    .timeout(TIMEOUT)
-                    .header("User-Agent", "${GeilerAddons.MOD_ID}-ShitterList")
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(payload.toString(), StandardCharsets.UTF_8))
-                    .build()
-                val reply = BoundedHttpBodyReader.send(http, request, MAX_BODY_BYTES, TIMEOUT)
-                if (reply.statusCode() in 200..299) {
-                    null
-                } else {
-                    val body = String(reply.body(), StandardCharsets.UTF_8).take(120)
-                    "HTTP ${reply.statusCode()} $body".trim()
-                }
-            } catch (error: Exception) {
-                error.message ?: error.javaClass.simpleName
-            }
-
-            if (uploadError == null) {
-                ClientThread.run {
-                    ShitterListRules.upsert(
-                        data().shared,
-                        targetUuid,
-                        canonicalName,
-                        reporterUuid.toString(),
-                        reporterName,
-                        cleanReason,
-                        now,
-                    )
-                    data().etag = ""
-                    persist()
-                    onDone(SubmitResult(canonicalName, targetUuid, overwrittenLocal, true, "Synced to shared list."))
-                }
-            } else {
-                ClientThread.run {
-                    onDone(SubmitResult(canonicalName, targetUuid, overwrittenLocal, false, "Saved locally; shared upload failed ($uploadError)."))
-                }
-            }
-        }
-    }
-
-    /** Removes the local player's own entry for [targetName] locally and on the shared Worker. */
-    fun removeOwnEntry(
-        targetName: String,
-        overrideUrl: String,
-        onDone: (Boolean, String) -> Unit,
-    ) {
-        val mc = Minecraft.getInstance()
-        val user = mc.user
-        val reporterName = user.name
-        val reporterUuid = user.profileId
-        val accessToken = user.accessToken
-        val cleanTarget = targetName.trim()
-
-        val store = data()
-        val removedLocal = ShitterListRules.removeReporterEntry(
-            store.local,
-            null,
-            cleanTarget,
-            reporterUuid.toString(),
-            reporterName,
-        )
-        val removedSharedLocal = ShitterListRules.removeReporterEntry(
-            store.shared,
-            null,
-            cleanTarget,
-            reporterUuid.toString(),
-            reporterName,
-        )
-        if (removedLocal || removedSharedLocal) persist()
-
-        worker.execute {
-            val resolved = lookupMojangProfile(cleanTarget)
-            val targetUuid = resolved?.first
-            maybeFetchGithubConfig(false)
-            val apiUrl = resolvedApiUrl(overrideUrl)
-            if (apiUrl.isEmpty() || targetUuid == null) {
-                val ok = removedLocal || removedSharedLocal
-                ClientThread.run {
-                    onDone(ok, if (ok) "Removed your local entry for $cleanTarget." else "You had no entry for $cleanTarget.")
-                }
-                return@execute
-            }
-            val remoteErr = try {
-                val serverId = randomServerId()
-                mc.services().sessionService().joinServer(reporterUuid, accessToken, serverId)
-                val payload = JsonObject().apply {
-                    addProperty("targetUuid", targetUuid)
-                    addProperty("reporterName", reporterName)
-                    addProperty("serverId", serverId)
-                }
-                val request = HttpRequest.newBuilder(URI.create("$apiUrl/entry"))
-                    .timeout(TIMEOUT)
-                    .header("User-Agent", "${GeilerAddons.MOD_ID}-ShitterList")
-                    .header("Content-Type", "application/json")
-                    .method("DELETE", HttpRequest.BodyPublishers.ofString(payload.toString(), StandardCharsets.UTF_8))
-                    .build()
-                val reply = BoundedHttpBodyReader.send(http, request, MAX_BODY_BYTES, TIMEOUT)
-                if (reply.statusCode() in 200..299) null else "HTTP ${reply.statusCode()}"
-            } catch (error: Exception) {
-                error.message ?: error.javaClass.simpleName
-            }
             ClientThread.run {
-                if (remoteErr == null) {
-                    data().etag = ""
+                if (targetUuid != null) {
+                    ShitterListRules.upsert(data().local, targetUuid, canonicalName, reporterUuid, reporterName, cleanReason, now)
                     persist()
-                    onDone(true, "Removed your entry for ${resolved.second} from the shared list.")
-                } else {
-                    onDone(removedLocal || removedSharedLocal, "Removed locally; shared delete failed ($remoteErr).")
                 }
+                val detail = if (targetUuid != null) "uploads when the game closes" else "saved locally; could not resolve the UUID to upload it"
+                onDone(SubmitResult(canonicalName, targetUuid, overwritten, detail))
             }
         }
     }
 
-    internal fun ensureGithubConfig(force: Boolean = false) {
-        maybeFetchGithubConfig(force)
+    /** Removes your own report for [targetName] locally; the shared copy is removed at the next game close. */
+    fun removeOwnEntry(targetName: String, onDone: (Boolean, String) -> Unit) {
+        val user = Minecraft.getInstance().user
+        val cleanTarget = targetName.trim()
+        val store = data()
+        val removedLocal = ShitterListRules.removeReporterEntry(store.local, null, cleanTarget, user.profileId.toString(), user.name)
+        val removedShared = ShitterListRules.removeReporterEntry(store.shared, null, cleanTarget, user.profileId.toString(), user.name)
+        if (removedLocal || removedShared) persist()
+        val ok = removedLocal || removedShared
+        onDone(ok, if (ok) "Removed your entry for $cleanTarget. The shared list updates when the game closes." else "You had no entry for $cleanTarget.")
     }
 
-    private fun maybeFetchGithubConfig(force: Boolean) {
-        val now = System.currentTimeMillis()
-        if (!force && now - lastConfigMs < CONFIG_REFRESH_MS) return
-        lastConfigMs = now
-        try {
-            val request = HttpRequest.newBuilder(URI.create(GITHUB_CONFIG_URL))
-                .timeout(Duration.ofSeconds(6))
-                .header("User-Agent", "${GeilerAddons.MOD_ID}-ShitterList")
-                .GET()
-                .build()
-            val reply = BoundedHttpBodyReader.send(http, request, 64 * 1024, Duration.ofSeconds(6))
-            if (reply.statusCode() in 200..299) {
-                ShitterListRules.parseRemoteConfigUrl(String(reply.body(), StandardCharsets.UTF_8))?.let { url ->
-                    githubApiUrl = url
-                }
+    /** A UUID already known from the shared list, your own reports or the online players, or null. */
+    private fun knownUuid(name: String): String? {
+        val store = data()
+        for (source in listOf(store.local, store.shared)) {
+            for (record in source.values) {
+                if (record.targetName.equals(name, ignoreCase = true)) ShitterListRules.normalizeUuid(record.targetUuid)?.let { return it }
             }
-        } catch (_: Exception) {
-            // Keep cached/default URL when GitHub is unreachable.
         }
+        val online = Minecraft.getInstance().player?.connection?.getListedOnlinePlayers() ?: return null
+        for (info in online) {
+            if (info.profile.name.equals(name, ignoreCase = true)) return ShitterListRules.normalizeUuid(info.profile.id.toString())
+        }
+        return null
     }
 
     private fun lookupMojangProfile(name: String): Pair<String, String>? {
@@ -395,16 +151,6 @@ object ShitterListService {
         } catch (_: Exception) {
             null
         }
-    }
-
-    private fun randomServerId(): String {
-        val bytes = ByteArray(20)
-        rng.nextBytes(bytes)
-        val sb = StringBuilder(40)
-        for (b in bytes) {
-            sb.append(String.format(Locale.ROOT, "%02x", b.toInt() and 0xFF))
-        }
-        return sb.toString()
     }
 
     private fun storePath(): Path? = ModPaths.fileOrNull(STORE_FILE)

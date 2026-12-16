@@ -118,7 +118,7 @@ class DungeonInvincibilityTimerModule private constructor() : DungeonTextHudModu
 
         if (!simulated && partyAnnounce.value() && procEnabled(proc)) {
             val player = Minecraft.getInstance().player
-            player?.connection?.sendCommand("pc ${partyMessage(proc)}")
+            if (player != null) geiler.addons.client.chat.OutgoingChat.party(partyMessage(proc))
             diagnostics.event("ANNOUNCE proc=${proc.name},result=${if (player != null) "sent" else "no_player"}")
         }
 

@@ -976,7 +976,7 @@ class DungeonAssistModule private constructor() : Module(
                 ).ifPresent { showPuzzleCompletion(it) }
             }
             if (settings.shouldSendComplete(blazeFrame) && player.connection != null) {
-                player.connection.sendCommand("pc Blaze puzzle solved!")
+                geiler.addons.client.chat.OutgoingChat.party("Blaze puzzle solved!")
             }
         } else blazeOverlay.reset()
         if (tpMazeModeActive()) tpMazeRender = renderTpMazeLinks(context, client, cameraPosition, tracerStart)

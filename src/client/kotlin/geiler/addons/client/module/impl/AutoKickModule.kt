@@ -279,7 +279,7 @@ class AutoKickModule private constructor(settings: Settings = Settings()) : Modu
                     iterator.remove()
                     continue
                 }
-                connection.sendCommand("pc ${pending.partyMessage}")
+                geiler.addons.client.chat.OutgoingChat.party(pending.partyMessage)
                 pending.messageSent = true
                 debug("Sent party reason for %s; kick follows in %d ms", pending.name, pending.kickAt - now)
                 trace("COMMAND_SENT floor=${pending.floor.name};type=party-reason;remainingMs=${pending.kickAt - now}")
@@ -291,7 +291,7 @@ class AutoKickModule private constructor(settings: Settings = Settings()) : Modu
                     iterator.remove()
                     continue
                 }
-                connection.sendCommand("party kick ${pending.name}")
+                geiler.addons.client.chat.OutgoingChat.send("/party kick ${pending.name}")
                 debug("Sent delayed party kick for %s", pending.name)
                 trace("COMMAND_SENT floor=${pending.floor.name};type=party-kick")
                 iterator.remove()

@@ -58,9 +58,11 @@ public final class PartyCommandsModuleChecks {
                     "Demote (!demote)", "Invite (!inv)", "Downtime (!dt)", "Reinvite (!reinvite)",
                     "Coords (!coords)", "Coin Flip (!cf)", "8 Ball (!8ball)", "Dice (!dice)", "Ping (!ping)",
                     "TPS (!tps)", "FPS (!fps)", "Time (!time)", "Lobby (!lobby)", "Holding (!holding)",
-                    "Auto Confirm Invite").equals(
+                    "Auto Confirm Invite", "Chimera (!chim)", "Inquisitor (!inq)", "King (!king)",
+                    "Manticore (!manti)", "Sphinx (!sphinx)", "Relic (!relic)", "Stick (!stick)", "Since (!since)",
+                    "Burrows (!burrow)", "Mobs (!mob)").equals(
                     module.booleanSettings().stream().map(Setting::name).toList())
-                && Arrays.equals(booleans, new BooleanSetting[] {
+                && Arrays.equals(Arrays.copyOf(booleans, 29), new BooleanSetting[] {
                     module.chatRepliesEnabled(), module.replyPartyEnabled(), module.replyGuildEnabled(),
                     module.replyCoopEnabled(), module.replyPrivateEnabled(), module.replyCustomEnabled(),
                     PartyCommandsModule.presetToggles().get(0), PartyCommandsModule.presetToggles().get(1),
@@ -80,7 +82,8 @@ public final class PartyCommandsModuleChecks {
             check(Arrays.stream(booleans).map(BooleanSetting::rawValue).toList()
                     .equals(List.of(true, true, false, false, false, false,
                         true, true, false, true, true, false, false, false, false, true, true, false,
-                        true, true, true, true, true, true, true, true, true, true, false)),
+                        true, true, true, true, true, true, true, true, true, true, false,
+                        false, false, false, false, false, false, false, false, false, false)),
                 "reply command and Party switches default on; harmless presets on, transfer/kick/promote/demote off (Odin defaults)");
             check(List.of("Command Prefix").equals(module.textSettings().stream().map(Setting::name).toList())
                 && prefix.value().equals("!") && prefix.maxLength() == 4,
@@ -96,7 +99,7 @@ public final class PartyCommandsModuleChecks {
                 "reply editor actions retain their labels and descriptions");
 
             List<SettingGroup> groups = module.groups();
-            check(groups.size() == 7
+            check(groups.size() == 8
                 && groups.subList(0, 2).stream().map(SettingGroup::name).toList()
                     .equals(List.of("Replies", "Incoming Reply Channels"))
                 && groups.get(0).settings().equals(List.of(
@@ -109,9 +112,12 @@ public final class PartyCommandsModuleChecks {
                 && groups.get(2).settings().equals(Stream.concat(PartyCommandsModule.presetToggles().stream(), Stream.of(module.inviteAutoConfirm())).toList()),
                 "built-in party presets are listed as visible per-command toggles before the custom library");
             equals0(List.of("Add Reply", "Blocklist", "Reply Folders"),
-                groups.subList(3, 6).stream().map(SettingGroup::name).toList());
-            SettingGroup library = groups.get(6);
-            SettingGroup blocklist = groups.get(4);
+                groups.subList(4, 7).stream().map(SettingGroup::name).toList());
+            check("Diana".equals(groups.get(3).name())
+                && groups.get(3).settings().equals(Arrays.asList(booleans).subList(29, 39)),
+                "the Diana command switches follow the presets in their own group");
+            SettingGroup library = groups.get(7);
+            SettingGroup blocklist = groups.get(5);
             check("party-command-blocklist".equals(blocklist.stateKey()) && blocklist.toggle() != null
                 && blocklist.settings().stream().map(geiler.addons.client.module.Setting::name).toList()
                     .equals(List.of("Player Name", "Block")),
@@ -129,9 +135,9 @@ public final class PartyCommandsModuleChecks {
             List<SettingGroup> repeatedGroups = module.groups();
             check(groups.get(0) == repeatedGroups.get(0) && groups.get(1) == repeatedGroups.get(1),
                 "static group instances remain stable across dynamic library refreshes");
-            assertSameDynamicControls(library, repeatedGroups.get(6));
+            assertSameDynamicControls(library, repeatedGroups.get(7));
             module.refreshReplySettings();
-            SettingGroup refreshedLibrary = module.groups().get(6);
+            SettingGroup refreshedLibrary = module.groups().get(7);
             assertLibraryMatchesStore(refreshedLibrary, store, prefix.value());
             assertDifferentDynamicControls(library, refreshedLibrary);
 

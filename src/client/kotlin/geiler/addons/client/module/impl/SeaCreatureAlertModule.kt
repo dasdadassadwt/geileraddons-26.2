@@ -92,9 +92,7 @@ class SeaCreatureAlertModule private constructor(settings: Settings) : Module(
         diagnostics.event("CATCH ${creature.name()} doubleHook=$doubleHook")
         if (alertOwnCatches.value()) alert(SeaCreatureRules.ownTitle(creature, creatureName.value()), OWN_TITLE_TICKS)
         if (announceRareInParty.value() && PartyListBackend.snapshot().inParty()) {
-            Minecraft.getInstance().player?.connection?.sendCommand(
-                "pc " + SeaCreatureRules.partyMessage(creature, doubleHook),
-            )
+            geiler.addons.client.chat.OutgoingChat.party(SeaCreatureRules.partyMessage(creature, doubleHook))
             diagnostics.event("PARTY_ANNOUNCE ${creature.name()}")
         }
     }

@@ -179,7 +179,7 @@ class SimonSaysModule private constructor() : Module(
                 diagnostics.event("START_BUTTON restart deviceReset=$deviceReset")
                 // Never from the sim: on your own island it would reach your real party.
                 if (deviceReset && announceReset.value() && sim() == null && nearDevice()) {
-                    Minecraft.getInstance().player?.connection?.sendCommand("pc SS Reset!")
+                    geiler.addons.client.chat.OutgoingChat.party("SS Reset!")
                 }
             }
             return
@@ -235,7 +235,7 @@ class SimonSaysModule private constructor() : Module(
         if (!isEnabled() || !SimonSaysState.inButtons(pos.x, pos.y, pos.z)) return false
         // Odin's progress message: clicking the round's last button reports the round length (sent before the block check).
         if (announceProgress.value() && sim() == null && state.size() > 0 && state.isLast(pos.x, pos.y, pos.z)) {
-            Minecraft.getInstance().player?.connection?.sendCommand("pc SS ${state.size()}/4")
+            geiler.addons.client.chat.OutgoingChat.party("SS ${state.size()}/4")
         }
         // Odin blocks every grid click that is not the next button, also while no solution is known; sneaking overrides.
         if (blockWrong.value() && !(sneaking xor invertKey.value()) && !state.isNext(pos.x, pos.y, pos.z)) {

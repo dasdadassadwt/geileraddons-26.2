@@ -50,7 +50,8 @@ abstract class ListedProfitTracker(
     private val list: String,
     private val path: String,
     extra: List<Setting> = emptyList(),
-) : ProfitTrackerModule(name, description, category, key, "profit_$key", ProfitSettings(), extra) {
+    views: List<String> = ProfitRules.VIEWS,
+) : ProfitTrackerModule(name, description, category, key, "profit_$key", ProfitSettings(views), extra) {
     protected var ignored = 0
 
     override fun update(nowMs: Long) {
@@ -372,58 +373,6 @@ object MiningProfitModule : ProfitTrackerModule(
     }
 
     override fun diagnosticState(): String = "unresolved=$unread chestOpen=${System.currentTimeMillis() < chestUntilMs}"
-}
-
-/** Diana: listed drops while a spade is in your hotbar on the Hub, plus dug-out coins. */
-object DianaProfitModule : ListedProfitTracker(
-    "Diana Profit Tracker",
-    "Value of your Mythological Ritual drops and dug-out coins, with burrows per hour.",
-    Category.MISCELLANEOUS,
-    "diana",
-    "DianaDrops",
-    "diana_drops",
-) {
-    private const val POLL_TICKS = 10L
-    private const val SPADES = "events/Diana"
-
-    private var spade = false
-    private var tickCount = 0L
-
-    override val fallbackTitle: String get() = "Diana"
-
-    override fun islands(): Set<Island> = setOf(Island.HUB)
-
-    override fun onWorldChanged() {
-        spade = false
-        super.onWorldChanged()
-    }
-
-    override fun update(nowMs: Long) {
-        super.update(nowMs)
-        DropLists.get(SPADES)
-        if (++tickCount % POLL_TICKS != 0L) return
-        val inventory = Minecraft.getInstance().player?.inventory ?: return
-        val spades = DropLists.ids(SPADES, "spade_types")
-        spade = (0 until 9).any { slot -> SkyblockItems.readTag(inventory.getItem(slot))?.let(SkyblockItemIds::neuName) in spades }
-    }
-
-    override fun onGain(gain: ItemGainFeed.Gain) {
-        if (!spade || gain.source == ItemGainFeed.Source.COINS) return
-        if (!listed(gain.id)) return ignore(gain)
-        record("diana", "Diana", gain.id, gain.amount, gain.source.name)
-    }
-
-    override fun onChat(plain: String, message: Component) {
-        val line = plain.trim()
-        if (ActivityRules.BURROW_DUG.containsMatchIn(line)) count("diana", "Diana", "burrows")
-        val coins = ActivityRules.DUG_COINS.find(line)?.groupValues?.get(1)?.replace(",", "")?.toDoubleOrNull() ?: return
-        record("diana", "Diana", COINS, coins.toLong(), "dug_coins")
-    }
-
-    override fun footer(bucket: ProfitRules.Bucket, summary: ProfitRules.Summary, activeMs: Long, total: Boolean): List<String> =
-        listOf("§7Burrows: ${rated(bucket.counter("burrows"), activeMs)}") + listLines()
-
-    override fun diagnosticState(): String = "spade=$spade ${super.diagnosticState()}"
 }
 
 /** Ghosts in The Mist: rare drop lines, the mist's gem sacks, Veil shards, kill coins and bags of cash. */

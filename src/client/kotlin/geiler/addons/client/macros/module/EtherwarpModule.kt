@@ -1,5 +1,7 @@
 package geiler.addons.client.macros.module
 
+import geiler.addons.client.utility.CustomSoundPlayback
+import geiler.addons.client.utility.CustomSounds
 import geiler.addons.client.utility.CoinFormat
 import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.macros.sim.EtherwarpCooldown
@@ -292,6 +294,14 @@ class EtherwarpModule private constructor(private val c: Carrier) : Module(
     }
 
     private fun playCustomSound(player: LocalPlayer) {
+        val configured = c.sound.value().trim()
+        if (CustomSounds.isCustom(configured)) {
+            // Not through ModuleSounds: the built-in etherwarp sound follows the Players slider, so a custom one does too.
+            val file = CustomSounds.file(configured)
+            if (file == null) diagnostics.event("sound unavailable id='${c.sound.value()}'")
+            else CustomSoundPlayback.play(file, c.volume.value(), c.pitch.value(), SoundSource.PLAYERS)
+            return
+        }
         val id = Identifier.tryParse(c.sound.value().trim())
         val event: SoundEvent? = if (id == null || !BuiltInRegistries.SOUND_EVENT.keySet().contains(id)) null
         else BuiltInRegistries.SOUND_EVENT.getValue(id)

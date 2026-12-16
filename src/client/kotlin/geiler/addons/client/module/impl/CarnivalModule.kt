@@ -1,6 +1,7 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.utility.DurationText
+import geiler.addons.client.utility.SkyblockCalendar
 import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.render.TracerGeometry
 import geiler.addons.client.carnival.CarnivalFruit
@@ -229,7 +230,7 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
         }
         if (!inArea) return
         CarnivalGoal.fromChat(text)?.let {
-            store.setGoal(it, true, CarnivalStore.skyblockYear(System.currentTimeMillis()))
+            store.setGoal(it, true, SkyblockCalendar.year(System.currentTimeMillis()))
             diagnostics.event("GOAL_DONE goal=$it")
         }
         if (CarnivalPatterns.SELECT_OPTION.matches(text)) lastSelectOptionMs = System.currentTimeMillis()
@@ -390,7 +391,7 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
     }
 
     private fun readGoals(items: List<ItemStack>) {
-        val year = CarnivalStore.skyblockYear(System.currentTimeMillis())
+        val year = SkyblockCalendar.year(System.currentTimeMillis())
         var read = 0
         for (stack in items) {
             val game = when {

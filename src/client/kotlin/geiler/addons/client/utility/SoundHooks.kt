@@ -45,4 +45,9 @@ object SoundHooks {
     /** True drops the sound at the engine: Sound Hider's enderman mute, then its muted list. */
     @JvmStatic
     fun cancelsPlay(id: String): Boolean = SoundHiderModule.INSTANCE.onPlay(id)
+
+    /** True drops a resolved sound at the engine (pitch is only known then): Sound Hider's bugged spade music. */
+    @JvmStatic
+    fun cancelsResolvedPlay(id: String, pitch: Float, relative: Boolean): Boolean =
+        SoundHiderModule.INSTANCE.onResolvedPlay(id, pitch, relative)
 }

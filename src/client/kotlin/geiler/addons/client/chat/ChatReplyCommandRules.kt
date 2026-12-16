@@ -38,6 +38,7 @@ object ChatReplyCommandRules {
         PARTY_UNDOWNTIME,
         PARTY_REINVITE,
         CUSTOM_REPLY,
+        DIANA,
     }
 
     data class LocalPartyTransfer(private val targetValue: String?) {
@@ -145,6 +146,22 @@ object ChatReplyCommandRules {
         "boop" to Command.PARTY_BOOP, "kick" to Command.PARTY_KICK, "k" to Command.PARTY_KICK,
         "promote" to Command.PARTY_PROMOTE, "demote" to Command.PARTY_DEMOTE,
     )
+    /**
+     * Diana party commands by word, answered from the Diana Profit Tracker. Checked after the custom replies, so a
+     * reply with the same name keeps working; only `since` takes a word after it.
+     */
+    private val DIANA_COMMANDS: Map<String, String> = listOf(
+        "chim" to listOf("chim", "chimera", "chims", "chimeras", "book", "books"),
+        "inq" to listOf("inq", "inqs", "inquisitor", "inquis"),
+        "king" to listOf("king", "kings"),
+        "manti" to listOf("manti", "mantis"),
+        "sphinx" to listOf("sphinx", "sphinxs"),
+        "relic" to listOf("relic", "relics"),
+        "stick" to listOf("stick", "sticks"),
+        "since" to listOf("since"),
+        "burrow" to listOf("burrow", "burrows"),
+        "mob" to listOf("mob", "mobs"),
+    ).flatMap { (command, words) -> words.map { it to command } }.toMap()
     private val BUILTIN_NAMES: Set<String> = ANYWHERE_COMMANDS.keys + PARTY_NO_ARGUMENT.keys + PARTY_TARGET.keys +
         QUEUE_INSTANCE_COMMANDS + setOf("inv", "invite", "dt", "downtime", "pt", "ptme", "transfer")
 
@@ -245,6 +262,12 @@ object ChatReplyCommandRules {
                     ),
                 )
             }
+        }
+        val diana = DIANA_COMMANDS[name]
+        if (channel == ChatChannel.PARTY && diana != null && (parts.size == 1 || diana == "since" && parts.size == 2)) {
+            return Optional.of(
+                Request.of(channel, sender, Command.DIANA, diana, null, replyChannel, if (parts.size == 2) parts[1] else ""),
+            )
         }
         return Optional.empty()
     }

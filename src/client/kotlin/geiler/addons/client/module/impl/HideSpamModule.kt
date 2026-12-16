@@ -9,13 +9,14 @@ import geiler.addons.client.module.ModuleSettingsSpec
 /**
  * Drops repetitive feedback lines from chat: ability cooldown, blocks in the way, ability damage, heal and Dungeon
  * Breaker, kill combo, teleport pad, mimic, autopet, Lottery, Sky Mall and dungeon blessing announcements, dagger attunement
- * strikes, GEXP, Sacks, Slayer kill healing and true damage. Wording follows Skyblocker's chat filters
- * (LGPL-3.0, behavior only, regexes written independently). Chat display only: the message events still deliver every
+ * strikes, GEXP, Sacks, Slayer kill healing, true damage and Diana spade, burrow and burrow loot lines. Wording follows
+ * Skyblocker's chat filters (LGPL-3.0) and, for Diana, SBO's message hider (Apache-2.0); behavior only, regexes
+ * written independently. Chat display only: the message events still deliver every
  * line to the features that read it, and action bar text is never touched.
  */
 class HideSpamModule private constructor(private val s: Settings) : Module(
     "Hide Spam",
-    "Hides repetitive ability, combo, teleport pad, mimic, autopet, Lottery, Sky Mall, blessing, Sacks, GEXP and other chat lines.",
+    "Hides repetitive ability, combo, teleport pad, mimic, autopet, Lottery, Sky Mall, blessing, Sacks, GEXP, Diana and other chat lines.",
     Category.MISCELLANEOUS,
     false,
     *s.all,
@@ -38,6 +39,9 @@ class HideSpamModule private constructor(private val s: Settings) : Module(
         SACKS("sacks"),
         SLAYER_HEAL("slayerHeal"),
         TRUE_DAMAGE("trueDamage"),
+        SPADE("spadeMessages"),
+        BURROWS("burrowMessages"),
+        BURROW_LOOT("burrowLootMessages"),
     }
 
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 240)
@@ -132,6 +136,14 @@ class HideSpamModule private constructor(private val s: Settings) : Module(
             Line.SACKS to Regex("^\\[Sacks] [+-]$NUM items?(?:, -$NUM items?)?\\. \\(Last [0-9]+s\\.\\)$STACK$"),
             Line.SLAYER_HEAL to Regex("^Your Slayer Kill gave you $NUM HP healing for $NUM seconds!$STACK$"),
             Line.TRUE_DAMAGE to Regex("^You took $NUM true damage from [^:]+!$STACK$"),
+            Line.SPADE to Regex("^(?:Follow the arrows!|Couldn't find an appropriate burrow, try again!)$STACK$"),
+            // Before BURROWS: "RARE DROP! You dug out a ..." has the shape of a dug-out mob line.
+            Line.BURROW_LOOT to Regex("^(?:RARE DROP! You dug out a (?:Griffin Feather|Mythos Fragment)!|Wow! You dug out $NUM coins!)$STACK$"),
+            Line.BURROWS to Regex(
+                "^(?:You dug out a Griffin Burrow!|You finished the Griffin burrow chain!)(?: \\([0-9]+/[0-9]+\\))?$STACK$" +
+                    "|^Defeat all the burrow defenders in order to dig it!$STACK$" +
+                    "|^(?!RARE DROP!|Wow!)[A-Za-z ]+! You dug out (?:a |an )?[A-Za-z ]+!$STACK$",
+            ),
         )
 
         /** Pure rule: which spam line [plain] (trimmed, formatting stripped) is, or null for anything else. */

@@ -112,7 +112,7 @@ public final class CarnivalChecks {
 	}
 
 	private static void checkStoreAndShops() {
-		require(CarnivalStore.skyblockYear(1_560_275_700_000L) == 1 && CarnivalStore.skyblockYear(1_560_275_700_000L + 446_400_000L) == 2,
+		require(geiler.addons.client.utility.SkyblockCalendar.year(1_560_275_700_000L) == 1 && geiler.addons.client.utility.SkyblockCalendar.year(1_560_275_700_000L + 446_400_000L) == 2,
 			"SkyBlock years last 124 hours from the SkyBlock epoch");
 		require(CarnivalStore.perkInElection("{\"mayor\":{\"name\":\"Foxy\",\"perks\":[{\"name\":\"Chivalrous Carnival\"}]}}"),
 			"Foxy's perk activates the reminder");

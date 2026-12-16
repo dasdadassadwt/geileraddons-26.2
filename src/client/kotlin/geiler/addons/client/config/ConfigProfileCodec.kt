@@ -58,6 +58,8 @@ object ConfigProfileCodec {
         "pest-hourly-stats.json",
         "slayer-hourly-stats.json",
         "player-presentations-cache.json",
+        "sync-state.json",
+        "sync-cache.json",
         "player-sizes.json",
         "dungeon-split-personal-bests.json",
         "dungeon-puzzle-personal-bests.json",

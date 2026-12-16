@@ -50,11 +50,13 @@
         { "id": "stare", "type": "toggle", "name": "Enderman Stare", "label": "Mute Stare", "default": true },
         { "id": "teleport", "type": "toggle", "name": "Enderman Teleport", "label": "Mute Teleport (Teleport Items Can Use This Sound)", "default": false },
         { "id": "hurt", "type": "toggle", "name": "Enderman Hurt", "label": "Mute Hurt", "default": false },
-        { "id": "death", "type": "toggle", "name": "Enderman Death", "label": "Mute Death", "default": false }
+        { "id": "death", "type": "toggle", "name": "Enderman Death", "label": "Mute Death", "default": false },
+        { "id": "buggedSpade", "type": "toggle", "name": "Mute Bugged Spade", "label": "Mute Bugged Spade (Low Music While Doing Diana)", "default": false }
       ],
       "groups": [
         { "name": "Mute Vacuum", "toggle": "vacuum" },
-        { "name": "Mute Enderman Sounds", "toggle": "enderman", "folded": true, "settings": ["ambient", "scream", "stare", "teleport", "hurt", "death"] }
+        { "name": "Mute Enderman Sounds", "toggle": "enderman", "folded": true, "settings": ["ambient", "scream", "stare", "teleport", "hurt", "death"] },
+        { "name": "Mute Bugged Spade", "toggle": "buggedSpade" }
       ]
     },
     "Inventory Capture": {
@@ -117,6 +119,8 @@
       "settings": [
         { "id": "slayerWarning", "type": "toggle", "name": "Slayer Boss Warning", "default": true },
         { "id": "seaCreatureWarning", "type": "toggle", "name": "Sea Creature Warning", "default": true },
+        { "id": "dianaWarning", "type": "toggle", "name": "Diana Rare Mob Warning", "default": true },
+        { "id": "dianaParty", "type": "toggle", "name": "Diana Party Message", "default": false },
         { "id": "overlay", "type": "toggle", "name": "Cocoon Overlay", "default": true }
       ]
     },
@@ -287,6 +291,201 @@
     "Hotspot Radar": {
       "settings": [
         { "id": "lineToHotspot", "type": "toggle", "name": "Line To Hotspot", "default": true }
+      ]
+    },
+    "Diana Burrows": {
+      "settings": [
+        { "id": "burrowDetection", "type": "toggle", "name": "Burrow Detection", "default": true },
+        { "id": "startColor", "type": "color", "name": "Start Colour", "default": [85, 255, 255, 90] },
+        { "id": "mobColor", "type": "color", "name": "Mob Colour", "default": [255, 85, 85, 90] },
+        { "id": "treasureColor", "type": "color", "name": "Treasure Colour", "default": [255, 170, 0, 90] },
+        { "id": "unknownColor", "type": "color", "name": "Unknown Colour", "default": [255, 255, 255, 70] },
+        { "id": "depthCheck", "type": "toggle", "name": "Depth Check", "default": false },
+        { "id": "textScale", "type": "slider", "name": "Text Scale", "min": 0.5, "max": 3.0, "default": 1.2 },
+        { "id": "lineToNearest", "type": "toggle", "name": "Line To Nearest", "default": true },
+        { "id": "lineWidth", "type": "slider", "name": "Line Width", "min": 0.5, "max": 5.0, "default": 2.0 },
+        { "id": "clearOnWorldChange", "type": "toggle", "name": "Clear On World Change", "default": true },
+        { "id": "spadeGuess", "type": "toggle", "name": "Spade Guess", "default": true },
+        { "id": "guessColor", "type": "color", "name": "Guess Colour", "default": [255, 255, 85, 90] },
+        { "id": "rememberOldGuesses", "type": "toggle", "name": "Remember Old Guesses", "default": false },
+        { "id": "arrowGuess", "type": "toggle", "name": "Arrow Guess", "default": true },
+        { "id": "arrowColor", "type": "color", "name": "Arrow Colour", "default": [85, 255, 85, 90] },
+        { "id": "subGuesses", "type": "toggle", "name": "Sub-Guesses", "default": true },
+        { "id": "subGuessColor", "type": "color", "name": "Sub-Guess Colour", "default": [170, 170, 170, 60] },
+        { "id": "subGuessText", "type": "toggle", "name": "Sub-Guess Text", "default": false },
+        { "id": "arrowFailTitle", "type": "toggle", "name": "Arrow Fail Title", "default": false },
+        { "id": "particleCheck", "type": "toggle", "name": "Particle Check", "default": true },
+        { "id": "beams", "type": "toggle", "name": "Beams", "default": true },
+        { "id": "chainSteps", "type": "toggle", "name": "Chain Steps", "default": true, "label": "Show k/m On Waypoints" },
+        { "id": "chainEndColor", "type": "color", "name": "Chain End Colour", "default": [255, 85, 255, 90] },
+        { "id": "chainEndTitle", "type": "toggle", "name": "Chain End Title", "default": true },
+        { "id": "chainEndTitleDistance", "type": "slider", "name": "Chain End Title Distance", "min": 0, "max": 100, "default": 30, "integer": true },
+        { "id": "chainPanel", "type": "toggle", "name": "Chain Panel", "default": false }
+      ],
+      "groups": [
+        { "name": "General", "settings": ["clearOnWorldChange", "particleCheck"] },
+        { "name": "Chains", "settings": ["chainSteps", "chainEndColor", "chainEndTitle", "chainEndTitleDistance", "chainPanel"] },
+        { "name": "Arrow Guess", "toggle": "arrowGuess", "settings": ["arrowColor", "subGuesses", "subGuessColor", "subGuessText", "arrowFailTitle"] },
+        { "name": "Spade Guess", "toggle": "spadeGuess", "settings": ["guessColor", "rememberOldGuesses"] },
+        { "name": "Burrows", "toggle": "burrowDetection", "settings": ["startColor", "mobColor", "treasureColor", "unknownColor", "depthCheck", "textScale", "beams"] },
+        { "name": "Line", "toggle": "lineToNearest", "settings": ["lineWidth"] }
+      ]
+    },
+    "Diana Drop Announcer": {
+      "settings": [
+        { "id": "chat", "type": "toggle", "name": "Chat", "default": true },
+        { "id": "title", "type": "toggle", "name": "Screen Title", "default": true },
+        { "id": "party", "type": "toggle", "name": "Party", "default": true },
+        { "id": "mobsSince", "type": "toggle", "name": "Mobs Since Message", "label": "Mobs Since Message (Took 120 mobs to get...)", "default": true },
+        { "id": "chimera", "type": "toggle", "name": "Chimera", "default": true },
+        { "id": "chimeraMessage", "type": "text", "name": "Chimera Message", "default": "&6&lRARE DROP! &dChimera! &b+{mf} \u272f Magic Find &b#{amount}", "maxLength": 200 },
+        { "id": "wool", "type": "toggle", "name": "Shimmering Wool", "default": true },
+        { "id": "woolMessage", "type": "text", "name": "Shimmering Wool Message", "default": "&6&lRARE DROP! &6Shimmering Wool! &b+{mf} \u272f Magic Find &b#{amount}", "maxLength": 200 },
+        { "id": "core", "type": "toggle", "name": "Manti-core", "default": true },
+        { "id": "coreMessage", "type": "text", "name": "Manti-core Message", "default": "&6&lRARE DROP! &6Manti-Core! &b+{mf} \u272f Magic Find &b#{amount}", "maxLength": 200 },
+        { "id": "stinger", "type": "toggle", "name": "Fateful Stinger", "default": true },
+        { "id": "stingerMessage", "type": "text", "name": "Fateful Stinger Message", "default": "&6&lRARE DROP! &dFateful Stinger! &b+{mf} \u272f Magic Find &b#{amount}", "maxLength": 200 },
+        { "id": "brainFood", "type": "toggle", "name": "Brain Food", "default": true },
+        { "id": "brainFoodMessage", "type": "text", "name": "Brain Food Message", "default": "&6&lRARE DROP! &5Brain Food! &b+{mf} \u272f Magic Find &b#{amount}", "maxLength": 200 },
+        { "id": "looting", "type": "toggle", "name": "Looting 7", "default": true },
+        { "id": "lootingMessage", "type": "text", "name": "Looting 7 Message", "default": "&6&lRARE DROP! &dLooting 7! &b+{mf} \u272f Magic Find &b#{amount}", "maxLength": 200 },
+        { "id": "relic", "type": "toggle", "name": "Minos Relic", "default": true },
+        { "id": "relicMessage", "type": "text", "name": "Minos Relic Message", "default": "&6&lRARE DROP! &5Minos Relic! &b+{mf} \u272f Magic Find &b#{amount}", "maxLength": 200 },
+        { "id": "stick", "type": "toggle", "name": "Daedalus Stick", "default": true },
+        { "id": "stickMessage", "type": "text", "name": "Daedalus Stick Message", "default": "&6&lRARE DROP! &6Daedalus Stick! &b+{mf} \u272f Magic Find &b#{amount}", "maxLength": 200 }
+      ],
+      "groups": [
+        { "name": "Announce", "settings": ["chat", "title", "party", "mobsSince"] },
+        { "name": "Chimera", "toggle": "chimera", "settings": ["chimeraMessage"] },
+        { "name": "Shimmering Wool", "toggle": "wool", "settings": ["woolMessage"] },
+        { "name": "Manti-core", "toggle": "core", "settings": ["coreMessage"] },
+        { "name": "Fateful Stinger", "toggle": "stinger", "settings": ["stingerMessage"] },
+        { "name": "Brain Food", "toggle": "brainFood", "settings": ["brainFoodMessage"] },
+        { "name": "Looting 7", "toggle": "looting", "settings": ["lootingMessage"] },
+        { "name": "Minos Relic", "toggle": "relic", "settings": ["relicMessage"] },
+        { "name": "Daedalus Stick", "toggle": "stick", "settings": ["stickMessage"] }
+      ]
+    },
+    "Party Commands": {
+      "settings": [
+        { "id": "chim", "type": "toggle", "name": "Chimera (!chim)", "default": false },
+        { "id": "inq", "type": "toggle", "name": "Inquisitor (!inq)", "default": false },
+        { "id": "king", "type": "toggle", "name": "King (!king)", "default": false },
+        { "id": "manti", "type": "toggle", "name": "Manticore (!manti)", "default": false },
+        { "id": "sphinx", "type": "toggle", "name": "Sphinx (!sphinx)", "default": false },
+        { "id": "relic", "type": "toggle", "name": "Relic (!relic)", "default": false },
+        { "id": "stick", "type": "toggle", "name": "Stick (!stick)", "default": false },
+        { "id": "since", "type": "toggle", "name": "Since (!since)", "default": false },
+        { "id": "burrow", "type": "toggle", "name": "Burrows (!burrow)", "default": false },
+        { "id": "mob", "type": "toggle", "name": "Mobs (!mob)", "default": false }
+      ],
+      "groups": [
+        { "name": "Diana", "settings": ["chim", "inq", "king", "manti", "sphinx", "relic", "stick", "since", "burrow", "mob"] }
+      ]
+    },
+    "Diana Warp": {
+      "settings": [
+        { "id": "warpKey", "type": "text", "name": "Warp Key", "default": "", "maxLength": 64, "keybind": true },
+        { "id": "hint", "type": "dropdown", "name": "Hint", "default": "Panel", "choices": ["Off", "Title", "Subtitle", "Panel"] },
+        { "id": "byTravelTime", "type": "toggle", "name": "Warp By Travel Time", "default": false },
+        { "id": "dontWarpWithin", "type": "slider", "name": "Don't Warp Within", "min": 0, "max": 200, "default": 60, "integer": true },
+        { "id": "hub", "type": "toggle", "name": "Hub", "default": true },
+        { "id": "castle", "type": "toggle", "name": "Castle", "default": true },
+        { "id": "wizard", "type": "toggle", "name": "Wizard", "default": true },
+        { "id": "da", "type": "toggle", "name": "Dark Auction", "default": true },
+        { "id": "stonks", "type": "toggle", "name": "Stonks", "default": true },
+        { "id": "taylor", "type": "toggle", "name": "Taylor", "default": true },
+        { "id": "museum", "type": "toggle", "name": "Museum", "default": true },
+        { "id": "crypt", "type": "toggle", "name": "Crypt", "default": true }
+      ],
+      "groups": [
+        { "name": "Warp", "settings": ["warpKey", "hint", "byTravelTime", "dontWarpWithin"] },
+        { "name": "Warps", "settings": ["hub", "castle", "wizard", "da", "stonks", "taylor", "museum", "crypt"] }
+      ]
+    },
+    "Diana Mob Highlight": {
+      "settings": [
+        { "id": "inquisitor", "type": "toggle", "name": "Inquisitor", "default": true },
+        { "id": "inquisitorColor", "type": "color", "name": "Inquisitor Colour", "default": [255, 170, 0, 255] },
+        { "id": "king", "type": "toggle", "name": "King Minos", "default": true },
+        { "id": "kingColor", "type": "color", "name": "King Minos Colour", "default": [255, 255, 85, 255] },
+        { "id": "manticore", "type": "toggle", "name": "Manticore", "default": true },
+        { "id": "manticoreColor", "type": "color", "name": "Manticore Colour", "default": [85, 255, 85, 255] },
+        { "id": "sphinx", "type": "toggle", "name": "Sphinx", "default": true },
+        { "id": "sphinxColor", "type": "color", "name": "Sphinx Colour", "default": [85, 255, 255, 255] },
+        { "id": "ownMobs", "type": "toggle", "name": "Your Common Mobs", "default": true },
+        { "id": "ownColor", "type": "color", "name": "Common Mob Colour", "default": [255, 255, 255, 255] },
+        { "id": "style", "type": "dropdown", "name": "Style", "default": "Glow", "choices": ["Glow", "Box", "Both"] },
+        { "id": "boxFill", "type": "slider", "name": "Box Fill", "min": 0, "max": 100, "default": 30, "integer": true },
+        { "id": "lineWidth", "type": "slider", "name": "Line Width", "min": 1, "max": 10, "default": 3, "integer": true },
+        { "id": "hideOriginal", "type": "toggle", "name": "Hide Original Mob", "default": false },
+        { "id": "tracers", "type": "toggle", "name": "Tracers", "default": false },
+        { "id": "tracerWidth", "type": "slider", "name": "Tracer Width", "min": 1, "max": 10, "default": 3, "integer": true },
+        { "id": "lynx", "type": "toggle", "name": "Siamese Lynx", "default": true },
+        { "id": "lynxColor", "type": "color", "name": "Lynx Colour", "default": [255, 85, 255, 255] },
+        { "id": "hideWrongCats", "type": "toggle", "name": "Hide Wrong Cats", "default": false },
+        { "id": "shuriken", "type": "toggle", "name": "Shuriken Alert", "default": false },
+        { "id": "shurikenInquisitor", "type": "toggle", "name": "Shuriken On Inquisitor", "default": true },
+        { "id": "shurikenKing", "type": "toggle", "name": "Shuriken On King Minos", "default": true },
+        { "id": "shurikenManticore", "type": "toggle", "name": "Shuriken On Manticore", "default": true },
+        { "id": "shurikenSphinx", "type": "toggle", "name": "Shuriken On Sphinx", "default": true }
+      ],
+      "groups": [
+        { "name": "Mobs", "settings": ["inquisitor", "inquisitorColor", "king", "kingColor", "manticore", "manticoreColor", "sphinx", "sphinxColor", "ownMobs", "ownColor"] },
+        { "name": "Style", "settings": ["style", "boxFill", "lineWidth", "hideOriginal"] },
+        { "name": "Tracers", "toggle": "tracers", "settings": ["tracerWidth"] },
+        { "name": "Siamese Lynx", "toggle": "lynx", "settings": ["lynxColor", "hideWrongCats"] },
+        { "name": "Shuriken Alert", "toggle": "shuriken", "settings": ["shurikenInquisitor", "shurikenKing", "shurikenManticore", "shurikenSphinx"] }
+      ]
+    },
+    "Diana Mob Sharing": {
+      "settings": [
+        { "id": "share", "type": "dropdown", "name": "Share", "default": "Automatic", "choices": ["Off", "Automatic", "On Key"] },
+        { "id": "shareKey", "type": "text", "name": "Share Key", "default": "", "maxLength": 64, "keybind": true },
+        { "id": "shareInquisitor", "type": "toggle", "name": "Share Inquisitor", "default": true },
+        { "id": "shareKing", "type": "toggle", "name": "Share King Minos", "default": true },
+        { "id": "shareManticore", "type": "toggle", "name": "Share Manticore", "default": true },
+        { "id": "shareSphinx", "type": "toggle", "name": "Share Sphinx", "default": true },
+        { "id": "toParty", "type": "toggle", "name": "Party Chat", "default": true },
+        { "id": "toGuild", "type": "toggle", "name": "Guild Chat", "default": false },
+        { "id": "toCoop", "type": "toggle", "name": "Co-op Chat", "default": false },
+        { "id": "toAll", "type": "toggle", "name": "All Chat", "default": false },
+        { "id": "receive", "type": "toggle", "name": "Receive", "default": true },
+        { "id": "receiveInquisitor", "type": "toggle", "name": "Receive Inquisitor", "default": true },
+        { "id": "receiveKing", "type": "toggle", "name": "Receive King Minos", "default": true },
+        { "id": "receiveManticore", "type": "toggle", "name": "Receive Manticore", "default": true },
+        { "id": "receiveSphinx", "type": "toggle", "name": "Receive Sphinx", "default": true },
+        { "id": "readAllChat", "type": "toggle", "name": "Read All Chat", "default": false },
+        { "id": "receiveTitle", "type": "toggle", "name": "Title", "default": true },
+        { "id": "receiveSound", "type": "toggle", "name": "Sound", "default": true },
+        { "id": "focus", "type": "toggle", "name": "Focus", "default": false },
+        { "id": "despawnTimer", "type": "toggle", "name": "Despawn Timer", "default": true }
+      ],
+      "groups": [
+        { "name": "Share", "settings": ["share", "shareKey", "shareInquisitor", "shareKing", "shareManticore", "shareSphinx"] },
+        { "name": "Send To", "settings": ["toParty", "toGuild", "toCoop", "toAll"] },
+        { "name": "Receive", "toggle": "receive", "settings": ["receiveInquisitor", "receiveKing", "receiveManticore", "receiveSphinx", "readAllChat", "receiveTitle", "receiveSound"] },
+        { "name": "While A Mob Is Up", "settings": ["focus", "despawnTimer"] }
+      ]
+    },
+    "Rare Mob Spawn": {
+      "settings": [
+        { "id": "titleInquisitor", "type": "toggle", "name": "Inquisitor Title", "default": true },
+        { "id": "titleKing", "type": "toggle", "name": "King Minos Title", "default": true },
+        { "id": "titleManticore", "type": "toggle", "name": "Manticore Title", "default": true },
+        { "id": "titleSphinx", "type": "toggle", "name": "Sphinx Title", "default": true },
+        { "id": "messageInquisitor", "type": "text", "name": "Inquisitor Party Message", "default": "", "maxLength": 100 },
+        { "id": "messageKing", "type": "text", "name": "King Minos Party Message", "default": "", "maxLength": 100 },
+        { "id": "messageManticore", "type": "text", "name": "Manticore Party Message", "default": "", "maxLength": 100 },
+        { "id": "messageSphinx", "type": "text", "name": "Sphinx Party Message", "default": "", "maxLength": 100 },
+        { "id": "killTimer", "type": "toggle", "name": "Kill Timer", "default": true },
+        { "id": "killChat", "type": "toggle", "name": "Kill Time In Chat", "default": true },
+        { "id": "killParty", "type": "toggle", "name": "Kill Time Party Message", "default": false }
+      ],
+      "groups": [
+        { "name": "Spawn Titles", "settings": ["titleInquisitor", "titleKing", "titleManticore", "titleSphinx"] },
+        { "name": "Party Messages", "settings": ["messageInquisitor", "messageKing", "messageManticore", "messageSphinx"] },
+        { "name": "Kill Timer", "toggle": "killTimer", "settings": ["killChat", "killParty"] }
       ]
     },
     "Terminal Stats": {
@@ -562,7 +761,22 @@
         {"id": "gexp", "type": "toggle", "name": "GEXP Earned", "label": "Hide \"You Earned ... GEXP\" Messages", "default": true},
         {"id": "sacks", "type": "toggle", "name": "Sacks", "label": "Hide [Sacks] Item Messages", "default": true},
         {"id": "slayerHeal", "type": "toggle", "name": "Slayer Kill Healing", "label": "Hide Slayer Kill Healing Messages", "default": true},
-        {"id": "trueDamage", "type": "toggle", "name": "True Damage", "label": "Hide \"You Took ... True Damage\" Messages", "default": true}
+        {"id": "trueDamage", "type": "toggle", "name": "True Damage", "label": "Hide \"You Took ... True Damage\" Messages", "default": true},
+        {"id": "spadeMessages", "type": "toggle", "name": "Spade Messages", "label": "Hide Spade Arrow And No Burrow Messages (Diana)", "default": false},
+        {"id": "burrowMessages", "type": "toggle", "name": "Burrow Messages", "label": "Hide Burrow Dug, Mob Dug And Defender Messages (Diana)", "default": false},
+        {"id": "burrowLootMessages", "type": "toggle", "name": "Burrow Loot Messages", "label": "Hide Griffin Feather, Mythos Fragment And Coins Messages (Diana)", "default": false}
+      ]
+    },
+    "Sphinx Solver": {
+      "settings": [
+        {"id": "clickAnywhere", "type": "toggle", "name": "Click Anywhere", "label": "Click Anywhere While Chat Is Open To Answer", "default": true},
+        {"id": "autoAnswer", "type": "toggle", "name": "Auto Answer", "default": false},
+        {"id": "minDelay", "type": "slider", "name": "Min Delay", "label": "Min Delay (ms)", "min": 0, "max": 3000, "default": 400, "integer": true},
+        {"id": "maxDelay", "type": "slider", "name": "Max Delay", "label": "Max Delay (ms)", "min": 0, "max": 3000, "default": 900, "integer": true}
+      ],
+      "groups": [
+        {"name": "Click Anywhere", "toggle": "clickAnywhere"},
+        {"name": "Auto Answer", "toggle": "autoAnswer", "settings": ["minDelay", "maxDelay"]}
       ]
     },
     "Hide F7 Boss Sounds": {
@@ -1316,6 +1530,15 @@
       ],
       "groups": [
         {"name": "Recording", "settings": ["recordingVariantNumber", "recordingExportFile", "hudOnlyWhenRecording"]}
+      ]
+    },
+    "Diana Profit Tracker": {
+      "settings": [
+        {"id": "showCreatures", "type": "toggle", "name": "Creature Counts", "label": "Creature Counts With Percentages", "default": true},
+        {"id": "showSince", "type": "toggle", "name": "Since Stats", "label": "Since Stats (Mobs Since Inquisitor...)", "default": false},
+        {"id": "mergeLootshare", "type": "toggle", "name": "Merge Lootshare Lines", "default": false},
+        {"id": "excludedItems", "type": "text", "name": "Excluded Items", "label": "Excluded Items (Ids Or Names, Comma Separated)", "default": "CROWN_OF_AVARICE", "maxLength": 512},
+        {"id": "resetSessionOnRestart", "type": "toggle", "name": "Reset Session On Restart", "default": true}
       ]
     },
     "Dungeon Profit Tracker": {
