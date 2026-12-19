@@ -75,6 +75,7 @@ object PlayerInventoryControlsRuntime {
 
     fun setSlotLocked(inventorySlot: Int, locked: Boolean) {
         if (profileTransactionActive || !PlayerInventoryControlsModule.INSTANCE.isEnabled()) return
+        adoptRecoveredStore()
         val current = currentSettings()
         val next = current.withSlotLocked(inventorySlot, locked)
         if (next == current) return
@@ -241,7 +242,7 @@ object PlayerInventoryControlsRuntime {
         val player = minecraft.player ?: return false
         val selected = player.getInventory().getSelectedSlot()
         val current = currentSettings()
-        return PlayerSlotLockRules.blocksWorldDrop(selected, current) ||
+        return PlayerSlotLockRules.blocksWorldDrop(selected, current, PlayerInventoryControlsModule.INSTANCE.lockHotbar()) ||
             protectsBoundSlots() && current.hasLinkAt(selected)
     }
 
@@ -298,12 +299,14 @@ object PlayerInventoryControlsRuntime {
         }
         when (resolution.action) {
             PlayerInventorySlotGesture.Action.TOGGLE_LOCK -> toggleSlotLock(resolution.inventorySlot)
-            PlayerInventorySlotGesture.Action.BIND -> setData(
-                currentSettings().withLink(resolution.inventorySlot, resolution.hotbarSlot),
-            )
-            PlayerInventorySlotGesture.Action.CLEAR_LINKS -> setData(
-                currentSettings().withoutLinksAt(resolution.inventorySlot),
-            )
+            PlayerInventorySlotGesture.Action.BIND -> {
+                if (!profileTransactionActive) adoptRecoveredStore()
+                setData(currentSettings().withLink(resolution.inventorySlot, resolution.hotbarSlot))
+            }
+            PlayerInventorySlotGesture.Action.CLEAR_LINKS -> {
+                if (!profileTransactionActive) adoptRecoveredStore()
+                setData(currentSettings().withoutLinksAt(resolution.inventorySlot))
+            }
             PlayerInventorySlotGesture.Action.NONE -> Unit
         }
         return true
@@ -413,6 +416,11 @@ object PlayerInventoryControlsRuntime {
         if (profileTransactionActive || next == null || next == settings) return
         settings = next
         PlayerInventoryControlsStore.saveLater(settings)
+    }
+
+    /** Once a file that was unreadable at launch can be read, the next edit builds on its real locks, not the defaults shown meanwhile. */
+    private fun adoptRecoveredStore() {
+        PlayerInventoryControlsStore.recoverBlocked()?.let { settings = it }
     }
 
     private fun currentSettings(): PlayerInventoryControlsData = settings!!

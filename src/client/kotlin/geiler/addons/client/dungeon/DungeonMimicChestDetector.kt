@@ -116,7 +116,7 @@ class DungeonMimicChestDetector private constructor() {
             return if (filtered.isEmpty()) emptyList() else java.util.List.copyOf(filtered)
         }
 
-        /** Performs bounded reads only from the current room's already-loaded chunks on the client thread. */
+        /** Bounded reads of the current room on the client thread. A chest in an unloaded chunk reads as air and is found later. */
         @JvmStatic
         fun detect(client: Minecraft?, scanner: DungeonMapCoreScanner?): List<BlockPos> {
             if (client == null || !client.isSameThread()) return emptyList()
@@ -177,7 +177,7 @@ class DungeonMimicChestDetector private constructor() {
                         ) ?: return@Supplier null
                         val position = BlockPos(point.x, point.y, point.z)
                         // A malformed or mismatched coordinate must never escape the exact room footprint.
-                        if (!footprint.contains(position) || !level.hasChunkAt(position)) return@Supplier null
+                        if (!footprint.contains(position)) return@Supplier null
                         if (level.getBlockState(position).`is`(Blocks.TRAPPED_CHEST)) {
                             mimics.add(position.immutable())
                         }
@@ -185,7 +185,7 @@ class DungeonMimicChestDetector private constructor() {
                     mimics
                 },
                 Predicate { pos ->
-                    level.hasChunkAt(pos) && level.getBlockState(pos).`is`(Blocks.TRAPPED_CHEST)
+                    level.getBlockState(pos).`is`(Blocks.TRAPPED_CHEST)
                 },
             )
         }

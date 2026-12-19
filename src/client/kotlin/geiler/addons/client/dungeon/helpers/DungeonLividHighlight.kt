@@ -8,6 +8,7 @@ import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
 import geiler.addons.client.render.WorldTracer
+import geiler.addons.client.utility.ClientChunks
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -82,7 +83,7 @@ object DungeonLividHighlight {
             return
         }
         if (lividRoom) {
-            if (level.hasChunkAt(LIVID_MARKER_WOOL)) {
+            if (ClientChunks.isLoaded(level, LIVID_MARKER_WOOL)) {
                 val markerState = level.getBlockState(LIVID_MARKER_WOOL)
                 val markerBlock = BuiltInRegistries.BLOCK.getKey(markerState.block).path
                 odin.observeLividMarkerEvidence(markerBlock, lividWoolDye(markerState), "loaded-block", true)

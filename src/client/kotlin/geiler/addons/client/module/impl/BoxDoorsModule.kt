@@ -6,15 +6,11 @@ import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.dungeon.BloodDoorTraceRules
 import geiler.addons.client.dungeon.DungeonContextTracker
 import geiler.addons.client.dungeon.DungeonClass
-import geiler.addons.client.dungeon.DungeonDoorAdjacency
 import geiler.addons.client.dungeon.DungeonDoorBlockOverlayController
 import geiler.addons.client.dungeon.DungeonDoorTracker
-import geiler.addons.client.dungeon.DungeonDoorTraceGrace
 import geiler.addons.client.dungeon.DungeonGridRules
 import geiler.addons.client.dungeon.DungeonKeyRules
-import geiler.addons.client.dungeon.DungeonMapGeometry
-import geiler.addons.client.dungeon.DungeonMapRoomDetector
-import geiler.addons.client.dungeon.helpers.DungeonMapGrid
+import geiler.addons.client.dungeon.helpers.DungeonMapCoreScanner
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.ColorSetting
@@ -26,17 +22,16 @@ import geiler.addons.client.presentation.PlayerTabNameSource
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.utility.ClientChunks
 import geiler.addons.client.utility.JavaStringSemantics
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.world.phys.Vec3
-import java.util.HashMap
 import java.util.HashSet
 import java.util.Locale
 import java.util.Objects
-import java.util.TreeSet
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 import kotlin.jvm.JvmRecord
@@ -68,18 +63,19 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
     private var keyStateInDungeon = false
     private var keyStateFloor: String? = null
     private var keyStateLevel: ClientLevel? = null
-    private var traceCell = -1
-    private var traceFromCell = -1
-    private var traceToCell = -1
-    private val witherTraceGrace = DungeonDoorTraceGrace()
-    private val bloodTraceGrace = DungeonDoorTraceGrace()
-    private var fairyRouteMap: DungeonMapGrid.ScanResult? = null
-    private var fairyRouteSelection: BoxDoorsFairyRouteRules.Selection? = null
-    private var fairyRouteSelectionLevel: ClientLevel? = null
-    private var fairyRoutePromptScan = "not-requested"
-    private var fairyRouteMapInputDiagnostic = "not-sampled"
-    private var lastTraceDiagnostic = ""
-    private var lastTraceDiagnosticTick = Long.MIN_VALUE
+    private var currentCell = -1
+    private var route = BoxDoorsRouteRules.Route(emptyList(), -1, false)
+    private var routeTarget: BoxDoorsRouteRules.Target? = null
+    private var pendingDoors: List<DungeonDoorTracker.Door> = emptyList()
+    private var fairyEntry: DungeonDoorTracker.Door? = null
+    private var roomOf = BoxDoorsRouteRules.roomIds(emptyMap())
+    private var fairyCells: List<Int> = emptyList()
+    private var fairyVisited = false
+    private var bloodOpened = false
+    private var namedTiles = 0
+    private var startRoom = -1
+    private var doorStates: Map<DungeonDoorTracker.Door, BloodDoorTraceRules.DoorPresence> = emptyMap()
+    private val openedDoors = HashSet<DungeonDoorTracker.DoorIdentity>()
     private var lastAutomaticTraceDiagnostic = ""
     private var lastAutomaticTraceDiagnosticTick = Long.MIN_VALUE
     private var lastAutomaticTraceDiagnosticLevel: ClientLevel? = null
@@ -160,50 +156,51 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
                 inventoryKeys.wither, inventoryKeys.blood)
         }
         if (updateDoorTracker) DungeonDoorTracker.tick(if (isEnabled()) client else null)
-        updateBloodTraceContext(client, inDungeon, floor)
-        updateFairyRouteState(client, inDungeon && isEnabled() &&
-            (settings.tracer.value() || settings.traceBloodDoor.value()))
+        updateRoute(client, inDungeon && isEnabled())
         bloodRushClassDecision = resolveBloodRushClass(client)
-        reportTraceDebug(client)
         reportAutomaticTraceDiagnostics(client)
     }
 
-    private fun updateFairyRouteState(client: Minecraft?, enabled: Boolean) {
-        if (!enabled || client == null || client.player == null || client.level == null) {
-            fairyRouteMap = null
-            fairyRouteSelection = null
-            fairyRouteSelectionLevel = null
-            fairyRoutePromptScan = "not-requested"
-            fairyRouteMapInputDiagnostic = "not-sampled"
+    private fun updateRoute(client: Minecraft, enabled: Boolean) {
+        val level = client.level
+        val player = client.player
+        if (!enabled || level == null || player == null) {
+            routeTarget = null
+            pendingDoors = emptyList()
             return
         }
-        val level = client.level!!
-        // Shared with the Dungeon Map: reuses its decode when it is at most 4 ticks old.
-        fairyRouteMap = DungeonMapRoomDetector.sharedMapScan(client, 4).grid
-        val reading = DungeonMapRoomDetector.current()
-        val playerMapPosition = reading?.playerMapPosition
-        val mapCell = BoxDoorsFairyRouteRules.mapCellAtMarker(fairyRouteMap, playerMapPosition)
-        val currentMapCell = mapCell.cell()
-        val worldCell = if (reading == null || !reading.hasCurrentCell()) null else reading.currentCell
-        val currentWorldCell = if (worldCell == null) -1 else worldCell.componentZ * 6 + worldCell.componentX
-        fairyRouteMapInputDiagnostic = routeMapInputDiagnostic(playerMapPosition, fairyRouteMap,
-            mapCell, worldCell, currentWorldCell)
-        val selection = BoxDoorsFairyRouteRules.select(fairyRouteMap, currentMapCell,
-            currentWorldCell, DungeonDoorTracker.doors()) { door -> doorPresence(level, door) }
-        fairyRouteSelection = selection
-        fairyRouteSelectionLevel = level
-        if (selection.status() == BoxDoorsFairyRouteRules.Status.OBSERVED_EDGE_MISSING ||
-            selection.status() == BoxDoorsFairyRouteRules.Status.OBSERVED_EDGE_AMBIGUOUS ||
-            selection.status() == BoxDoorsFairyRouteRules.Status.OBSERVED_EDGE_STATE_UNKNOWN
-        ) {
-            fairyRoutePromptScan = promptScanName(DungeonDoorTracker.requestPromptRescan(
-                level, selection.fromCell(), selection.toCell(),
-            ))
-        } else if (selection.target() != null) {
-            fairyRoutePromptScan = "match-present"
-        } else {
-            fairyRoutePromptScan = "not-needed"
+        // Room names come from the world scan, so Dungeon Map does not have to be on.
+        val scanner = DungeonMapCoreScanner.SHARED
+        scanner.tick(client)
+        val rooms = scanner.snapshot().mapNotNull { (tile, core) -> core.data?.let { tile to it } }.toMap()
+        namedTiles = rooms.size
+        roomOf = BoxDoorsRouteRules.roomIds(rooms.mapValues { it.value.name })
+        fairyCells = rooms.filterValues { it.type == "FAIRY" }.keys.sorted()
+        val bloodCell = rooms.entries.firstOrNull { it.value.type == "BLOOD" }?.key ?: -1
+        val position = player.blockPosition()
+        // Between two tiles there is no cell: keep the last one.
+        DungeonGridRules.cellAt(position.x, position.z)?.let { currentCell = it.componentZ * 6 + it.componentX }
+        if (currentCell in fairyCells) fairyVisited = true
+        val doors = DungeonDoorTracker.doors()
+        val (keyDoors, doorways) = doors.partition {
+            it.type() == DungeonDoorTracker.Type.WITHER || it.type() == DungeonDoorTracker.Type.BLOOD
         }
+        doorStates = keyDoors.associateWith { doorPresence(level, it) }
+        for ((door, presence) in doorStates) BoxDoorsRouteRules.updateOpened(openedDoors, door.identity(), presence)
+        val entranceCell = rooms.entries.firstOrNull { it.value.type == "ENTRANCE" }?.key ?: -1
+        val startDoor = doors.firstOrNull { it.type() == DungeonDoorTracker.Type.START }
+        startRoom = when (entranceCell) {
+            startDoor?.firstCell() -> startDoor.secondCell()
+            startDoor?.secondCell() -> startDoor.firstCell()
+            else -> -1
+        }
+        val fairyCell = fairyCells.firstOrNull() ?: -1
+        route = BoxDoorsRouteRules.order(keyDoors, roomOf, fairyCell, bloodCell, startRoom)
+        val opened = keyDoors.filterTo(HashSet()) { it.identity() in openedDoors }
+        fairyEntry = BoxDoorsRouteRules.fairyEntry(route, doorways, roomOf, fairyCell, startRoom, fairyVisited, opened)
+        pendingDoors = if (bloodOpened) emptyList() else BoxDoorsRouteRules.pending(route, opened, fairyEntry)
+        routeTarget = if (bloodOpened) null else
+            BoxDoorsRouteRules.target(route, roomOf, currentCell, fairyCell, fairyVisited, pendingDoors)
     }
 
     private fun resolveBloodRushClass(client: Minecraft?): BloodRushClassDecision {
@@ -237,25 +234,6 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
             if (allowed) "allowed-class-selected" else "blocked-class-unchecked", allowed)
     }
 
-    private fun updateBloodTraceContext(client: Minecraft?, inDungeon: Boolean, floor: String?) {
-        if (!inDungeon || client?.player == null || client.level == null ||
-            client.level !== keyStateLevel || !Objects.equals(floor, keyStateFloor)
-        ) {
-            traceCell = -1
-            traceFromCell = -1
-            traceToCell = -1
-            return
-        }
-        val position = client.player!!.blockPosition()
-        val cell = DungeonGridRules.cellAt(position.x, position.z)
-        val nextCell = if (cell == null) -1 else cell.componentZ * 6 + cell.componentX
-        if (nextCell != traceCell) {
-            traceFromCell = traceCell
-            traceToCell = nextCell
-            traceCell = nextCell
-        }
-    }
-
     /** Local-player pickup/open events are a fallback when the inventory item name is hidden. */
     fun onChatMessage(line: String?) {
         if (!DungeonContextTracker.inDungeon() || line == null) return
@@ -267,7 +245,10 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
             DungeonKeyRules.isPickupForPlayer(message, localName, DungeonDoorTracker.Type.BLOOD) -> observedBloodKey = true
             DungeonKeyRules.isDoorOpenedByPlayer(message, localName, DungeonDoorTracker.Type.WITHER) ->
                 observedWitherKeys = maxOf(0, observedWitherKeys - 1)
-            message.equals("The BLOOD DOOR has been opened!", ignoreCase = true) -> observedBloodKey = false
+            message.equals("The BLOOD DOOR has been opened!", ignoreCase = true) -> {
+                observedBloodKey = false
+                bloodOpened = true
+            }
         }
     }
 
@@ -278,61 +259,18 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
         keyStateInDungeon = false
         keyStateFloor = null
         keyStateLevel = null
-        traceCell = -1
-        traceFromCell = -1
-        traceToCell = -1
-        fairyRouteMap = null
-        fairyRouteSelection = null
-        fairyRouteSelectionLevel = null
-        fairyRoutePromptScan = "not-requested"
-        fairyRouteMapInputDiagnostic = "not-sampled"
-        witherTraceGrace.reset()
-        bloodTraceGrace.reset()
-    }
-
-    private fun reportTraceDebug(client: Minecraft?) {
-        if (!settings.debug.value() || !isEnabled()) {
-            lastTraceDiagnostic = ""
-            return
-        }
-        val doors = DungeonDoorTracker.doors()
-        val witherDoors = doors.count { it.type() == DungeonDoorTracker.Type.WITHER }
-        val bloodDoors = doors.count { it.type() == DungeonDoorTracker.Type.BLOOD }
-        val route = if (client?.level == null || fairyRouteSelectionLevel !== client.level) null else fairyRouteSelection
-        val tracerRoom = tracerRoomContext(client)
-        val choice = chooseTracerTarget(route, client)
-        val target = choice.target()?.takeIf { it.type() == DungeonDoorTracker.Type.BLOOD }
-        val bloodPresence = if (target == null || client?.level == null) BloodDoorTraceRules.DoorPresence.UNKNOWN
-            else doorPresence(client.level, target)
-        val closedBloodTarget = bloodPresence == BloodDoorTraceRules.DoorPresence.CLOSED
-        val traceDecision = settings.traceBloodDoor.value() && closedBloodTarget && target != null
-        val player = client?.player
-        val targetDistance = if (target == null || player == null) -1.0 else
-            Math.sqrt(player.distanceToSqr(target.centerX(), target.centerY(), target.centerZ()))
-        val state = "dungeon=${DungeonContextTracker.inDungeon()}, cell=$traceCell" +
-            ", transition=$traceFromCell->$traceToCell" +
-            ", doors(wither=$witherDoors, blood=$bloodDoors), bloodTracer=${settings.traceBloodDoor.value()}" +
-            ", bloodRushClass=${bloodRushClassDecision.playerClass?.name?.lowercase(Locale.ROOT) ?: "unknown"}" +
-            "/${bloodRushClassDecision.resolution}, classFilter=${bloodRushClassDecision.decision}" +
-            ", route=${route?.diagnostic() ?: "not-sampled"}" +
-            ", targetChoice=${choice.source()?.name?.lowercase(Locale.ROOT) ?: "unknown"}" +
-            "/candidates=${choice.candidateCount()}" +
-            "/scan=$fairyRoutePromptScan/rejection=${choice.rejectionReason()}" +
-            ", routeInput=$fairyRouteMapInputDiagnostic" +
-            ", keyOwnership(wither=${keyOwnership.wither},blood=${keyOwnership.blood})" +
-            ", bloodTarget=${if (target == null) "none" else bloodPresence.toString().lowercase(Locale.ROOT)}" +
-            ", physicalCell=${tracerRoom.physicalCell()?.let(::cellId) ?: "unknown"}" +
-            ", mapCell=${tracerRoom.mapCell()?.let(::cellId) ?: "unknown"}" +
-            ", cellSource=${tracerRoom.source()}" +
-            ", roomFootprint=${if (tracerRoom.confirmed()) TreeSet(tracerRoom.footprint()) else "unknown"}" +
-            ", roomRejection=${tracerRoom.rejectionReason() ?: "none"}" +
-            ", selectedBloodTarget=${target != null}, traceDecision=$traceDecision" +
-            (if (target == null) "" else " (about ${Math.round(targetDistance / 5.0) * 5} blocks)")
-        val tick = client?.level?.gameTime ?: 0L
-        if (state == lastTraceDiagnostic && tick - lastTraceDiagnosticTick < 100) return
-        lastTraceDiagnostic = state
-        lastTraceDiagnosticTick = tick
-        GeilerAddonsLog.write(Category.F7, name(), tick, "door trace: $state")
+        currentCell = -1
+        route = BoxDoorsRouteRules.Route(emptyList(), -1, false)
+        routeTarget = null
+        pendingDoors = emptyList()
+        fairyEntry = null
+        fairyCells = emptyList()
+        fairyVisited = false
+        bloodOpened = false
+        namedTiles = 0
+        startRoom = -1
+        doorStates = emptyMap()
+        openedDoors.clear()
     }
 
     fun render(context: LevelRenderContext) {
@@ -346,44 +284,15 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
         val pose = context.poseStack()
         val buffers = WorldRenderBuffer.current()
         val range = settings.range.value().roundToInt()
-        val hasWitherKey = keyOwnership.wither
         val hasBloodKey = keyOwnership.blood
-        val observedDoors = DungeonDoorTracker.doors()
-        val visibleWither = HashSet(DungeonDoorTracker.orderedWitherDoors(
-            player.blockPosition(), settings.visibleWitherDoors.value().roundToInt()))
-        val doorPresences = HashMap<DungeonDoorTracker.Door, BloodDoorTraceRules.DoorPresence>()
+        val (bloodDoors, witherDoors) = pendingDoors.partition { it.type() == DungeonDoorTracker.Type.BLOOD }
         var drew = false
         var bloodBoxes = 0
         var witherBoxes = 0
         var classFilteredBoxes = 0
-        var witherClosed = 0
-        var witherOpen = 0
-        var witherUnknown = 0
-        var bloodClosed = 0
-        var bloodOpen = 0
-        var bloodUnknown = 0
-        for (door in observedDoors) {
-            if (!BoxDoorsHighlightRules.rendersBox(door.type())) continue
+        for (door in witherDoors.take(settings.visibleWitherDoors.value().roundToInt()) + bloodDoors) {
             val blood = door.type() == DungeonDoorTracker.Type.BLOOD
-            val presence = doorPresence(client.level!!, door)
-            doorPresences[door] = presence
-            if (blood) {
-                when (presence) {
-                    BloodDoorTraceRules.DoorPresence.CLOSED -> bloodClosed++
-                    BloodDoorTraceRules.DoorPresence.OPEN -> bloodOpen++
-                    BloodDoorTraceRules.DoorPresence.UNKNOWN -> bloodUnknown++
-                }
-            } else {
-                when (presence) {
-                    BloodDoorTraceRules.DoorPresence.CLOSED -> witherClosed++
-                    BloodDoorTraceRules.DoorPresence.OPEN -> witherOpen++
-                    BloodDoorTraceRules.DoorPresence.UNKNOWN -> witherUnknown++
-                }
-            }
-            if (!BoxDoorsHighlightRules.rendersBox(door.type(), presence)) continue
-            if (door.type() == DungeonDoorTracker.Type.WITHER &&
-                (!settings.wither.value() || !visibleWither.contains(door))
-            ) continue
+            if (!blood && !settings.wither.value()) continue
             if (blood && !settings.blood.value()) continue
             if (player.distanceToSqr(door.centerX(), door.centerY(), door.centerZ()) > range.toDouble() * range) continue
             val fill = if (blood) settings.bloodFill.value() else settings.witherFill.value()
@@ -393,6 +302,8 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
                 classFilteredBoxes++
                 continue
             }
+            // The Fairy entry is already open, so it needs no key.
+            val hasWitherKey = keyOwnership.wither || door == fairyEntry
             val fillColor = if (!fill) 0 else if (blood) {
                 if (hasBloodKey) settings.bloodKeyFillColor.argb() else settings.bloodFillColor.argb()
             } else if (hasWitherKey) settings.witherKeyFillColor.argb() else settings.witherFillColor.argb()
@@ -406,143 +317,27 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
             if (blood) bloodBoxes++ else witherBoxes++
             drew = true
         }
-        var activeWitherTrace: DungeonDoorTracker.Door? = null
-        val tracerRoom = tracerRoomContext(client)
-        val route = if (fairyRouteSelectionLevel === client.level) fairyRouteSelection else null
-        val targetChoice = chooseTracerTarget(route, client)
-        val routeTarget = targetChoice.target()
-        val orderedRouteTarget = targetChoice.source() == BoxDoorsFairyRouteRules.TargetSource.MAP_ROUTE ||
-            targetChoice.source() == BoxDoorsFairyRouteRules.TargetSource.TRACKER_WITHER_ROUTE ||
-            targetChoice.source() == BoxDoorsFairyRouteRules.TargetSource.TRACKER_BLOOD_DOOR
-        val targetIsWither = routeTarget != null && routeTarget.type() == DungeonDoorTracker.Type.WITHER
-        val targetIsBlood = routeTarget != null && routeTarget.type() == DungeonDoorTracker.Type.BLOOD
-        val directFairyBloodExit = route != null &&
-            route.transition() == BoxDoorsFairyRouteRules.Transition.EXIT_FAIRY_TO_BLOOD
-        var selectedWither: DungeonDoorTracker.Door? = null
-        var witherTarget: DungeonDoorTracker.Door? = null
-        var witherPresence = BloodDoorTraceRules.DoorPresence.UNKNOWN
-        var witherTargetPresence = BloodDoorTraceRules.DoorPresence.UNKNOWN
-        var witherEligible = false
-        var witherRangeBypass = false
-        var witherOutcome = "disabled"
-        val witherRouteSource = targetChoice.source()?.name?.lowercase(Locale.ROOT)?.replace('_', '-') ?: "unknown"
-        var witherRouteDiagnostic = if (settings.tracer.value() || settings.traceBloodDoor.value())
-            if (route == null) "status=not-sampled,promptScan=$fairyRoutePromptScan"
-            else "${route.diagnostic()},promptScan=$fairyRoutePromptScan"
-        else "status=disabled"
-        if (settings.tracer.value() || settings.traceBloodDoor.value()) {
-            witherRouteDiagnostic += ",routeInput($fairyRouteMapInputDiagnostic)"
-        }
-        if (settings.tracer.value()) {
-            if (targetIsBlood) {
-                witherTraceGrace.reset()
-                witherOutcome = if (directFairyBloodExit) "fairy-blood-exit" else "next-target-is-blood"
-            } else if (!targetIsWither) {
-                witherTraceGrace.reset()
-                witherOutcome = targetChoice.rejectionReason().toString()
-            } else {
-                selectedWither = routeTarget
-                witherPresence = doorPresences.getOrDefault(selectedWither, BloodDoorTraceRules.DoorPresence.UNKNOWN)
-                witherEligible = witherPresence == BloodDoorTraceRules.DoorPresence.CLOSED
-                if (witherPresence != BloodDoorTraceRules.DoorPresence.CLOSED || !witherEligible) {
-                    witherTraceGrace.reset()
-                } else {
-                    witherTarget = witherTraceGrace.update(DungeonContextTracker.inDungeon(),
-                        client.level, DungeonContextTracker.currentFloor(), selectedWither, witherPresence, true,
-                        { retained -> doorPresence(client.level!!, retained) }, client.level!!.gameTime)
-                }
-                if (witherTarget != null) {
-                    activeWitherTrace = witherTarget
-                    witherTargetPresence = doorPresence(client.level!!, witherTarget!!)
-                    if (!classVisualsAllowed) {
-                        witherOutcome = "class-filtered-${bloodRushClassDecision.decision}"
-                    } else if (!tracerCanRender(witherTarget, witherTargetPresence, tracerRoom, orderedRouteTarget) ||
-                        !BoxDoorsHighlightRules.rendersTracer(witherTargetPresence)
-                    ) {
-                        witherOutcome = "retained-target-${witherTargetPresence.name.lowercase(Locale.ROOT)}"
-                    } else {
-                        witherRangeBypass = shouldBypassTracerRange(witherTarget, witherTargetPresence, tracerRoom)
-                        val tracerDrew = renderTracer(settings, client, pose, buffers, camera, witherTarget!!,
-                            witherTargetPresence, tracerRoom, orderedRouteTarget)
-                        drew = drew || tracerDrew
-                        witherOutcome = if (tracerDrew) "line-submitted" else "not-submitted"
-                    }
-                } else {
-                    witherOutcome = traceOutcome(selectedWither, witherPresence, witherEligible,
-                        targetChoice.rejectionReason())
+        val target = routeTarget
+        val targetDoor = target?.door
+        var outcome = "no-target"
+        if (target != null) {
+            val wanted = if (targetDoor?.type() == DungeonDoorTracker.Type.BLOOD) settings.traceBloodDoor.value()
+                else settings.tracer.value()
+            val end = if (targetDoor == null) BoxDoorsRouteRules.fairyCenter(fairyCells) else
+                Vec3(targetDoor.centerX(), targetDoor.centerY(), targetDoor.centerZ())
+            outcome = when {
+                !wanted -> "disabled"
+                !classVisualsAllowed -> "class-filtered"
+                end == null -> "fairy-tiles-unknown"
+                else -> {
+                    renderTracer(client, pose, buffers, camera, end)
+                    drew = true
+                    "line-submitted"
                 }
             }
-        } else {
-            witherTraceGrace.reset()
         }
-        var selectedBlood: DungeonDoorTracker.Door? = null
-        var bloodTarget: DungeonDoorTracker.Door? = null
-        var bloodPresence = BloodDoorTraceRules.DoorPresence.UNKNOWN
-        var bloodTargetPresence = BloodDoorTraceRules.DoorPresence.UNKNOWN
-        var bloodEligible = false
-        var bloodOutcome = "disabled"
-        if (settings.traceBloodDoor.value()) {
-            if (targetIsWither || !BloodDoorTraceRules.bloodSequenceAllowsTrace(activeWitherTrace)) {
-                // Do not let Blood's leave-room grace keep drawing it while a Wither is still next in sequence.
-                bloodTraceGrace.reset()
-                bloodOutcome = "withheld-by-wither-sequence"
-            } else if (!targetIsBlood) {
-                bloodTraceGrace.reset()
-                bloodOutcome = targetChoice.rejectionReason().toString()
-            } else {
-                selectedBlood = routeTarget
-                bloodPresence = doorPresences.getOrDefault(selectedBlood, BloodDoorTraceRules.DoorPresence.UNKNOWN)
-                bloodEligible = bloodPresence == BloodDoorTraceRules.DoorPresence.CLOSED
-                if (bloodPresence != BloodDoorTraceRules.DoorPresence.CLOSED || !bloodEligible) {
-                    bloodTraceGrace.reset()
-                } else {
-                    bloodTarget = bloodTraceGrace.update(DungeonContextTracker.inDungeon(),
-                        client.level, DungeonContextTracker.currentFloor(), selectedBlood, bloodPresence, true,
-                        { retained -> doorPresence(client.level!!, retained) }, client.level!!.gameTime)
-                }
-                // The Blood entrance may be far across the grid, so its tracer intentionally ignores box range.
-                if (bloodTarget != null) {
-                    bloodTargetPresence = doorPresence(client.level!!, bloodTarget!!)
-                    if (!classVisualsAllowed) {
-                        bloodOutcome = "class-filtered-${bloodRushClassDecision.decision}"
-                    } else if (!tracerCanRender(bloodTarget, bloodTargetPresence, tracerRoom, orderedRouteTarget) ||
-                        !BoxDoorsHighlightRules.rendersTracer(bloodTargetPresence)
-                    ) {
-                        bloodOutcome = "retained-target-${bloodTargetPresence.name.lowercase(Locale.ROOT)}"
-                    } else {
-                        val tracerDrew = renderTracer(settings, client, pose, buffers, camera, bloodTarget!!,
-                            bloodTargetPresence, tracerRoom, orderedRouteTarget)
-                        drew = drew || tracerDrew
-                        bloodOutcome = if (tracerDrew) "line-submitted" else "not-submitted"
-                    }
-                } else {
-                    bloodOutcome = traceOutcome(selectedBlood, bloodPresence, bloodEligible,
-                        targetChoice.rejectionReason())
-                }
-            }
-        } else {
-            bloodTraceGrace.reset()
-        }
-        lastRenderTraceOutcome = { "boxes(wither=$witherBoxes,blood=$bloodBoxes)" +
-            "; bloodRushClass=${bloodRushClassDecision.playerClass?.name?.lowercase(Locale.ROOT) ?: "unknown"}" +
-            "/${bloodRushClassDecision.resolution},classFilter=${bloodRushClassDecision.decision}" +
-            ",classFilteredBoxes=$classFilteredBoxes" +
-            "; boxEligibility(wither=closed:$witherClosed,open:$witherOpen,unknown:$witherUnknown" +
-            ";blood=closed:$bloodClosed,open:$bloodOpen,unknown:$bloodUnknown)" +
-            "; targetChoice(source=$witherRouteSource,fallbackSteps=${targetChoice.candidateCount()}" +
-            ",routeStatus=${route?.status()?.name?.lowercase(Locale.ROOT) ?: "not-sampled"}" +
-            ",scan=$fairyRoutePromptScan,rejection=${targetChoice.rejectionReason()})" +
-            "; witherRoute($witherRouteDiagnostic)" +
-            "; witherTrace(selected=${doorId(selectedWither)},presence=$witherPresence" +
-            ",eligible=$witherEligible,target=${doorId(witherTarget)},outcome=$witherOutcome)" +
-            "; bloodTrace(selected=${doorId(selectedBlood)},presence=$bloodPresence" +
-            ",eligible=$bloodEligible,target=${doorId(bloodTarget)},outcome=$bloodOutcome)" +
-            "; witherRoom(${tracerRoomDiagnostics(tracerRoom,
-                witherTarget ?: selectedWither, witherTargetPresence.takeIf { witherTarget != null } ?: witherPresence,
-                witherRangeBypass, witherOutcome, orderedRouteTarget)})" +
-            "; bloodRoom(${tracerRoomDiagnostics(tracerRoom,
-                bloodTarget ?: selectedBlood, bloodTargetPresence.takeIf { bloodTarget != null } ?: bloodPresence,
-                false, bloodOutcome, orderedRouteTarget)})" }
+        lastRenderTraceOutcome = { "boxes(wither=$witherBoxes,blood=$bloodBoxes,classFiltered=$classFilteredBoxes)" +
+            "; tracer=$outcome" }
         if (drew) GeilerAddonsRenderTypes.endBatches(buffers)
     }
 
@@ -561,6 +356,12 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
             ", sharedRecords=${sharedKeyDoorSummary(doors)}" +
             ", highlights(wither=${settings.wither.value()},blood=${settings.blood.value()},range=${settings.range.value().roundToInt()})" +
             ", keys(wither=${keyOwnership.wither},blood=${keyOwnership.blood})" +
+            ", route(ordered=${route.ordered},fairyAt=${route.fairyAt},doors=${route.doors.map(::doorId)})" +
+            ", rooms(named=$namedTiles,fairy=$fairyCells,fairyVisited=$fairyVisited,start=$startRoom,current=$currentCell)" +
+            ", states=${doorStates.map { (door, presence) -> "${door.firstCell()}-${door.secondCell()}:$presence" }}" +
+            ", opened=${openedDoors.map { "${it.firstCell}-${it.secondCell}" }},bloodOpened=$bloodOpened" +
+            ", fairyEntry=${doorId(fairyEntry)}, pending=${pendingDoors.map(::doorId)}" +
+            ", target=${routeTarget?.let { it.door?.let(::doorId) ?: "fairy-room" } ?: "none"}" +
             ", ${lastRenderTraceOutcome()}"
         val levelChanged = level !== lastAutomaticTraceDiagnosticLevel ||
             (lastAutomaticTraceDiagnosticTick != Long.MIN_VALUE && tick < lastAutomaticTraceDiagnosticTick)
@@ -640,46 +441,6 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
             "BloodRushTabClassResolution[playerClass=$playerClass, resolution=$resolution]"
     }
 
-    @ConsistentCopyVisibility
-    data class TracerRoomContext private constructor(
-        private val physicalCellValue: DungeonGridRules.Cell?,
-        private val mapCellValue: DungeonGridRules.Cell?,
-        private val cellValue: DungeonGridRules.Cell?,
-        private val footprintOffsetsValue: List<DungeonMapGeometry.CellOffset>,
-        private val sourceValue: String,
-        private val rejectionReasonValue: String?,
-    ) {
-        fun physicalCell(): DungeonGridRules.Cell? = physicalCellValue
-        fun mapCell(): DungeonGridRules.Cell? = mapCellValue
-        fun cell(): DungeonGridRules.Cell? = cellValue
-        fun footprintOffsets(): List<DungeonMapGeometry.CellOffset> = footprintOffsetsValue
-        fun source(): String = sourceValue
-        fun rejectionReason(): String? = rejectionReasonValue
-        fun confirmed(): Boolean = cellValue != null && rejectionReasonValue == null
-
-        fun footprint(): Set<Int> = if (confirmed()) DungeonDoorAdjacency.footprint(cellValue!!, footprintOffsetsValue)
-            else java.util.Set.of()
-
-        companion object {
-            @JvmStatic
-            fun of(
-                physicalCellValue: DungeonGridRules.Cell?,
-                mapCellValue: DungeonGridRules.Cell?,
-                cellValue: DungeonGridRules.Cell?,
-                footprintOffsets: List<DungeonMapGeometry.CellOffset>?,
-                source: String?,
-                rejectionReasonValue: String?,
-            ): TracerRoomContext = TracerRoomContext(
-                physicalCellValue,
-                mapCellValue,
-                cellValue,
-                java.util.List.copyOf(footprintOffsets ?: java.util.List.of()),
-                source ?: "unknown",
-                rejectionReasonValue,
-            )
-        }
-    }
-
     private data class BloodRushClassDecision(
         val playerClass: DungeonClass?, val resolution: String, val decision: String, val allowsVisuals: Boolean,
     )
@@ -711,189 +472,18 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
         fun bloodRushClassAllowsVisuals(filterEnabled: Boolean, playerClass: DungeonClass?, classSelected: Boolean): Boolean =
             !filterEnabled || (playerClass != null && classSelected)
 
-        private fun routeMapInputDiagnostic(
-            marker: DungeonMapGeometry.MapPoint?,
-            map: DungeonMapGrid.ScanResult?,
-            mapCell: BoxDoorsFairyRouteRules.MapCellResolution?,
-            worldCell: DungeonGridRules.Cell?,
-            currentWorldCell: Int,
-        ): String {
-            val layout = map?.layout()
-            val markerText = if (marker == null) "unknown" else "${marker.x},${marker.z}"
-            val layoutText = if (layout == null) "unavailable" else
-                "${if (layout.available) "available" else "unavailable"}(start=${layout.startX},${layout.startY}" +
-                    ",room=${layout.roomSize},gap=${layout.roomGap})"
-            val mapCellText = if (mapCell == null || !mapCell.available()) "unknown" else mapCell.cell().toString()
-            val worldCellText = if (worldCell == null) "unknown" else "$currentWorldCell(${cellId(worldCell)})"
-            return "marker=$markerText,layout=$layoutText,mapCell=$mapCellText" +
-                ",worldCell=$worldCellText,mapCellRejection=${mapCell?.rejectionReason() ?: "unavailable"}"
-        }
-
-        private fun promptScanName(result: DungeonDoorTracker.PromptScanResult?): String =
-            result?.name?.lowercase(Locale.ROOT)?.replace('_', '-') ?: "unavailable"
-
-        private fun chooseTracerTarget(
-            route: BoxDoorsFairyRouteRules.Selection?, client: Minecraft?,
-        ): BoxDoorsFairyRouteRules.TraceChoice {
-            val playerPosition = client?.player?.blockPosition()
-            val orderedWitherDoors = if (playerPosition == null) emptyList() else
-                DungeonDoorTracker.orderedWitherDoors(playerPosition, Int.MAX_VALUE)
-            val bloodDoor = if (playerPosition == null) null else DungeonDoorTracker.nextBloodDoor(playerPosition)
-            return BoxDoorsFairyRouteRules.chooseTracerTarget(route, orderedWitherDoors, bloodDoor) { door ->
-                if (client?.level == null) BloodDoorTraceRules.DoorPresence.UNKNOWN else doorPresence(client.level!!, door)
-            }
-        }
-
-        @JvmStatic
-        fun resolveTracerRoomContext(
-            physicalCell: DungeonGridRules.Cell?,
-            mapCell: DungeonGridRules.Cell?,
-            calibratedMapCell: Boolean,
-            knownMapRoom: Boolean,
-            mapOffsets: List<DungeonMapGeometry.CellOffset>?,
-        ): TracerRoomContext {
-            val trustedMapCell = if (calibratedMapCell) mapCell else null
-            val offsets = mapOffsets ?: emptyList()
-            val validFootprint = knownMapRoom && validMapFootprint(mapCell, offsets)
-            if (physicalCell != null && trustedMapCell != null) {
-                if (physicalCell.componentX != trustedMapCell.componentX ||
-                    physicalCell.componentZ != trustedMapCell.componentZ
-                ) return TracerRoomContext.of(physicalCell, mapCell, null, emptyList(), "conflict",
-                    "physical-map-cell-conflict")
-                if (validFootprint)
-                    return TracerRoomContext.of(physicalCell, mapCell, physicalCell, offsets, "physical+map-agree", null)
-                return TracerRoomContext.of(physicalCell, mapCell, physicalCell,
-                    listOf(DungeonMapGeometry.CellOffset(0, 0)), "physical", null)
-            }
-            if (physicalCell != null) return TracerRoomContext.of(physicalCell, mapCell, physicalCell,
-                listOf(DungeonMapGeometry.CellOffset(0, 0)), "physical", null)
-            if (trustedMapCell != null && validFootprint)
-                return TracerRoomContext.of(null, mapCell, trustedMapCell, offsets, "map-fallback", null)
-            val rejection = if (trustedMapCell == null) "current-cell-unknown" else "map-footprint-unconfirmed"
-            return TracerRoomContext.of(null, mapCell, null, emptyList(), "unknown", rejection)
-        }
-
-        @JvmStatic
-        fun tracerRoomAdjacent(
-            target: DungeonDoorTracker.Door?, closed: Boolean, room: TracerRoomContext?,
-        ): Boolean = target != null && closed && room != null && room.confirmed() &&
-            DungeonDoorAdjacency.bordersCurrentRoom(target, room.cell(), room.footprintOffsets())
-
-        @JvmStatic
-        fun tracerCanRender(
-            target: DungeonDoorTracker.Door?, presence: BloodDoorTraceRules.DoorPresence?, room: TracerRoomContext?,
-        ): Boolean = target != null && (target.type() == DungeonDoorTracker.Type.WITHER ||
-            target.type() == DungeonDoorTracker.Type.BLOOD) && presence == BloodDoorTraceRules.DoorPresence.CLOSED
-
-        @JvmStatic
-        fun tracerCanRender(
-            target: DungeonDoorTracker.Door?, presence: BloodDoorTraceRules.DoorPresence?,
-            room: TracerRoomContext?, orderedRouteTarget: Boolean,
-        ): Boolean = tracerCanRender(target, presence, room)
-
-        @JvmStatic
-        fun shouldBypassTracerRange(
-            target: DungeonDoorTracker.Door?, presence: BloodDoorTraceRules.DoorPresence?, room: TracerRoomContext?,
-        ): Boolean = tracerCanRender(target, presence, room)
-
-        @JvmStatic
-        fun tracerWithinConfiguredRange(
-            target: DungeonDoorTracker.Door?, presence: BloodDoorTraceRules.DoorPresence?, room: TracerRoomContext?,
-            distanceSquared: Double, configuredRange: Int,
-        ): Boolean = tracerWithinConfiguredRange(target, presence, room, distanceSquared, configuredRange, false)
-
-        @JvmStatic
-        fun tracerWithinConfiguredRange(
-            target: DungeonDoorTracker.Door?, presence: BloodDoorTraceRules.DoorPresence?, room: TracerRoomContext?,
-            distanceSquared: Double, configuredRange: Int, orderedRouteTarget: Boolean,
-        ): Boolean = tracerCanRender(target, presence, room)
-
-        private fun physicalPlayerCell(client: Minecraft?): DungeonGridRules.Cell? {
-            val position = client?.player?.blockPosition() ?: return null
-            return DungeonGridRules.cellAt(position.x, position.z)
-        }
-
-        private fun tracerRoomContext(client: Minecraft?): TracerRoomContext {
-            val physicalCell = physicalPlayerCell(client)
-            val map = DungeonMapRoomDetector.current()
-            val mapCell = map?.currentCell
-            val calibratedMapCell = map != null && map.hasCurrentCell()
-            val geometry = map?.geometry
-            val offsets = geometry?.connectedCells() ?: emptyList()
-            val knownMapRoom = calibratedMapCell && geometry != null &&
-                geometry.roomType() != DungeonMapGeometry.RoomType.UNKNOWN
-            return resolveTracerRoomContext(physicalCell, mapCell, calibratedMapCell, knownMapRoom, offsets)
-        }
-
-        @Suppress("SENSELESS_COMPARISON") // Java callers can supply a null footprint entry.
-        private fun validMapFootprint(
-            origin: DungeonGridRules.Cell?, offsets: List<DungeonMapGeometry.CellOffset>?,
-        ): Boolean {
-            if (origin == null || offsets.isNullOrEmpty() || offsets.size > 36) return false
-            val expected = TreeSet<Int>()
-            var includesOrigin = false
-            for (offset in offsets) {
-                if (offset == null) return false
-                val x = origin.componentX + offset.x
-                val z = origin.componentZ + offset.z
-                if (x !in 0..5 || z !in 0..5 || !expected.add(z * 6 + x)) return false
-                if (offset.x == 0 && offset.z == 0) includesOrigin = true
-            }
-            if (!includesOrigin) return false
-            return DungeonDoorAdjacency.footprint(origin, offsets).size == expected.size
-        }
-
         private fun renderTracer(
-            settings: Settings, client: Minecraft, pose: PoseStack, buffers: WorldRenderBuffer.BufferSource, camera: Vec3,
-            target: DungeonDoorTracker.Door, presence: BloodDoorTraceRules.DoorPresence,
-            room: TracerRoomContext, exactMapRoute: Boolean,
-        ): Boolean {
-            if (!tracerWithinConfiguredRange(target, presence, room,
-                    client.player!!.distanceToSqr(target.centerX(), target.centerY(), target.centerZ()),
-                    settings.range.value().roundToInt(), exactMapRoute)
-            ) return false
-            val endpoints = TracerGeometry.endpoints(camera,
-                client.gameRenderer.mainCamera().forwardVector(),
-                Vec3(target.centerX(), target.centerY(), target.centerZ()), 0.5)
+            client: Minecraft, pose: PoseStack, buffers: WorldRenderBuffer.BufferSource, camera: Vec3, target: Vec3,
+        ) {
+            val settings = INSTANCE.settings
+            val endpoints = TracerGeometry.endpoints(camera, client.gameRenderer.mainCamera().forwardVector(),
+                target, 0.5)
             EspRenderer.renderLine(pose, buffers,
                 endpoints.start.x, endpoints.start.y, endpoints.start.z,
                 endpoints.end.x, endpoints.end.y, endpoints.end.z,
                 settings.tracerColor.argb(), settings.tracerWidth.value(),
                 !settings.tracerThroughWalls.value())
-            return true
         }
-
-        private fun traceOutcome(
-            selected: DungeonDoorTracker.Door?, presence: BloodDoorTraceRules.DoorPresence,
-            eligible: Boolean, selectionRejection: String?,
-        ): String {
-            if (selected == null) return selectionRejection ?: "no-selected-door"
-            if (presence == BloodDoorTraceRules.DoorPresence.OPEN) return "authoritatively-open"
-            if (presence == BloodDoorTraceRules.DoorPresence.UNKNOWN) return "source-unknown"
-            return if (eligible) "not-retained" else "not-eligible"
-        }
-
-        private fun tracerRoomDiagnostics(
-            room: TracerRoomContext?, target: DungeonDoorTracker.Door?, presence: BloodDoorTraceRules.DoorPresence,
-            rangeBypass: Boolean, outcome: String, orderedRouteTarget: Boolean,
-        ): String {
-            val physicalCell = room?.physicalCell()?.let(::cellId) ?: "unknown"
-            val mapCell = room?.mapCell()?.let(::cellId) ?: "unknown"
-            val selectedCell = if (room == null || !room.confirmed()) "unknown" else room.cell()?.let(::cellId) ?: "unknown"
-            val footprint = if (room == null || !room.confirmed()) "unknown" else TreeSet(room.footprint()).toString()
-            val adjacent = tracerRoomAdjacent(target, presence == BloodDoorTraceRules.DoorPresence.CLOSED, room)
-            val rejection = when {
-                target == null -> "target-unavailable"
-                presence != BloodDoorTraceRules.DoorPresence.CLOSED -> "door-${presence.name.lowercase(Locale.ROOT)}"
-                outcome.startsWith("class-filtered") -> "blood-rush-class-filter"
-                else -> "none"
-            }
-            return "physicalCell=$physicalCell,mapCell=$mapCell,cell=$selectedCell" +
-                ",cellSource=${room?.source() ?: "unknown"},footprint=$footprint,adjacent=$adjacent" +
-                ",orderedTarget=$orderedRouteTarget,tracerRange=ignored,rejection=$rejection"
-        }
-
-        private fun cellId(cell: DungeonGridRules.Cell): String = "${cell.componentX},${cell.componentZ}"
 
         private fun doorId(door: DungeonDoorTracker.Door?): String = if (door == null) "none" else
             "${door.type()}[${door.firstCell()}-${door.secondCell()}@${door.x()},${door.y()},${door.z()}]"
@@ -903,7 +493,7 @@ class BoxDoorsModule private constructor(settings: Settings) : Module(
         ): BloodDoorTraceRules.DoorPresence {
             if (level == null || target == null) return BloodDoorTraceRules.DoorPresence.UNKNOWN
             if (target.type() == DungeonDoorTracker.Type.BLOOD || target.type() == DungeonDoorTracker.Type.WITHER) {
-                return BloodDoorTraceRules.doorPresence(target, target.type(), { level.hasChunkAt(it) }) { position ->
+                return BloodDoorTraceRules.doorPresence(target, target.type(), { ClientChunks.isLoaded(level, it) }) { position ->
                     BoxDoorsHighlightRules.isDoorSourceState(target.type(),
                         DungeonDoorBlockOverlayController.authoritativeState(level, position))
                 }

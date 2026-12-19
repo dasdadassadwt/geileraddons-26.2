@@ -32,11 +32,6 @@ object BloodDoorTraceRules {
         playerInsideDetectedShape,
     )
 
-    /** Avoid drawing a downstream Blood target while the current Wither target is traced. */
-    @JvmStatic
-    fun bloodSequenceAllowsTrace(activeWitherTrace: DungeonDoorTracker.Door?): Boolean =
-        activeWitherTrace == null || activeWitherTrace.type() != DungeonDoorTracker.Type.WITHER
-
     @JvmStatic
     fun eligibleConnectedRoom(
         enabled: Boolean,

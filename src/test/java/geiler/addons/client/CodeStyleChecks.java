@@ -23,6 +23,12 @@ public final class CodeStyleChecks {
 		"TikiCoordManagerScreen");
 	private static final Pattern SCREEN_SUBCLASS = Pattern.compile("class\\s+(\\w+)[^{]*?:\\s*Screen\\(", Pattern.DOTALL);
 
+	/** {@code ClientLevel.hasChunk} and {@code hasChunkAt} always answer true, so an unloaded chunk reads as void air. */
+	private static final Pattern CLIENT_CHUNK_CHECK = Pattern.compile("\\blevel(?:!!)?\\.hasChunks?(?:At)?\\(");
+	/** Macro files still on the always-true check; open in docs/project/bugs.md ("Chunk checks"). Remove a file once switched. */
+	private static final Set<String> CHUNK_CHECK_OPEN = Set.of(
+		"PathfindMacro.kt", "PlayerConditionData.kt", "Terrain.kt", "TikiLodTerrain.kt");
+
 	private CodeStyleChecks() { }
 
 	public static void run() throws IOException {
@@ -38,6 +44,19 @@ public final class CodeStyleChecks {
 		for (String screen : screens) {
 			check(SCREEN_ALLOWLIST.contains(screen), "new separate screen " + screen + "; use inline module settings instead");
 		}
+		clientChunkChecks();
+	}
+
+	private static void clientChunkChecks() throws IOException {
+		Set<String> found = new TreeSet<>();
+		try (Stream<Path> files = Files.walk(Path.of("src/client"))) {
+			for (Path file : (Iterable<Path>) files.filter(p -> p.toString().matches(".*\\.(kt|java)"))::iterator) {
+				if (CLIENT_CHUNK_CHECK.matcher(Files.readString(file)).find()) found.add(file.getFileName().toString());
+			}
+		}
+		check(found.equals(new TreeSet<>(CHUNK_CHECK_OPEN)),
+			"level.hasChunk/hasChunkAt is always true on the client, use ClientChunks.isLoaded; expected only "
+				+ new TreeSet<>(CHUNK_CHECK_OPEN) + ", found " + found);
 	}
 
 	private static void check(boolean condition, String message) {

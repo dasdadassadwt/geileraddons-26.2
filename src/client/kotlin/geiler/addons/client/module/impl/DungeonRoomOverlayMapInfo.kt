@@ -11,6 +11,7 @@ import geiler.addons.client.module.impl.DungeonRoomOverlayModule.Companion.doorK
 import geiler.addons.client.module.impl.DungeonRoomOverlayModule.DungeonTabSnapshot
 import geiler.addons.client.module.impl.DungeonRoomOverlayModule.MapInfoDraw
 import geiler.addons.client.presentation.PlayerTabNameSource
+import geiler.addons.client.utility.ClientChunks
 import java.util.ArrayList
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
@@ -165,7 +166,7 @@ internal fun DungeonRoomOverlayModule.observeRoomLifecycle(
         return roomLifecycle.observe(level, true, false, null, false, playerTile, emptyList())
     val rotation = DungeonRoomRotation.resolve(roomData, mapRoom.segments(), roomCore.highestBlock) { probe ->
         val position = BlockPos(probe.x(), probe.y(), probe.z())
-        if (!level.hasChunkAt(position)) DungeonRoomRotation.ProbeState.UNAVAILABLE
+        if (!ClientChunks.isLoaded(level, position)) DungeonRoomRotation.ProbeState.UNAVAILABLE
         else if (level.getBlockState(position).block == Blocks.DYED_TERRACOTTA.pick(DyeColor.BLUE))
             DungeonRoomRotation.ProbeState.BLUE_TERRACOTTA
         else DungeonRoomRotation.ProbeState.OTHER

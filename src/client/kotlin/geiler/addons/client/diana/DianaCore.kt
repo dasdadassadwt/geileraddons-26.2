@@ -4,6 +4,7 @@ import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
 import geiler.addons.client.pricing.SkyblockItemIds
 import geiler.addons.client.profit.DropLists
+import geiler.addons.client.utility.ClientChunks
 import geiler.addons.client.utility.SkyblockItems
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback
 import net.fabricmc.fabric.api.event.player.UseBlockCallback
@@ -178,7 +179,7 @@ object DianaCore {
     private fun canHold(x: Int, y: Int, z: Int): Boolean {
         val level = Minecraft.getInstance().level ?: return true
         scratch.set(x, y, z)
-        if (!level.hasChunkAt(scratch)) return true
+        if (!ClientChunks.isLoaded(level, scratch)) return true
         if (!level.getBlockState(scratch).`is`(Blocks.GRASS_BLOCK)) return false
         scratch.set(x, y + 1, z)
         return level.getBlockState(scratch).isAir

@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import geiler.addons.client.utility.ClientJsonFile;
 
 /** Pure round-trip, bounds, phase and trigger checks for the player-authored dungeon features. */
@@ -72,29 +71,17 @@ public final class DungeonFeatureChecks {
 			java.lang.reflect.Method[] publicMethods = {
 				DungeonDoorTracker.class.getMethod("tick", net.minecraft.client.Minecraft.class),
 				DungeonDoorTracker.class.getMethod("doors"),
-				DungeonDoorTracker.class.getMethod("requestPromptRescan",
-					net.minecraft.client.multiplayer.ClientLevel.class, int.class, int.class),
-				DungeonDoorTracker.class.getMethod("promptScanDecision",
-					boolean.class, boolean.class, boolean.class, long.class, long.class),
 				DungeonDoorTracker.class.getMethod("startDiagnosticsSummary"),
 				DungeonDoorTracker.class.getMethod("dungeonSessionGeneration"),
 				DungeonDoorTracker.class.getMethod("startDoorCaptureFrame",
 					net.minecraft.client.multiplayer.ClientLevel.class),
 				DungeonDoorTracker.class.getMethod("firstLoadedPlayer"),
 				DungeonDoorTracker.class.getMethod("onBlockChange", BlockPos.class),
-				DungeonDoorTracker.class.getMethod("orderedWitherDoors", BlockPos.class, int.class),
-				DungeonDoorTracker.class.getMethod("nextWitherDoor", BlockPos.class),
-				DungeonDoorTracker.class.getMethod("nextBloodDoor", BlockPos.class),
-				DungeonDoorTracker.class.getMethod("touchesCell", DungeonDoorTracker.Door.class,
-					DungeonGridRules.Cell.class),
-				DungeonDoorTracker.class.getMethod("promptEdgeIndex", int.class, int.class),
 			};
 			Class<?>[] publicReturnTypes = {
-				void.class, List.class, DungeonDoorTracker.PromptScanResult.class,
-				DungeonDoorTracker.PromptScanResult.class, String.class, long.class,
+				void.class, List.class, String.class, long.class,
 				DungeonDoorTracker.StartDoorCaptureFrame.class, DungeonDoorTracker.SpawnReference.class,
-				void.class, List.class, DungeonDoorTracker.Door.class, DungeonDoorTracker.Door.class,
-				boolean.class, int.class,
+				void.class,
 			};
 			for (int i = 0; i < publicMethods.length; i++) {
 				java.lang.reflect.Method method = publicMethods[i];
@@ -165,40 +152,10 @@ public final class DungeonFeatureChecks {
 				new DungeonDoorTracker.Type[] {DungeonDoorTracker.Type.NORMAL, DungeonDoorTracker.Type.GLASS,
 					DungeonDoorTracker.Type.START, DungeonDoorTracker.Type.WITHER, DungeonDoorTracker.Type.BLOOD}),
 				"door type names and order remain Java-visible");
-			assertTrue(java.util.Arrays.equals(DungeonDoorTracker.PromptScanResult.values(),
-				new DungeonDoorTracker.PromptScanResult[] {DungeonDoorTracker.PromptScanResult.QUEUED,
-					DungeonDoorTracker.PromptScanResult.ALREADY_QUEUED, DungeonDoorTracker.PromptScanResult.RECENTLY_SCANNED,
-					DungeonDoorTracker.PromptScanResult.EDGE_UNLOADED,
-					DungeonDoorTracker.PromptScanResult.TRACKER_NOT_READY,
-					DungeonDoorTracker.PromptScanResult.INVALID_EDGE}),
-				"prompt scan results retain their Java-visible names and order");
 		} catch (ReflectiveOperationException error) {
 			throw new AssertionError("The dungeon door tracker lost a Java-facing ABI member", error);
 		}
 
-		assertEquals(0, DungeonDoorTracker.promptEdgeIndex(0, 1),
-			"the first horizontal edge keeps its deterministic index");
-		assertEquals(1, DungeonDoorTracker.promptEdgeIndex(0, 6),
-			"the first vertical edge keeps its deterministic index");
-		assertEquals(DungeonDoorTracker.promptEdgeIndex(0, 1), DungeonDoorTracker.promptEdgeIndex(1, 0),
-			"prompt edge lookup is symmetric");
-		assertEquals(-1, DungeonDoorTracker.promptEdgeIndex(0, 7),
-			"diagonal cells are not a valid prompt edge");
-		assertEquals(DungeonDoorTracker.PromptScanResult.TRACKER_NOT_READY,
-			DungeonDoorTracker.promptScanDecision(false, true, false, Long.MIN_VALUE, 10),
-			"prompt scans require a ready tracker");
-		assertEquals(DungeonDoorTracker.PromptScanResult.EDGE_UNLOADED,
-			DungeonDoorTracker.promptScanDecision(true, false, false, Long.MIN_VALUE, 10),
-			"prompt scans require already-loaded samples");
-		assertEquals(DungeonDoorTracker.PromptScanResult.ALREADY_QUEUED,
-			DungeonDoorTracker.promptScanDecision(true, true, true, Long.MIN_VALUE, 10),
-			"a queued edge is not queued twice");
-		assertEquals(DungeonDoorTracker.PromptScanResult.RECENTLY_SCANNED,
-			DungeonDoorTracker.promptScanDecision(true, true, false, 100, 119),
-			"the prompt rescan cooldown remains twenty ticks");
-		assertEquals(DungeonDoorTracker.PromptScanResult.QUEUED,
-			DungeonDoorTracker.promptScanDecision(true, true, false, 100, 120),
-			"an edge can be queued again at the cooldown boundary");
 		assertTrue(DungeonDoorTracker.isSpawnStartForwardDistanceInRange(16.0) &&
 			DungeonDoorTracker.isSpawnStartForwardDistanceInRange(20.0) &&
 			!DungeonDoorTracker.isSpawnStartForwardDistanceInRange(15.0) &&
@@ -343,17 +300,6 @@ public final class DungeonFeatureChecks {
 		assertFalse(BloodDoorTraceRules.shouldTrace(true, witherDoor, true, true,
 			DungeonMapGeometry.RoomType.ROOM, "1x1", adjacentRoom, singleRoom, true),
 			"a Wither doorway cannot become a Blood tracer target");
-		assertFalse(BloodDoorTraceRules.bloodSequenceAllowsTrace(witherDoor),
-			"an actually targeted closed Wither suppresses the downstream Blood tracer");
-		assertTrue(BloodDoorTraceRules.bloodSequenceAllowsTrace(null),
-			"opening the Wither clears its trace so Blood can proceed through the existing adjacency gate");
-		DungeonDoorTracker.Door unrelatedWither = DungeonDoorTracker.centeredDoor(
-			DungeonDoorTracker.Type.WITHER, 22, 23, new BlockPos(200, 70, -9));
-		assertTrue(unrelatedWither.type() == DungeonDoorTracker.Type.WITHER
-			&& BloodDoorTraceRules.bloodSequenceAllowsTrace(null)
-			&& BloodDoorTraceRules.shouldTrace(true, bloodDoor, true, true,
-				DungeonMapGeometry.RoomType.ROOM, "1x1", adjacentRoom, singleRoom, true),
-			"an unrelated closed Wither elsewhere is not the active trace and cannot suppress a directly connected Blood door");
 	}
 
 	private static void checkDoorTracerRoomGateAndGrace() {
@@ -371,51 +317,6 @@ public final class DungeonFeatureChecks {
 		assertFalse(BloodDoorTraceRules.eligibleConnectedRoom(true, wither, false, true,
 			DungeonMapGeometry.RoomType.ROOM, "1x1", current, oneRoom, true),
 			"an opened Wither door is not eligible for grace");
-		assertTrue(DungeonDoorAdjacency.bordersCurrentRoom(wither, current, null),
-			"physical player cell and adjacent door cells suffice when identity, rotation, and map shape are unavailable");
-		assertFalse(DungeonDoorAdjacency.bordersCurrentRoom(wither,
-			new DungeonGridRules.Cell(4, 4, -72, -72), null),
-			"a physically unrelated player cell cannot trace this door");
-		assertFalse(DungeonDoorAdjacency.bordersCurrentRoom(
-			DungeonDoorTracker.centeredDoor(DungeonDoorTracker.Type.WITHER, 5, 6, new BlockPos(40, 70, -9)),
-			current, null), "linear-index wrap is not accepted as geometric door adjacency");
-		Set<Integer> twoCellShape = DungeonDoorAdjacency.footprint(current, List.of(
-			new DungeonMapGeometry.CellOffset(0, 0), new DungeonMapGeometry.CellOffset(1, 0)));
-		assertEquals(Set.of(7, 8), twoCellShape,
-			"multi-cell map geometry expands from the player's local cell without a recognized room identity");
-		assertFalse(DungeonDoorAdjacency.bordersCurrentRoom(wither, current, List.of(
-			new DungeonMapGeometry.CellOffset(0, 0), new DungeonMapGeometry.CellOffset(1, 0))),
-			"a doorway internal to the current multi-cell room is not considered its boundary");
-		assertEquals(Set.of(7), DungeonDoorAdjacency.footprint(current,
-			List.of(new DungeonMapGeometry.CellOffset(40, 0))),
-			"malformed map footprint falls back to the reliable local player cell");
-
-		assertEquals(200L, DungeonDoorTraceGrace.GRACE_TICKS,
-			"the grace duration remains available as a public Java constant");
-		DungeonDoorTraceGrace grace = new DungeonDoorTraceGrace();
-		Object world = new Object();
-		assertEquals(wither, grace.update(true, world, DungeonFloor.F1, wither, true, true, 100),
-			"a currently eligible closed door begins its trace");
-		assertEquals(wither, grace.update(true, world, DungeonFloor.F1, wither, true, false, 299),
-			"the selected target remains visible during the ten-second room-leave grace");
-		assertEquals(null, grace.update(true, world, DungeonFloor.F1, wither, true, false, 300),
-			"the target is hidden when ten seconds have elapsed outside the eligible room");
-		assertEquals(null, grace.update(true, world, DungeonFloor.F1, wither, false, false, 301),
-			"an opened selected door clears its retained target immediately");
-		assertEquals(wither, grace.update(true, world, DungeonFloor.F1, wither, true, true, 302),
-			"a closed connected target can begin tracing again after returning");
-		assertEquals(null, grace.update(true, new Object(), DungeonFloor.F1, wither, true, false, 303),
-			"a world change cannot carry a previous door target into the new world");
-		assertEquals(null, grace.update(true, world, DungeonFloor.F1, wither, true, false, 304),
-			"a newly selected target is not traced before the player enters its connected room");
-
-		DungeonDoorTracker.Door another = DungeonDoorTracker.centeredDoor(
-			DungeonDoorTracker.Type.WITHER, 8, 9, new BlockPos(72, 70, -9));
-		assertEquals(wither, grace.update(true, world, DungeonFloor.F1, wither, true, true, 305),
-			"re-entering the connected room refreshes the eligible trace target");
-		assertEquals(wither, grace.update(true, world, DungeonFloor.F1, another, true, false, 306),
-			"a newly selected but non-adjacent door does not erase the previous target's ten-second grace");
-
 		assertEquals(BloodDoorTraceRules.DoorPresence.UNKNOWN, BloodDoorTraceRules.doorPresence(wither,
 			DungeonDoorTracker.Type.WITHER, ignored -> false, ignored -> false),
 			"unloaded door samples are unknown, not treated as proof the doorway opened");

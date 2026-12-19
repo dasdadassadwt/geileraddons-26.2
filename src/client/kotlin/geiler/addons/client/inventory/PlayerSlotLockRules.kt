@@ -57,8 +57,8 @@ object PlayerSlotLockRules {
     ): Boolean = playerInventorySlot && settings?.isLocked(inventorySlot) == true
 
     @JvmStatic
-    fun blocksWorldDrop(selectedHotbarIndex: Int, settings: PlayerInventoryControlsData?): Boolean =
-        selectedHotbarIndex in 0..8 && settings?.isLocked(selectedHotbarIndex) == true
+    fun blocksWorldDrop(selectedHotbarIndex: Int, settings: PlayerInventoryControlsData?, lockHotbar: Boolean): Boolean =
+        selectedHotbarIndex in 0..8 && (lockHotbar || settings?.isLocked(selectedHotbarIndex) == true)
 
     /** In a started dungeon run the drop key triggers class abilities and the server drops nothing. */
     @JvmStatic

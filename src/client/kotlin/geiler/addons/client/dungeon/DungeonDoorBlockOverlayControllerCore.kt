@@ -3,6 +3,7 @@ package geiler.addons.client.dungeon
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.dungeon.DungeonDoorBlockReplacementRules.DoorKind
 import geiler.addons.client.module.Category
+import geiler.addons.client.utility.ClientChunks
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
@@ -297,7 +298,7 @@ object DungeonDoorBlockOverlayControllerCore {
     private class ClientAccess(private val level: ClientLevel) : DungeonDoorBlockOverlayController.BlockAccess {
         override fun levelIdentity(): Any = level
 
-        override fun hasChunkAt(position: BlockPos): Boolean = level.hasChunkAt(position)
+        override fun hasChunkAt(position: BlockPos): Boolean = ClientChunks.isLoaded(level, position)
 
         override fun getBlockState(position: BlockPos): BlockState = level.getBlockState(position)
 

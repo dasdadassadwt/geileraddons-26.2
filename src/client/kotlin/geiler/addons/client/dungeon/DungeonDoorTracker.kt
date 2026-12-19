@@ -1,11 +1,10 @@
 package geiler.addons.client.dungeon
 
 import geiler.addons.client.dungeon.DungeonDoorTracker.Door
-import geiler.addons.client.dungeon.DungeonDoorTracker.PromptScanResult
 import geiler.addons.client.dungeon.DungeonDoorTracker.SpawnReference
 import geiler.addons.client.dungeon.DungeonDoorTracker.StartDoorCaptureFrame
 import geiler.addons.client.dungeon.DungeonDoorTracker.Type
-import java.util.ArrayDeque
+import geiler.addons.client.utility.ClientChunks
 import java.util.ArrayList
 import java.util.Arrays
 import java.util.HashSet
@@ -35,8 +34,6 @@ object DungeonDoorTracker {
         val entranceBaseZ: Int,
         val diagnosticSummary: String?,
     )
-
-    enum class PromptScanResult { QUEUED, ALREADY_QUEUED, RECENTLY_SCANNED, EDGE_UNLOADED, TRACKER_NOT_READY, INVALID_EDGE }
 
     enum class Type { NORMAL, GLASS, START, WITHER, BLOOD }
 
@@ -126,16 +123,12 @@ object DungeonDoorTracker {
     private const val SPAWN_START_MIN_FORWARD_DISTANCE = 16.0
     private const val SPAWN_START_MAX_FORWARD_DISTANCE = 20.0
     private const val SPAWN_START_MAX_YAW_DEVIATION = 10.0
-    private const val PROMPT_EDGE_RESCANS_PER_TICK = 4
-    private const val PROMPT_RESCAN_COOLDOWN_TICKS = 20L
 
     private val EDGES: List<Edge> = edges()
     private val edgeAvailabilityKnown = BooleanArray(EDGES.size)
     private val edgeWasAvailable = BooleanArray(EDGES.size)
     private val blockRescans: MutableSet<Int> = LinkedHashSet()
     private val loadedRescans: MutableSet<Int> = LinkedHashSet()
-    private val promptRescans: MutableSet<Int> = LinkedHashSet()
-    private val promptRescanTicks: MutableMap<Int, Long> = TreeMap()
 
     private var trackedLevel: ClientLevel? = null
     private var trackedDungeonActive = false
@@ -175,7 +168,6 @@ object DungeonDoorTracker {
             // that would trigger a burst of stale edge scans when a consumer is re-enabled.
             blockRescans.clear()
             loadedRescans.clear()
-            promptRescans.clear()
             snapshot = emptyList()
             startDiagnosticsSummary = "dungeon=false; map=" + DungeonMapRoomDetector.diagnostics() +
                 "; firstLoadedPlayer=none; candidateEdges=" + entranceCandidateDiagnostics
@@ -198,16 +190,6 @@ object DungeonDoorTracker {
         startDiagnosticsDirty = true
 
         val inspectedThisTick: MutableSet<Int> = HashSet()
-        var promptRescansThisTick = 0
-        for (edgeIndex in promptRescans.toList()) {
-            if (promptRescansThisTick >= PROMPT_EDGE_RESCANS_PER_TICK) break
-            promptRescans.remove(edgeIndex)
-            if (inspectedThisTick.contains(edgeIndex) || !edgeSamplesLoaded(level, EDGES[edgeIndex])) continue
-            rescan(level, edgeIndex)
-            inspectedThisTick.add(edgeIndex)
-            promptRescansThisTick++
-            promptRescanTicks[edgeIndex] = level.gameTime
-        }
         for (edgeIndex in blockRescans.toList()) {
             if (inspectedThisTick.add(edgeIndex)) rescan(level, edgeIndex)
         }
@@ -247,39 +229,6 @@ object DungeonDoorTracker {
         composedFrom = current
         composedStart = selectedStart
         return composedDoors
-    }
-
-    /** Requests one bounded exact-edge rescan when its samples are already loaded; never loads chunks. */
-    @JvmStatic
-    fun requestPromptRescan(level: ClientLevel?, firstCell: Int, secondCell: Int): PromptScanResult {
-        val edgeIndex = promptEdgeIndex(firstCell, secondCell)
-        if (edgeIndex < 0) return PromptScanResult.INVALID_EDGE
-        val ready = level != null && level == trackedLevel && trackedDungeonActive &&
-            DungeonContextTracker.inDungeon()
-        val loaded = ready && edgeSamplesLoaded(level!!, EDGES[edgeIndex])
-        val tick = if (ready) level!!.gameTime else Long.MIN_VALUE
-        val lastScanTick = promptRescanTicks.getOrDefault(edgeIndex, Long.MIN_VALUE)
-        val decision = promptScanDecision(ready, loaded, promptRescans.contains(edgeIndex), lastScanTick, tick)
-        if (decision == PromptScanResult.QUEUED) promptRescans.add(edgeIndex)
-        return decision
-    }
-
-    /** Pure prompt-scan gate used by the client API and deterministic offline checks. */
-    @JvmStatic
-    fun promptScanDecision(
-        trackerReady: Boolean,
-        samplesLoaded: Boolean,
-        alreadyQueued: Boolean,
-        lastScanTick: Long,
-        currentTick: Long,
-    ): PromptScanResult {
-        if (!trackerReady) return PromptScanResult.TRACKER_NOT_READY
-        if (!samplesLoaded) return PromptScanResult.EDGE_UNLOADED
-        if (alreadyQueued) return PromptScanResult.ALREADY_QUEUED
-        if (lastScanTick != Long.MIN_VALUE && currentTick >= lastScanTick &&
-            currentTick - lastScanTick < PROMPT_RESCAN_COOLDOWN_TICKS
-        ) return PromptScanResult.RECENTLY_SCANNED
-        return PromptScanResult.QUEUED
     }
 
     /** Bounded Start-room evidence for the automatic Glass Doors trace; this does not select targets. */
@@ -353,7 +302,7 @@ object DungeonDoorTracker {
         )
     }
 
-    /** First player pose after both dungeon context and the player's current chunk were ready. */
+    /** First player pose inside the dungeon grid after the dungeon context was ready. */
     @JvmStatic
     fun firstLoadedPlayer(): SpawnReference? = firstLoadedPlayer
 
@@ -367,117 +316,12 @@ object DungeonDoorTracker {
         }
     }
 
-    /** Returns Wither doors in route order, falling back to the nearest observed doors if the graph is incomplete. */
-    @JvmStatic
-    fun orderedWitherDoors(playerPosition: BlockPos?, maximum: Int): List<Door> {
-        if (playerPosition == null || maximum <= 0 || snapshot.isEmpty()) return emptyList()
-        val start = nearestCellIndex(playerPosition)
-        if (start < 0) return emptyList()
-        var route = pathWitherDoors(start)
-        if (route.isEmpty()) {
-            route = snapshot.filter { it.type() == Type.WITHER }
-                .sortedBy { distanceSquared(it, playerPosition) }
-        }
-        return if (route.size <= maximum) route else java.util.List.copyOf(route.subList(0, maximum))
-    }
-
-    /** A target is always available when a loaded Wither doorway is visible, even before the route is known. */
-    @JvmStatic
-    fun nextWitherDoor(playerPosition: BlockPos?): Door? {
-        val doors = orderedWitherDoors(playerPosition, 1)
-        return if (doors.isEmpty()) null else doors[0]
-    }
-
-    /** The single Blood room entrance, chosen from the loaded snapshot nearest to the player. */
-    @JvmStatic
-    fun nextBloodDoor(playerPosition: BlockPos?): Door? {
-        if (playerPosition == null) return null
-        return snapshot.filter { it.type() == Type.BLOOD }
-            .minByOrNull { distanceSquared(it, playerPosition) }
-    }
-
-    /** True when the door borders the room currently occupied by the player. */
-    @JvmStatic
-    fun touchesCell(door: Door?, cell: DungeonGridRules.Cell?): Boolean {
-        if (door == null || cell == null) return false
-        val cellIndex = index(cell.componentX, cell.componentZ)
-        return door.firstCell() == cellIndex || door.secondCell() == cellIndex
-    }
-
-    private fun pathWitherDoors(start: Int): List<Door> {
-        val previous = IntArray(GRID_CELLS * GRID_CELLS) { -1 }
-        val previousDoor = arrayOfNulls<Door>(previous.size)
-        val queue = ArrayDeque<Int>()
-        previous[start] = start
-        queue.add(start)
-        var bloodAdjacent = -1
-        while (!queue.isEmpty()) {
-            val current = queue.removeFirst()
-            for (door in snapshot) {
-                if (door.type() == Type.BLOOD &&
-                    (door.firstCell() == current || door.secondCell() == current)
-                ) {
-                    bloodAdjacent = current
-                    queue.clear()
-                    break
-                }
-                if (door.type() == Type.BLOOD) continue
-                val other = if (door.firstCell() == current) door.secondCell() else
-                    if (door.secondCell() == current) door.firstCell() else -1
-                if (other < 0 || previous[other] >= 0) continue
-                previous[other] = current
-                previousDoor[other] = door
-                queue.add(other)
-            }
-        }
-        if (bloodAdjacent < 0) return emptyList()
-        val path = ArrayList<Door>()
-        var at = bloodAdjacent
-        while (at != start) {
-            val door = previousDoor[at]
-            if (at < 0 || door == null) throw NullPointerException()
-            path.add(door)
-            at = previous[at]
-        }
-        val ordered = ArrayList<Door>()
-        for (i in path.size - 1 downTo 0) if (path[i].type() == Type.WITHER) ordered.add(path[i])
-        return java.util.List.copyOf(ordered)
-    }
-
-    private fun nearestCellIndex(position: BlockPos): Int {
-        val direct = DungeonGridRules.cellAt(position.x, position.z)
-        if (direct != null) return index(direct.componentX, direct.componentZ)
-        var closest: DungeonGridRules.Cell? = null
-        var closestDistance = Double.POSITIVE_INFINITY
-        for (dx in -1..1) for (dz in -1..1) {
-            val candidate = DungeonGridRules.cellAt(position.x + dx, position.z + dz) ?: continue
-            val centerX = candidate.baseX + DungeonGridRules.ROOM_SIZE / 2.0
-            val centerZ = candidate.baseZ + DungeonGridRules.ROOM_SIZE / 2.0
-            val x = position.x - centerX
-            val z = position.z - centerZ
-            val distance = x * x + z * z
-            if (distance < closestDistance) {
-                closest = candidate
-                closestDistance = distance
-            }
-        }
-        val selected = closest ?: return -1
-        return index(selected.componentX, selected.componentZ)
-    }
-
-    private fun distanceSquared(door: Door, position: BlockPos): Double {
-        val x = door.centerX() - position.x
-        val y = door.centerY() - position.y
-        val z = door.centerZ() - position.z
-        return x * x + y * y + z * z
-    }
-
     private fun inspect(level: ClientLevel, edgeIndex: Int, edge: Edge): Door? {
         val planeX = edge.planeX
         val planeZ = edge.planeZ
         val center = BlockPos(planeX, DungeonGridRules.SCAN_MIN_Y, planeZ)
         val otherChunk = if (edge.alongX) center.east() else center.south()
-        if (!level.hasChunkAt(center) || !level.hasChunkAt(otherChunk)) return null
+        if (!ClientChunks.isLoaded(level, center) || !ClientChunks.isLoaded(level, otherChunk)) return null
         val block = DungeonDoorBlockOverlayController.authoritativeState(level, center) ?: return null
         val firstCell = edge.firstCell
         val secondCell = edge.secondCell
@@ -699,7 +543,7 @@ object DungeonDoorTracker {
         val loaded: MutableSet<Long> = HashSet()
         val materials: MutableMap<Long, String> = TreeMap()
         for (position in positions) {
-            if (!level.hasChunkAt(position)) continue
+            if (!ClientChunks.isLoaded(level, position)) continue
             val state = DungeonDoorBlockOverlayController.authoritativeState(level, position) ?: continue
             loaded.add(position.asLong())
             val id = BuiltInRegistries.BLOCK.getKey(state.block)
@@ -784,7 +628,7 @@ object DungeonDoorTracker {
         val player = client.player ?: return
         val position = player.blockPosition()
         val level = trackedLevel ?: return
-        if (!level.hasChunkAt(position)) return
+        // No chunk check: the start door is found from the spawn facing, so sample it before the player can turn.
         // Keep waiting (and re-sampling next tick) until the server teleports the player into the dungeon grid.
         if (!isUsableSpawnAnchor(position.x, position.z)) return
         firstLoadedPlayer = SpawnReference(
@@ -897,8 +741,6 @@ object DungeonDoorTracker {
         Arrays.fill(edgeWasAvailable, false)
         blockRescans.clear()
         loadedRescans.clear()
-        promptRescans.clear()
-        promptRescanTicks.clear()
         snapshot = emptyList()
     }
 
@@ -926,37 +768,15 @@ object DungeonDoorTracker {
         val planeZ = edge.planeZ
         val center = BlockPos(planeX, DungeonGridRules.SCAN_MIN_Y, planeZ)
         val otherChunk = if (edge.alongX) center.east() else center.south()
-        if (!level.hasChunkAt(center) || !level.hasChunkAt(otherChunk)) return false
+        if (!ClientChunks.isLoaded(level, center) || !ClientChunks.isLoaded(level, otherChunk)) return false
         // The 3x3 sample square spans at most two chunks per axis, and the plane coordinate itself shares a
         // chunk with one of its neighbours, so the four corner samples cover every chunk without a set.
         for (sampleX in intArrayOf(planeX - 1, planeX + 1)) {
             for (sampleZ in intArrayOf(planeZ - 1, planeZ + 1)) {
-                if (!level.hasChunkAt(BlockPos(sampleX, DungeonGridRules.SCAN_MIN_Y, sampleZ))) return false
+                if (!ClientChunks.isLoaded(level, BlockPos(sampleX, DungeonGridRules.SCAN_MIN_Y, sampleZ))) return false
             }
         }
         return true
-    }
-
-    @JvmStatic
-    fun promptEdgeIndex(firstCell: Int, secondCell: Int): Int {
-        if (firstCell < 0 || firstCell >= GRID_CELLS * GRID_CELLS ||
-            secondCell < 0 || secondCell >= GRID_CELLS * GRID_CELLS
-        ) return -1
-        val firstX = firstCell % GRID_CELLS
-        val firstZ = firstCell / GRID_CELLS
-        val secondX = secondCell % GRID_CELLS
-        val secondZ = secondCell / GRID_CELLS
-        val dx = kotlin.math.abs(firstX - secondX)
-        val dz = kotlin.math.abs(firstZ - secondZ)
-        if (dx + dz != 1) return -1
-        val cellX = minOf(firstX, secondX)
-        val cellZ = minOf(firstZ, secondZ)
-        val alongX = dx == 1
-        for (edgeIndex in EDGES.indices) {
-            val edge = EDGES[edgeIndex]
-            if (edge.cellX == cellX && edge.cellZ == cellZ && edge.alongX == alongX) return edgeIndex
-        }
-        return -1
     }
 
     private fun changedBlockTouchesEdge(edge: Edge, position: BlockPos): Boolean {
@@ -996,7 +816,7 @@ object DungeonDoorTracker {
             val sample = if (edge.alongX)
                 BlockPos(x, DungeonGridRules.SCAN_MIN_Y + height, z + side)
             else BlockPos(x + side, DungeonGridRules.SCAN_MIN_Y + height, z)
-            if (!level.hasChunkAt(sample)) return false
+            if (!ClientChunks.isLoaded(level, sample)) return false
             val state = DungeonDoorBlockOverlayController.authoritativeState(level, sample) ?: return false
             val blockId = BuiltInRegistries.BLOCK.getKey(
                 state.block,
@@ -1019,7 +839,7 @@ object DungeonDoorTracker {
         val loaded: MutableSet<Long> = HashSet()
         val materials: MutableMap<Long, String> = TreeMap()
         for (position in DungeonDoorBlockReplacementRules.doorSourceVolumePositions(center, edge.alongX)) {
-            if (!level.hasChunkAt(position)) continue
+            if (!ClientChunks.isLoaded(level, position)) continue
             val state = DungeonDoorBlockOverlayController.authoritativeState(level, position) ?: continue
             loaded.add(position.asLong())
             materials[position.asLong()] = BuiltInRegistries.BLOCK.getKey(state.block).toString()
@@ -1038,7 +858,7 @@ object DungeonDoorTracker {
         val loaded: MutableSet<Long> = HashSet()
         val materials: MutableMap<Long, String> = TreeMap()
         for (position in DungeonDoorBlockReplacementRules.startDoorVolumePositions(center, edge.alongX)) {
-            if (!level.hasChunkAt(position)) continue
+            if (!ClientChunks.isLoaded(level, position)) continue
             val state = DungeonDoorBlockOverlayController.authoritativeState(level, position) ?: continue
             loaded.add(position.asLong())
             materials[position.asLong()] = BuiltInRegistries.BLOCK.getKey(state.block).toString()
@@ -1083,7 +903,7 @@ object DungeonDoorTracker {
             val jamb = if (edge.alongX)
                 BlockPos(x, floorY + height, z + side)
             else BlockPos(x + side, floorY + height, z)
-            if (!level.hasChunkAt(jamb)) return false
+            if (!ClientChunks.isLoaded(level, jamb)) return false
             val state = DungeonDoorBlockOverlayController.authoritativeState(level, jamb) ?: return false
             if (!state.isAir) solidJambs++
         }

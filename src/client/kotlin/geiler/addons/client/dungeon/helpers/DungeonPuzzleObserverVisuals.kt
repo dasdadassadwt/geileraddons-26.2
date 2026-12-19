@@ -13,6 +13,7 @@ import geiler.addons.client.dungeon.helpers.DungeonPuzzleObserver.WaterFlowLine
 import geiler.addons.client.dungeon.helpers.DungeonPuzzleObserver.WeirdoNpcVisual
 import geiler.addons.client.dungeon.helpers.DungeonPuzzleObserver.WeirdosClaim
 import geiler.addons.client.dungeon.helpers.DungeonPuzzleObserver.WorldBlock
+import geiler.addons.client.utility.ClientChunks
 import java.util.ArrayList
 import java.util.LinkedHashSet
 import java.util.Locale
@@ -53,7 +54,7 @@ internal fun DungeonPuzzleObserver.observeTicTacToe(
             val position = ticTacToeWorldPosition(
                 DungeonTicTacToeRules.Cell(row, column), clayPosition, transform.rotation(),
             ) ?: return ticTacToeUnavailable("position-invalid", "Board not confirmed: a board square has no world position.")
-            if (!level.hasChunkAt(position))
+            if (!ClientChunks.isLoaded(level, position))
                 return ticTacToeUnavailable("cell-unloaded", "Board not confirmed: a board chunk is unavailable.")
             boardPositions.add(position)
         }
@@ -84,7 +85,7 @@ internal fun DungeonPuzzleObserver.observeTicTacToe(
     ticTacToeLevelIdentity = level
     if (analysis.status() == DungeonTicTacToeRules.Status.READY) {
         val target = ticTacToeWorldPosition(analysis.suggestedCell(), clayPosition, transform.rotation())
-        if (target == null || !level.hasChunkAt(target))
+        if (target == null || !ClientChunks.isLoaded(level, target))
             return ticTacToeUnavailable("target-unloaded", "Board not confirmed: the suggested square is unavailable.")
         ticTacToeSuggestion.suggest(DungeonPuzzleObserver.WorldBlock(target.x, target.y, target.z))
         val suggested = cellLabel(analysis.suggestedCell())
@@ -293,7 +294,7 @@ internal fun DungeonPuzzleObserver.weirdosVisuals(
     val result = ArrayList<DungeonPuzzleObserver.WeirdoNpcVisual>()
     for (marker in weirdosMarkers.snapshot(roomIdentity(currentRoom), client.level)) {
         val chest = BlockPos(marker.x(), marker.y(), marker.z())
-        if (!client.level!!.hasChunkAt(chest)) continue
+        if (!ClientChunks.isLoaded(client.level!!, chest)) continue
         result.add(
             DungeonPuzzleObserver.WeirdoNpcVisual.of(
                 DungeonPuzzleObserver.WorldBlock(chest.x, chest.y, chest.z), marker.speaker(), marker.correctChest(),
@@ -344,7 +345,7 @@ internal fun DungeonPuzzleObserver.quizVisuals(client: Minecraft, room: Room): L
     }
     val clay = clayBlock(transform)
     val world = sourceRealPosition(relative, clay, transform.rotation()).offset(0, -1, 0)
-    if (!client.level!!.hasChunkAt(world)) {
+    if (!ClientChunks.isLoaded(client.level!!, world)) {
         quizVisualDiagnostic = "marker=unloaded"
         return emptyList()
     }

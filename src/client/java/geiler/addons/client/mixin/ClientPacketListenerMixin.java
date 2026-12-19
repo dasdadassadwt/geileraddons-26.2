@@ -329,7 +329,7 @@ public abstract class ClientPacketListenerMixin {
 	private void geileraddons$capturePuzzleBlockBefore(ClientboundBlockUpdatePacket packet, CallbackInfo ci) {
 		Minecraft client = Minecraft.getInstance();
 		geileraddons$blockUpdatePositionBefore = packet.getPos().immutable();
-		geileraddons$blockUpdateStateBefore = client.level != null && client.level.hasChunkAt(packet.getPos())
+		geileraddons$blockUpdateStateBefore = client.level != null && geiler.addons.client.utility.ClientChunks.isLoaded(client.level, packet.getPos())
 			? client.level.getBlockState(packet.getPos()) : null;
 	}
 
@@ -357,7 +357,7 @@ public abstract class ClientPacketListenerMixin {
 		Minecraft client = Minecraft.getInstance();
 		List<BlockChange> changes = new ArrayList<>();
 		packet.runUpdates((pos, state) -> {
-			BlockState oldState = client.level != null && client.level.hasChunkAt(pos)
+			BlockState oldState = client.level != null && geiler.addons.client.utility.ClientChunks.isLoaded(client.level, pos)
 				? client.level.getBlockState(pos) : null;
 			vanilla.accept(pos, state);
 			if (client.isSameThread() && client.level != null)

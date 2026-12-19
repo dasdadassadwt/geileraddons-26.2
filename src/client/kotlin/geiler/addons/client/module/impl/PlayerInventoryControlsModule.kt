@@ -2,48 +2,43 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.inventory.PlayerInventoryControls
-import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.KeyMappingMirror
-import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.Module
-import geiler.addons.client.module.NumberSetting
-import geiler.addons.client.module.Setting
+import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.module.SettingGroup
 import net.minecraft.client.Minecraft
 import org.lwjgl.glfw.GLFW
 
 /** Tap-to-lock and hold-to-bind controls for the player's inventory slots. */
-class PlayerInventoryControlsModule private constructor(settings: Settings) : Module(
+class PlayerInventoryControlsModule private constructor(spec: ModuleSettingsSpec.Spec, private val gestureKey: KeyMappingMirror) : Module(
     "Slot Locking",
     "Tap the slot key to lock or unlock a slot (tap a bound slot to remove its binding); hold it from an inventory slot to a hotbar slot to bind them.",
     Category.MISCELLANEOUS,
     false,
-    *settings.allSettings(),
+    *spec.settings.toTypedArray(),
 ) {
-    private val protectBoundSlots = settings.protectBoundSlots
-    private val drawBoundOutline = settings.drawBoundOutline
-    private val pointingLineMode = settings.pointingLineMode
-    private val lineWidth = settings.lineWidth
-    private val lockedSlotStyle = settings.lockedSlotStyle
-    private val gestureKey = settings.gestureKey
+    private val protectBoundSlots = spec.toggle("protectBound")
+    private val lockHotbar = spec.toggle("lockHotbar")
+    private val drawBoundOutline = spec.toggle("boundOutline")
+    private val pointingLineMode = spec.choice("pointingLine")
+    private val lineWidth = spec.slider("lineWidth")
+    private val lockedSlotStyle = spec.choice("lockedStyle")
 
     private var diagnosticTick = 0L
     private var lastStatusTick = Long.MIN_VALUE
     private var lastDiagnosticState = ""
 
     init {
-        group(
-            SettingGroup("Keys", gestureKey.setting),
-            SettingGroup("Slot Protection", protectBoundSlots, lockedSlotStyle),
-            SettingGroup("Slot Bindings", drawBoundOutline, pointingLineMode, lineWidth),
-        )
+        group(SettingGroup("Keys", gestureKey.setting), *spec.groups.toTypedArray())
     }
 
     /** Preserve the old config key while changing the user-facing module name. */
     override fun configName(): String = "Player Inventory Controls"
 
     fun protectBoundSlots(): Boolean = protectBoundSlots.value()
+
+    fun lockHotbar(): Boolean = lockHotbar.value()
 
     fun drawBoundOutline(): Boolean = drawBoundOutline.value()
 
@@ -106,7 +101,7 @@ class PlayerInventoryControlsModule private constructor(settings: Settings) : Mo
     /** Contains only settings, fixed enum values, and numeric lock/link counts. */
     private fun diagnosticState(): String {
         val data = PlayerInventoryControls.INSTANCE.settings()!!
-        return "enabled=${isEnabled()} protectBoundSlots=${protectBoundSlots.value()} " +
+        return "enabled=${isEnabled()} protectBoundSlots=${protectBoundSlots.value()} lockHotbar=${lockHotbar.value()} " +
             "drawBoundOutline=${drawBoundOutline.value()} pointingLineMode=${pointingLineMode.value()} " +
             "lineWidth=${lineWidth.intValue()} lockedSlotStyle=${lockedSlotStyle.value()} " +
             "lockedSlots=${data.lockedSlots().size} activeLinks=${data.slotLinks().size} " +
@@ -119,24 +114,6 @@ class PlayerInventoryControlsModule private constructor(settings: Settings) : Mo
             name(),
             diagnosticTick,
             line.take(MAX_DIAGNOSTIC_LINE_CHARS),
-        )
-    }
-
-    private class Settings {
-        val protectBoundSlots = BooleanSetting("Protect Bound Slots", true)
-        val drawBoundOutline = BooleanSetting("Bound Outline", true)
-        val pointingLineMode = ChoiceSetting("Pointing Line Mode", "None", "None", "Always", "Shifting")
-        val lineWidth = NumberSetting("Line Width", 1f, 6f, 2f, true)
-        val lockedSlotStyle = ChoiceSetting("Locked Slot Style", "Lock Icon", "Lock Icon", "Box")
-        /** Not persisted: the vanilla key mapping stays the source of truth. */
-        val gestureKey = KeyMappingMirror(PlayerInventoryControls.bindInventorySlotsKey(), "Slot Gesture Key")
-
-        fun allSettings(): Array<Setting> = arrayOf(
-            protectBoundSlots,
-            drawBoundOutline,
-            pointingLineMode,
-            lineWidth,
-            lockedSlotStyle,
         )
     }
 
@@ -159,6 +136,10 @@ class PlayerInventoryControlsModule private constructor(settings: Settings) : Mo
         )
 
         @JvmField
-        val INSTANCE = PlayerInventoryControlsModule(Settings())
+        val INSTANCE = PlayerInventoryControlsModule(
+            ModuleSettingsSpec.of("Slot Locking"),
+            // Not persisted: the vanilla key mapping stays the source of truth.
+            KeyMappingMirror(PlayerInventoryControls.bindInventorySlotsKey(), "Slot Gesture Key"),
+        )
     }
 }

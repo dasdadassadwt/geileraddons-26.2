@@ -12,6 +12,7 @@ import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.utility.ClientChunks
 import geiler.addons.client.utility.ClientThread
 import geiler.addons.client.utility.SkyblockItems
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
@@ -219,7 +220,7 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
         val cursor = BlockPos.MutableBlockPos()
         val found = MetalDetectorRules.findBase(Math.round(player.x).toInt(), Math.round(player.y).toInt(), Math.round(player.z).toInt()) { x, y, z ->
             cursor.set(x, y, z)
-            if (!level.hasChunkAt(cursor)) {
+            if (!ClientChunks.isLoaded(level, cursor)) {
                 MetalDetectorRules.Block.OTHER
             } else {
                 val block = level.getBlockState(cursor).block

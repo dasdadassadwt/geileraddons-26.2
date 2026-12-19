@@ -6,6 +6,7 @@ import geiler.addons.client.dungeon.DungeonDoorTracker
 import geiler.addons.client.dungeon.StartDoorAnchorCaptureRules
 import geiler.addons.client.module.impl.DungeonDoorBlockReplacementModule
 import geiler.addons.client.utility.ChatNotice
+import geiler.addons.client.utility.ClientChunks
 import geiler.addons.client.utility.ClientThread
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
@@ -84,7 +85,7 @@ object StartDoorAnchorCaptureCommand {
         }
         val hit = hitResult
         val position = hit.blockPos.immutable()
-        if (!level.hasChunkAt(position)) {
+        if (!ClientChunks.isLoaded(level, position)) {
             return reject(
                 level,
                 frame.runGeneration,

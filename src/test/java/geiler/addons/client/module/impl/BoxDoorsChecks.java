@@ -3,16 +3,12 @@ package geiler.addons.client.module.impl;
 import geiler.addons.client.dungeon.DungeonDoorTracker;
 import geiler.addons.client.dungeon.BloodDoorTraceRules;
 import geiler.addons.client.dungeon.DungeonClass;
-import geiler.addons.client.dungeon.DungeonGridRules;
-import geiler.addons.client.dungeon.DungeonMapGeometry;
-import geiler.addons.client.dungeon.helpers.DungeonMapGrid;
 import geiler.addons.client.utility.JavaStringSemantics;
 import geiler.addons.client.module.SettingGroup;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.Blocks;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
@@ -21,176 +17,195 @@ public final class BoxDoorsChecks {
 	private BoxDoorsChecks() { }
 
 	public static void run() {
-		publicRouteApiAbi();
-		routeRecordValueSemantics();
+		keyDoorRouteRules();
+		recordedRunReplay();
+		fairyEntryDoor();
+		openedDoorState();
+		doorScansUseLoadedChunks();
 		moduleLocalRecordAbi();
 		moduleLocalRecordValueSemantics();
-		highlightTypes();
 		closedDoorSourceStates();
 		closedDoorGate();
-		tracerRoomFallbackAndConflict();
-		tracerRangeRules();
-		fairyRouteSelection();
-		directFairyBloodExitSelection();
-		normalIntermediaryRoute();
-		trackerFallbackSelection();
-		promptScanRules();
 		bloodRushTabClassRows();
 		visibleGroupsAndLegacySettings();
 	}
 
-	private static void publicRouteApiAbi() {
-		checkConstructorAndAccessorShape(BoxDoorsFairyRouteRules.TraceChoice.class,
-			"target,source,localCandidateCount,rejectionReason", DungeonDoorTracker.Door.class,
-			BoxDoorsFairyRouteRules.TargetSource.class, int.class, String.class);
-		checkConstructorAndAccessorShape(BoxDoorsFairyRouteRules.MapCellResolution.class,
-			"cell,rejectionReason", int.class, String.class);
-		checkConstructorAndAccessorShape(BoxDoorsFairyRouteRules.Selection.class,
-			"status,transition,currentMapCell,mapFromCell,mapToCell,fromCell,toCell,mapEdgeType,expectedType,target," +
-				"offsetX,offsetZ,targetRoomFootprint,currentRoomFootprint,routeRoomCount,routeEdgeCount,routeState,rejectionReason",
-			BoxDoorsFairyRouteRules.Status.class, BoxDoorsFairyRouteRules.Transition.class,
-			int.class, int.class, int.class, int.class, int.class, DungeonMapGrid.DoorType.class,
-			DungeonDoorTracker.Type.class, DungeonDoorTracker.Door.class, int.class, int.class,
-			List.class, List.class, int.class, int.class, String.class, String.class);
+	/** Door layouts are the ones world scans recorded in real runs. */
+	private static void keyDoorRouteRules() {
+		int[] rooms = BoxDoorsRouteRules.roomIds(java.util.Map.of(9, "Atlas", 15, "Atlas", 2, "Fairy"));
+		check(rooms[9] == 9 && rooms[15] == 9 && rooms[2] == 2 && rooms[8] == 8,
+			"tiles sharing a room name are one room and unnamed tiles stand alone");
+		int[] single = BoxDoorsRouteRules.roomIds(java.util.Map.of());
 
-		checkStaticMethod("mapCellAtMarker", BoxDoorsFairyRouteRules.MapCellResolution.class,
-			DungeonMapGrid.ScanResult.class, DungeonMapGeometry.MapPoint.class);
-		checkStaticMethod("select", BoxDoorsFairyRouteRules.Selection.class,
-			DungeonMapGrid.ScanResult.class, int.class, int.class, List.class);
-		checkStaticMethod("select", BoxDoorsFairyRouteRules.Selection.class,
-			DungeonMapGrid.ScanResult.class, int.class, int.class, List.class, java.util.function.Function.class);
-		checkStaticMethod("select", BoxDoorsFairyRouteRules.Selection.class,
-			DungeonMapGrid.ScanResult.class, int.class, int.class, int.class, List.class);
-		checkStaticMethod("select", BoxDoorsFairyRouteRules.Selection.class,
-			DungeonMapGrid.ScanResult.class, int.class, int.class, int.class, List.class,
-			java.util.function.Function.class);
-		checkStaticMethod("chooseTracerTarget", BoxDoorsFairyRouteRules.TraceChoice.class,
-			BoxDoorsFairyRouteRules.Selection.class, List.class, DungeonDoorTracker.Door.class,
-			java.util.function.Function.class);
-		checkStaticMethod("chooseTracerTarget", BoxDoorsFairyRouteRules.TraceChoice.class,
-			BoxDoorsFairyRouteRules.Selection.class, List.class, DungeonDoorTracker.Door.class);
-		checkStaticMethod("mapToWorldCell", int.class, int.class, int.class, int.class);
-		checkStaticMethod("fairyRoomCenter", net.minecraft.world.phys.Vec3.class, List.class);
+		var d7 = observedWither(7, 13, 1);
+		var d13 = observedWither(13, 19, 2);
+		var d19 = observedWither(19, 20, 3);
+		var d20 = observedWither(20, 21, 4);
+		var d21 = observedWither(21, 27, 5);
+		var blood = observedBlood(27, 28);
+		var chain = BoxDoorsRouteRules.order(List.of(d20, blood, d7, d21, d13, d19), single, -1, 28, -1);
+		check(chain.getDoors().equals(List.of(d7, d13, d19, d20, d21, blood)) && chain.getFairyAt() == -1,
+			"key doors are ordered from the Entrance side to the Blood door");
 
-		check(java.util.Arrays.equals(BoxDoorsFairyRouteRules.Status.values(), new BoxDoorsFairyRouteRules.Status[] {
-			BoxDoorsFairyRouteRules.Status.MAP_UNAVAILABLE,
-			BoxDoorsFairyRouteRules.Status.TRANSFORM_UNAVAILABLE,
-			BoxDoorsFairyRouteRules.Status.CURRENT_CELL_UNAVAILABLE,
-			BoxDoorsFairyRouteRules.Status.ROUTE_INCOMPLETE,
-			BoxDoorsFairyRouteRules.Status.ROUTE_AMBIGUOUS,
-			BoxDoorsFairyRouteRules.Status.CURRENT_ROOM_OFF_ROUTE,
-			BoxDoorsFairyRouteRules.Status.ROUTE_COMPLETE,
-			BoxDoorsFairyRouteRules.Status.SELECTED_ENTRY,
-			BoxDoorsFairyRouteRules.Status.SELECTED_EXIT,
-			BoxDoorsFairyRouteRules.Status.SELECTED_BLOOD_EXIT,
-			BoxDoorsFairyRouteRules.Status.SELECTED_ROUTE_STEP,
-			BoxDoorsFairyRouteRules.Status.OBSERVED_EDGE_MISSING,
-			BoxDoorsFairyRouteRules.Status.OBSERVED_EDGE_AMBIGUOUS,
-			BoxDoorsFairyRouteRules.Status.OBSERVED_EDGE_OPEN,
-			BoxDoorsFairyRouteRules.Status.OBSERVED_EDGE_STATE_UNKNOWN,
-		}), "route status enum ordering stays compatible");
-		check(java.util.Arrays.equals(BoxDoorsFairyRouteRules.Transition.values(), new BoxDoorsFairyRouteRules.Transition[] {
-			BoxDoorsFairyRouteRules.Transition.NONE,
-			BoxDoorsFairyRouteRules.Transition.ENTER_FAIRY,
-			BoxDoorsFairyRouteRules.Transition.EXIT_FAIRY,
-			BoxDoorsFairyRouteRules.Transition.EXIT_FAIRY_TO_BLOOD,
-			BoxDoorsFairyRouteRules.Transition.FOLLOW_ROUTE,
-		}), "route transition enum ordering stays compatible");
-		check(java.util.Arrays.equals(BoxDoorsFairyRouteRules.TargetSource.values(), new BoxDoorsFairyRouteRules.TargetSource[] {
-			BoxDoorsFairyRouteRules.TargetSource.MAP_ROUTE,
-			BoxDoorsFairyRouteRules.TargetSource.WAITING_FOR_ROUTE_EDGE,
-			BoxDoorsFairyRouteRules.TargetSource.ROUTE_HAS_NO_TARGET,
-			BoxDoorsFairyRouteRules.TargetSource.TRACKER_WITHER_ROUTE,
-			BoxDoorsFairyRouteRules.TargetSource.TRACKER_BLOOD_DOOR,
-			BoxDoorsFairyRouteRules.TargetSource.TRACKER_ROUTE_COMPLETE,
-		}), "tracer target-source enum ordering stays compatible");
+		var far = observedWither(8, 9, 11);
+		var a = observedWither(0, 1, 12);
+		var b = observedWither(0, 6, 13);
+		var c = observedWither(6, 12, 14);
+		var end = observedBlood(12, 18);
+		var split = BoxDoorsRouteRules.order(List.of(c, far, end, a, b), single, 2, 18, -1);
+		check(split.getDoors().equals(List.of(far, a, b, c, end)) && split.getFairyAt() == 1,
+			"the chain is joined across the Fairy room when neither of its doors is a key door");
+
+		var none = java.util.Set.<DungeonDoorTracker.Door>of();
+		check(BoxDoorsRouteRules.fairyCenter(List.of(9)).x == -88.5 && BoxDoorsRouteRules.fairyCenter(List.of(9, 10)).x == -72.5
+			&& BoxDoorsRouteRules.fairyCenter(List.of()) == null, "the Fairy waypoint is the middle of the room's tiles");
+		check(routeTarget(split, single, 9, false, none).getDoor() == far,
+			"the closed key door on the current room is the target");
+		check(routeTarget(split, single, 8, false, java.util.Set.of(far)).getDoor() == null,
+			"with no key door on the room and the Fairy room next, the target is the Fairy room");
+		check(routeTarget(split, single, 14, false, none).getDoor() == far,
+			"off the path with an earlier door closed, the Fairy room is not yet the next step");
+		check(routeTarget(split, single, 14, true, java.util.Set.of(far)).getDoor() == a
+			&& routeTarget(split, single, 2, false, java.util.Set.of(far)).getDoor() == a,
+			"in or after the Fairy room the next unopened door is the target");
+		check(routeTarget(split, single, 6, false, none).getDoor() == c,
+			"between two closed doors the one towards Blood wins");
+		check(routeTarget(split, single, 9, false, java.util.Set.of(end)) == null,
+			"an opened Blood door ends the route");
+		var noBlood = BoxDoorsRouteRules.order(List.of(far), single, 2, -1, -1);
+		check(routeTarget(noBlood, single, 8, false, none).getDoor() == far
+			&& routeTarget(noBlood, single, 14, false, none).getDoor() == null
+			&& routeTarget(noBlood, single, 14, true, none) == null,
+			"without a Blood door the target is the room's own door, else an unvisited Fairy room");
 	}
 
-	private static void routeRecordValueSemantics() {
-		BoxDoorsFairyRouteRules.MapCellResolution missingReason =
-			BoxDoorsFairyRouteRules.MapCellResolution.of(-1, null);
-		check(missingReason.rejectionReason().equals("unknown") && !missingReason.available(),
-			"the route API normalizes a missing map-cell reason and rejects its invalid cell");
-		BoxDoorsFairyRouteRules.MapCellResolution normalizedReason =
-			BoxDoorsFairyRouteRules.MapCellResolution.of(-1, "unknown");
-		check(missingReason.equals(normalizedReason) && missingReason.hashCode() == normalizedReason.hashCode(),
-			"map-cell value semantics use the normalized constructor value");
+	/** The run of 2026-12-19 22:12: Entrance 4, green door 4-10, Fairy 1, Blood 18; the Fairy entry opens at the start. */
+	private static void recordedRunReplay() {
+		int[] rooms = BoxDoorsRouteRules.roomIds(java.util.Map.of(0, "Left", 6, "Left", 8, "Long", 9, "Long",
+			10, "Long", 11, "Long", 1, "Fairy", 4, "Entrance", 18, "Blood"));
+		var first = observedWither(3, 9, 1);
+		var second = observedWither(2, 3, 2);
+		var fairyEntry = observedWither(1, 2, 3);
+		var fairyExit = observedWither(0, 1, 4);
+		var last = observedWither(6, 12, 5);
+		var blood = observedBlood(12, 18);
 
-		BoxDoorsFairyRouteRules.TraceChoice choice = new BoxDoorsFairyRouteRules.TraceChoice(
-			null, BoxDoorsFairyRouteRules.TargetSource.MAP_ROUTE, 1, "none");
-		BoxDoorsFairyRouteRules.TraceChoice sameChoice = new BoxDoorsFairyRouteRules.TraceChoice(
-			null, BoxDoorsFairyRouteRules.TargetSource.MAP_ROUTE, 1, "none");
-		check(choice.equals(sameChoice) && choice.hashCode() == sameChoice.hashCode()
-			&& choice.candidateCount() == choice.localCandidateCount()
-			&& choice.toString().equals(
-				"TraceChoice[target=null, source=MAP_ROUTE, localCandidateCount=1, rejectionReason=none]")
-			&& !choice.equals(new BoxDoorsFairyRouteRules.TraceChoice(
-				null, BoxDoorsFairyRouteRules.TargetSource.TRACKER_WITHER_ROUTE, 1, "none")),
-			"tracer choice keeps record-style value semantics and its candidate-count alias");
+		var early = BoxDoorsRouteRules.order(List.of(fairyEntry, fairyExit, second, first), rooms, 1, -1, 10);
+		var rescanned = BoxDoorsRouteRules.order(List.of(second, first, fairyEntry, fairyExit), rooms, 1, -1, 10);
+		check(early.getOrdered() && early.getFairyAt() == 3 && early.equals(rescanned)
+			&& early.getDoors().equals(List.of(first, second, fairyEntry, fairyExit)),
+			"before the Blood door is known the route starts at the green door and ignores the scan order");
+		check(runTarget(early, rooms, 4, false, Set.of(fairyEntry)).getDoor() == first,
+			"from the Entrance the tracer points at the first Wither door");
+		var partial = BoxDoorsRouteRules.order(List.of(second, first), rooms, 1, -1, 10);
+		check(runTarget(partial, rooms, 2, false, Set.of(first, second)).getDoor() == null
+			&& runTarget(partial, rooms, 2, true, Set.of(first, second)) == null,
+			"with every known door open and no Blood door yet, the Fairy room is next until it was visited");
+		var unanchored = BoxDoorsRouteRules.order(List.of(second, first), rooms, 1, -1, -1);
+		check(!unanchored.getOrdered() && unanchored.equals(BoxDoorsRouteRules.order(List.of(first, second), rooms, 1, -1, -1)),
+			"without a green door the doors keep one stable order between rescans");
 
-		List<Integer> targetFootprint = new ArrayList<>(List.of(9, 8));
-		List<Integer> currentFootprint = new ArrayList<>(List.of(8, 7));
-		BoxDoorsFairyRouteRules.Selection selection = selectionWithFootprints(targetFootprint, currentFootprint);
-		targetFootprint.add(10);
-		currentFootprint.clear();
-		boolean immutable = false;
-		try {
-			selection.targetRoomFootprint().add(11);
-		} catch (UnsupportedOperationException expected) {
-			immutable = true;
-		}
-		check(selection.targetRoomFootprint().equals(List.of(9, 8))
-			&& selection.currentRoomFootprint().equals(List.of(8, 7)) && immutable,
-			"route footprints preserve input order in defensive immutable snapshots");
-		BoxDoorsFairyRouteRules.Selection sameSelection = selectionWithFootprints(List.of(9, 8), List.of(8, 7));
-		check(selection.equals(sameSelection) && selection.hashCode() == sameSelection.hashCode()
-			&& !selection.equals(selectionWithFootprints(List.of(9, 8), List.of(8, 6))),
-			"route selection keeps record-style equality, hash code, and string form");
-
-		BoxDoorsFairyRouteRules.Selection missingFootprints = BoxDoorsFairyRouteRules.Selection.of(
-			BoxDoorsFairyRouteRules.Status.ROUTE_INCOMPLETE, BoxDoorsFairyRouteRules.Transition.NONE,
-			-1, -1, -1, -1, -1, null, null, null, 0, 0, null, null,
-			0, 0, "incomplete", "unknown");
-		check(missingFootprints.targetRoomFootprint().isEmpty()
-			&& missingFootprints.currentRoomFootprint().isEmpty(),
-			"missing route footprints normalize to empty lists");
-		BoxDoorsFairyRouteRules.Selection nullableComponents = BoxDoorsFairyRouteRules.Selection.of(
-			null, null, 0, 0, 0, 0, 0, null, null, null, 0, 0, null, null, 0, 0, null, null);
-		check(nullableComponents.status() == null && nullableComponents.transition() == null
-			&& nullableComponents.mapEdgeType() == null && nullableComponents.expectedType() == null
-			&& nullableComponents.target() == null && nullableComponents.routeState() == null
-			&& nullableComponents.rejectionReason() == null,
-			"route selection retains nullable non-list record components");
-		BoxDoorsFairyRouteRules.TraceChoice nullableChoice =
-			new BoxDoorsFairyRouteRules.TraceChoice(null, null, 0, null);
-		check(nullableChoice.target() == null
-			&& nullableChoice.source() == null && nullableChoice.rejectionReason() == null,
-			"route compatibility values retain nullable record components");
-
-		List<Integer> malformedFootprint = new ArrayList<>();
-		malformedFootprint.add(null);
-		boolean rejectsTargetNull = false;
-		try {
-			selectionWithFootprints(malformedFootprint, List.of());
-		} catch (NullPointerException expected) {
-			rejectsTargetNull = true;
-		}
-		boolean rejectsCurrentNull = false;
-		try {
-			selectionWithFootprints(List.of(), malformedFootprint);
-		} catch (NullPointerException expected) {
-			rejectsCurrentNull = true;
-		}
-		check(rejectsTargetNull && rejectsCurrentNull,
-			"route footprint snapshots preserve List.copyOf null-element rejection");
+		var route = BoxDoorsRouteRules.order(List.of(blood, last, fairyExit, second, first, fairyEntry), rooms, 1, 18, 10);
+		check(route.getDoors().equals(List.of(first, second, fairyEntry, fairyExit, last, blood)) && route.getFairyAt() == 3,
+			"the whole route is ordered once the Blood door is known");
+		check(runTarget(route, rooms, 10, false, Set.of(fairyEntry)).getDoor() == first, "long room: first door");
+		check(runTarget(route, rooms, 3, false, Set.of(fairyEntry, first)).getDoor() == second, "next room: second door");
+		check(runTarget(route, rooms, 2, false, Set.of(fairyEntry, first, second)).getDoor() == null, "then the Fairy room");
+		check(runTarget(route, rooms, 1, true, Set.of(fairyEntry, first, second)).getDoor() == fairyExit, "then its exit door");
+		check(runTarget(route, rooms, 0, true, Set.of(fairyEntry, first, second, fairyExit)).getDoor() == last,
+			"a two-tile room uses the door on its other tile");
+		check(runTarget(route, rooms, 12, true, Set.of(fairyEntry, first, second, fairyExit, last)).getDoor() == blood,
+			"then the Blood door");
 	}
 
-	private static BoxDoorsFairyRouteRules.Selection selectionWithFootprints(
-		List<Integer> targetFootprint, List<Integer> currentFootprint) {
-		return BoxDoorsFairyRouteRules.Selection.of(
-			BoxDoorsFairyRouteRules.Status.SELECTED_ENTRY, BoxDoorsFairyRouteRules.Transition.ENTER_FAIRY,
-			7, 8, 9, 8, 9, null, null, null, 0, 0, targetFootprint, currentFootprint,
-			2, 1, "unique", "none");
+	private static BoxDoorsRouteRules.Target runTarget(BoxDoorsRouteRules.Route route, int[] rooms, int cell,
+		boolean fairyVisited, Set<DungeonDoorTracker.Door> opened) {
+		return BoxDoorsRouteRules.target(route, rooms, cell, 1, fairyVisited, BoxDoorsRouteRules.pending(route, opened, null));
+	}
+
+	/** The run of 2026-12-19 22:30: green door 2-8, Fairy 12, Blood 31; 6-12 opens by itself when the run starts. */
+	private static void fairyEntryDoor() {
+		int[] rooms = BoxDoorsRouteRules.roomIds(java.util.Map.of(0, "Square", 1, "Square", 6, "Square", 7, "Square",
+			12, "Fairy", 18, "Tall", 24, "Tall", 30, "Tall", 31, "Blood"));
+		var first = observedWither(7, 8, 1);
+		var entry = observedWither(6, 12, 2);
+		var exit = observedWither(12, 18, 3);
+		var blood = observedBlood(30, 31);
+		var route = BoxDoorsRouteRules.order(List.of(exit, blood, entry, first), rooms, 12, 31, 8);
+		var side = DungeonDoorTracker.Door.of(DungeonDoorTracker.Type.NORMAL, 12, 13, 0, 70, 0, 3, 4, 3);
+
+		check(entryOf(route, List.of(side), rooms, false, Set.of(entry)) == entry,
+			"the Wither door that opened by itself is the Fairy entry");
+		check(BoxDoorsRouteRules.pending(route, Set.of(entry), entry).equals(List.of(first, entry, exit, blood)),
+			"the opened Fairy entry is still shown in its place on the route");
+		check(fairyTarget(route, rooms, 8, false, Set.of(entry), entry).getDoor() == first
+			&& fairyTarget(route, rooms, 7, false, Set.of(entry, first), entry).getDoor() == entry,
+			"after the first door the tracer points at the Fairy entry instead of the room's middle");
+		check(entryOf(route, List.of(side), rooms, true, Set.of(entry, first)) == null
+			&& BoxDoorsRouteRules.pending(route, Set.of(entry, first), null).equals(List.of(exit, blood))
+			&& fairyTarget(route, rooms, 12, true, Set.of(entry, first), null).getDoor() == exit,
+			"on entering the Fairy room the entry is dropped and its exit Wither door is next at once");
+		check(entryOf(route, List.of(side), rooms, false, Set.of(entry, first, exit)) == null,
+			"once a teammate opened the exit the entry is no longer shown");
+
+		var late = BoxDoorsRouteRules.order(List.of(exit, blood, first), rooms, 12, 31, 8);
+		var doorway = DungeonDoorTracker.Door.of(DungeonDoorTracker.Type.NORMAL, 6, 12, 0, 70, 0, 3, 4, 3);
+		check(entryOf(late, List.of(side, doorway), rooms, false, Set.of(first)) == doorway
+			&& BoxDoorsRouteRules.pending(late, Set.of(first), doorway).equals(List.of(doorway, exit, blood))
+			&& fairyTarget(late, rooms, 8, false, Set.of(first), doorway).getDoor() == doorway,
+			"an entry never seen closed falls back to the doorway from the room before the Fairy room");
+		check(entryOf(late, List.of(side), rooms, false, Set.of(first)) == null
+			&& fairyTarget(late, rooms, 8, false, Set.of(first), null).getDoor() == null,
+			"with no known doorway the target stays the middle of the Fairy room");
+		var direct = BoxDoorsRouteRules.order(List.of(exit, blood), rooms, 12, 31, 13);
+		check(entryOf(direct, List.of(doorway, side), rooms, false, Set.of()) == side,
+			"when the Fairy room is the first room the doorway from the green door's room is the entry");
+	}
+
+	private static DungeonDoorTracker.Door entryOf(BoxDoorsRouteRules.Route route, List<DungeonDoorTracker.Door> doorways,
+		int[] rooms, boolean fairyVisited, Set<DungeonDoorTracker.Door> opened) {
+		int startRoom = route.getFairyAt() == 0 ? 13 : 8;
+		return BoxDoorsRouteRules.fairyEntry(route, doorways, rooms, 12, startRoom, fairyVisited, opened);
+	}
+
+	private static BoxDoorsRouteRules.Target fairyTarget(BoxDoorsRouteRules.Route route, int[] rooms, int cell,
+		boolean fairyVisited, Set<DungeonDoorTracker.Door> opened, DungeonDoorTracker.Door entry) {
+		return BoxDoorsRouteRules.target(route, rooms, cell, 12, fairyVisited, BoxDoorsRouteRules.pending(route, opened, entry));
+	}
+
+	private static void openedDoorState() {
+		var door = observedWither(0, 1, 4).identity();
+		var opened = new java.util.HashSet<DungeonDoorTracker.DoorIdentity>();
+		BoxDoorsRouteRules.updateOpened(opened, door, BloodDoorTraceRules.DoorPresence.UNKNOWN);
+		check(opened.isEmpty(), "a known door in an unloaded chunk still counts as closed");
+		BoxDoorsRouteRules.updateOpened(opened, door, BloodDoorTraceRules.DoorPresence.OPEN);
+		BoxDoorsRouteRules.updateOpened(opened, door, BloodDoorTraceRules.DoorPresence.UNKNOWN);
+		check(opened.contains(door), "a door seen open stays open after its chunk unloads");
+		BoxDoorsRouteRules.updateOpened(opened, door, BloodDoorTraceRules.DoorPresence.CLOSED);
+		check(opened.isEmpty(), "a door that reads closed again is no longer opened");
+	}
+
+	/** ClientLevel.hasChunk always answers true, so an unloaded door would read as void air: an open door. */
+	private static void doorScansUseLoadedChunks() {
+		for (String file : List.of("dungeon/DungeonDoorTracker.kt", "dungeon/DungeonDoorBlockOverlayControllerCore.kt",
+			"module/impl/DungeonDoorBlockReplacementModule.kt", "module/impl/BoxDoorsModule.kt")) {
+			try {
+				check(!java.nio.file.Files.readString(java.nio.file.Path.of("src/client/kotlin/geiler/addons/client/" + file))
+					.contains("level.hasChunkAt("), file + " asks ClientChunks whether a chunk is loaded");
+			} catch (java.io.IOException error) {
+				throw new AssertionError(error);
+			}
+		}
+	}
+
+	private static BoxDoorsRouteRules.Target routeTarget(BoxDoorsRouteRules.Route route, int[] rooms, int cell,
+		boolean fairyVisited, java.util.Set<DungeonDoorTracker.Door> opened) {
+		return BoxDoorsRouteRules.target(route, rooms, cell, 2, fairyVisited, BoxDoorsRouteRules.pending(route, opened, null));
+	}
+
+	private static DungeonDoorTracker.Door observedBlood(int firstCell, int secondCell) {
+		return DungeonDoorTracker.Door.of(DungeonDoorTracker.Type.BLOOD, firstCell, secondCell,
+			300, 70, -300, 3, 4, 3);
 	}
 
 	private static void moduleLocalRecordValueSemantics() {
@@ -216,66 +231,11 @@ public final class BoxDoorsChecks {
 				"BloodRushTabClassResolution[playerClass=null, resolution=null]"),
 			"Blood Rush class resolution preserves nullable record components");
 
-		DungeonGridRules.Cell physicalCell = new DungeonGridRules.Cell(1, 1, -168, -168);
-		DungeonGridRules.Cell mapCell = new DungeonGridRules.Cell(2, 3, -120, -96);
-		DungeonGridRules.Cell resolvedCell = new DungeonGridRules.Cell(1, 1, -168, -168);
-		DungeonMapGeometry.CellOffset origin = new DungeonMapGeometry.CellOffset(0, 0);
-		DungeonMapGeometry.CellOffset east = new DungeonMapGeometry.CellOffset(1, 0);
-		ArrayList<DungeonMapGeometry.CellOffset> mutableOffsets = new ArrayList<>(List.of(origin, east));
-		BoxDoorsModule.TracerRoomContext tracerContext = BoxDoorsModule.TracerRoomContext.of(
-			physicalCell, mapCell, resolvedCell, mutableOffsets, null, null);
-		mutableOffsets.add(new DungeonMapGeometry.CellOffset(2, 0));
-		BoxDoorsModule.TracerRoomContext sameTracerContext = BoxDoorsModule.TracerRoomContext.of(
-			physicalCell, mapCell, resolvedCell, List.of(origin, east), "unknown", null);
-		boolean immutableOffsets = false;
-		try {
-			tracerContext.footprintOffsets().add(new DungeonMapGeometry.CellOffset(3, 0));
-		} catch (UnsupportedOperationException expected) {
-			immutableOffsets = true;
-		}
-		check(tracerContext.footprintOffsets().equals(List.of(origin, east))
-			&& immutableOffsets && "unknown".equals(tracerContext.source())
-			&& tracerContext.physicalCell().equals(physicalCell)
-			&& tracerContext.mapCell().equals(mapCell)
-			&& tracerContext.cell().equals(resolvedCell)
-			&& tracerContext.rejectionReason() == null,
-			"tracer room accessors retain defensive list copying and null-source normalization");
-		check(tracerContext.equals(sameTracerContext)
-			&& tracerContext.hashCode() == sameTracerContext.hashCode(),
-			"tracer room equality and hash code use the normalized source and copied footprint list");
-		check(!tracerContext.equals(BoxDoorsModule.TracerRoomContext.of(
-			new DungeonGridRules.Cell(0, 1, -216, -168), mapCell, resolvedCell, List.of(origin, east), "unknown", null))
-			&& !tracerContext.equals(BoxDoorsModule.TracerRoomContext.of(
-				physicalCell, new DungeonGridRules.Cell(3, 3, -72, -96), resolvedCell,
-				List.of(origin, east), "unknown", null))
-			&& !tracerContext.equals(BoxDoorsModule.TracerRoomContext.of(
-				physicalCell, mapCell, new DungeonGridRules.Cell(0, 1, -216, -168),
-				List.of(origin, east), "unknown", null))
-			&& !tracerContext.equals(BoxDoorsModule.TracerRoomContext.of(
-				physicalCell, mapCell, resolvedCell, List.of(origin), "unknown", null))
-			&& !tracerContext.equals(BoxDoorsModule.TracerRoomContext.of(
-				physicalCell, mapCell, resolvedCell, List.of(origin, east), "map-fallback", null))
-			&& !tracerContext.equals(BoxDoorsModule.TracerRoomContext.of(
-				physicalCell, mapCell, resolvedCell, List.of(origin, east), "unknown", "conflict")),
-			"each tracer room context component participates in equality");
-		BoxDoorsModule.TracerRoomContext emptyNormalized = BoxDoorsModule.TracerRoomContext.of(
-			null, null, null, null, null, null);
-		BoxDoorsModule.TracerRoomContext emptyExplicit = BoxDoorsModule.TracerRoomContext.of(
-			null, null, null, List.of(), "unknown", null);
-		check(emptyNormalized.equals(emptyExplicit)
-			&& emptyNormalized.hashCode() == emptyExplicit.hashCode()
-			&& emptyNormalized.footprintOffsets().isEmpty()
-			&& "unknown".equals(emptyNormalized.source()),
-			"null tracer footprint and source components normalize to the same empty record value");
 	}
 
 	private static void moduleLocalRecordAbi() {
 		checkRecordShape(BoxDoorsModule.BloodRushTabClassResolution.class,
 			"playerClass,resolution", DungeonClass.class, String.class);
-		checkConstructorAndAccessorShape(BoxDoorsModule.TracerRoomContext.class,
-			"physicalCell,mapCell,cell,footprintOffsets,source,rejectionReason",
-			DungeonGridRules.Cell.class, DungeonGridRules.Cell.class, DungeonGridRules.Cell.class,
-			List.class, String.class, String.class);
 	}
 
 	private static void checkRecordShape(Class<?> recordType, String expectedComponents,
@@ -305,53 +265,6 @@ public final class BoxDoorsChecks {
 			check(accessor.getName().equals(component.getName()) && accessor.getParameterCount() == 0
 				&& accessor.getReturnType().equals(componentTypes[index]),
 				recordType.getSimpleName() + " keeps accessor descriptor for " + component.getName());
-		}
-	}
-
-	private static void checkConstructorAndAccessorShape(Class<?> type, String expectedComponents,
-		Class<?>... expectedComponentTypes) {
-		String[] componentNames = expectedComponents.split(",");
-		check(componentNames.length == expectedComponentTypes.length,
-			type.getSimpleName() + " check declares matching component names and descriptors");
-		check(java.lang.reflect.Modifier.isPublic(type.getModifiers()),
-			type.getSimpleName() + " stays a public nested API type");
-		try {
-			java.lang.reflect.Executable creator;
-			try {
-				creator = type.getMethod("of", expectedComponentTypes);
-			} catch (NoSuchMethodException plain) {
-				creator = type.getDeclaredConstructor(expectedComponentTypes);
-			}
-			check(java.lang.reflect.Modifier.isPublic(creator.getModifiers())
-				&& java.util.Arrays.equals(creator.getParameterTypes(), expectedComponentTypes),
-				type.getSimpleName() + " keeps its constructor descriptor");
-			for (int index = 0; index < componentNames.length; index++) {
-				java.lang.reflect.Method accessor = type.getDeclaredMethod(componentNames[index]);
-				check(java.lang.reflect.Modifier.isPublic(accessor.getModifiers())
-					&& accessor.getParameterCount() == 0
-					&& accessor.getReturnType().equals(expectedComponentTypes[index]),
-					type.getSimpleName() + " keeps accessor descriptor for " + componentNames[index]);
-			}
-		} catch (NoSuchMethodException missingAbiMember) {
-			check(false, type.getSimpleName() + " keeps its constructor and accessor descriptors");
-		}
-	}
-
-	private static void checkStaticMethod(String name, Class<?> returnType, Class<?>... parameterTypes) {
-		checkStaticMethod(name, returnType, parameterTypes, false);
-	}
-
-	private static void checkStaticMethod(String name, Class<?> returnType,
-		Class<?>[] parameterTypes, boolean deprecated) {
-		try {
-			java.lang.reflect.Method method = BoxDoorsFairyRouteRules.class.getDeclaredMethod(name, parameterTypes);
-			check(java.lang.reflect.Modifier.isPublic(method.getModifiers())
-				&& java.lang.reflect.Modifier.isStatic(method.getModifiers())
-				&& method.getReturnType().equals(returnType)
-				&& (!deprecated || method.isAnnotationPresent(Deprecated.class)),
-				"route API keeps public static method " + name + java.util.Arrays.toString(parameterTypes));
-		} catch (NoSuchMethodException missingMethod) {
-			check(false, "route API keeps public static method " + name + java.util.Arrays.toString(parameterTypes));
 		}
 	}
 
@@ -401,497 +314,9 @@ public final class BoxDoorsChecks {
 		check(parsed.playerClass() == expected && parsed.resolution().equals("resolved"), message);
 	}
 
-	private static void fairyRouteSelection() {
-		FairyRouteFixture fixture = fairyRouteFixture();
-		BoxDoorsFairyRouteRules.MapCellResolution markerInside = BoxDoorsFairyRouteRules.mapCellAtMarker(
-			fixture.map(), new DungeonMapGeometry.MapPoint(52, 52));
-		BoxDoorsFairyRouteRules.MapCellResolution markerInGap = BoxDoorsFairyRouteRules.mapCellAtMarker(
-			fixture.map(), new DungeonMapGeometry.MapPoint(62, 52));
-		List<DungeonMapGrid.Tile> unknownTiles = new ArrayList<>(fixture.map().tiles());
-		unknownTiles.set(7, new DungeonMapGrid.Tile(7, 1, 1, DungeonMapGrid.MapRoomType.UNKNOWN,
-			DungeonMapGrid.MapRoomType.UNKNOWN.mapColor(), DungeonMapGrid.MapRoomType.UNKNOWN.mapColor(),
-			DungeonMapGrid.Checkmark.UNDISCOVERED));
-		DungeonMapGrid.ScanResult unknownTileMap = DungeonMapGrid.ScanResult.of(true,
-			fixture.map().layout(), unknownTiles, fixture.map().rooms(), fixture.map().doors(), "");
-		BoxDoorsFairyRouteRules.MapCellResolution markerOnUnknown = BoxDoorsFairyRouteRules.mapCellAtMarker(
-			unknownTileMap, new DungeonMapGeometry.MapPoint(52, 52));
-		DungeonMapGrid.ScanResult offsetLayout = DungeonMapGrid.ScanResult.of(true,
-			new DungeonMapGrid.Layout(true, 18, 20, 2, 2, null), fixture.map().tiles(),
-			fixture.map().rooms(), fixture.map().doors(), "");
-		BoxDoorsFairyRouteRules.MapCellResolution markerOutsideGrid = BoxDoorsFairyRouteRules.mapCellAtMarker(
-			offsetLayout, new DungeonMapGeometry.MapPoint(122, 22));
-		BoxDoorsFairyRouteRules.MapCellResolution markerOutOfBounds = BoxDoorsFairyRouteRules.mapCellAtMarker(
-			fixture.map(), new DungeonMapGeometry.MapPoint(154, 22));
-		check(markerInside.available() && markerInside.cell() == 7
-			&& markerInside.rejectionReason().equals("inside-recognized-tile")
-			&& markerInGap.cell() == -1 && markerInGap.rejectionReason().equals("player-map-marker-in-room-gap")
-			&& !markerInGap.available()
-			&& markerOnUnknown.cell() == -1
-			&& markerOnUnknown.rejectionReason().equals("player-map-marker-on-unknown-tile")
-			&& markerOutsideGrid.cell() == -1
-			&& markerOutsideGrid.rejectionReason().equals("player-map-marker-outside-grid")
-			&& markerOutOfBounds.cell() == -1
-			&& markerOutOfBounds.rejectionReason().equals("player-map-marker-out-of-bounds"),
-			"map marker conversion accepts tile interiors and rejects gaps, unknown tiles, and invalid positions");
-		check(BoxDoorsFairyRouteRules.mapToWorldCell(7, 1, 0) == 8
-			&& BoxDoorsFairyRouteRules.mapToWorldCell(7, -2, 0) == -1
-			&& BoxDoorsFairyRouteRules.mapToWorldCell(36, 0, 0) == -1,
-			"map-to-world conversion preserves valid offsets and rejects invalid or out-of-grid cells");
-
-		BoxDoorsFairyRouteRules.Selection entry = BoxDoorsFairyRouteRules.select(
-			fixture.map(), fixture.predecessor(), fixture.predecessor() + 1, fixture.observedDoors());
-		check(entry.status() == BoxDoorsFairyRouteRules.Status.SELECTED_ENTRY
-			&& entry.transition() == BoxDoorsFairyRouteRules.Transition.ENTER_FAIRY
-			&& entry.target() == fixture.entryDoor()
-			&& entry.mapFromCell() == fixture.entryFromCell() && entry.mapToCell() == fixture.fairyCell()
-			&& entry.fromCell() == fixture.entryFromCell() + 1 && entry.toCell() == fixture.fairyCell() + 1
-			&& entry.offsetX() == 1 && entry.offsetZ() == 0
-			&& entry.targetRoomFootprint().equals(List.of(9))
-			&& entry.currentRoomFootprint().equals(List.of(2, 8))
-			&& entry.diagnostic().equals("route=unique,rooms=6,edges=5,transform=offset(1,0)"
-				+ ",currentMap=1,mapEdge=7-8,worldEdge=8-9,mapType=fairy,expected=wither"
-				+ ",status=selected_entry,transition=enter_fairy,observed=wither,rejection=none"),
-			"a multi-cell predecessor selects the exact translated Wither edge from its non-player segment");
-		BoxDoorsFairyRouteRules.TraceChoice entryChoice = BoxDoorsFairyRouteRules.chooseTracerTarget(
-			entry, fixture.observedDoors(), null);
-		check(entryChoice.source() == BoxDoorsFairyRouteRules.TargetSource.MAP_ROUTE
-			&& entryChoice.target() == fixture.entryDoor(),
-			"the room before Fairy uses the exact observed closed Wither route edge");
-		BoxDoorsFairyRouteRules.Selection markerRoute = BoxDoorsFairyRouteRules.select(
-			fixture.map(), markerInside.cell(), 8, fixture.observedDoors());
-		check(markerRoute.status() == BoxDoorsFairyRouteRules.Status.SELECTED_ENTRY
-			&& markerRoute.target() == fixture.entryDoor(),
-			"a marker inside the predecessor room tile resolves to its exact translated Fairy-entry Wither door");
-		var entryCenter = BoxDoorsFairyRouteRules.fairyRoomCenter(entry.targetRoomFootprint());
-		check(entryCenter != null && entryCenter.x == -88.5 && entryCenter.y == 70.0 && entryCenter.z == -152.5
-			&& BoxDoorsFairyRouteRules.fairyRoomCenter(List.of(9, 10)).x == -72.5,
-			"the Fairy waypoint centers the translated room footprint, including multi-cell rooms");
-		List<DungeonMapGrid.Room> multiFairyRooms = new ArrayList<>(fixture.rooms());
-		multiFairyRooms.replaceAll(segment -> segment.type() == DungeonMapGrid.MapRoomType.FAIRY
-			? BoxDoorsChecks.room(List.of(8, 9), DungeonMapGrid.MapRoomType.FAIRY) : segment);
-		BoxDoorsFairyRouteRules.Selection multiFairyEntry = BoxDoorsFairyRouteRules.select(
-			map(multiFairyRooms, fixture.mapDoors()), fixture.predecessor(),
-			fixture.predecessor() + 1, fixture.observedDoors());
-		check(multiFairyEntry.targetRoomFootprint().equals(List.of(9, 10))
-			&& BoxDoorsFairyRouteRules.fairyRoomCenter(multiFairyEntry.targetRoomFootprint()).x == -72.5,
-			"the route transforms every segment of a grouped Fairy room before centering its waypoint");
-
-		BoxDoorsFairyRouteRules.Selection exit = BoxDoorsFairyRouteRules.select(
-			fixture.map(), fixture.fairyCell(), fixture.fairyCell() + 1, fixture.observedDoors());
-		check(exit.status() == BoxDoorsFairyRouteRules.Status.SELECTED_EXIT
-			&& exit.transition() == BoxDoorsFairyRouteRules.Transition.EXIT_FAIRY
-			&& exit.target() == fixture.exitDoor()
-			&& exit.fromCell() == fixture.fairyCell() + 1
-			&& exit.currentRoomFootprint().equals(List.of(fixture.fairyCell() + 1))
-			&& exit.toCell() == fixture.afterFairy() + 1,
-			"the Fairy room selects its exact observed Wither exit edge for a vertical map edge");
-		BoxDoorsFairyRouteRules.Selection multiFairyExit = BoxDoorsFairyRouteRules.select(
-			map(multiFairyRooms, fixture.mapDoors()), fixture.fairyCell() + 1,
-			fixture.fairyCell() + 2, fixture.observedDoors());
-		check(multiFairyExit.target() == fixture.exitDoor()
-			&& multiFairyExit.currentRoomFootprint().equals(List.of(9, 10))
-			&& multiFairyExit.fromCell() == 9 && multiFairyExit.toCell() == 15,
-			"a non-origin segment in a multi-cell Fairy room keeps its translated exact exit edge");
-
-		BoxDoorsFairyRouteRules.Selection afterFairy = BoxDoorsFairyRouteRules.select(
-			fixture.map(), fixture.afterFairy(), fixture.afterFairy() + 1, fixture.observedDoors());
-		check(afterFairy.status() == BoxDoorsFairyRouteRules.Status.SELECTED_ROUTE_STEP
-			&& afterFairy.target() == fixture.nextDoor()
-			&& afterFairy.transition() == BoxDoorsFairyRouteRules.Transition.FOLLOW_ROUTE,
-			"the route continues with the exact next Wither door after leaving Fairy");
-
-		FairyRouteFixture decoy = withDecoyBranch(fixture);
-		BoxDoorsFairyRouteRules.Selection avoidsDecoy = BoxDoorsFairyRouteRules.select(
-			decoy.map(), decoy.predecessor(), decoy.predecessor() + 1,
-			append(decoy.observedDoors(), observedWither(4, 3, 99)));
-		check(avoidsDecoy.status() == BoxDoorsFairyRouteRules.Status.SELECTED_ENTRY
-			&& avoidsDecoy.target() == fixture.entryDoor(),
-			"a dead-end Wither decoy does not replace the unique Entrance-to-Blood route edge");
-
-		List<DungeonDoorTracker.Door> withoutEntry = fixture.observedDoors().stream()
-			.filter(door -> door != fixture.entryDoor()).toList();
-		BoxDoorsFairyRouteRules.Selection unobserved = BoxDoorsFairyRouteRules.select(
-			fixture.map(), fixture.predecessor(), fixture.predecessor() + 1, withoutEntry);
-		check(unobserved.status() == BoxDoorsFairyRouteRules.Status.OBSERVED_EDGE_MISSING
-			&& unobserved.target() == null && unobserved.fromCell() == 8 && unobserved.toCell() == 9
-			&& unobserved.expectedType() == DungeonDoorTracker.Type.WITHER,
-			"an unobserved exact route edge remains missing and does not select a nearby fallback");
-		BoxDoorsFairyRouteRules.Selection duplicateObservedEdge = BoxDoorsFairyRouteRules.select(
-			fixture.map(), fixture.predecessor(), fixture.predecessor() + 1,
-			append(fixture.observedDoors(), fixture.entryDoor()));
-		check(duplicateObservedEdge.status() == BoxDoorsFairyRouteRules.Status.OBSERVED_EDGE_AMBIGUOUS
-			&& BoxDoorsFairyRouteRules.chooseTracerTarget(duplicateObservedEdge, fixture.observedDoors(), null).source()
-				== BoxDoorsFairyRouteRules.TargetSource.WAITING_FOR_ROUTE_EDGE,
-			"duplicate observed records for the exact expected edge remain hidden and do not activate fallback");
-		check(BoxDoorsFairyRouteRules.select(fixture.map(), fixture.predecessor(), -1,
-			fixture.observedDoors()).status() == BoxDoorsFairyRouteRules.Status.TRANSFORM_UNAVAILABLE,
-			"missing calibrated world coordinates fail closed before target selection");
-		check(BoxDoorsFairyRouteRules.select(null, fixture.predecessor(), fixture.predecessor() + 1,
-			fixture.observedDoors()).status() == BoxDoorsFairyRouteRules.Status.MAP_UNAVAILABLE,
-			"an unavailable map reports no route target");
-
-		DungeonMapGrid.ScanResult incomplete = map(fixture.rooms().stream()
-			.filter(room -> room.type() != DungeonMapGrid.MapRoomType.BLOOD).toList(), fixture.mapDoors());
-		BoxDoorsFairyRouteRules.Selection noBloodRoom = BoxDoorsFairyRouteRules.select(
-			incomplete, fixture.predecessor(), fixture.predecessor() + 1, fixture.observedDoors());
-		check(noBloodRoom.status() == BoxDoorsFairyRouteRules.Status.ROUTE_INCOMPLETE
-			&& noBloodRoom.target() == null && noBloodRoom.diagnostic().contains("rejection=Entrance-groups=1;Blood-groups=0"),
-			"an incomplete map without one Blood endpoint fails closed");
-
-		List<DungeonMapGrid.Room> ambiguousRooms = new ArrayList<>(fixture.rooms());
-		ambiguousRooms.add(room(6, DungeonMapGrid.MapRoomType.NORMAL));
-		List<DungeonMapGrid.Door> ambiguousDoors = new ArrayList<>(fixture.mapDoors());
-		ambiguousDoors.add(mapDoor(0, 6, DungeonMapGrid.DoorType.NORMAL));
-		ambiguousDoors.add(mapDoor(6, 7, DungeonMapGrid.DoorType.NORMAL));
-		BoxDoorsFairyRouteRules.Selection ambiguous = BoxDoorsFairyRouteRules.select(
-			map(ambiguousRooms, ambiguousDoors), fixture.predecessor(), fixture.predecessor() + 1,
-			fixture.observedDoors());
-		check(ambiguous.status() == BoxDoorsFairyRouteRules.Status.ROUTE_AMBIGUOUS
-			&& ambiguous.target() == null && ambiguous.routeState().equals("ambiguous"),
-			"a second simple Entrance-to-Blood branch makes the route ambiguous and suppresses tracers");
-		DungeonDoorTracker.Door localFallback = observedWither(8, 14, 98);
-		check(BoxDoorsFairyRouteRules.chooseTracerTarget(ambiguous, List.of(localFallback), null,
-			ignored -> BloodDoorTraceRules.DoorPresence.CLOSED).target()
-			== localFallback,
-			"an ambiguous map route uses tracker order instead of room-adjacency fallback");
-
-		BoxDoorsFairyRouteRules.Selection openEntry = BoxDoorsFairyRouteRules.select(
-			fixture.map(), fixture.predecessor(), fixture.predecessor() + 1, fixture.observedDoors(), door ->
-				door == fixture.entryDoor() ? BloodDoorTraceRules.DoorPresence.OPEN
-					: BloodDoorTraceRules.DoorPresence.CLOSED);
-		check(openEntry.status() == BoxDoorsFairyRouteRules.Status.SELECTED_EXIT
-			&& openEntry.transition() == BoxDoorsFairyRouteRules.Transition.EXIT_FAIRY
-			&& openEntry.target() == fixture.exitDoor(),
-			"opening the Fairy entrance advances the persistent tracer to the next closed route door");
-
-		BoxDoorsFairyRouteRules.Selection unknownEntry = BoxDoorsFairyRouteRules.select(
-			fixture.map(), fixture.predecessor(), fixture.predecessor() + 1, fixture.observedDoors(), door ->
-				door == fixture.entryDoor() ? BloodDoorTraceRules.DoorPresence.UNKNOWN
-					: BloodDoorTraceRules.DoorPresence.CLOSED);
-		check(unknownEntry.status() == BoxDoorsFairyRouteRules.Status.OBSERVED_EDGE_STATE_UNKNOWN
-			&& unknownEntry.target() == fixture.entryDoor()
-			&& BoxDoorsFairyRouteRules.chooseTracerTarget(unknownEntry, fixture.observedDoors(), null).source()
-				== BoxDoorsFairyRouteRules.TargetSource.WAITING_FOR_ROUTE_EDGE,
-			"unknown route-door state waits for an exact prompt scan instead of choosing a nearby edge");
-	}
-
-	private static FairyRouteFixture fairyRouteFixture() {
-		List<DungeonMapGrid.Room> rooms = new ArrayList<>(List.of(
-			room(0, DungeonMapGrid.MapRoomType.ENTRANCE),
-			room(List.of(1, 7), DungeonMapGrid.MapRoomType.NORMAL),
-			room(8, DungeonMapGrid.MapRoomType.FAIRY),
-			room(14, DungeonMapGrid.MapRoomType.NORMAL),
-			room(20, DungeonMapGrid.MapRoomType.NORMAL),
-			room(21, DungeonMapGrid.MapRoomType.BLOOD)));
-		List<DungeonMapGrid.Door> mapDoors = new ArrayList<>(List.of(
-			mapDoor(0, 1, DungeonMapGrid.DoorType.WITHER),
-			mapDoor(1, 7, DungeonMapGrid.DoorType.NORMAL),
-			mapDoor(7, 8, DungeonMapGrid.DoorType.FAIRY),
-			mapDoor(8, 14, DungeonMapGrid.DoorType.WITHER),
-			mapDoor(14, 20, DungeonMapGrid.DoorType.WITHER),
-			mapDoor(20, 21, DungeonMapGrid.DoorType.BLOOD)));
-		DungeonDoorTracker.Door entry = observedWither(9, 8, 1);
-		DungeonDoorTracker.Door exit = observedWither(15, 9, 2);
-		DungeonDoorTracker.Door next = observedWither(21, 15, 3);
-		DungeonDoorTracker.Door blood = DungeonDoorTracker.Door.of(DungeonDoorTracker.Type.BLOOD,
-			22, 21, 422, 70, -422, 3, 4, 3);
-		return new FairyRouteFixture(map(rooms, mapDoors), List.copyOf(rooms), List.copyOf(mapDoors),
-			1, 7, 8, 14, entry, exit, next, List.of(entry, exit, next, blood));
-	}
-
-	private static FairyRouteFixture withDecoyBranch(FairyRouteFixture fixture) {
-		List<DungeonMapGrid.Room> rooms = new ArrayList<>(fixture.rooms());
-		rooms.add(room(2, DungeonMapGrid.MapRoomType.NORMAL));
-		rooms.add(room(3, DungeonMapGrid.MapRoomType.PUZZLE));
-		List<DungeonMapGrid.Door> doors = new ArrayList<>(fixture.mapDoors());
-		doors.add(mapDoor(1, 2, DungeonMapGrid.DoorType.NORMAL));
-		doors.add(mapDoor(2, 3, DungeonMapGrid.DoorType.WITHER));
-		return new FairyRouteFixture(map(rooms, doors), List.copyOf(rooms), List.copyOf(doors),
-			fixture.predecessor(), fixture.entryFromCell(), fixture.fairyCell(), fixture.afterFairy(),
-			fixture.entryDoor(), fixture.exitDoor(), fixture.nextDoor(), fixture.observedDoors());
-	}
-
-	private static void directFairyBloodExitSelection() {
-		int entrance = 0, fairyCell = 1, bloodCell = 7;
-		List<DungeonMapGrid.Room> rooms = List.of(room(entrance, DungeonMapGrid.MapRoomType.ENTRANCE),
-			room(fairyCell, DungeonMapGrid.MapRoomType.FAIRY), room(bloodCell, DungeonMapGrid.MapRoomType.BLOOD));
-		List<DungeonMapGrid.Door> mapDoors = List.of(
-			mapDoor(entrance, fairyCell, DungeonMapGrid.DoorType.FAIRY),
-			mapDoor(fairyCell, bloodCell, DungeonMapGrid.DoorType.BLOOD));
-		DungeonMapGrid.ScanResult map = map(rooms, mapDoors);
-		DungeonDoorTracker.Door entryDoor = observedWither(2, 1, 11);
-		DungeonDoorTracker.Door bloodDoor = DungeonDoorTracker.Door.of(DungeonDoorTracker.Type.BLOOD,
-			8, 2, 411, 70, -411, 3, 4, 3);
-		List<DungeonDoorTracker.Door> observed = List.of(entryDoor, bloodDoor);
-
-		BoxDoorsFairyRouteRules.Selection entry = BoxDoorsFairyRouteRules.select(map, entrance, entrance + 1, observed);
-		check(entry.status() == BoxDoorsFairyRouteRules.Status.SELECTED_ENTRY && entry.target() == entryDoor,
-			"the Entrance route selects its exact translated Fairy-entry Wither edge");
-		BoxDoorsFairyRouteRules.Selection bloodExit = BoxDoorsFairyRouteRules.select(
-			map, fairyCell, fairyCell + 1, observed);
-		check(bloodExit.status() == BoxDoorsFairyRouteRules.Status.SELECTED_BLOOD_EXIT
-			&& bloodExit.transition() == BoxDoorsFairyRouteRules.Transition.EXIT_FAIRY_TO_BLOOD
-			&& bloodExit.target() == bloodDoor && bloodExit.fromCell() == fairyCell + 1
-			&& bloodExit.toCell() == bloodCell + 1
-			&& bloodExit.diagnostic().contains("expected=blood")
-			&& bloodExit.diagnostic().contains("observed=blood"),
-			"a direct Fairy-to-Blood edge joins to its observed translated Blood door record");
-		BoxDoorsFairyRouteRules.Selection missingBlood = BoxDoorsFairyRouteRules.select(
-			map, fairyCell, fairyCell + 1, List.of(entryDoor));
-		check(missingBlood.status() == BoxDoorsFairyRouteRules.Status.OBSERVED_EDGE_MISSING
-			&& missingBlood.transition() == BoxDoorsFairyRouteRules.Transition.EXIT_FAIRY_TO_BLOOD
-			&& missingBlood.mapEdgeType() == DungeonMapGrid.DoorType.BLOOD
-			&& missingBlood.expectedType() == DungeonDoorTracker.Type.BLOOD && missingBlood.target() == null,
-			"a direct Fairy-to-Blood edge without an exact observed record fails closed");
-	}
-
-	private static void normalIntermediaryRoute() {
-		List<DungeonMapGrid.Room> rooms = List.of(
-			room(0, DungeonMapGrid.MapRoomType.ENTRANCE),
-			room(1, DungeonMapGrid.MapRoomType.NORMAL),
-			room(2, DungeonMapGrid.MapRoomType.NORMAL),
-			room(3, DungeonMapGrid.MapRoomType.BLOOD));
-		List<DungeonMapGrid.Door> mapDoors = List.of(
-			mapDoor(0, 1, DungeonMapGrid.DoorType.NORMAL),
-			mapDoor(1, 2, DungeonMapGrid.DoorType.NORMAL),
-			mapDoor(2, 3, DungeonMapGrid.DoorType.BLOOD));
-		DungeonDoorTracker.Door reversedBlood = DungeonDoorTracker.Door.of(DungeonDoorTracker.Type.BLOOD,
-			5, 4, 300, 70, -300, 3, 4, 3);
-		BoxDoorsFairyRouteRules.Selection route = BoxDoorsFairyRouteRules.select(
-			map(rooms, mapDoors), 2, 4, List.of(reversedBlood));
-		check(route.status() == BoxDoorsFairyRouteRules.Status.SELECTED_ROUTE_STEP
-			&& route.expectedType() == DungeonDoorTracker.Type.BLOOD && route.target() == reversedBlood
-			&& route.fromCell() == 4 && route.toCell() == 5
-			&& BoxDoorsFairyRouteRules.chooseTracerTarget(route, List.of(), reversedBlood).source()
-				== BoxDoorsFairyRouteRules.TargetSource.MAP_ROUTE,
-			"the room before Blood selects its exact translated observed Blood edge after traversing NORMAL connectors");
-	}
-
-	private static void trackerFallbackSelection() {
-		DungeonDoorTracker.Door firstWither = observedWither(8, 14, 71);
-		DungeonDoorTracker.Door secondWither = observedWither(14, 20, 72);
-		DungeonDoorTracker.Door blood = DungeonDoorTracker.Door.of(DungeonDoorTracker.Type.BLOOD,
-			20, 26, 301, 70, -301, 3, 4, 3);
-		var advancesPastOpen = BoxDoorsFairyRouteRules.chooseTracerTarget(null,
-			List.of(firstWither, secondWither), blood, door -> door == firstWither
-				? BloodDoorTraceRules.DoorPresence.OPEN : BloodDoorTraceRules.DoorPresence.CLOSED);
-		check(advancesPastOpen.source() == BoxDoorsFairyRouteRules.TargetSource.TRACKER_WITHER_ROUTE
-			&& advancesPastOpen.target() == secondWither && advancesPastOpen.candidateCount() == 2,
-			"tracker fallback advances past an authoritatively open Wither door in route order");
-
-		var holdsUnknown = BoxDoorsFairyRouteRules.chooseTracerTarget(null,
-			List.of(firstWither, secondWither), blood, door -> door == firstWither
-				? BloodDoorTraceRules.DoorPresence.UNKNOWN : BloodDoorTraceRules.DoorPresence.CLOSED);
-		check(holdsUnknown.source() == BoxDoorsFairyRouteRules.TargetSource.TRACKER_WITHER_ROUTE
-			&& holdsUnknown.target() == firstWither && holdsUnknown.rejectionReason().contains("unknown"),
-			"an unknown first Wither state holds the tracker target instead of skipping to later Wither or Blood doors");
-
-		var fallsBackToBlood = BoxDoorsFairyRouteRules.chooseTracerTarget(null,
-			List.of(firstWither, secondWither), blood, ignored -> BloodDoorTraceRules.DoorPresence.OPEN);
-		check(fallsBackToBlood.target() == null
-			&& fallsBackToBlood.source() == BoxDoorsFairyRouteRules.TargetSource.TRACKER_ROUTE_COMPLETE,
-			"an entirely open tracker route does not select an open Blood entrance");
-		var bloodAfterWithers = BoxDoorsFairyRouteRules.chooseTracerTarget(null,
-			List.of(firstWither, secondWither), blood, door -> door == blood
-				? BloodDoorTraceRules.DoorPresence.CLOSED : BloodDoorTraceRules.DoorPresence.OPEN);
-		check(bloodAfterWithers.source() == BoxDoorsFairyRouteRules.TargetSource.TRACKER_BLOOD_DOOR
-			&& bloodAfterWithers.target() == blood,
-			"tracker fallback selects Blood only after every ordered Wither door is open");
-		var holdsUnknownBlood = BoxDoorsFairyRouteRules.chooseTracerTarget(null,
-			List.of(firstWither, secondWither), blood, door -> door == blood
-			? BloodDoorTraceRules.DoorPresence.UNKNOWN : BloodDoorTraceRules.DoorPresence.OPEN);
-		check(holdsUnknownBlood.target() == blood
-			&& holdsUnknownBlood.rejectionReason().contains("unknown"),
-			"an unknown Blood state remains the selected endpoint without rendering or advancing");
-
-		DungeonMapGrid.ScanResult incomplete = map(
-			List.of(room(0, DungeonMapGrid.MapRoomType.ENTRANCE),
-				room(1, DungeonMapGrid.MapRoomType.NORMAL)),
-			List.of(mapDoor(0, 1, DungeonMapGrid.DoorType.NORMAL)));
-		BoxDoorsFairyRouteRules.Selection incompleteRoute = BoxDoorsFairyRouteRules.select(
-			incomplete, 0, 1, List.of(firstWither));
-		var routeFallback = BoxDoorsFairyRouteRules.chooseTracerTarget(incompleteRoute,
-			List.of(firstWither, secondWither), blood);
-		check(incompleteRoute.status() == BoxDoorsFairyRouteRules.Status.ROUTE_INCOMPLETE
-			&& routeFallback.source() == BoxDoorsFairyRouteRules.TargetSource.TRACKER_WITHER_ROUTE
-			&& routeFallback.target() == firstWither,
-			"an incomplete map route falls back to tracker order from the current player cell");
-
-		FairyRouteFixture fixture = fairyRouteFixture();
-		BoxDoorsFairyRouteRules.Selection expectedMissing = BoxDoorsFairyRouteRules.select(
-			fixture.map(), fixture.predecessor(), fixture.predecessor() + 1,
-			List.of(fixture.exitDoor(), fixture.nextDoor()));
-		BoxDoorsFairyRouteRules.TraceChoice waiting = BoxDoorsFairyRouteRules.chooseTracerTarget(
-			expectedMissing, List.of(firstWither, secondWither), blood);
-		check(waiting.source() == BoxDoorsFairyRouteRules.TargetSource.WAITING_FOR_ROUTE_EDGE
-			&& waiting.target() == null,
-			"a missing exact map-route edge requests its scan instead of falling back to tracker order");
-		var noTrackerDoors = BoxDoorsFairyRouteRules.chooseTracerTarget(incompleteRoute, List.of(), null,
-			ignored -> BloodDoorTraceRules.DoorPresence.UNKNOWN);
-		check(noTrackerDoors.source() == BoxDoorsFairyRouteRules.TargetSource.TRACKER_ROUTE_COMPLETE
-			&& noTrackerDoors.target() == null,
-			"an unavailable route with no tracker records stays hidden with a diagnostic reason");
-	}
-
-	private static void promptScanRules() {
-		check(DungeonDoorTracker.promptEdgeIndex(8, 9) == DungeonDoorTracker.promptEdgeIndex(9, 8)
-			&& DungeonDoorTracker.promptEdgeIndex(8, 14) == DungeonDoorTracker.promptEdgeIndex(14, 8),
-			"targeted scan edge lookup accepts both endpoint orders");
-		check(DungeonDoorTracker.promptEdgeIndex(8, 10) == -1
-			&& DungeonDoorTracker.promptEdgeIndex(-1, 8) == -1,
-			"targeted scan rejects non-adjacent and out-of-grid endpoints");
-		check(DungeonDoorTracker.promptScanDecision(false, true, false, Long.MIN_VALUE, 100)
-			== DungeonDoorTracker.PromptScanResult.TRACKER_NOT_READY,
-			"targeted scan fails when the dungeon tracker is not ready");
-		check(DungeonDoorTracker.promptScanDecision(true, false, false, Long.MIN_VALUE, 100)
-			== DungeonDoorTracker.PromptScanResult.EDGE_UNLOADED,
-			"targeted scan fails closed without loaded samples");
-		check(DungeonDoorTracker.promptScanDecision(true, true, true, Long.MIN_VALUE, 100)
-			== DungeonDoorTracker.PromptScanResult.ALREADY_QUEUED,
-			"targeted scan requests deduplicate while queued");
-		check(DungeonDoorTracker.promptScanDecision(true, true, false, 100, 119)
-			== DungeonDoorTracker.PromptScanResult.RECENTLY_SCANNED
-			&& DungeonDoorTracker.promptScanDecision(true, true, false, 100, 120)
-			== DungeonDoorTracker.PromptScanResult.QUEUED,
-			"targeted scans honor the retry cooldown and become eligible at its limit");
-	}
-
-	private static DungeonMapGrid.Room room(int cell, DungeonMapGrid.MapRoomType type) {
-		return room(List.of(cell), type);
-	}
-
-	private static DungeonMapGrid.Room room(List<Integer> cells, DungeonMapGrid.MapRoomType type) {
-		return DungeonMapGrid.Room.of(cells, type, DungeonMapGrid.Checkmark.UNDISCOVERED,
-			cells.size() == 1 ? "1x1" : "multi");
-	}
-
-	private static DungeonMapGrid.ScanResult map(List<DungeonMapGrid.Room> rooms,
-		List<DungeonMapGrid.Door> doors) {
-		List<DungeonMapGrid.Tile> tiles = new ArrayList<>(36);
-		for (int cell = 0; cell < 36; cell++) {
-			DungeonMapGrid.MapRoomType type = DungeonMapGrid.MapRoomType.UNDISCOVERED;
-			for (DungeonMapGrid.Room room : rooms) if (room.segments().contains(cell)) type = room.type();
-			tiles.add(new DungeonMapGrid.Tile(cell, cell % 6, cell / 6, type,
-				type.mapColor(), type.mapColor(), DungeonMapGrid.Checkmark.UNDISCOVERED));
-		}
-		return DungeonMapGrid.ScanResult.of(true,
-			new DungeonMapGrid.Layout(true, 18, 22, 22, 22, null), tiles, rooms, doors, "");
-	}
-
-	private static List<DungeonDoorTracker.Door> append(List<DungeonDoorTracker.Door> doors,
-		DungeonDoorTracker.Door extra) {
-		List<DungeonDoorTracker.Door> result = new ArrayList<>(doors);
-		result.add(extra);
-		return List.copyOf(result);
-	}
-	private static DungeonMapGrid.Door mapDoor(int firstCell, int secondCell,
-		DungeonMapGrid.DoorType type) {
-		DungeonMapGrid.Direction direction = firstCell / 6 == secondCell / 6
-			? DungeonMapGrid.Direction.HORIZONTAL : DungeonMapGrid.Direction.VERTICAL;
-		return new DungeonMapGrid.Door(firstCell, secondCell, direction, type, type.ordinal());
-	}
-
 	private static DungeonDoorTracker.Door observedWither(int firstCell, int secondCell, int marker) {
 		return DungeonDoorTracker.Door.of(DungeonDoorTracker.Type.WITHER, firstCell, secondCell,
 			100 + marker, 70, -100 - marker, 3, 4, 3);
-	}
-
-	private record FairyRouteFixture(DungeonMapGrid.ScanResult map, List<DungeonMapGrid.Room> rooms,
-		List<DungeonMapGrid.Door> mapDoors, int predecessor, int entryFromCell, int fairyCell,
-		int afterFairy, DungeonDoorTracker.Door entryDoor, DungeonDoorTracker.Door exitDoor,
-		DungeonDoorTracker.Door nextDoor, List<DungeonDoorTracker.Door> observedDoors) { }
-
-	private static void tracerRoomFallbackAndConflict() {
-		DungeonGridRules.Cell mapCell = new DungeonGridRules.Cell(1, 1, -168, -168);
-		List<DungeonMapGeometry.CellOffset> twoTileShape = List.of(
-			new DungeonMapGeometry.CellOffset(0, 0), new DungeonMapGeometry.CellOffset(1, 0));
-		DungeonDoorTracker.Door connectedFarWither = DungeonDoorTracker.Door.of(
-			DungeonDoorTracker.Type.WITHER, 8, 14, 499, 70, 499, 3, 4, 3);
-
-		BoxDoorsModule.TracerRoomContext mapFallback = BoxDoorsModule.resolveTracerRoomContext(
-			null, mapCell, true, true, twoTileShape);
-		check(mapFallback.confirmed() && "map-fallback".equals(mapFallback.source()),
-			"a calibrated map cell supplies the tracer's current room when the strict physical lookup is null");
-		check(mapFallback.footprint().equals(Set.of(7, 8))
-			&& BoxDoorsModule.tracerRoomAdjacent(connectedFarWither, true, mapFallback),
-			"map fallback retains the connected room footprint for door adjacency");
-
-		BoxDoorsModule.TracerRoomContext agreement = BoxDoorsModule.resolveTracerRoomContext(
-			mapCell, mapCell, true, true, twoTileShape);
-		check(agreement.confirmed() && "physical+map-agree".equals(agreement.source())
-			&& agreement.footprint().equals(Set.of(7, 8)),
-			"the connected map footprint is used when its current cell agrees with the physical lookup");
-		List<DungeonMapGeometry.CellOffset> nullOffsetShape = new ArrayList<>();
-		nullOffsetShape.add(null);
-		BoxDoorsModule.TracerRoomContext malformedMapFootprint = BoxDoorsModule.resolveTracerRoomContext(
-			null, mapCell, true, true, nullOffsetShape);
-		check(!malformedMapFootprint.confirmed()
-			&& "map-footprint-unconfirmed".equals(malformedMapFootprint.rejectionReason()),
-			"a null map-footprint offset fails closed instead of throwing or authorizing the map fallback");
-
-		DungeonGridRules.Cell conflictingMapCell = new DungeonGridRules.Cell(4, 4, -72, -72);
-		BoxDoorsModule.TracerRoomContext conflict = BoxDoorsModule.resolveTracerRoomContext(
-			mapCell, conflictingMapCell, true, true, List.of(new DungeonMapGeometry.CellOffset(0, 0)));
-		check(!conflict.confirmed() && "physical-map-cell-conflict".equals(conflict.rejectionReason()),
-			"a disagreement between calibrated map and physical cells rejects the room identity");
-		check(BoxDoorsModule.tracerCanRender(connectedFarWither,
-			BloodDoorTraceRules.DoorPresence.CLOSED, conflict),
-			"a room identity conflict does not suppress an already ordered closed tracer target");
-
-		BoxDoorsModule.TracerRoomContext unknown = BoxDoorsModule.resolveTracerRoomContext(
-			null, null, false, false, List.of());
-		check(!unknown.confirmed() && "current-cell-unknown".equals(unknown.rejectionReason())
-			&& BoxDoorsModule.tracerCanRender(connectedFarWither,
-				BloodDoorTraceRules.DoorPresence.CLOSED, unknown),
-			"an unknown current room does not suppress a closed ordered tracer target");
-
-		BoxDoorsModule.TracerRoomContext uncalibratedMap = BoxDoorsModule.resolveTracerRoomContext(
-			null, mapCell, false, false, twoTileShape);
-		check(!uncalibratedMap.confirmed(), "uncalibrated map cells cannot authorize a tracer fallback");
-	}
-
-	private static void tracerRangeRules() {
-		DungeonGridRules.Cell current = new DungeonGridRules.Cell(1, 1, -168, -168);
-		List<DungeonMapGeometry.CellOffset> twoTileShape = List.of(
-			new DungeonMapGeometry.CellOffset(0, 0), new DungeonMapGeometry.CellOffset(1, 0));
-		BoxDoorsModule.TracerRoomContext room = BoxDoorsModule.resolveTracerRoomContext(
-			current, current, true, true, twoTileShape);
-		DungeonDoorTracker.Door connectedFarWither = DungeonDoorTracker.Door.of(
-			DungeonDoorTracker.Type.WITHER, 8, 14, 499, 70, 499, 3, 4, 3);
-		DungeonDoorTracker.Door internalWither = DungeonDoorTracker.Door.of(
-			DungeonDoorTracker.Type.WITHER, 7, 8, 499, 70, 499, 3, 4, 3);
-		check(BoxDoorsModule.shouldBypassTracerRange(connectedFarWither,
-			BloodDoorTraceRules.DoorPresence.CLOSED, room)
-			&& BoxDoorsModule.tracerWithinConfiguredRange(connectedFarWither,
-				BloodDoorTraceRules.DoorPresence.CLOSED, room, 50_000.0, 16),
-			"a confirmed connected-room Wither door beyond configured range keeps its tracer");
-		check(BoxDoorsModule.shouldBypassTracerRange(internalWither,
-			BloodDoorTraceRules.DoorPresence.CLOSED, room)
-			&& BoxDoorsModule.tracerWithinConfiguredRange(internalWither,
-				BloodDoorTraceRules.DoorPresence.CLOSED, room, 50_000.0, 16),
-			"a selected non-adjacent Wither target ignores Door Render Range");
-		check(!BoxDoorsModule.shouldBypassTracerRange(connectedFarWither,
-			BloodDoorTraceRules.DoorPresence.OPEN, room)
-			&& !BoxDoorsModule.tracerCanRender(connectedFarWither,
-				BloodDoorTraceRules.DoorPresence.OPEN, room),
-			"an open Wither door stays suppressed even when its room footprint is adjacent");
-
-		DungeonDoorTracker.Door connectedFarBlood = DungeonDoorTracker.Door.of(
-			DungeonDoorTracker.Type.BLOOD, 8, 14, 499, 70, 499, 3, 4, 3);
-		check(BoxDoorsModule.tracerCanRender(connectedFarBlood,
-			BloodDoorTraceRules.DoorPresence.CLOSED, room)
-			&& BoxDoorsModule.tracerWithinConfiguredRange(connectedFarBlood,
-				BloodDoorTraceRules.DoorPresence.CLOSED, room, 50_000.0, 16),
-			"Blood tracer keeps its existing no-range behavior for a confirmed closed boundary");
-	}
-
-	private static void highlightTypes() {
-		for (DungeonDoorTracker.Type type : DungeonDoorTracker.Type.values()) {
-			boolean expected = type == DungeonDoorTracker.Type.WITHER || type == DungeonDoorTracker.Type.BLOOD;
-			check(BoxDoorsHighlightRules.rendersBox(type) == expected,
-				"Box Doors only renders Blood and Wither boxes for " + type);
-		}
-		check(!BoxDoorsHighlightRules.rendersBox(null), "null door type is not rendered");
 	}
 
 	private static void closedDoorSourceStates() {
@@ -925,26 +350,6 @@ public final class BoxDoorsChecks {
 			position -> false, position -> true);
 		check(unloadedPresence == BloodDoorTraceRules.DoorPresence.UNKNOWN,
 			"a retained door with unloaded source samples reports UNKNOWN rather than CLOSED");
-		check(!BoxDoorsHighlightRules.rendersBox(unloadedDoor.type(), unloadedPresence)
-			&& !BoxDoorsHighlightRules.rendersTracer(unloadedPresence),
-			"unloaded retained door samples suppress both the box and tracer");
-		check(BoxDoorsHighlightRules.rendersTracer(BloodDoorTraceRules.DoorPresence.CLOSED),
-			"closed authoritative door samples permit a tracer");
-		check(!BoxDoorsHighlightRules.rendersTracer(BloodDoorTraceRules.DoorPresence.OPEN),
-			"open authoritative door samples suppress a retained tracer");
-		check(!BoxDoorsHighlightRules.rendersTracer(BloodDoorTraceRules.DoorPresence.UNKNOWN),
-			"unknown or unloaded door samples suppress a retained tracer");
-		for (DungeonDoorTracker.Type type : List.of(DungeonDoorTracker.Type.WITHER,
-			DungeonDoorTracker.Type.BLOOD)) {
-			check(BoxDoorsHighlightRules.rendersBox(type, BloodDoorTraceRules.DoorPresence.CLOSED),
-				"a retained " + type + " record renders while its authoritative source is closed");
-			check(!BoxDoorsHighlightRules.rendersBox(type, BloodDoorTraceRules.DoorPresence.OPEN),
-				"an open " + type + " record remains tracked but its box is hidden");
-			check(!BoxDoorsHighlightRules.rendersBox(type, BloodDoorTraceRules.DoorPresence.UNKNOWN),
-				"an unloaded or unknown " + type + " record is not drawn");
-		}
-		check(!BoxDoorsHighlightRules.rendersBox(DungeonDoorTracker.Type.NORMAL,
-			BloodDoorTraceRules.DoorPresence.CLOSED), "closed normal doors remain outside the key-door box ESP");
 	}
 
 	private static void visibleGroupsAndLegacySettings() {

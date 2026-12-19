@@ -208,7 +208,7 @@ object ConfigTransferService {
             GeilerAddons.LOGGER.error("Configuration reload failed", error)
             ConfigTransferService.Result(
                 false,
-                "Configuration reload failed: ${message(error)}. Some settings may be partly loaded; fix the file and reload again, or restart.",
+                "Configuration reload failed: ${message(error)}. Some settings may be partly loaded; fix the file and reload again.",
                 null,
                 null,
             )

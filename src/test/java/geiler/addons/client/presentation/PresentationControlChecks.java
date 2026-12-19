@@ -104,6 +104,7 @@ public final class PresentationControlChecks {
 			"Slot Locking retains its public/config identity, category and default-off state, and carries no WIP marker");
 		check(booleanValues(inventoryControls.booleanSettings()).equals(Map.of(
 			"Protect Bound Slots", true,
+			"Lock Hotbar", false,
 			"Bound Outline", true))
 			&& choiceValues(inventoryControls.choiceSettings()).equals(Map.of(
 				"Pointing Line Mode", "None",
@@ -116,6 +117,7 @@ public final class PresentationControlChecks {
 			&& inventoryControls.groups().stream().noneMatch(group -> group.name() != null
 				&& group.name().toLowerCase(java.util.Locale.ROOT).contains("profile")),
 			"Slot Locking keeps one gesture key, its settings and groups, fixed colors, and no profile editor");
+		check(!inventoryControls.lockHotbar(), "Slot Locking starts with Lock Hotbar off");
 		check(inventoryControls.protectBoundSlots() && inventoryControls.drawBoundOutline()
 			&& !inventoryControls.drawPointingLines() && inventoryControls.lineWidth() == 2
 			&& inventoryControls.lockedSlotUsesIcon()

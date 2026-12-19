@@ -32,6 +32,7 @@ import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.WorldRenderBuffer
 import geiler.addons.client.utility.ChatNotice
+import geiler.addons.client.utility.ClientChunks
 import geiler.addons.client.utility.DurationText
 import java.util.ArrayList
 import java.util.Locale
@@ -238,7 +239,7 @@ internal fun DungeonAssistModule.renderTpMazeLinks(
     for (pad in padVisuals) {
         val position = pad.position() ?: continue
         val blockPos = BlockPos(position.x, position.y, position.z)
-        if (!level.hasChunkAt(blockPos)) continue
+        if (!ClientChunks.isLoaded(level, blockPos)) continue
         val state = level.getBlockState(blockPos)
         if (!state.`is`(Blocks.END_PORTAL_FRAME)) continue
         val bounds = state.getShape(level, blockPos).bounds()

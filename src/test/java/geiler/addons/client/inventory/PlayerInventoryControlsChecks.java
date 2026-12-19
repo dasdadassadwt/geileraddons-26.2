@@ -121,8 +121,10 @@ public final class PlayerInventoryControlsChecks {
 			check(session.save(data), "saving works again once the file can be read");
 			check(new PlayerInventoryControlsStoreSession(dir).load().equals(data), "the lock reaches disk");
 			Files.writeString(file, "not json");
-			check(!session.save(data) && "not json".equals(Files.readString(file)),
-				"a corrupt file is never overwritten");
+			check(session.save(data), "a damaged file is set aside and saving continues");
+			check(backups(file).size() == 1 && "not json".equals(Files.readString(backups(file).getFirst())),
+				"the damaged file is kept as a backup");
+			check(new PlayerInventoryControlsStoreSession(dir).load().equals(data), "the new locks reach disk");
 		} catch (IOException exception) {
 			throw new AssertionError("transient read check could not use a temp directory", exception);
 		} finally {
@@ -143,6 +145,10 @@ public final class PlayerInventoryControlsChecks {
 		checkHotbarLinkColors();
 		checkSlotKeyGestureResolution();
 		checkLockToggleSavesOffThread();
+		checkUnreadableFileKeepsOldLocks();
+		checkFailedReloadKeepsSaving();
+		checkReloadDropsBlockedEdits();
+		checkRecoveryWithoutOldLocksKeepsSessionLocks();
 		try {
 			java.lang.reflect.Method overlayRender = PlayerInventorySlotOverlay.class.getDeclaredMethod(
 				"render", AbstractContainerScreen.class, GuiGraphicsExtractor.class);
@@ -168,9 +174,15 @@ public final class PlayerInventoryControlsChecks {
 			"an external container slot is not misidentified as a player slot");
 		check(!PlayerSlotLockRules.blocksSlotClick(true, 1, locked),
 			"unlocked player slots remain interactive");
-		check(PlayerSlotLockRules.blocksWorldDrop(0, locked)
-			&& !PlayerSlotLockRules.blocksWorldDrop(1, locked),
+		check(PlayerSlotLockRules.blocksWorldDrop(0, locked, false)
+			&& !PlayerSlotLockRules.blocksWorldDrop(1, locked, false),
 			"dropping from a locked selected hotbar slot is blocked");
+		for (int slot = 0; slot < 9; slot++) {
+			check(PlayerSlotLockRules.blocksWorldDrop(slot, defaults, true), "Lock Hotbar protects hotbar slot " + (slot + 1));
+			check(!PlayerSlotLockRules.blocksWorldDrop(slot, defaults, false), "an unlocked slot drops with Lock Hotbar off");
+		}
+		check(!PlayerSlotLockRules.blocksWorldDrop(-1, defaults, true) && !PlayerSlotLockRules.blocksWorldDrop(9, defaults, true),
+			"Lock Hotbar covers only the hotbar");
 		check(PlayerSlotLockRules.dropProtectionApplies(false) && !PlayerSlotLockRules.dropProtectionApplies(true),
 			"the drop key is never blocked in a started dungeon run, where it triggers class abilities");
 		DungeonContextTracker.onChatMessage("Party > [MVP+] Bob: [NPC] Mort: Here, I found this map when I first entered the dungeon.");
@@ -348,12 +360,13 @@ public final class PlayerInventoryControlsChecks {
 			check(reloaded.success() && reloaded.data().equals(edited),
 				"saved copied settings reload with the updated lock and hotbar key");
 
-			checkInvalidFileIsRetained(root.resolve("invalid-json"),
+			checkDamagedFileIsBackedUp(root.resolve("invalid-json"),
 				"{not-json".getBytes(StandardCharsets.UTF_8), "malformed JSON");
-			checkInvalidFileIsRetained(root.resolve("invalid-utf8"),
+			checkDamagedFileIsBackedUp(root.resolve("invalid-utf8"),
 				new byte[] { (byte) 0xc3, 0x28 }, "invalid UTF-8");
-			checkInvalidFileIsRetained(root.resolve("oversized"),
+			checkDamagedFileIsBackedUp(root.resolve("oversized"),
 				new byte[PlayerInventoryControlsCodec.MAX_JSON_CHARS * 4 + 1], "oversized data");
+			checkDamagedFileIsBackedUp(root.resolve("empty"), new byte[0], "empty file");
 
 			Path validImportConfig = root.resolve("valid-profile-import-config");
 			PlayerInventoryControlsData preImportSettings = settings.withSlotLocked(7, true);
@@ -372,8 +385,9 @@ public final class PlayerInventoryControlsChecks {
 			PlayerInventoryControlsStoreSession beforeImport = new PlayerInventoryControlsStoreSession(importConfig);
 			check(beforeImport.load().equals(defaults)
 				&& beforeImport.flushForProfileImport(defaults)
-				&& Arrays.equals(invalidBeforeImport, Files.readAllBytes(importFile)),
-				"profile preparation keeps an invalid member intact for its recovery snapshot");
+				&& backups(importFile).size() == 1
+				&& Arrays.equals(invalidBeforeImport, Files.readAllBytes(backups(importFile).getFirst())),
+				"profile preparation keeps the invalid member as a backup for its recovery snapshot");
 
 			byte[] importedBytes = PlayerInventoryControlsCodec.encode(settings).getBytes(StandardCharsets.UTF_8);
 			ConfigProfileInstaller.Result installed = ConfigProfileInstaller.install(
@@ -398,21 +412,148 @@ public final class PlayerInventoryControlsChecks {
 		}
 	}
 
-	private static void checkInvalidFileIsRetained(Path configDirectory, byte[] original, String description)
+	private static void checkDamagedFileIsBackedUp(Path configDirectory, byte[] original, String description)
 		throws IOException {
 		Path file = controlsFile(configDirectory);
 		Files.createDirectories(file.getParent());
 		Files.write(file, original);
+		PlayerInventoryControlsData edited = PlayerInventoryControlsData.defaults().withSlotLocked(1, true);
 		PlayerInventoryControlsStoreSession store = new PlayerInventoryControlsStoreSession(configDirectory);
-		check(store.load().equals(PlayerInventoryControlsData.defaults()),
-			description + " falls back to defaults");
-		check(!store.save(PlayerInventoryControlsData.defaults().withSlotLocked(1, true)),
-			description + " blocks an ordinary save");
-		check(Arrays.equals(original, Files.readAllBytes(file)),
-			description + " remains byte-for-byte after a blocked save");
-		check(store.flushForProfileImport(PlayerInventoryControlsData.defaults())
-			&& Arrays.equals(original, Files.readAllBytes(file)),
-			description + " remains byte-for-byte while profile import prepares recovery");
+		check(store.load().equals(PlayerInventoryControlsData.defaults()), description + " falls back to defaults");
+		new PlayerInventoryControlsStoreSession(configDirectory).load();
+		List<Path> kept = backups(file);
+		check(kept.size() == (original.length == 0 ? 0 : 1), description + " is backed up once across launches");
+		if (original.length > 0) check(Arrays.equals(original, Files.readAllBytes(kept.getFirst())), description + " backup is byte-for-byte");
+		check(store.save(edited), description + " does not block saving");
+		check(new PlayerInventoryControlsStoreSession(configDirectory).load().equals(edited), description + " reloads the new locks");
+	}
+
+	private static List<Path> backups(Path file) throws IOException {
+		try (var siblings = Files.list(file.getParent())) {
+			return siblings.filter(path -> path.getFileName().toString().startsWith("controls.json.corrupt-")
+				&& path.getFileName().toString().endsWith(".bak")).toList();
+		}
+	}
+
+	/** A file that cannot be read (a directory stands in) is never overwritten; its locks load once it reads again. */
+	private static void checkUnreadableFileKeepsOldLocks() {
+		Path dir = null;
+		try {
+			dir = Files.createTempDirectory("geiler-slotlock-unreadable");
+			Path file = controlsFile(dir);
+			PlayerInventoryControlsData old = PlayerInventoryControlsData.defaults().withSlotLocked(9, true);
+			Files.createDirectories(file);
+			PlayerInventoryControlsStoreSession session = new PlayerInventoryControlsStoreSession(dir);
+			PlayerInventoryControlsData shown = session.load();
+			PlayerInventoryControlsData sessionOnly = shown.withSlotLocked(3, true);
+			check(shown.equals(PlayerInventoryControlsData.defaults()) && !session.save(sessionOnly),
+				"an unreadable file is not overwritten");
+			check(session.recoverBlocked() == null, "nothing is recovered while the file stays unreadable");
+			session.saveLater(sessionOnly);
+			check(session.awaitIdle(5000), "the blocked write gives up");
+			Files.delete(file);
+			Files.writeString(file, PlayerInventoryControlsCodec.encode(old));
+			check(!session.save(sessionOnly), "the old locks are not overwritten before they are loaded");
+			check(old.equals(session.recoverBlocked()), "the old locks load once the file can be read");
+			check(session.recoverBlocked() == null, "recovery runs once");
+			check(!session.hasPendingWrite(), "queued session-only edits are dropped on recovery");
+			PlayerInventoryControlsData next = old.withSlotLocked(5, true);
+			check(session.save(next) && new PlayerInventoryControlsStoreSession(dir).load().equals(next),
+				"the next change is saved on top of the old locks");
+		} catch (IOException exception) {
+			throw new AssertionError("unreadable file check could not use a temp directory", exception);
+		} finally {
+			try {
+				if (dir != null) deleteTree(dir);
+			} catch (IOException exception) {
+				throw new AssertionError("unreadable file check could not clean up", exception);
+			}
+		}
+	}
+
+	/** Edits queued while saving was blocked must not outlive a reload that loads the real file. */
+	private static void checkReloadDropsBlockedEdits() {
+		Path dir = null;
+		try {
+			dir = Files.createTempDirectory("geiler-slotlock-reload-blocked");
+			Path file = controlsFile(dir);
+			Files.createDirectories(file);
+			PlayerInventoryControlsStoreSession session = new PlayerInventoryControlsStoreSession(dir);
+			PlayerInventoryControlsData old = PlayerInventoryControlsData.defaults().withSlotLocked(9, true);
+			session.saveLater(session.load().withSlotLocked(3, true));
+			check(session.awaitIdle(5000), "the blocked write gives up");
+			Files.delete(file);
+			Files.writeString(file, PlayerInventoryControlsCodec.encode(old));
+			check(session.readForReload().success() && !session.hasPendingWrite(),
+				"a successful reload drops session-only edits queued while saving was blocked");
+		} catch (IOException exception) {
+			throw new AssertionError("blocked reload check could not use a temp directory", exception);
+		} finally {
+			try {
+				if (dir != null) deleteTree(dir);
+			} catch (IOException exception) {
+				throw new AssertionError("blocked reload check could not clean up", exception);
+			}
+		}
+	}
+
+	/** When the blocked file is now missing or damaged there are no old locks to adopt: keep this session's locks and save them. */
+	private static void checkRecoveryWithoutOldLocksKeepsSessionLocks() {
+		for (boolean damaged : new boolean[] { false, true }) {
+			String label = damaged ? "a damaged file" : "a missing file";
+			Path dir = null;
+			try {
+				dir = Files.createTempDirectory("geiler-slotlock-recover-empty");
+				Path file = controlsFile(dir);
+				Files.createDirectories(file);
+				PlayerInventoryControlsStoreSession session = new PlayerInventoryControlsStoreSession(dir);
+				PlayerInventoryControlsData sessionOnly = session.load().withSlotLocked(3, true);
+				session.saveLater(sessionOnly);
+				check(session.awaitIdle(5000), "the blocked write gives up");
+				Files.delete(file);
+				if (damaged) Files.writeString(file, "not json");
+				check(session.recoverBlocked() == null, "recovery adopts nothing for " + label);
+				check(session.hasPendingWrite(), "session locks stay queued after recovery from " + label);
+				check(session.save(sessionOnly), "session locks are saved after recovery from " + label);
+				check(new PlayerInventoryControlsStoreSession(dir).load().equals(sessionOnly),
+					"session locks reload after recovery from " + label);
+				check(backups(file).size() == (damaged ? 1 : 0), "backup count after recovery from " + label);
+			} catch (IOException exception) {
+				throw new AssertionError("recovery check could not use a temp directory", exception);
+			} finally {
+				try {
+					if (dir != null) deleteTree(dir);
+				} catch (IOException exception) {
+					throw new AssertionError("recovery check could not clean up", exception);
+				}
+			}
+		}
+	}
+
+	/** A config reload that finds a bad file reports failure but must not switch saving off or touch the file. */
+	private static void checkFailedReloadKeepsSaving() {
+		Path dir = null;
+		try {
+			dir = Files.createTempDirectory("geiler-slotlock-reload");
+			Path file = controlsFile(dir);
+			PlayerInventoryControlsStoreSession session = new PlayerInventoryControlsStoreSession(dir);
+			PlayerInventoryControlsData edited = PlayerInventoryControlsData.defaults().withSlotLocked(2, true);
+			check(session.save(edited), "valid data is saved");
+			byte[] valid = Files.readAllBytes(file);
+			Files.writeString(file, "not json");
+			check(!session.readForReload().success() && "not json".equals(Files.readString(file)),
+				"a failed reload reports failure and leaves the file alone");
+			Files.write(file, valid);
+			check(session.save(edited), "saving still works after a failed reload");
+		} catch (IOException exception) {
+			throw new AssertionError("reload check could not use a temp directory", exception);
+		} finally {
+			try {
+				if (dir != null) deleteTree(dir);
+			} catch (IOException exception) {
+				throw new AssertionError("reload check could not clean up", exception);
+			}
+		}
 	}
 
 	private static Path controlsFile(Path configDirectory) {

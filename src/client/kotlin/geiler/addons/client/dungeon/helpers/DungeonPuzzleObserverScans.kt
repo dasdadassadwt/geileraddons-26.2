@@ -17,6 +17,7 @@ import geiler.addons.client.dungeon.helpers.DungeonPuzzleObserver.ScanStatus
 import geiler.addons.client.dungeon.helpers.DungeonPuzzleObserver.WaterBoardProgress
 import geiler.addons.client.dungeon.helpers.DungeonPuzzleObserver.WaterBoardScan
 import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.ClientChunks
 import java.util.ArrayList
 import java.util.LinkedHashMap
 import java.util.Locale
@@ -100,7 +101,7 @@ internal fun DungeonPuzzleObserver.observeBoulder(
         var complete = catalog.available() && rotation != null
         if (rotation != null) for (position in DungeonBoulderRules.probePositions(room.cell.baseX, room.cell.baseZ, rotation)) {
             val world = BlockPos(position.x(), position.y(), position.z())
-            if (!level.hasChunkAt(world)) {
+            if (!ClientChunks.isLoaded(level, world)) {
                 complete = false
                 break
             }
@@ -299,7 +300,7 @@ internal fun DungeonPuzzleObserver.scanWaterBoard(client: Minecraft, room: Room,
 
 internal fun DungeonPuzzleObserver.loadedState(client: Minecraft?, position: BlockPos): net.minecraft.world.level.block.state.BlockState? {
     val level = client?.level ?: return null
-    return if (level.hasChunkAt(position)) level.getBlockState(position) else null
+    return if (ClientChunks.isLoaded(level, position)) level.getBlockState(position) else null
 }
 
 internal fun DungeonPuzzleObserver.waterBoardPosition(room: Room, rotation: Int, relative: BlockPos): BlockPos {

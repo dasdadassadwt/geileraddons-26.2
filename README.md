@@ -97,7 +97,7 @@ Displays configurable **Cleared** and **Secrets Done** subtitles with independen
 <details>
 <summary><b>Box Doors</b> — highlights closed Wither and Blood doors</summary>
 
-Boxes closed Wither and Blood doors (red without key, green once obtained) and draws a tracer to the next closed door along the Blood rush path. Includes an optional **Filter by Blood Rush Class** toggle.
+Boxes closed Wither and Blood doors (red without key, green once obtained) and draws a tracer to the next closed door along the Blood rush path: the key door on your current room, then the next one along the path. The open doorway into the Fairy room is marked in green until you enter it. Works with Dungeon Map off. Includes an optional **Filter by Blood Rush Class** toggle.
 
 </details>
 
@@ -1103,7 +1103,7 @@ Displays album art, track info, clickable seek bar, playback controls, and up to
 <summary><b>Storage Overlay, Slot Locking & Inventory Buttons</b> — inventory power tools</summary>
 
 * **Storage Overlay:** View and search all cached Ender Chest and Backpack pages on one scrollable screen.
-* **Slot Locking:** Lock slots against moving/dropping (allows dungeon class drops) and bind inventory slots to hotbar keys for quick Shift-click swapping.
+* **Slot Locking:** Lock slots against moving/dropping (allows dungeon class drops) and bind inventory slots to hotbar keys for quick Shift-click swapping. **Lock Hotbar** stops the drop key from throwing any hotbar item (steps aside in dungeon runs).
 * **Inventory Buttons:** Place clickable buttons around the player inventory grid to trigger macros, commands, or chat messages with custom item/PNG icons. Click an empty cell to add a button and a button to edit it (command, hover text, icon, macro, optionally closing the inventory).
 
 </details>

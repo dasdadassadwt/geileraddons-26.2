@@ -10,6 +10,7 @@ import geiler.addons.client.party.PartyListBackend
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.TracerGeometry
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.utility.ClientChunks
 import geiler.addons.client.utility.JavaStringSemantics
 import java.util.HashSet
 import java.util.UUID
@@ -239,7 +240,7 @@ internal fun DungeonMobEspModule.rememberedPresence(
         Math.floor(bounds.minY()).toInt(),
         Math.floor(bounds.centerZ()).toInt(),
     )
-    return if (level.hasChunkAt(anchor)) {
+    return if (ClientChunks.isLoaded(level, anchor)) {
         DungeonMobTargetMemory.Presence.LOADED_GONE
     } else {
         DungeonMobTargetMemory.Presence.UNLOADED

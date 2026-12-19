@@ -13,6 +13,7 @@ import geiler.addons.client.module.impl.I4HelperModule
 import geiler.addons.client.module.impl.ModuleSounds
 import geiler.addons.client.module.impl.SimonSaysModule
 import geiler.addons.client.module.impl.TickTimersModule
+import geiler.addons.client.utility.ClientChunks
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
@@ -155,7 +156,7 @@ object DeviceSimService {
         })
         val reserved = if (kind == Kind.SS) DeviceSimGeometry.ssReserved(spot.pos, spot.facing)
         else DeviceSimGeometry.targetReserved(spot.pos, spot.facing)
-        if (reserved.any { !level.hasChunkAt(it) }) {
+        if (reserved.any { !ClientChunks.isLoaded(level, it) }) {
             say("§cThe saved spot is not loaded. Move closer or set a new one.")
             return
         }

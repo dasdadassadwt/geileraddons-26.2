@@ -13,6 +13,7 @@ import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.SettingGroup
+import geiler.addons.client.utility.ClientChunks
 import geiler.addons.client.utility.ClientThread
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
@@ -196,7 +197,7 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
                 if (glass == null) continue
                 val retained = DungeonDoorBlockOverlayController.retainedPositions(level, kind)
                 for (position in door.sourcePositions()) {
-                    if (!level.hasChunkAt(position)) continue
+                    if (!ClientChunks.isLoaded(level, position)) continue
                     val source = DungeonDoorBlockOverlayController.authoritativeState(level, position)
                         ?: continue
                     val matchingSource =
@@ -266,7 +267,7 @@ class DungeonDoorBlockReplacementModule private constructor(settings: Settings) 
             if (door.type() != DungeonDoorTracker.Type.START) continue
             startRecords++
             for (position in door.sourcePositions()) {
-                if (!level.hasChunkAt(position)) continue
+                if (!ClientChunks.isLoaded(level, position)) continue
                 loaded++
                 val packed = position.asLong()
                 val source = DungeonDoorBlockOverlayController.authoritativeState(level, position)

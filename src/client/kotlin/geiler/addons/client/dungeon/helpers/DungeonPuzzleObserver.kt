@@ -5,6 +5,7 @@ import geiler.addons.client.dungeon.DungeonFloor
 import geiler.addons.client.dungeon.DungeonGridRules
 import geiler.addons.client.dungeon.DungeonMapRoomDetector
 import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.ClientChunks
 import geiler.addons.client.utility.DurationText
 import java.util.ArrayDeque
 import java.util.ArrayList
@@ -265,7 +266,7 @@ class DungeonPuzzleObserver {
         val statement = clue.statement() ?: return false
         weirdosStatements[canonicalSpeaker] = statement
         val claim = weirdosClaim(statement) ?: return false
-        if (!level.hasChunkAt(npc.blockPosition())) return false
+        if (!ClientChunks.isLoaded(level, npc.blockPosition())) return false
         val identity = DungeonRoomIdentity.currentPuzzleRoom(client)
         val transform = sourceRoomTransform(client, identity)
         if (transform == null || !transform.resolved()) return false
@@ -618,8 +619,8 @@ class DungeonPuzzleObserver {
             val render = target.renderPosition()
             val click = target.clickPosition()
             render != null && click != null &&
-                level.hasChunkAt(BlockPos(render.x(), render.y(), render.z())) &&
-                level.hasChunkAt(BlockPos(click.x(), click.y(), click.z()))
+                ClientChunks.isLoaded(level, BlockPos(render.x(), render.y(), render.z())) &&
+                ClientChunks.isLoaded(level, BlockPos(click.x(), click.y(), click.z()))
         }
         return java.util.List.copyOf(targets)
     }

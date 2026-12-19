@@ -6,6 +6,7 @@ import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
 import geiler.addons.client.render.WorldTracer
+import geiler.addons.client.utility.ClientChunks
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
@@ -162,7 +163,7 @@ class SecretRouteRenderer {
         }
 
         fun drawLever(pos: BlockPos, argb: Int, filled: Boolean, lineWidth: Float, label: String?, textArgb: Int, textScale: Float) {
-            if (!level.hasChunkAt(pos)) return
+            if (!ClientChunks.isLoaded(level, pos)) return
             val state = level.getBlockState(pos)
             if (!state.`is`(Blocks.LEVER)) return
             val shape = state.getShape(level, pos)
@@ -258,7 +259,7 @@ class SecretRouteRenderer {
                     positions.forEachIndexed { idx, rel ->
                         val world = room.toWorld(rel)
                         if (session.brokenBlocks.contains(world)) return@forEachIndexed
-                        if (skipAir && level.hasChunkAt(world) && level.getBlockState(world).isAir) return@forEachIndexed
+                        if (skipAir && ClientChunks.isLoaded(level, world) && level.getBlockState(world).isAir) return@forEachIndexed
                         val label = if (cat.textEnabled) (if (cat.numbered) "$name ${idx + 1}" else name) else null
                         if (lever) drawLever(world, color, cat.filled, cat.lineWidth, label, cat.textArgb, cat.textScale)
                         else drawBox(world, color, cat.filled, cat.lineWidth, label, cat.textArgb, cat.textScale, false)

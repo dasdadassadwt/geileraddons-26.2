@@ -61,6 +61,7 @@ import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
 import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.ClientChunks
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
@@ -1046,7 +1047,7 @@ class DungeonAssistModule private constructor() : Module(
         if (packet == null || !puzzleTimingActive()) return
         val client = Minecraft.getInstance()
         val level = client.level
-        if (!client.isSameThread || client.player == null || level == null || !level.hasChunkAt(packet.pos))
+        if (!client.isSameThread || client.player == null || level == null || !ClientChunks.isLoaded(level, packet.pos))
             return
         val roomName = puzzleObserver.currentPuzzleRoomDisplayName(client) ?: return
         val local = puzzleObserver.sourceRoomRelativePosition(client, packet.pos) ?: return

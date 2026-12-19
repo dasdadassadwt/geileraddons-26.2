@@ -6,6 +6,7 @@ import geiler.addons.client.hunting.MarkerRules
 import geiler.addons.client.hunting.SafariPresets
 import geiler.addons.client.hunting.SafariVisibility
 import geiler.addons.client.hunting.WallState
+import geiler.addons.client.utility.ClientChunks
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.Entity
@@ -88,14 +89,14 @@ object CritterSafariWorld {
                 for (i in set.pos.indices) {
                     if (set.states[i] == WallState.BROKEN) continue
                     val pos = set.pos[i]
-                    val loaded = level.hasChunkAt(pos)
+                    val loaded = ClientChunks.isLoaded(level, pos)
                     val solid = loaded && !level.getBlockState(pos).isAir
                     val visible = loaded && SafariVisibility.canSee(pos)
                     set.states[i] = MarkerRules.wallState(set.states[i], loaded, visible, solid)
                 }
             }
             for (i in perchPos.indices) {
-                if (!level.hasChunkAt(perchPos[i]) || !SafariVisibility.canSee(perchPos[i])) continue
+                if (!ClientChunks.isLoaded(level, perchPos[i]) || !SafariVisibility.canSee(perchPos[i])) continue
                 perchSeen[i] = true
                 val centre = Vec3.atCenterOf(perchPos[i])
                 perchOccupied[i] = sightings.any {
@@ -107,7 +108,7 @@ object CritterSafariWorld {
         if (beesWanted) {
             for (i in beePos.indices) {
                 val pos = beePos[i]
-                if (beeStatus[i] == BeeStatus.CLEARED || !level.hasChunkAt(pos)) continue
+                if (beeStatus[i] == BeeStatus.CLEARED || !ClientChunks.isLoaded(level, pos)) continue
                 val visible = SafariVisibility.canSee(pos)
                 if (!visible) continue
                 val state = level.getBlockState(pos)

@@ -8,7 +8,10 @@ import net.minecraft.world.level.block.Blocks
 /** Resolves one room's corner orientation from already-loaded blue-terracotta roof markers. */
 class DungeonRoomOrientationDetector private constructor() {
     companion object {
-        /** Returns null when shape, chunk availability, or marker evidence is ambiguous or incomplete. */
+        /**
+         * Returns null when the shape or the marker evidence is ambiguous or incomplete. A corner in an unloaded chunk reads as
+         * air, on purpose: waiting for every corner would delay Mimic and Secret Routes in long rooms.
+         */
         @JvmStatic
         fun resolve(
             client: Minecraft?,
@@ -33,11 +36,6 @@ class DungeonRoomOrientationDetector private constructor() {
             if (roomType.equals("FAIRY", ignoreCase = true)) {
                 return candidates.firstOrNull { it.rotation == 0 }
             }
-            for (candidate in candidates) {
-                if (!level.hasChunkAt(BlockPos(candidate.markerX, candidate.markerY, candidate.markerZ))) {
-                    return null
-                }
-            }
             val blueTerracotta = Blocks.DYED_TERRACOTTA.pick(DyeColor.BLUE)
             val direct = DungeonRoomOrientationRules.uniqueMarkedCandidate(candidates) { candidate ->
                 if (candidate == null) return@uniqueMarkedCandidate false
@@ -52,7 +50,6 @@ class DungeonRoomOrientationDetector private constructor() {
                 if (!level.getBlockState(pos).`is`(blueTerracotta)) return@uniqueMarkedCandidate false
                 val neighbors = arrayOf(pos.north(), pos.south(), pos.east(), pos.west())
                 neighbors.all { n ->
-                    if (!level.hasChunkAt(n)) return@all false
                     val state = level.getBlockState(n)
                     state.isAir || state.`is`(blueTerracotta)
                 }
