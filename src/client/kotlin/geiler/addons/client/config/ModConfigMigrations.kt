@@ -83,6 +83,22 @@ object ModConfigMigrations {
     }
 
     /**
+     * Attribute Menu Helper's three Show Next Level, Show To Max and Show To Unlock switches became one Cheapest List
+     * choice: the first of them that was on, in that order (Next Level when none was). A saved Cheapest List wins. The
+     * old keys are removed so this runs once.
+     */
+    @JvmStatic
+    fun migrateAttributeMenuList(toggles: MutableMap<String, Boolean?>, choices: MutableMap<String, String?>): Boolean {
+        val helper = "Attribute Menu Helper"
+        val old = listOf("Show Next Level" to "Next Level", "Show To Max" to "To Max", "Show To Unlock" to "To Unlock")
+        if (old.none { toggles.containsKey("$helper.${it.first}") }) return false
+        val picked = old.firstOrNull { toggles["$helper.${it.first}"] == true }?.second ?: "Next Level"
+        for ((key, _) in old) toggles.remove("$helper.$key")
+        if (!choices.containsKey("$helper.Cheapest List")) choices["$helper.Cheapest List"] = picked
+        return true
+    }
+
+    /**
      * Pest Waypoint and Infested plot became part of Pest Finder. Pest Waypoint's state becomes Pest Finder's Pest Waypoint
      * switch (turning Pest Finder on when it was on) and its settings are copied; Infested plot, when it was on, turns Pest
      * Finder on with plots shown always, as that module did. The old keys are removed so this runs once.
@@ -111,6 +127,20 @@ object ModConfigMigrations {
                 enabled[finder] = true
                 choices.putIfAbsent("$finder.When to Show", "Always")
             }
+            changed = true
+        }
+        return changed
+    }
+
+    /** The Spin Wheel module became Gambling: its on/off state and effect switches move to the new name, once. */
+    @JvmStatic
+    fun migrateSpinWheelToGambling(enabled: MutableMap<String, Boolean?>, toggles: MutableMap<String, Boolean?>): Boolean {
+        var changed = ConfigSettingKeys.migrateLegacyModuleEnabledState(enabled, "Spin Wheel", "Gambling")
+        if (enabled.remove("Spin Wheel") != null) changed = true
+        for (key in toggles.keys.filter { it.startsWith("Spin Wheel.") }) {
+            val renamed = "Gambling." + key.removePrefix("Spin Wheel.")
+            if (!toggles.containsKey(renamed)) toggles[renamed] = toggles[key]
+            toggles.remove(key)
             changed = true
         }
         return changed

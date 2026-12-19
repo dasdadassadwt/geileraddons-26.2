@@ -46,6 +46,8 @@ import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.DebugState
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleManager
+import geiler.addons.client.module.ModuleRisk
+import geiler.addons.client.module.Risk
 import geiler.addons.client.module.ModulePreview
 import java.util.ArrayList
 import net.minecraft.client.gui.Font
@@ -75,6 +77,15 @@ internal fun ClickGuiScreen.renderSettingsView(
         font, textFit(font, "‹  " + module.name(), maxOf(1, headerSurface.w - 16)), headerSurface.x + PADDING,
         headerSurface.y + (headerSurface.h - TEXT_HEIGHT) / 2, if (backHovered) SLIDER_FILL else TEXT_PRIMARY, false,
     )
+    val risk = module.risk()
+    if (risk != Risk.NONE) {
+        val badgeX = headerSurface.x + headerSurface.w - RiskBadge.WIDTH - PADDING
+        val badgeY = headerSurface.y + (headerSurface.h - RiskBadge.HEIGHT) / 2
+        RiskBadge.draw(graphics, badgeX, badgeY, risk)
+        if (hoverable && RiskBadge.contains(badgeX, badgeY, mouseX, mouseY)) {
+            tooltipWrapped(graphics, font, ModuleRisk.note(risk), mouseX, mouseY)
+        }
+    }
     val viewport = settingsViewport(x, y)
     val insideViewport = hoverable && viewport.contains(mouseX, mouseY)
     val rows = settingsRows(module, x, y, scroll, expandedColor)

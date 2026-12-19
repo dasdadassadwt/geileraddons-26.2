@@ -1,5 +1,6 @@
 package geiler.addons.client.macros.tiki
 
+import geiler.addons.client.macros.failsafe.FailsafeConfig
 import geiler.addons.client.macros.input.ItemSwitcher
 import geiler.addons.client.macros.input.SimulatedMouse
 import geiler.addons.client.macros.input.WalkInput
@@ -8,11 +9,13 @@ import geiler.addons.client.macros.sim.EtherwarpMath
 import geiler.addons.client.tiki.TikiPlanTracker
 import geiler.addons.client.tiki.TikiSolver
 import geiler.addons.client.tiki.TikiStacks
+import geiler.addons.client.tiki.TikiTargetRules
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Util
+import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
@@ -21,6 +24,7 @@ import java.util.concurrent.ThreadLocalRandom
 import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Solves a 3-skull Tiki stack using the shared [TikiSolver] and [TikiPlanTracker]:
@@ -32,6 +36,7 @@ import kotlin.math.max
  */
 class TikiPuzzleExecutor(private val log: (String) -> Unit) {
     enum class RightClickMode(val label: String) {
+        BLACK_HOLE("Black Hole"),
         HUNTAXE_SNEAK("Huntaxe (Sneak)"),
         HUNTAXE_BLOCK_ONLY("Huntaxe (Block Only)"),
         EMPTY_HAND("Empty Hand"),
@@ -43,6 +48,7 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         MISSING,
         OBSTRUCTED,
         FAILED,
+        ANOMALY,
     }
 
     data class Params(
@@ -54,6 +60,7 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         val switchMinMs: Int,
         val switchMaxMs: Int,
         val rule: TikiSolver.Rule,
+        val blackHoleSlot: Int = -1,
     )
 
     private val tracker = TikiPlanTracker()
@@ -61,16 +68,26 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
     private var startedMs = 0L
     private var lastProgressMs = 0L
     private var lastClickMs = 0L
-    private var nextClickGapMs = 150L
+    private var nextClickGapMs = 135L
+    private var puzzleTempoBias = 0.5
     private var sneakTicks = 0
     private val sneakLatch = SneakLatch()
     private var sneakSeeded = false
     private var stickySneak = false
     private var awakenedSignal = false
     private var hiddenClicks = 0
+    private var aimAnchor = Vec3.ZERO
     private var aimOffset = Vec3.ZERO
+    private var aimDriftTarget = Vec3.ZERO
+    private var nextDriftRedrawMs = 0L
+    private var skullClickStreak = 0
+    private var arrivalNudgeTicks = 0
+    private var blackHolePreDeployedMs = 0L
     private var lastAimIndex = -1
     private var lastRotSnapshot: IntArray? = null
+    private var clicksSinceLastStateChange = 0
+    private var lastStateChangeMs = 0L
+    private var lastAnomalyDetail = ""
     private var obstructedTicks = 0
     private var repositionTarget: Vec3? = null
     private var repositionStartedMs = 0L
@@ -92,6 +109,18 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
     fun shouldCancelItemUseNow(nowMs: Long = Util.getMillis()): Boolean =
         isClickLatchActive(nowMs, cancelItemUseUntilMs)
 
+    /** True if a Black Hole was pre-deployed during right-click solving or is already active within 6 m of [coord]. */
+    fun wasBlackHolePreDeployed(level: ClientLevel, coord: BlockPos, nowMs: Long = Util.getMillis()): Boolean {
+        if (blackHolePreDeployedMs > 0L && nowMs - blackHolePreDeployedMs <= PRE_DEPLOY_VALID_MS) return true
+        val box = AABB(coord).inflate(6.0)
+        for (e in level.getEntitiesOfClass(ArmorStand::class.java, box)) {
+            if (e.customName != null && TikiTargetRules.isBlackHoleHologram(e.customName!!.string)) return true
+        }
+        return false
+    }
+
+    fun lastAnomalyDetail(): String = lastAnomalyDetail
+
     fun activeLabel(): String {
         val base = targetBase ?: return "Solving"
         return "Solving (${base.x},${base.y},${base.z})"
@@ -104,15 +133,26 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         startedMs = now
         lastProgressMs = now
         lastClickMs = 0L
-        nextClickGapMs = 130L
+        nextClickGapMs = 120L
+        puzzleTempoBias = ThreadLocalRandom.current().nextDouble()
         sneakTicks = 0
         sneakLatch.reset()
         sneakSeeded = false
         stickySneak = false
         awakenedSignal = false
         hiddenClicks = 0
+        aimAnchor = Vec3.ZERO
+        aimOffset = Vec3.ZERO
+        aimDriftTarget = Vec3.ZERO
+        nextDriftRedrawMs = 0L
+        skullClickStreak = 0
+        arrivalNudgeTicks = 0
+        blackHolePreDeployedMs = 0L
         lastAimIndex = -1
         lastRotSnapshot = null
+        clicksSinceLastStateChange = 0
+        lastStateChangeMs = now
+        lastAnomalyDetail = ""
         obstructedTicks = 0
         repositionTarget = null
         repositionStartedMs = 0L
@@ -129,6 +169,9 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         tracker.clear()
         targetBase = null
         awakenedSignal = false
+        clicksSinceLastStateChange = 0
+        lastStateChangeMs = 0L
+        lastAnomalyDetail = ""
         obstructedTicks = 0
         repositionTarget = null
         repositionAttempts = 0
@@ -146,7 +189,10 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
     fun onBlockChange(pos: BlockPos) {
         val base = targetBase ?: return
         if (pos.x == base.x && pos.z == base.z && pos.y in base.y..(base.y + 2)) {
-            lastProgressMs = Util.getMillis()
+            val now = Util.getMillis()
+            lastProgressMs = now
+            lastStateChangeMs = now
+            clicksSinceLastStateChange = 0
         }
     }
 
@@ -206,6 +252,8 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         val prev = lastRotSnapshot
         if (prev != null && !prev.contentEquals(read)) {
             lastProgressMs = now
+            lastStateChangeMs = now
+            clicksSinceLastStateChange = 0
         }
         lastRotSnapshot = read.copyOf()
 
@@ -231,16 +279,56 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         val skullPos = base.above(currentPlan.index)
         val shape = level.getBlockState(skullPos).getShape(level, skullPos)
         val box = if (shape.isEmpty) AABB(0.25, 0.0, 0.25, 0.75, 0.5, 0.75) else shape.bounds()
-        if (lastAimIndex != currentPlan.index) {
+        val rnd = ThreadLocalRandom.current()
+        val switchedHead = lastAimIndex != currentPlan.index
+        if (switchedHead) {
+            if (lastAimIndex >= 0) {
+                nextClickGapMs = max(
+                    nextClickGapMs,
+                    nextHumanClickGapMs(
+                        max(50, params.spamIntervalMinMs),
+                        max(max(50, params.spamIntervalMinMs), params.spamIntervalMaxMs),
+                        puzzleTempoBias,
+                        0,
+                        true,
+                        rnd.nextDouble(),
+                    ),
+                )
+            }
             lastAimIndex = currentPlan.index
+            skullClickStreak = 0
             obstructedTicks = 0
             repositionTarget = null
-            val rnd = ThreadLocalRandom.current()
-            aimOffset = Vec3(
-                (rnd.nextDouble() - 0.5) * box.xsize * 0.45,
-                (rnd.nextDouble() - 0.5) * box.ysize * 0.45,
-                (rnd.nextDouble() - 0.5) * box.zsize * 0.45,
+            val anchor = pickCalmSkullAnchor(box.xsize, box.ysize, box.zsize, rnd.nextDouble(), rnd.nextDouble(), rnd.nextDouble())
+            aimAnchor = Vec3(anchor[0], anchor[1], anchor[2])
+            aimOffset = aimAnchor
+            val driftStart = pickCalmMicroTarget(
+                aimAnchor.x, aimAnchor.y, aimAnchor.z,
+                box.xsize, box.ysize, box.zsize,
+                rnd.nextDouble(), rnd.nextDouble(), rnd.nextDouble(),
             )
+            aimDriftTarget = Vec3(driftStart[0], driftStart[1], driftStart[2])
+            nextDriftRedrawMs = now + nextSkullDriftDelayMs(rnd.nextDouble())
+        } else {
+            // Calm critically-damped micro-drift strictly inside ±0.22 * boxSize (zero sine oscillation or white noise).
+            if (obstructedTicks > 0) {
+                aimAnchor = Vec3.ZERO
+                aimDriftTarget = Vec3.ZERO
+            } else if (now >= nextDriftRedrawMs) {
+                val target = pickCalmMicroTarget(
+                    aimAnchor.x, aimAnchor.y, aimAnchor.z,
+                    box.xsize, box.ysize, box.zsize,
+                    rnd.nextDouble(), rnd.nextDouble(), rnd.nextDouble(),
+                )
+                aimDriftTarget = Vec3(target[0], target[1], target[2])
+                nextDriftRedrawMs = now + nextSkullDriftDelayMs(rnd.nextDouble())
+            }
+            val stepped = stepCalmSkullOffset(
+                aimOffset.x, aimOffset.y, aimOffset.z,
+                aimDriftTarget.x, aimDriftTarget.y, aimDriftTarget.z,
+                box.xsize, box.ysize, box.zsize,
+            )
+            aimOffset = Vec3(stepped[0], stepped[1], stepped[2])
         }
         val aimPoint = Vec3(
             skullPos.x + (box.minX + box.maxX) * 0.5 + aimOffset.x,
@@ -249,17 +337,19 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         )
 
         val isRightClick = currentPlan.direction < 0
-        val wantSneak = isRightClick && params.rightClickMode == RightClickMode.HUNTAXE_SNEAK
-        val wantSlot = if (isRightClick && params.rightClickMode == RightClickMode.EMPTY_HAND) {
-            params.safeEmptySlot
-        } else {
-            params.huntaxeSlot
-        }
+        val resolvedSlotSneak = resolvePuzzleSlotAndSneak(
+            params.rightClickMode, isRightClick, params.huntaxeSlot, params.blackHoleSlot, params.safeEmptySlot,
+        )
+        val wantSlot = resolvedSlotSneak[0]
+        val wantSneak = resolvedSlotSneak[1] != 0
+        val usingBlackHole = params.rightClickMode == RightClickMode.BLACK_HOLE && params.blackHoleSlot in 0..8
+        if (usingBlackHole) stickySneak = false
         if (wantSlot !in 0..8) {
             log("puzzle missing valid hotbar slot for ${if (isRightClick) "right" else "left"} click (mode=${params.rightClickMode})")
             return Status.FAILED
         }
 
+        // Hold calm steady aim on skulls so Rotation Engine never stacks extra wander on top of our slow micro-drift.
         look.lookAtExact(aimPoint, steady = true)
         items.want(player, wantSlot, params.switchMinMs, params.switchMaxMs)
         input.turnFirst(0.0)
@@ -290,6 +380,12 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
             }
             val yaw = (Math.toDegrees(atan2(stepSpot.z - player.z, stepSpot.x - player.x)) - 90.0).toFloat()
             val needJump = stepSpot.y > player.y + 0.35 && player.onGround()
+            if (!needJump && player.onGround() && !TikiTerrainProbes.isSafeGroundStep(level, player, yaw, min(0.85, flatDist))) {
+                repositionTarget = null
+                input.stand(false)
+                log("puzzle sidestep aborted: unsafe ledge drop ahead")
+                return Status.SOLVING
+            }
             input.walk(yaw, sprint = false, jump = needJump, strafe = true)
             return Status.SOLVING
         }
@@ -325,24 +421,44 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         var move = TikiMoveRules.step(
             flatToTiki, closingSpeed(player, tikiBase.x + 0.5, tikiBase.z + 0.5), STAND_NEAR, STAND_FAR, walkingIn,
         )
-        // In the band but the skull is still out of reach (height): creep on.
-        if (move == TikiMoveRules.Step.STOP && eyeToSkull > 4.15 && flatToTiki > STAND_NEAR) move = TikiMoveRules.Step.CREEP
+        // In the band but the skull is still out of reach (height): step in gently.
+        if (move == TikiMoveRules.Step.STOP && eyeToSkull > 4.20 && flatToTiki > STAND_NEAR) move = TikiMoveRules.Step.CREEP
         walkingIn = false
+        val yawToward = (Math.toDegrees(atan2((tikiBase.z + 0.5) - player.z, (tikiBase.x + 0.5) - player.x)) - 90.0).toFloat()
         if (standAdjustTicks < 40 && move != TikiMoveRules.Step.STOP && player.onGround() && obstructedTicks < 2) {
-            walkingIn = true
-            standAdjustTicks++
-            val yawToward = (Math.toDegrees(atan2((tikiBase.z + 0.5) - player.z, (tikiBase.x + 0.5) - player.x)) - 90.0).toFloat()
-            input.sneak(sneakLatch.apply(move == TikiMoveRules.Step.CREEP || (stickySneak && flatToTiki <= STICKY_SNEAK_WALK_BLOCKS)))
-            sneakTicks = 0
-            input.walk(yawToward, sprint = false, jump = false, strafe = true)
-            if (eyeToSkull > 3.95 || flatToTiki > 3.55) return Status.SOLVING
+            if (TikiTerrainProbes.isSafeGroundStep(level, player, yawToward, 0.85)) {
+                walkingIn = true
+                standAdjustTicks++
+                val creepSneak = !usingBlackHole && (move == TikiMoveRules.Step.CREEP || (stickySneak && flatToTiki <= STICKY_SNEAK_WALK_BLOCKS))
+                input.sneak(sneakLatch.apply(creepSneak))
+                sneakTicks = 0
+                input.walk(yawToward, sprint = false, jump = false, strafe = true)
+                // Overlap arrival deceleration with clicking as soon as the skull is in reach.
+                if (eyeToSkull > 4.30 || flatToTiki > 4.25) return Status.SOLVING
+            } else {
+                input.stand(false)
+                if (eyeToSkull <= 4.25) standAdjustTicks = 0
+            }
+        } else if (arrivalNudgeTicks < 3 && flatToTiki in 2.85..3.60 && player.onGround() && obstructedTicks == 0 && !wantSneak) {
+            val curFloor = TikiTerrainProbes.findClearGroundBelow(level, player.position(), 2)
+            val openNeighbors = if (curFloor != null) TikiTerrainProbes.countOpenFloorNeighbors(level, curFloor) else 0
+            val safeAhead = TikiTerrainProbes.isSafeGroundStep(level, player, yawToward, 0.85) &&
+                TikiTerrainProbes.isSafeGroundStep(level, player, yawToward, 1.35)
+            if (shouldRunArrivalNudge(arrivalNudgeTicks, flatToTiki, true, 0, false, eyeToSkull, openNeighbors, safeAhead)) {
+                // Brief natural carry-in micro-deceleration on arrival while already starting clicks.
+                arrivalNudgeTicks++
+                input.walk(yawToward, sprint = false, jump = false, strafe = true)
+            } else {
+                arrivalNudgeTicks = 3
+                input.stand(false)
+            }
         } else if (standAdjustTicks < 14 && flatToTiki < 1.35 && player.onGround()) {
             val pickedBack = findCommittedBackpedalFloor(level, player, tikiBase)
             if (pickedBack != null) {
                 stepBackTarget = pickedBack
                 standAdjustTicks++
                 val backYaw = (Math.toDegrees(atan2(pickedBack.z - player.z, pickedBack.x - player.x)) - 90.0).toFloat()
-                input.sneak(sneakLatch.apply(true))
+                input.sneak(sneakLatch.apply(!usingBlackHole))
                 sneakTicks = 0
                 input.walk(backYaw, sprint = false, jump = false, strafe = true)
                 return Status.SOLVING
@@ -350,12 +466,13 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
                 input.stand(false)
             }
         } else {
-            if (flatToTiki in STAND_NEAR..STAND_FAR && eyeToSkull <= 3.95) standAdjustTicks = 0
+            if (flatToTiki in STAND_NEAR..STAND_FAR && eyeToSkull <= 4.25) standAdjustTicks = 0
             input.stand(false)
         }
         if (wantSneak) stickySneak = true
-        // Huntaxe-sneak mode keeps the key held between clicks; a right-click in another mode needs it up.
-        val sneakNow = sneakLatch.apply(if (isRightClick) wantSneak else wantSneak || stickySneak)
+        // Black Hole mode never sneaks; Huntaxe-sneak keeps Shift held between clicks.
+        val wantSneakNow = if (usingBlackHole) false else if (isRightClick) wantSneak else wantSneak || stickySneak
+        val sneakNow = if (usingBlackHole) false else sneakLatch.apply(wantSneakNow)
         input.sneak(sneakNow)
         if (sneakNow) sneakTicks++ else sneakTicks = 0
 
@@ -410,27 +527,59 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         val button = if (isRightClick) SimulatedMouse.Button.RIGHT else SimulatedMouse.Button.LEFT
         if (isRightClick) {
             clickingSkullUntilMs = now + CLICK_LATCH_MS
+            // Only HUNTAXE_BLOCK_ONLY cancels useItem; BLACK_HOLE must let useItem fire so Black Hole deploys on-click!
             if (params.rightClickMode == RightClickMode.HUNTAXE_BLOCK_ONLY) {
                 cancelItemUseUntilMs = now + CLICK_LATCH_MS
+            }
+            if (usingBlackHole && wantSlot == params.blackHoleSlot) {
+                blackHolePreDeployedMs = now
             }
         }
         SimulatedMouse.press(client, button)
         SimulatedMouse.release(client, button)
 
+        // Subtle optional downward finger settle (<= 0.012 blocks) on <= 25% of clicks, strictly clamped inside ±0.22 * boxSize.
+        if (rnd.nextDouble() < SKULL_CLICK_RECOIL_CHANCE) {
+            val limY = box.ysize * SKULL_MAX_OFFSET_SPAN
+            val recoilY = -rnd.nextDouble() * SKULL_CLICK_RECOIL_MAX
+            aimDriftTarget = Vec3(
+                aimDriftTarget.x,
+                (aimOffset.y + recoilY).coerceIn(-limY, limY),
+                aimDriftTarget.z,
+            )
+        }
+
         lastClickMs = now
-        nextClickGapMs = drawRange(params.spamIntervalMinMs, params.spamIntervalMaxMs)
+        skullClickStreak++
+        clicksSinceLastStateChange++
+        val fs = FailsafeConfig.current()
+        if (fs.enabled && fs.tikiPuzzleSanityGuard &&
+            isUnresponsiveSkullAnomaly(
+                clicksSinceLastStateChange,
+                now - lastStateChangeMs,
+                fs.tikiPuzzleMaxUnresponsiveClicks,
+            )
+        ) {
+            input.sneak(false)
+            input.stand(false)
+            lastAnomalyDetail = "puzzle skull unresponsive after $clicksSinceLastStateChange clicks over ${now - lastStateChangeMs} ms"
+            log("puzzle ANOMALY $lastAnomalyDetail")
+            return Status.ANOMALY
+        }
+        nextClickGapMs = nextHumanClickGapMs(
+            max(50, params.spamIntervalMinMs),
+            max(max(50, params.spamIntervalMinMs), params.spamIntervalMaxMs),
+            puzzleTempoBias,
+            skullClickStreak,
+            false,
+            rnd.nextDouble(),
+        )
         if (currentPlan.clicks == TikiSolver.UNKNOWN_CLICKS && ++hiddenClicks > 12) {
             log("puzzle hidden skull exceeded 12 clicks")
             return Status.FAILED
         }
-        log("puzzle click btn=${button.name} idx=${currentPlan.index} rem=${currentPlan.clicks} sneak=$wantSneak slot=${wantSlot + 1}")
+        log("puzzle click btn=${button.name} idx=${currentPlan.index} rem=${currentPlan.clicks} sneak=$wantSneak slot=${wantSlot + 1}${if (usingBlackHole) " bh=true" else ""}")
         return Status.SOLVING
-    }
-
-    private fun drawRange(low: Int, high: Int): Long {
-        val lo = max(50, low)
-        val hi = max(lo, high)
-        return lo.toLong() + (ThreadLocalRandom.current().nextDouble() * (hi - lo)).toLong()
     }
 
     private fun findStepOffFloor(level: ClientLevel, player: LocalPlayer, tikiCoord: BlockPos): Vec3? {
@@ -483,17 +632,175 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         /** A walk-in this short keeps sneak held; a longer one lets go to walk at full speed. */
         private const val STICKY_SNEAK_WALK_BLOCKS = 4.5
         private const val STAND_NEAR = 1.5
-        private const val STAND_FAR = 2.95
+        private const val STAND_FAR = 3.65
         private const val GROUND_FRICTION = 0.546
         private const val MAX_SOLVE_MS = 10_000L
         private const val STALL_TIMEOUT_MS = 4_500L
         private const val OBSTRUCTED_TRIGGER_TICKS = 5
         private const val REPOSITION_TIMEOUT_MS = 2_000L
         private const val MAX_REPOSITION_ATTEMPTS = 2
+        private const val PRE_DEPLOY_VALID_MS = 12_000L
         const val CLICK_LATCH_MS = 75L
+        const val SKULL_ANCHOR_SPAN = 0.20
+        const val SKULL_MAX_OFFSET_SPAN = 0.24
+        const val SKULL_DRIFT_RADIUS = 0.085
+        const val SKULL_DRIFT_LERP = 0.035
+        const val SKULL_DRIFT_MIN_MS = 950L
+        const val SKULL_DRIFT_MAX_MS = 1_600L
+        const val SKULL_CLICK_RECOIL_CHANCE = 0.25
+        const val SKULL_CLICK_RECOIL_MAX = 0.014
+        const val SKULL_STEADY_DEG = 4.0
+        const val DEFAULT_UNRESPONSIVE_CLICKS = 10
+        const val UNRESPONSIVE_MIN_ELAPSED_MS = 1_400L
+
+        /** Pure WP-7A guard: flags a frozen/fake skull after consecutive dispatched clicks with zero state progression. */
+        @JvmStatic
+        @JvmOverloads
+        fun isUnresponsiveSkullAnomaly(
+            clicksSinceChange: Int,
+            elapsedSinceChangeMs: Long,
+            maxUnresponsiveClicks: Int = DEFAULT_UNRESPONSIVE_CLICKS,
+            minElapsedMs: Long = UNRESPONSIVE_MIN_ELAPSED_MS,
+        ): Boolean = clicksSinceChange >= maxUnresponsiveClicks && elapsedSinceChangeMs >= minElapsedMs
+
+        /** True only when carry-in arrival nudge is safe (never nudges off a narrow ledge drop when already in skull reach). */
+        @JvmStatic
+        fun shouldRunArrivalNudge(
+            nudgeTicks: Int,
+            flatToTiki: Double,
+            onGround: Boolean,
+            obstructedTicks: Int,
+            wantSneak: Boolean,
+            eyeToSkull: Double,
+            openNeighbors: Int,
+            safeStepAhead: Boolean,
+        ): Boolean {
+            if (nudgeTicks >= 3 || flatToTiki !in 2.85..3.60 || !onGround || obstructedTicks != 0 || wantSneak) return false
+            if (!safeStepAhead) return false
+            if (eyeToSkull <= 4.15 && openNeighbors < 6) return false
+            return true
+        }
+
+        /** Picks one calm anchor strictly inside the inner 40% (±0.20 * boxSize) of a skull hitbox. */
+        @JvmStatic
+        fun pickCalmSkullAnchor(
+            boxSizeX: Double,
+            boxSizeY: Double,
+            boxSizeZ: Double,
+            rx: Double,
+            ry: Double,
+            rz: Double,
+        ): DoubleArray = doubleArrayOf(
+            (rx.coerceIn(0.0, 1.0) - 0.5) * 2.0 * boxSizeX * SKULL_ANCHOR_SPAN,
+            (ry.coerceIn(0.0, 1.0) - 0.5) * 2.0 * boxSizeY * SKULL_ANCHOR_SPAN,
+            (rz.coerceIn(0.0, 1.0) - 0.5) * 2.0 * boxSizeZ * SKULL_ANCHOR_SPAN,
+        )
+
+        /** Redraw interval for slow critically-damped micro-drift: 650–1,200 ms. */
+        @JvmStatic
+        fun nextSkullDriftDelayMs(r: Double): Long =
+            SKULL_DRIFT_MIN_MS + (r.coerceIn(0.0, 1.0) * (SKULL_DRIFT_MAX_MS - SKULL_DRIFT_MIN_MS)).toLong()
+
+        /** Picks a subtle micro-drift target within ±0.045 blocks of anchor, clamped strictly inside ±0.22 * boxSize. */
+        @JvmStatic
+        fun pickCalmMicroTarget(
+            anchorX: Double,
+            anchorY: Double,
+            anchorZ: Double,
+            boxSizeX: Double,
+            boxSizeY: Double,
+            boxSizeZ: Double,
+            rx: Double,
+            ry: Double,
+            rz: Double,
+        ): DoubleArray {
+            val limX = boxSizeX * SKULL_MAX_OFFSET_SPAN
+            val limY = boxSizeY * SKULL_MAX_OFFSET_SPAN
+            val limZ = boxSizeZ * SKULL_MAX_OFFSET_SPAN
+            return doubleArrayOf(
+                (anchorX + (rx.coerceIn(0.0, 1.0) - 0.5) * 2.0 * SKULL_DRIFT_RADIUS).coerceIn(-limX, limX),
+                (anchorY + (ry.coerceIn(0.0, 1.0) - 0.5) * 2.0 * SKULL_DRIFT_RADIUS).coerceIn(-limY, limY),
+                (anchorZ + (rz.coerceIn(0.0, 1.0) - 0.5) * 2.0 * SKULL_DRIFT_RADIUS).coerceIn(-limZ, limZ),
+            )
+        }
+
+        /** One critically-damped lerp tick toward micro-target (alpha = 0.06), strictly clamped inside ±0.22 * boxSize. */
+        @JvmStatic
+        fun stepCalmSkullOffset(
+            curX: Double,
+            curY: Double,
+            curZ: Double,
+            targetX: Double,
+            targetY: Double,
+            targetZ: Double,
+            boxSizeX: Double,
+            boxSizeY: Double,
+            boxSizeZ: Double,
+        ): DoubleArray {
+            val limX = boxSizeX * SKULL_MAX_OFFSET_SPAN
+            val limY = boxSizeY * SKULL_MAX_OFFSET_SPAN
+            val limZ = boxSizeZ * SKULL_MAX_OFFSET_SPAN
+            return doubleArrayOf(
+                (curX + (targetX - curX) * SKULL_DRIFT_LERP).coerceIn(-limX, limX),
+                (curY + (targetY - curY) * SKULL_DRIFT_LERP).coerceIn(-limY, limY),
+                (curZ + (targetZ - curZ) * SKULL_DRIFT_LERP).coerceIn(-limZ, limZ),
+            )
+        }
+
+        /** True once within 4.0 deg of the skull so Rotation Engine stays steady without stacking aimWander. */
+        @JvmStatic
+        fun shouldHoldSteadyOnSkull(residualDeg: Double): Boolean = residualDeg <= SKULL_STEADY_DEG
 
         /** Pure 1-tick click-latch check so offline checks verify it directly. */
         @JvmStatic
         fun isClickLatchActive(nowMs: Long, untilMs: Long): Boolean = untilMs > 0L && nowMs <= untilMs
+
+        /**
+         * Realistic human multi-click burst cadence: slightly snappier in the middle of a multi-click run on the same
+         * skull, with a subtle natural micro-pause when switching skulls.
+         */
+        @JvmStatic
+        fun nextHumanClickGapMs(
+            minMs: Int,
+            maxMs: Int,
+            tempoBias: Double,
+            streakCount: Int,
+            switchedSkull: Boolean,
+            r: Double,
+        ): Long {
+            val base = TikiMoveRules.spamGapMs(minMs, maxMs, tempoBias, r)
+            val u = r.coerceIn(0.0, 1.0)
+            if (switchedSkull) {
+                return base + (45.0 + u * 55.0).toLong()
+            }
+            if (streakCount >= 2) {
+                val burstFactor = 0.84 + u * 0.12
+                return (base * burstFactor).toLong().coerceAtLeast(max(55, minMs - 15).toLong())
+            }
+            return base
+        }
+
+        /**
+         * Resolves `[hotbarSlot, wantSneak (0/1)]` for a puzzle click:
+         * - [RightClickMode.BLACK_HOLE]: uses [blackHoleSlot] for BOTH left and right clicks with NO sneaking (falls
+         *   back gracefully to Huntaxe+Sneak or Empty Hand only when no Black Hole is on the hotbar).
+         */
+        @JvmStatic
+        fun resolvePuzzleSlotAndSneak(
+            mode: RightClickMode,
+            isRightClick: Boolean,
+            huntaxeSlot: Int,
+            blackHoleSlot: Int,
+            safeEmptySlot: Int,
+        ): IntArray = when (mode) {
+            RightClickMode.BLACK_HOLE -> when {
+                blackHoleSlot in 0..8 -> intArrayOf(blackHoleSlot, 0)
+                isRightClick && safeEmptySlot in 0..8 -> intArrayOf(safeEmptySlot, 0)
+                else -> intArrayOf(huntaxeSlot, if (isRightClick) 1 else 0)
+            }
+            RightClickMode.EMPTY_HAND -> intArrayOf(if (isRightClick) safeEmptySlot else huntaxeSlot, 0)
+            RightClickMode.HUNTAXE_BLOCK_ONLY -> intArrayOf(huntaxeSlot, 0)
+            RightClickMode.HUNTAXE_SNEAK -> intArrayOf(huntaxeSlot, if (isRightClick) 1 else 0)
+        }
     }
 }

@@ -73,7 +73,7 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
         active = true
     }
 
-    /** Advances pre-planning by up to [budgetMs] on the client thread while solving/fighting. */
+    /** Advances pre-planning by a strict `<= 4 ms` per-tick slice using resumable tier slicing while solving/fighting. */
     fun step(
         level: ClientLevel,
         player: LocalPlayer,
@@ -82,19 +82,24 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
         travel: TikiCurveRunner.TravelParams,
         sharedConfig: AreaKillerConfig,
         loadedLive: List<BlockPos>,
-        budgetMs: Long = 5L,
+        budgetMs: Long = 4L,
     ) {
         if (!active || queue.isEmpty()) return
         // If combat moved the player > 3.5m from initial pre-plan origin, re-anchor cleanly.
         if (player.position().distanceToSqr(originPos) > 3.5 * 3.5 && bestPlan == null) {
             originPos = player.position()
         }
-        val sliceStart = Util.getMillis()
-        val deepBudget = TikiLivePlanner.SearchBudget(maxExpansions = 140, maxDepth = 6, maxMs = 40L)
-        while (queue.isNotEmpty() && Util.getMillis() - sliceStart < budgetMs) {
-            val coord = queue.poll()
-            if (!level.isLoaded(coord)) continue
-            val t0 = Util.getMillis()
+        val sliceCapMs = budgetMs.coerceIn(1L, 4L)
+        val sliceDeadline = TikiRouteRepairLogic.deadlineAfterMs(sliceCapMs)
+        while (queue.isNotEmpty() && !TikiRouteRepairLogic.expired(sliceDeadline)) {
+            val coord = queue.peek() ?: break
+            if (!level.isLoaded(coord)) {
+                queue.poll()
+                continue
+            }
+            val remMs = TikiRouteRepairLogic.capMs(sliceCapMs, sliceDeadline).coerceAtLeast(1L)
+            val sliceBudget = TikiLivePlanner.SearchBudget(maxExpansions = 140, maxDepth = 6, maxMs = remMs)
+            val t0 = System.nanoTime()
             val rawPlan = TikiLivePlanner.planToTiki(
                 level = level,
                 player = player,
@@ -103,10 +108,17 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
                 tikiCoord = coord,
                 params = travel,
                 sharedConfig = sharedConfig,
-                budget = deepBudget,
+                budget = sliceBudget,
                 originOverride = originPos,
+                deadlineNanos = sliceDeadline,
+                resume = true,
             )
-            elapsedComputeMs += (Util.getMillis() - t0).coerceAtLeast(1L)
+            elapsedComputeMs += ((System.nanoTime() - t0) / 1_000_000L).coerceAtLeast(1L)
+            if (rawPlan == null && TikiLivePlanner.consumeTimedOut()) {
+                // Keep this candidate at head of queue and resume its next tier on the next tick.
+                break
+            }
+            queue.poll()
             evaluatedCount++
             if (rawPlan == null) continue
 
@@ -146,10 +158,27 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
         }
     }
 
+    fun isBusy(): Boolean = active && queue.isNotEmpty()
+
     fun previewPlan(): PreparedPlan? {
         val target = bestTarget ?: return null
         val plan = bestPlan ?: return null
         return PreparedPlan(target, plan, startedMs, originPos, evaluatedCount, elapsedComputeMs, optionSummaries.joinToString("; "))
+    }
+
+    /** First aim point of the ready pre-plan so combat can pre-turn smoothly on the lethal blow. */
+    fun previewFirstAimPoint(player: LocalPlayer, graph: TikiTransitGraph?): Vec3? {
+        val prep = previewPlan() ?: return null
+        val fallback = Vec3(prep.tikiCoord.x + 0.5, prep.tikiCoord.y + 1.5, prep.tikiCoord.z + 0.5)
+        val edge = prep.plan.option.edges.firstOrNull() ?: return fallback
+        return when (edge.kind) {
+            TikiTransitGraph.EdgeKind.AOTV_CHAIN -> edge.curve.firstOrNull()?.let { Vec3(it.x, it.y + player.eyeHeight, it.z) }
+            TikiTransitGraph.EdgeKind.ETHERWARP, TikiTransitGraph.EdgeKind.AOTV_HOP ->
+                if (edge.aimX != 0.0 || edge.aimY != 0.0 || edge.aimZ != 0.0) Vec3(edge.aimX, edge.aimY, edge.aimZ)
+                else Vec3(edge.targetFloorX + 0.5, edge.targetFloorY + 1.0, edge.targetFloorZ + 0.5)
+            else -> prep.plan.syntheticNodes[edge.toId]?.let { Vec3(it.x, it.y + player.eyeHeight, it.z) }
+                ?: graph?.node(edge.toId)?.let { Vec3(it.x, it.y + player.eyeHeight, it.z) }
+        } ?: fallback
     }
 
     @JvmOverloads
@@ -195,35 +224,7 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
         plan: TikiLivePlanner.LivePlan,
         instantReach: Double,
         etherReach: Double,
-    ): Boolean {
-        val firstEdge = plan.option.edges.firstOrNull() ?: return true
-        val probe = TikiLodTerrain.hybridProbe(level)
-        return when (firstEdge.kind) {
-            TikiTransitGraph.EdgeKind.AOTV_CHAIN -> {
-                val wp0 = firstEdge.curve.firstOrNull() ?: return false
-                val eye = cur.add(0.0, InstantTransmission.EYE_HEIGHT, 0.0)
-                val aimEye = Vec3(wp0.x, wp0.y + InstantTransmission.EYE_HEIGHT, wp0.z)
-                val delta = aimEye.subtract(eye)
-                val len = delta.length()
-                if (len < 2.0) return false
-                val trace = InstantTransmission.trace(probe, cur.x, cur.y, cur.z, delta.x / len, delta.y / len, delta.z / len, instantReach, 0.1)
-                trace.moved && trace.distance >= 4.5 && !region.crossesShut(cur, Vec3(trace.x, trace.y, trace.z), player.bbWidth * 0.5, 1.8)
-            }
-            TikiTransitGraph.EdgeKind.AOTV_HOP -> {
-                val eye = cur.add(0.0, InstantTransmission.EYE_HEIGHT, 0.0)
-                val delta = Vec3(firstEdge.aimX, firstEdge.aimY, firstEdge.aimZ).subtract(eye)
-                val len = delta.length()
-                if (len < 2.0) return false
-                val trace = InstantTransmission.trace(probe, cur.x, cur.y, cur.z, delta.x / len, delta.y / len, delta.z / len, instantReach, 0.1)
-                trace.moved && trace.distance >= 3.5 && !region.crossesShut(cur, Vec3(trace.x, trace.y, trace.z), player.bbWidth * 0.5, 1.8)
-            }
-            TikiTransitGraph.EdgeKind.ETHERWARP -> {
-                val floor = BlockPos(firstEdge.targetFloorX, firstEdge.targetFloorY, firstEdge.targetFloorZ)
-                TikiLivePlanner.findVisibleEtherAimOnBlock(level, player, region, cur, floor, etherReach) != null
-            }
-            TikiTransitGraph.EdgeKind.WALK, TikiTransitGraph.EdgeKind.FALL -> true
-        }
-    }
+    ): Boolean = TikiLiveNavigator.isPrePlanHopsClearLive(level, player, region, cur, plan, instantReach, etherReach)
 
     companion object {
         /**
@@ -242,6 +243,7 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
             params: TikiCurveRunner.TravelParams,
             totalDist: Double,
             startAirborne: Boolean = !player.onGround(),
+            deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
         ): TikiLivePlanner.LivePlan? {
             if (!params.canInstant || goalFloors.isEmpty()) return null
             val targetFloor = goalFloors.first()
@@ -259,12 +261,15 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
             var bestCost = Double.POSITIVE_INFINITY
 
             for (arc in arcs) {
+                if (TikiRouteRepairLogic.expired(deadlineNanos)) break
+                val escapeDeg = TikiLiveNavigatorLogic.parseEscapeAngleDeg(arc.label)
                 var cur = fromPos
                 var airborne = startAirborne
                 val simSamples = ArrayList<TikiTransitGraph.CurveSample>(arc.samples.size + 1)
                 var finishEther: Pair<BlockPos, Vec3>? = null
                 var landedFloor: BlockPos? = null
                 var finalWalkFloor: BlockPos? = null
+                var voidHops = 0
                 var failed = false
 
                 for (wp in arc.samples) {
@@ -278,10 +283,13 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
                     val delta = aimEye.subtract(eye)
                     val len = delta.length()
                     if (len < 3.0) continue
+                    val ux = delta.x / len
+                    val uy = delta.y / len
+                    val uz = delta.z / len
                     val trace = InstantTransmission.trace(
                         probe,
                         launch.x, launch.y, launch.z,
-                        delta.x / len, delta.y / len, delta.z / len,
+                        ux, uy, uz,
                         params.instantReach,
                         0.1,
                     )
@@ -293,6 +301,21 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
                     if (region.crossesShut(launch, next, player.bbWidth * 0.5, 1.8)) {
                         failed = true
                         break
+                    }
+                    if (simSamples.isEmpty() && !TikiLiveNavigatorLogic.isHopClearWithMargin(probe, launch.x, launch.y, launch.z, ux, uy, uz, trace.distance, 0.32)) {
+                        failed = true
+                        break
+                    }
+                    // Void safety: reject backward cliff-edge escapes (e.g. esc_180_roof) launching out over empty void!
+                    val hasSolidBelow = TikiLodTerrain.findHybridGroundBelow(
+                        level, kotlin.math.floor(next.x).toInt(), next.y, kotlin.math.floor(next.z).toInt(), 36,
+                    ) != null
+                    if (!hasSolidBelow) {
+                        voidHops++
+                        if (!TikiLiveNavigatorLogic.isOverhangArcVoidSafe(escapeDeg, voidHops)) {
+                            failed = true
+                            break
+                        }
                     }
                     val angles = SmoothRotation.lookAt(eye, aimEye)
                     simSamples.add(TikiTransitGraph.CurveSample(next.x, next.y, next.z, angles.yaw, angles.pitch, 95L))
@@ -359,8 +382,13 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
                 } else {
                     0.0
                 }
+                val hop0 = simSamples[0]
+                val inwardBonus = if (hypot(hop0.x - TikiVoidRescueRules.TORRHUS_CENTER_X, hop0.z - TikiVoidRescueRules.TORRHUS_CENTER_Z) <
+                    hypot(fromPos.x - TikiVoidRescueRules.TORRHUS_CENTER_X, fromPos.z - TikiVoidRescueRules.TORRHUS_CENTER_Z)
+                ) -0.25 else 0.0
+                val voidPenalty = voidHops * 3.5
                 val cost = simSamples.size * 0.16 +
-                    (if (finishEther != null) 0.78 else 0.12) + walkCost
+                    (if (finishEther != null) 0.78 else 0.12) + walkCost + voidPenalty + inwardBonus
                 if (cost < bestCost) bestCost = cost
 
                 val edges = ArrayList<TikiTransitGraph.Edge>(2)
@@ -494,7 +522,7 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
             return null
         }
 
-        /** A pure Instant Transmission flight toward a scout goal, at the sky height that clears the island. */
+        /** A pure Instant Transmission flight toward a scout goal, hugging local corridor terrain instead of empty sky. */
         fun planScoutFlight(
             level: ClientLevel,
             player: LocalPlayer,
@@ -507,7 +535,12 @@ class TikiPrePlanner(private val log: (String) -> Unit) {
             if (!params.canInstant) return null
             val from = player.position()
             val center = TikiLivePlannerLogic.computeIslandCenter(TikiCoords.all().map { intArrayOf(it.x, it.y, it.z) })
-            val skyY = TikiLodTerrain.recommendedOrbitSkyY(center.x.toInt(), center.z.toInt(), 56, max(158.0, center.y))
+            val refGoalY = (center.y - 12.0).coerceIn(134.0, 152.0)
+            val skyY = TikiLodTerrain.recommendedCorridorSkyY(
+                from.x, from.z, goalX, goalZ,
+                min(from.y, refGoalY), refGoalY,
+                clearance = 10.5, hardCapY = 170.0,
+            )
             return buildExploreChain(
                 level, player, region, from, !player.onGround(), from.y, TikiTransitGraph.Point3(goalX, skyY, goalZ), skyY,
                 "scout-aotv", params, -1, -59, -1059, deadlineNanos, endInAir = true,

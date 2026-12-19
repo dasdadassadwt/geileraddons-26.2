@@ -130,7 +130,20 @@ internal fun MacroRunner.parseKey(value: String?): InputConstants.Key {
     }
 }
 
-internal fun MacroRunner.expandVariables(source: String?, variables: Map<String, Any?>?): String {
+/** A global variable by stable id or, failing that, by name (so `${global:Counter}` works without knowing the id). */
+internal fun MacroRunner.globalByIdOrName(key: String): Any? {
+    val store = MacrosModule.INSTANCE.globalVariables()
+    if (store.definition(key) != null) return store.value(key)
+    val definition = store.definitions().firstOrNull { it.name().equals(key, ignoreCase = true) } ?: return null
+    return store.value(definition.id())
+}
+
+/** Text of a variable value: numbers show without a trailing ".0". */
+internal fun formatVariableValue(value: Any?): String = if (value is Number) MacroFlowRules.formatNumber(value.toDouble()) else value.toString()
+
+/** Expands `${name}` and `${global:name}`; [onMissing] hears each name that has no value (it is then left as written). */
+internal fun MacroRunner.expandVariables(source: String?, variables: Map<String, Any?>?,
+    onMissing: ((String) -> Unit)? = null): String {
     if (source.isNullOrEmpty()) return source ?: ""
     val result = StringBuilder(minOf(MacroFlowRules.MAX_CHAT_LENGTH, source.length + 32))
     var index = 0
@@ -139,12 +152,9 @@ internal fun MacroRunner.expandVariables(source: String?, variables: Map<String,
             val end = source.indexOf('}', index + 2)
             if (end > index + 2) {
                 val name = source.substring(index + 2, end)
-                val value = if (name.startsWith("global:")) {
-                    MacrosModule.INSTANCE.globalVariables().value(name.substring("global:".length))
-                } else {
-                    variables?.get(name)
-                }
-                result.append(value?.toString() ?: source.substring(index, end + 1))
+                val value = if (name.startsWith("global:")) globalByIdOrName(name.substring("global:".length)) else variables?.get(name)
+                if (value == null) onMissing?.invoke(name)
+                result.append(if (value == null) source.substring(index, end + 1) else formatVariableValue(value))
                 index = end + 1
                 continue
             }
@@ -187,7 +197,8 @@ internal fun MacroRunner.condition(condition: MacroCondition?, minecraft: Minecr
             return ConditionResult.of(if (condition.contains()) title.contains(wanted) else title == wanted)
         }
         is MacroCondition.Slot -> {
-            val exists = findSlot(minecraft.gui.screen(), condition.slotId()) != null
+            val slot = findSlot(minecraft.gui.screen(), condition.slotId())
+            val exists = slot != null && (!condition.requireItem() || !slot.item.isEmpty)
             return ConditionResult.of(exists == condition.mustExist())
         }
         is MacroCondition.Item -> {
@@ -227,6 +238,10 @@ internal fun MacroRunner.condition(condition: MacroCondition?, minecraft: Minecr
                 MacroCondition.Variable.Operator.GREATER_OR_EQUAL -> comparison >= 0
                 MacroCondition.Variable.Operator.LESS_THAN -> comparison < 0
                 MacroCondition.Variable.Operator.LESS_OR_EQUAL -> comparison <= 0
+                MacroCondition.Variable.Operator.CONTAINS ->
+                    left.toString().lowercase(Locale.ROOT).contains(right.toString().lowercase(Locale.ROOT))
+                MacroCondition.Variable.Operator.STARTS_WITH ->
+                    left.toString().lowercase(Locale.ROOT).startsWith(right.toString().lowercase(Locale.ROOT))
             })
         }
         is MacroCondition.Hypixel -> {
@@ -311,6 +326,8 @@ internal fun MacroRunner.compareNumeric(left: Double, right: Double, operator: M
         MacroCondition.Variable.Operator.GREATER_OR_EQUAL -> comparison >= 0
         MacroCondition.Variable.Operator.LESS_THAN -> comparison < 0
         MacroCondition.Variable.Operator.LESS_OR_EQUAL -> comparison <= 0
+        // Text-only operators have no meaning for a number; the inventory count picker never offers them.
+        MacroCondition.Variable.Operator.CONTAINS, MacroCondition.Variable.Operator.STARTS_WITH -> false
     }
 }
 

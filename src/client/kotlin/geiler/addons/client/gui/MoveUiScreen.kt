@@ -154,12 +154,13 @@ open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal(
         return null
     }
 
-    /** Same state hand-off the classic menu uses to land on a module's settings page. */
+    /** Opens the Click GUI grid with the module's full name typed into the search bar. */
     private fun openModulePage(element: HudElement, module: Module) {
-        logInteraction("OPEN_MODULE element=${element.id()},module=${module.configName()},category=${module.category()}")
+        logInteraction("OPEN_MODULE_SEARCH element=${element.id()},module=${module.configName()},category=${module.category()}")
         ClickGuiState.setWorkspace(module.category().workspace)
         ClickGuiState.setCategory(module.category())
-        ClickGuiState.setOpenModule(module)
+        ClickGuiState.setOpenModule(null)
+        ClickGuiState.rememberSearch(module.name())
         ClickGuiState.setExpandedColor(null)
         ClickGuiState.setSettingsScroll(0)
         ModConfig.markDirty()

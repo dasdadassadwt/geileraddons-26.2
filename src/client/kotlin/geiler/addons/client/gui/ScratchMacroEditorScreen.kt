@@ -118,12 +118,32 @@ class ScratchMacroEditorScreen(internal val parent: Screen?, internal val macro:
                 Supplier { MacroStep.Repeat(false, 3) }),
             PaletteBlock("Switch", "Choose a nested stack from a variable value", Category.CONTROL,
                 Supplier { MacroStep.Switch() }),
+            PaletteBlock("Parallel split", "Run several stacks at the same time, each as its own run", Category.CONTROL,
+                Supplier { MacroStep.RandomSplit().also { it.setMode(MacroStep.RandomSplit.Mode.PARALLEL) } }),
+            PaletteBlock("Try / on error", "Run a stack; if a block in it fails run the error stack instead of stopping", Category.CONTROL,
+                Supplier { MacroStep.RandomSplit().also { it.setMode(MacroStep.RandomSplit.Mode.TRY_ON_ERROR) } }),
+            PaletteBlock("Random split", "Run one random branch (weighted) or every branch in random order", Category.CONTROL,
+                Supplier { MacroStep.RandomSplit() }),
+            PaletteBlock("Break", "Leave the innermost Repeat", Category.CONTROL,
+                Supplier { MacroStep.Break() }),
+            PaletteBlock("Continue", "Jump to the next pass of the innermost Repeat", Category.CONTROL,
+                Supplier { MacroStep.Continue() }),
+            PaletteBlock("Return", "End the current function or called macro", Category.CONTROL,
+                Supplier { MacroStep.Return() }),
             PaletteBlock("Comment", "Leave a note in this macro", Category.CONTROL,
                 Supplier { MacroStep.Comment("Comment") }),
             PaletteBlock("Stop run", "Stop this macro and release held input", Category.CONTROL,
                 Supplier { MacroStep.StopRun() }),
             PaletteBlock("Call another macro", "Run that macro’s On Call stack", Category.CONTROL,
                 Supplier { MacroStep.MacroCall(-1) }),
+            PaletteBlock("Start / stop macro or module", "Start or stop another macro without waiting, stop all, or switch a module", Category.CONTROL,
+                Supplier { MacroStep.RunControl() }),
+            PaletteBlock("Type text", "Type into the open sign, anvil, book or other text field", Category.INPUT,
+                Supplier { MacroStep.TypeText() }),
+            PaletteBlock("Select hotbar item", "Select the hotbar slot whose item name contains a text", Category.INPUT,
+                Supplier { MacroStep.HotbarItem() }),
+            PaletteBlock("Look at block", "Turn to a fixed block position and hold the aim", Category.INPUT,
+                Supplier { MacroStep.LookAtBlock() }),
             PaletteBlock("Press or hold key", "Capture a keyboard key in the inspector", Category.INPUT,
                 Supplier { MacroStep.Key("", false, 250) }),
             PaletteBlock("Scroll", "Mouse wheel; scroll the hotbar, inventory, or menu up or down", Category.INPUT,
@@ -132,6 +152,10 @@ class ScratchMacroEditorScreen(internal val parent: Screen?, internal val macro:
                 Supplier { MacroStep.BlockPlayerInput(500) }),
             PaletteBlock("Set view angle", "Turn to a yaw and pitch with the Rotation Engine", Category.INPUT,
                 Supplier { MacroStep.SetView(0.0f, 0.0f, 1_000) }),
+            PaletteBlock("Look at nearest mob", "Turn to the closest mob by name and/or type", Category.INPUT,
+                Supplier { MacroStep.LookAtMob() }),
+            PaletteBlock("Etherwarp", "Etherwarp to a fixed block with the held item", Category.INPUT,
+                Supplier { MacroStep.Etherwarp() }),
             PaletteBlock("Start input block", "Block controls until stopped", Category.INPUT,
                 Supplier { MacroStep.StartBlockPlayerInput() }),
             PaletteBlock("Stop input block", "Release a started input block", Category.INPUT,
@@ -142,10 +166,14 @@ class ScratchMacroEditorScreen(internal val parent: Screen?, internal val macro:
                 Supplier { MacroStep.Title() }),
             PaletteBlock("Play sound", "Play a sound by registry id", Category.DISPLAY,
                 Supplier { MacroStep.Sound("minecraft:entity.player.levelup") }),
+            PaletteBlock("Log message", "Show a line only you can see (variables allowed)", Category.DISPLAY,
+                Supplier { MacroStep.Log() }),
             PaletteBlock("Close screen", "Close the currently open menu", Category.DISPLAY,
                 Supplier { MacroStep.CloseScreen() }),
             PaletteBlock("Update variable", "Set or adjust a local or global variable", Category.VARIABLES,
                 Supplier { MacroStep.UpdateVariable() }),
+            PaletteBlock("Read into variable", "Copy chat, an item, the sidebar or player stats into a variable", Category.VARIABLES,
+                Supplier { MacroStep.ReadValue() }),
             PaletteBlock("Call a function", "Run a reusable My Block", Category.FUNCTIONS,
                 Supplier { MacroStep.FunctionCall("") }),
             PaletteBlock("Switch world", "Wait for the destination world to load", Category.WORLD,
@@ -181,6 +209,8 @@ class ScratchMacroEditorScreen(internal val parent: Screen?, internal val macro:
     internal var selectedScript: MacroScript? = null
     internal var selectedFunction: MacroFunction? = null
     internal var selectedStep: MacroStep? = null
+    /** More blocks selected together with [selectedStep] (Ctrl+click, Shift+click); always in the same stack. */
+    internal val extraSelected: MutableSet<MacroStep> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
     internal var selectedOwner: MutableList<MacroStep>? = null
     internal var paletteScroll = 0
     internal var paletteSearch = ""
@@ -266,10 +296,15 @@ class ScratchMacroEditorScreen(internal val parent: Screen?, internal val macro:
     internal var visibleDetachedZoom = 0f
     internal var visibleDetachedFont: Font? = null
 
+    /** The blocks as they were when the editor opened; "Discard changes" goes back to this. */
+    internal val openingSnapshot: DocumentSnapshot
+    internal var discardArmedUntilNanos = 0L
+
     init {
         selectedScript = macro?.primaryKeyScript()
         selectedFunction = firstFunction()
-        documentHistory = BoundedUndoHistory(HISTORY_LIMIT, captureDocumentSnapshot())
+        openingSnapshot = captureDocumentSnapshot()
+        documentHistory = BoundedUndoHistory(HISTORY_LIMIT, openingSnapshot)
     }
 
     override fun init() {
@@ -396,10 +431,15 @@ class ScratchMacroEditorScreen(internal val parent: Screen?, internal val macro:
         val globals = GuiRect(functions.x + functions.w + 4, y, 72, 20)
         button(graphics, "Globals", globals, mouseX, mouseY, null,
             { commitFocusedField(); globalManagerOpen = true }, false, categoryColor(Category.VARIABLES))
+        val discard = GuiRect(globals.x + globals.w + 4, y, 96, 20)
+        button(graphics, if (System.nanoTime() < discardArmedUntilNanos) "Really discard?" else "Discard changes", discard, mouseX, mouseY, null,
+            this::discardChanges, false, TEXT_ERROR)
+        val saveAs = GuiRect(discard.x + discard.w + 4, y, 70, 20)
+        button(graphics, "Save as…", saveAs, mouseX, mouseY, null, this::saveAsCopy, false, categoryColor(Category.ACTIONS))
         val boundScript = ModuleKeybindManager.bindingScript()
         val right = if (boundScript != null && macro != null && macro.scripts().contains(boundScript))
             "Listening for a key…" else "Drag stacks · snap blocks · live run status"
-        val textX = globals.x + globals.w + 7
+        val textX = saveAs.x + saveAs.w + 7
         val available = done.x - textX - 7
         if (available > 30) graphics.text(font, trim(right, available), textX, y + 6,
             if (right.startsWith("Listening")) TEXT_WARN else TEXT_MUTED)
@@ -460,9 +500,22 @@ class ScratchMacroEditorScreen(internal val parent: Screen?, internal val macro:
                 return true
             }
             if (target.step != null) {
-                selectStep(target.step, target.owner, target.script, target.function)
-                val owner = target.owner as? MutableList<MacroStep> ?: return true
+                val owner = target.owner as? MutableList<MacroStep> ?: run {
+                    selectStep(target.step, target.owner, target.script, target.function)
+                    return true
+                }
+                val control = (event.modifiers() and InputConstants.MOD_CONTROL) != 0
+                val shift = (event.modifiers() and GLFW.GLFW_MOD_SHIFT) != 0
+                val alt = (event.modifiers() and GLFW.GLFW_MOD_ALT) != 0
+                if ((control || shift) && selectedStep != null && selectedOwner === owner && target.step !== selectedStep) {
+                    if (shift) selectRange(owner, target.step) else toggleExtraSelection(target.step)
+                    return true
+                }
+                val inGroup = extraSelected.isNotEmpty() && (target.step === selectedStep || extraSelected.contains(target.step))
+                if (!inGroup) selectStep(target.step, target.owner, target.script, target.function)
                 drag = DragState.step(target.step, owner, target.script, target.function, x, y, target.bounds)
+                // Dragging a block of a multi-selection takes the whole selection; Alt+drag takes it with every block below it.
+                drag?.group = if (inGroup) selectionGroup() else if (alt) owner.subList(maxOf(0, owner.indexOf(target.step)), owner.size).toList() else null
                 return true
             }
             if (target.script != null) {
@@ -587,9 +640,19 @@ class ScratchMacroEditorScreen(internal val parent: Screen?, internal val macro:
                 }
                 return true
             }
-            DragKind.STEP -> if (released.moved) {
+            DragKind.STEP -> if (!released.moved) {
+                // A plain click on one block of a multi-selection selects just that block.
+                if (extraSelected.isNotEmpty() && released.step != null) {
+                    extraSelected.clear()
+                    selectedStep = released.step
+                }
+            } else {
                 val step = released.step!!
                 val activeMacro = macro
+                if ((released.group?.size ?: 0) > 1 && findDropSlot(x, y) == null && lastLayout?.palette?.contains(x, y) != true) {
+                    flash("Drop several blocks into a stack")
+                    return true
+                }
                 if (lastLayout?.palette?.contains(x, y) == true) {
                     deleteDraggedStep(released)
                     return true
@@ -796,6 +859,13 @@ class ScratchMacroEditorScreen(internal val parent: Screen?, internal val macro:
                 return true
             }
         }
+        if (control && focusedField == null && !globalManagerOpen) {
+            when (event.key()) {
+                GLFW.GLFW_KEY_C -> { copySelectedStep(); return true }
+                GLFW.GLFW_KEY_V -> { pasteStep(); return true }
+                GLFW.GLFW_KEY_D -> { duplicateSelectedStep(); return true }
+            }
+        }
         if (globalManagerOpen && event.key() == InputConstants.KEY_ESCAPE) {
             globalManagerOpen = false
             return true
@@ -967,6 +1037,8 @@ class ScratchMacroEditorScreen(internal val parent: Screen?, internal val macro:
         val pointerOffsetY: Int
     ) {
         var moved = false
+        /** Blocks moved together with [step] (a multi-selection or Alt+drag); null for a single block. */
+        var group: List<MacroStep>? = null
 
         companion object {
             fun pan(x: Int, y: Int, panX: Float, panY: Float) = DragState(

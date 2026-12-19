@@ -163,7 +163,7 @@ class LootshareRangeModule private constructor(private val s: Settings) : Module
             val box = ProjectedLabelRenderer.entityBox(target.body)
             val hit = hit(target)
             ProjectedLabelRenderer.draw(
-                graphics, camera, mc.font, Vec3(box.center.x, box.maxY + 0.9, box.center.z),
+                graphics, camera, mc.font, box.center,
                 if (hit) "Lootshare: hit" else "Lootshare: not hit", if (hit) GREEN else RED, 1.0f,
             )
         }

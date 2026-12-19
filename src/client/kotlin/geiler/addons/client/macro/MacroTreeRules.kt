@@ -104,10 +104,24 @@ object MacroTreeRules {
         return deepest
     }
 
+    /** Visits every step in [steps] and every step nested below it. */
+    @JvmStatic
+    fun walk(steps: List<MacroStep?>?, visit: (MacroStep) -> Unit) = walk(steps, visit, 0)
+
+    private fun walk(steps: List<MacroStep?>?, visit: (MacroStep) -> Unit, depth: Int) {
+        if (steps == null || depth > MAX_DEPTH + 1) return
+        for (step in steps) {
+            if (step == null) continue
+            visit(step)
+            for (list in childLists(step)) walk(list, visit, depth + 1)
+        }
+    }
+
     private fun childLists(step: MacroStep?): List<List<MacroStep?>> = when (step) {
         is MacroStep.IfElse -> listOf(step.thenSteps(), step.elseSteps())
         is MacroStep.Repeat -> listOf(step.steps())
         is MacroStep.RepeatUntil -> listOf(step.steps())
+        is MacroStep.RandomSplit -> step.branches().map { it.steps() }
         is MacroStep.Switch -> {
             val lists = ArrayList<List<MacroStep?>>(step.cases().size + 1)
             for (branch in step.cases()) lists.add(branch.steps())

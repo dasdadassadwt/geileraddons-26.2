@@ -272,11 +272,12 @@ class CritterMarkersModule private constructor(private val s: Settings) : Module
         val markers = frameCache.takeIfSameFrame(level.gameTime, partial) ?: collect()
         val camera = mc.gameRenderer.mainCamera()
         var drawn = 0
-        for (m in markers) {
+        val eye = camera.position()
+        // Far to near, so where labels overlap the closer one is drawn on top.
+        for (m in markers.sortedByDescending { it.box.center.distanceToSqr(eye) }) {
             val centre = m.box.center
-            val at = Vec3(centre.x, m.box.maxY + 0.4, centre.z)
             val text = "${m.label} ${player.position().distanceTo(centre).toInt()}m"
-            if (ProjectedLabelRenderer.draw(graphics, camera, mc.font, at, text, m.argb, 1.0f)) drawn++
+            if (ProjectedLabelRenderer.draw(graphics, camera, mc.font, centre, text, m.argb, 1.0f)) drawn++
         }
         lastLabels = drawn
     }
@@ -292,7 +293,7 @@ class CritterMarkersModule private constructor(private val s: Settings) : Module
         }
         diagnostics.statusOnChangeBy(20L, { "$lastCount$lastSubmitted${w.moundCount()}${w.snooper.remaining()}${w.troodon.remaining()}${floors.size}" }) {
             "active=${isActive()} island=${if (CritterSafari.inSafari()) Island.SAFARI.name else "other"} biome=${SafariBiome.current()?.name ?: "none"} " +
-                "markers=$lastCount submittedBoxes=$lastSubmitted labels=$lastLabels labelSlotChanges=${ProjectedLabelRenderer.slotChanges} depthCheck=${s.depthCheck.value()} " +
+                "markers=$lastCount submittedBoxes=$lastSubmitted labels=$lastLabels depthCheck=${s.depthCheck.value()} " +
                 "hideonfloors=${floors.size} mostFloorsAtOnce=$everFloors hideonwall=${s.hideonwall.value()} mounds=${w.moundCount()} " +
                 "snooperLeft=${w.snooper.remaining()} troodonLeft=${w.troodon.remaining()} " +
                 "bees=${w.beeStatus.count { it == BeeStatus.NEST }}nest/${w.beeStatus.count { it == BeeStatus.CLEARED }}cleared " +

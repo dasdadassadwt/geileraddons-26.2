@@ -4,6 +4,7 @@ import geiler.addons.client.config.TikiCoords
 import geiler.addons.client.macros.area.GateArea
 import geiler.addons.client.macros.config.AreaKillerConfig
 import geiler.addons.client.macros.navigation.TeleportCheck
+import geiler.addons.client.macros.navigation.WarpVerdict
 import geiler.addons.client.macros.pathing.PathSearch
 import geiler.addons.client.macros.pathing.PositionGoal
 import geiler.addons.client.macros.pathing.Terrain
@@ -11,12 +12,14 @@ import geiler.addons.client.macros.rotation.SmoothRotation
 import geiler.addons.client.macros.sim.EtherwarpMath
 import geiler.addons.client.macros.sim.EtherwarpSim
 import geiler.addons.client.macros.sim.InstantTransmission
+import geiler.addons.client.tiki.TikiStacks
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.tags.BlockTags
 import net.minecraft.util.Mth
+import net.minecraft.util.Util
 import net.minecraft.world.level.ClipContext
 import net.minecraft.world.level.block.AbstractSkullBlock
 import net.minecraft.world.level.block.LeavesBlock
@@ -47,6 +50,8 @@ internal object TikiTerrainProbes {
     private val AOTV_FAN_YAWS = floatArrayOf(0f, -28f, 28f, -60f, 60f)
     private val AOTV_FAN_PITCHES = floatArrayOf(-68f, -48f, -28f, -12f, 2f)
     private val AIM_HEIGHT_OFFSETS = doubleArrayOf(0.75, 0.55, 0.88)
+    private val PERTURB_DYAW = floatArrayOf(0.75f, -0.75f, 0f, 0f)
+    private val PERTURB_DPITCH = floatArrayOf(0f, 0f, 0.65f, -0.65f)
     private val lastLandingByTiki = ConcurrentHashMap<Long, Long>()
 
     fun recordTikiLanding(tikiCoord: BlockPos, floor: BlockPos) {
@@ -159,6 +164,21 @@ internal object TikiTerrainProbes {
         val landing = Vec3(floor.x + 0.5, floor.y + 1.05, floor.z + 0.5)
         val shape = level.getBlockState(floor).getShape(level, floor)
         val topY = if (shape.isEmpty) 1.0 else shape.max(Direction.Axis.Y)
+        val crouchEye = fromPos.add(0.0, EtherwarpMath.SNEAK_EYE_HEIGHT, 0.0)
+        val probe = EtherwarpSim.probe(level)
+        val halfWidth = player.bbWidth * 0.5
+
+        fun acceptAim(aim: Vec3): Boolean {
+            val look = TeleportCheck.lookTo(fromPos, aim)
+            val trace = EtherwarpMath.trace(probe, crouchEye.x, crouchEye.y, crouchEye.z, look.x, look.y, look.z, effectiveReach)
+            if (!trace.valid) return false
+            val verdict = WarpVerdict.decide(
+                true, trace.reason, trace.landX, trace.landY, trace.landZ,
+                landing.x, landing.y, landing.z,
+                region.crossesShut(fromPos, Vec3(trace.landX, trace.landY, trace.landZ), halfWidth, 1.8),
+            )
+            return verdict == "ok" && hasComfortableEtherVisibility(probe, level, fromPos, floor, aim, effectiveReach)
+        }
 
         // 1. Subtly varied comfortable interior aim first, then deterministic solid-interior heights.
         val rng = ThreadLocalRandom.current()
@@ -167,25 +187,16 @@ internal object TikiTerrainProbes {
         val jy = min(topY - 0.06, 0.52 + rng.nextDouble() * 0.36)
         if (jy > 0.14) {
             val variedAim = Vec3(floor.x + jx, floor.y + jy, floor.z + jz)
-            if (TeleportCheck.warp(level, player, region, fromPos, TeleportCheck.lookTo(fromPos, variedAim), effectiveReach, landing).ok &&
-                hasComfortableEtherVisibility(level, fromPos, floor, variedAim, effectiveReach)
-            ) {
-                return variedAim
-            }
+            if (acceptAim(variedAim)) return variedAim
         }
         for (yOff in AIM_HEIGHT_OFFSETS) {
             val cy = min(topY - 0.06, yOff)
             if (cy <= 0.14) continue
             val aim = Vec3(floor.x + 0.5, floor.y + cy, floor.z + 0.5)
-            if (TeleportCheck.warp(level, player, region, fromPos, TeleportCheck.lookTo(fromPos, aim), effectiveReach, landing).ok &&
-                hasComfortableEtherVisibility(level, fromPos, floor, aim, effectiveReach)
-            ) {
-                return aim
-            }
+            if (acceptAim(aim)) return aim
         }
 
         // 2. Clean inset side/top points (never razor-thin 0.04/0.96 2-pixel edges!).
-        val crouchEye = fromPos.add(0.0, EtherwarpMath.SNEAK_EYE_HEIGHT, 0.0)
         val dx = crouchEye.x - (floor.x + 0.5)
         val dz = crouchEye.z - (floor.z + 0.5)
         val sx = if (dx >= 0.0) 0.84 else 0.16
@@ -197,11 +208,7 @@ internal object TikiTerrainProbes {
             Vec3(floor.x + 0.5, floor.y + min(topY - 0.08, 0.88), floor.z + (if (dz >= 0.0) 0.72 else 0.28)),
         )
         for (aim in facePoints) {
-            if (TeleportCheck.warp(level, player, region, fromPos, TeleportCheck.lookTo(fromPos, aim), effectiveReach, landing).ok &&
-                hasComfortableEtherVisibility(level, fromPos, floor, aim, effectiveReach)
-            ) {
-                return aim
-            }
+            if (acceptAim(aim)) return aim
         }
         return null
     }
@@ -216,23 +223,45 @@ internal object TikiTerrainProbes {
         floor: BlockPos,
         aim: Vec3,
         cappedReach: Double,
+    ): Boolean = hasComfortableEtherVisibility(EtherwarpSim.probe(level), level, fromPos, floor, aim, cappedReach)
+
+    private fun hasComfortableEtherVisibility(
+        probe: EtherwarpMath.Probe,
+        level: ClientLevel,
+        fromPos: Vec3,
+        floor: BlockPos,
+        aim: Vec3,
+        cappedReach: Double,
     ): Boolean {
         val eye = fromPos.add(0.0, EtherwarpMath.SNEAK_EYE_HEIGHT, 0.0)
         val baseAngles = SmoothRotation.lookAt(eye, aim)
         var hits = 0
-        val offsets = arrayOf(0.75f to 0f, -0.75f to 0f, 0f to 0.65f, 0f to -0.65f)
-        for ((dyaw, dpitch) in offsets) {
-            val pDir = Vec3.directionFromRotation(Mth.clamp(baseAngles.pitch + dpitch, -89.5f, 89.5f), baseAngles.yaw + dyaw)
-            val trace = EtherwarpSim.traceFrom(level, fromPos.x, fromPos.y, fromPos.z, EtherwarpMath.SNEAK_EYE_HEIGHT, pDir, cappedReach + 0.5)
-            if (!trace.valid) continue
-            val hit = BlockPos(trace.blockX, trace.blockY, trace.blockZ)
-            if (hit == floor ||
-                (abs(hit.x - floor.x) <= 1 && abs(hit.y - floor.y) <= 1 && abs(hit.z - floor.z) <= 1 && isStandableFloor(level, hit))
-            ) {
-                hits++
+        var misses = 0
+        for (i in PERTURB_DYAW.indices) {
+            val pDir = Vec3.directionFromRotation(
+                Mth.clamp(baseAngles.pitch + PERTURB_DPITCH[i], -89.5f, 89.5f),
+                baseAngles.yaw + PERTURB_DYAW[i],
+            )
+            val trace = EtherwarpMath.trace(
+                probe,
+                fromPos.x, fromPos.y + EtherwarpMath.SNEAK_EYE_HEIGHT, fromPos.z,
+                pDir.x, pDir.y, pDir.z,
+                cappedReach + 0.5,
+            )
+            val ok = if (!trace.valid) {
+                false
+            } else {
+                val hit = BlockPos(trace.blockX, trace.blockY, trace.blockZ)
+                hit == floor ||
+                    (abs(hit.x - floor.x) <= 1 && abs(hit.y - floor.y) <= 1 && abs(hit.z - floor.z) <= 1 && isStandableFloor(level, hit))
+            }
+            if (ok) {
+                if (++hits >= 3) return true
+            } else {
+                if (++misses >= 2) return false
             }
         }
-        return hits >= 3
+        return false
     }
 
     // ------------------------------------------------------------------ Stepping-stone discovery helpers
@@ -251,6 +280,7 @@ internal object TikiTerrainProbes {
         etherReach: Double,
         limit: Int,
         allowLateralBypass: Boolean = false,
+        deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
     ): List<Pair<BlockPos, Vec3>> {
         val bearing = Math.toDegrees(atan2(-(goalCenter.x - fromFeet.x), goalCenter.z - fromFeet.z)).toFloat()
         val flatGoal = max(1.0, hypot(goalCenter.x - fromFeet.x, goalCenter.z - fromFeet.z))
@@ -268,29 +298,36 @@ internal object TikiTerrainProbes {
             if (pitches.none { abs(it - rp) < 2.5f }) pitches.add(rp)
         }
 
-        val buckets = HashMap<Long, Triple<BlockPos, Vec3, Double>>()
+        val seenFloors = HashSet<Long>(64)
+        val rawCandidates = ArrayList<Triple<BlockPos, Double, Long>>(32)
         val fromGoalDist = fromFeet.distanceTo(goalCenter)
+        val probe = EtherwarpSim.probe(level)
+        val crouchEyeY = fromFeet.y + EtherwarpMath.SNEAK_EYE_HEIGHT
+        val halfW = player.bbWidth * 0.5
 
         val rayReach = min(etherReach, 44.0)
         for (yawOff in RAY_YAW_OFFSETS) {
+            if (TikiRouteRepairLogic.expired(deadlineNanos)) break
             val yaw = bearing + yawOff
             for (pitch in pitches) {
                 val dir = Vec3.directionFromRotation(pitch, yaw)
-                val trace = EtherwarpSim.traceFrom(level, fromFeet.x, fromFeet.y, fromFeet.z, EtherwarpMath.SNEAK_EYE_HEIGHT, dir, rayReach)
+                val trace = EtherwarpMath.trace(probe, fromFeet.x, crouchEyeY, fromFeet.z, dir.x, dir.y, dir.z, rayReach)
                 if (!trace.valid || trace.distance < 6.0) continue
                 val floor = BlockPos(trace.blockX, trace.blockY, trace.blockZ)
-                if (!isStandableFloor(level, floor) || !isNotTrappedFloor(level, floor)) continue
+                if (!seenFloors.add(floor.asLong())) continue
                 val land = Vec3(trace.landX, trace.landY, trace.landZ)
-                if (region.crossesShut(fromFeet, land, player.bbWidth * 0.5, 1.8)) continue
-                val finalAim = findVisibleEtherAimOnBlock(level, player, region, fromFeet, floor, etherReach) ?: continue
-                val openSky = hasOpenSkyAbove(level, floor)
                 val newDist = land.distanceTo(goalCenter)
                 val totalLeg = fromFeet.distanceTo(land) + newDist
-                val climbClimb = openSky && floor.y >= fromFeet.y + 6.0 && newDist <= fromGoalDist + 6.0
+                val mayClimb = floor.y >= fromFeet.y + 6.0 && newDist <= fromGoalDist + 6.0
                 val lateralBypass = allowLateralBypass &&
                     newDist <= fromGoalDist + 6.0 &&
                     floor.y >= min(fromFeet.y, goalCenter.y) - 12.0 &&
                     totalLeg <= fromGoalDist * 1.85 + 22.0
+                if (newDist > fromGoalDist - 4.0 && !mayClimb && !lateralBypass) continue
+                if (!isStandableFloor(level, floor) || !isNotTrappedFloor(level, floor)) continue
+                if (region.crossesShut(fromFeet, land, halfW, 1.8)) continue
+                val openSky = hasOpenSkyAbove(level, floor)
+                val climbClimb = openSky && mayClimb
                 if (newDist > fromGoalDist - 4.0 && !climbClimb && !lateralBypass) continue
                 if (totalLeg > fromGoalDist * 1.55 + 16.0 && !openSky && !lateralBypass) continue
                 val bypassPenalty = if (lateralBypass && newDist > fromGoalDist - 4.0) 6.0 else 0.0
@@ -301,20 +338,29 @@ internal object TikiTerrainProbes {
                     openSky,
                     etherReach,
                 )
-                val bucket = spatialBucket(floor)
-                val prev = buckets[bucket]
-                if (prev == null || score < prev.third) {
-                    buckets[bucket] = Triple(floor, finalAim, score)
-                }
+                rawCandidates.add(Triple(floor, score, spatialBucket(floor)))
             }
         }
-        return buckets.values.sortedBy { it.third }.take(limit).map { it.first to it.second }
+        if (rawCandidates.isEmpty()) return emptyList()
+        rawCandidates.sortBy { it.second }
+        val verifiedBuckets = HashSet<Long>(limit * 2)
+        val out = ArrayList<Pair<BlockPos, Vec3>>(limit)
+        for ((floor, _, bucket) in rawCandidates) {
+            if (TikiRouteRepairLogic.expired(deadlineNanos)) break
+            if (bucket in verifiedBuckets) continue
+            val aim = findVisibleEtherAimOnBlock(level, player, region, fromFeet, floor, etherReach) ?: continue
+            verifiedBuckets.add(bucket)
+            out.add(floor to aim)
+            if (out.size >= limit) break
+        }
+        return out
     }
 
     /**
      * Collects and ranks corridor stepping-stone floors (`d1` and `d2` both within 1-hop Etherwarp reach) from loaded
      * [TikiCoords], grounded recorded graph nodes, and forward ray-fan ledges for fast 2-hop Etherwarps.
      */
+    @JvmOverloads
     fun discoverCorridorEtherStones(
         level: ClientLevel,
         player: LocalPlayer,
@@ -324,18 +370,19 @@ internal object TikiTerrainProbes {
         goalCenter: Vec3,
         etherReach: Double,
         limit: Int,
+        deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
     ): List<Pair<BlockPos, Vec3>> {
         val straightDist = fromFeet.distanceTo(goalCenter)
         val maxEllipsoid = straightDist * 1.48 + 14.0
         val candidates = HashMap<Long, Triple<BlockPos, Double, Boolean>>()
 
         fun considerFloor(floor: BlockPos) {
-            if (!isStandableFloor(level, floor)) return
             val pos = Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5)
             val d1 = fromFeet.distanceTo(pos)
             if (d1 !in 8.0..(etherReach - 1.5)) return
             val d2 = pos.distanceTo(goalCenter)
             if (d2 > etherReach - 1.0 || d1 + d2 > maxEllipsoid) return
+            if (!isStandableFloor(level, floor)) return
             val openSky = hasOpenSkyAbove(level, floor)
             val score = TikiLivePlannerLogic.scoreVantageStep(
                 fromFeet.x, fromFeet.y, fromFeet.z,
@@ -352,11 +399,24 @@ internal object TikiTerrainProbes {
         }
 
         for (tc in TikiCoords.all()) {
+            if (TikiRouteRepairLogic.expired(deadlineNanos)) break
+            val tx = tc.x + 0.5
+            val ty = tc.y + 1.0
+            val tz = tc.z + 0.5
+            val d1Raw = hypot3(tx - fromFeet.x, ty - fromFeet.y, tz - fromFeet.z)
+            if (d1Raw > etherReach + 5.5) continue
+            val d2Raw = hypot3(goalCenter.x - tx, goalCenter.y - ty, goalCenter.z - tz)
+            if (d2Raw > etherReach + 6.0 || d1Raw + d2Raw > maxEllipsoid + 14.0) continue
             if (!level.isLoaded(tc)) continue
             findStandableNearTiki(level, tc)?.let { considerFloor(it) }
         }
-        if (graph != null) {
+        if (graph != null && !TikiRouteRepairLogic.expired(deadlineNanos)) {
             for (n in graph.nodes()) {
+                if (TikiRouteRepairLogic.expired(deadlineNanos)) break
+                val d1n = hypot3(n.x - fromFeet.x, n.y - fromFeet.y, n.z - fromFeet.z)
+                if (d1n < 4.5 || d1n > etherReach + 2.0) continue
+                val d2n = hypot3(goalCenter.x - n.x, goalCenter.y - n.y, goalCenter.z - n.z)
+                if (d2n > etherReach + 2.5 || d1n + d2n > maxEllipsoid + 7.0) continue
                 val bp = BlockPos.containing(n.x, n.y, n.z)
                 if (!level.isLoaded(bp)) continue
                 val floor = findSolidFloorAt(level, bp) ?: continue
@@ -366,48 +426,55 @@ internal object TikiTerrainProbes {
 
         val out = HashMap<Long, Triple<BlockPos, Vec3, Double>>()
         for ((floor, score, _) in candidates.values.sortedBy { it.second }.take(16)) {
+            if (TikiRouteRepairLogic.expired(deadlineNanos)) break
             val aim = findVisibleEtherAimOnBlock(level, player, region, fromFeet, floor, etherReach) ?: continue
             out[spatialBucket(floor)] = Triple(floor, aim, score)
         }
-        for ((floor, aim) in discoverEtherwarpVantages(level, player, region, fromFeet, goalCenter, etherReach, 14)) {
-            val pos = Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5)
-            val d2 = pos.distanceTo(goalCenter)
-            if (d2 > etherReach - 1.0) continue
-            val bucket = spatialBucket(floor)
-            if (!out.containsKey(bucket)) {
-                val score = TikiLivePlannerLogic.scoreVantageStep(
-                    fromFeet.x, fromFeet.y, fromFeet.z,
-                    pos.x, pos.y, pos.z,
-                    goalCenter.x, goalCenter.y, goalCenter.z,
-                    hasOpenSkyAbove(level, floor),
-                    etherReach,
-                )
-                out[bucket] = Triple(floor, aim, score)
+        if (!TikiRouteRepairLogic.expired(deadlineNanos)) {
+            for ((floor, aim) in discoverEtherwarpVantages(level, player, region, fromFeet, goalCenter, etherReach, 14, deadlineNanos = deadlineNanos)) {
+                val pos = Vec3(floor.x + 0.5, floor.y + 1.0, floor.z + 0.5)
+                val d2 = pos.distanceTo(goalCenter)
+                if (d2 > etherReach - 1.0) continue
+                val bucket = spatialBucket(floor)
+                if (!out.containsKey(bucket)) {
+                    val score = TikiLivePlannerLogic.scoreVantageStep(
+                        fromFeet.x, fromFeet.y, fromFeet.z,
+                        pos.x, pos.y, pos.z,
+                        goalCenter.x, goalCenter.y, goalCenter.z,
+                        hasOpenSkyAbove(level, floor),
+                        etherReach,
+                    )
+                    out[bucket] = Triple(floor, aim, score)
+                }
             }
         }
         // Midpoint-ridge ray fan catches elevated canyon rims/bridges between `fromFeet` and `goalCenter`.
         val midBase = Vec3((fromFeet.x + goalCenter.x) * 0.5, (fromFeet.y + goalCenter.y) * 0.5, (fromFeet.z + goalCenter.z) * 0.5)
+        val probe = EtherwarpSim.probe(level)
+        val crouchEyeY = fromFeet.y + EtherwarpMath.SNEAK_EYE_HEIGHT
+        val halfW = player.bbWidth * 0.5
         for (yOff in doubleArrayOf(0.0, 8.0, 16.0)) {
+            if (TikiRouteRepairLogic.expired(deadlineNanos)) break
             val target = midBase.add(0.0, yOff, 0.0)
             val midBearing = Math.toDegrees(atan2(-(target.x - fromFeet.x), target.z - fromFeet.z)).toFloat()
             val flatMid = max(1.0, hypot(target.x - fromFeet.x, target.z - fromFeet.z))
             val midPitch = Mth.clamp(
-                Math.toDegrees(-atan2(target.y - (fromFeet.y + EtherwarpMath.SNEAK_EYE_HEIGHT), flatMid)),
+                Math.toDegrees(-atan2(target.y - crouchEyeY, flatMid)),
                 -78.0,
                 78.0,
             ).toFloat()
             for (yawOff in floatArrayOf(0f, -14f, 14f, -28f, 28f)) {
                 val dir = Vec3.directionFromRotation(midPitch, midBearing + yawOff)
-                val trace = EtherwarpSim.traceFrom(level, fromFeet.x, fromFeet.y, fromFeet.z, EtherwarpMath.SNEAK_EYE_HEIGHT, dir, etherReach)
+                val trace = EtherwarpMath.trace(probe, fromFeet.x, crouchEyeY, fromFeet.z, dir.x, dir.y, dir.z, etherReach)
                 if (!trace.valid || trace.distance < 8.0) continue
                 val floor = BlockPos(trace.blockX, trace.blockY, trace.blockZ)
-                if (!isStandableFloor(level, floor)) continue
                 val land = Vec3(trace.landX, trace.landY, trace.landZ)
-                if (region.crossesShut(fromFeet, land, player.bbWidth * 0.5, 1.8)) continue
                 val d2 = land.distanceTo(goalCenter)
                 if (d2 > etherReach - 1.0 || trace.distance + d2 > maxEllipsoid) continue
                 val bucket = spatialBucket(floor)
                 if (out.containsKey(bucket)) continue
+                if (!isStandableFloor(level, floor)) continue
+                if (region.crossesShut(fromFeet, land, halfW, 1.8)) continue
                 val aim = findVisibleEtherAimOnBlock(level, player, region, fromFeet, floor, etherReach) ?: continue
                 val score = TikiLivePlannerLogic.scoreVantageStep(
                     fromFeet.x, fromFeet.y, fromFeet.z,
@@ -721,36 +788,77 @@ internal object TikiTerrainProbes {
         player: LocalPlayer,
         tikiCoord: BlockPos,
         approachFrom: Vec3 = player.position(),
+        requireSneakLos: Boolean = false,
     ): List<BlockPos> {
-        val out = ArrayList<Pair<BlockPos, Double>>()
-        for (dx in -4..4) {
-            for (dz in -4..4) {
-                if (dx == 0 && dz == 0) continue
-                val flat = hypot(dx.toDouble(), dz.toDouble())
-                if (flat > 4.35) continue
-                for (dy in -2..2) {
-                    val floor = BlockPos(tikiCoord.x + dx, tikiCoord.y + dy, tikiCoord.z + dz)
-                    if (!isStandableFloor(level, floor)) continue
-                    val standEye = Vec3(floor.x + 0.5, floor.y + 1.0 + player.eyeHeight, floor.z + 0.5)
-                    val sneakEye = Vec3(floor.x + 0.5, floor.y + 1.0 + EtherwarpMath.SNEAK_EYE_HEIGHT, floor.z + 0.5)
-                    val standVis = TikiLivePlanner.countVisibleSkulls(level, player, standEye, tikiCoord)
-                    val sneakVis = TikiLivePlanner.countVisibleSkulls(level, player, sneakEye, tikiCoord)
-                    val visible = min(standVis, sneakVis)
-                    if (visible <= 0) continue
-                    val score = TikiLivePlannerLogic.scoreTikiLanding(
-                        approachFrom.x, approachFrom.z,
-                        tikiCoord.x + 0.5, tikiCoord.z + 0.5,
-                        floor.x + 0.5, floor.z + 0.5,
-                        dy,
-                        visible,
-                    )
-                    out.add(floor to score)
+        val nowMs = Util.getMillis()
+        val base = tikiCoord.above()
+        var skullMask = 0
+        for (i in 0 until TikiStacks.STACK_HEIGHT) {
+            if (TikiStacks.isSkull(level, base.above(i))) skullMask = skullMask or (1 shl i)
+        }
+        val canCache = skullMask != 0 &&
+            level.isLoaded(tikiCoord.offset(-5, 0, -5)) &&
+            level.isLoaded(tikiCoord.offset(5, 0, -5)) &&
+            level.isLoaded(tikiCoord.offset(-5, 0, 5)) &&
+            level.isLoaded(tikiCoord.offset(5, 0, 5))
+        val cached = if (canCache) {
+            TikiFloorCache.getTikiFloors(level, tikiCoord, requireSneakLos, skullMask, player.eyeHeight, nowMs)
+        } else {
+            null
+        }
+        val staticEntries = cached ?: run {
+            val built = ArrayList<TikiFloorCache.CachedTikiFloor>(32)
+            for (dx in -4..4) {
+                for (dz in -4..4) {
+                    if (dx == 0 && dz == 0) continue
+                    val flat = hypot(dx.toDouble(), dz.toDouble())
+                    if (flat > 4.35) continue
+                    for (dy in -2..2) {
+                        val floor = BlockPos(tikiCoord.x + dx, tikiCoord.y + dy, tikiCoord.z + dz)
+                        if (!isStandableFloor(level, floor)) continue
+                        val standEye = Vec3(floor.x + 0.5, floor.y + 1.0 + player.eyeHeight, floor.z + 0.5)
+                        val standVis = TikiLivePlanner.countVisibleSkulls(level, player, standEye, tikiCoord)
+                        val visible = if (requireSneakLos) {
+                            val sneakEye = Vec3(floor.x + 0.5, floor.y + 1.0 + EtherwarpMath.SNEAK_EYE_HEIGHT, floor.z + 0.5)
+                            min(standVis, TikiLivePlanner.countVisibleSkulls(level, player, sneakEye, tikiCoord))
+                        } else {
+                            standVis
+                        }
+                        if (visible <= 0) continue
+                        val openNeighbors = countOpenFloorNeighbors(level, floor)
+                        built.add(TikiFloorCache.CachedTikiFloor(floor, dy, visible, openNeighbors))
+                    }
                 }
             }
+            if (canCache) {
+                TikiFloorCache.putTikiFloors(level, tikiCoord, requireSneakLos, skullMask, player.eyeHeight, nowMs, built)
+            }
+            built
         }
-        val ideal = out.filter {
+
+        val out = ArrayList<Pair<BlockPos, Double>>(staticEntries.size)
+        for (entry in staticEntries) {
+            val score = TikiLivePlannerLogic.scoreTikiLanding(
+                approachFrom.x, approachFrom.z,
+                tikiCoord.x + 0.5, tikiCoord.z + 0.5,
+                entry.floor.x + 0.5, entry.floor.z + 0.5,
+                entry.dy,
+                entry.visibleSkulls,
+                entry.openNeighbors,
+            )
+            out.add(entry.floor to score)
+        }
+        val multiVisIdeal = out.filter {
             val f = hypot((it.first.x - tikiCoord.x).toDouble(), (it.first.z - tikiCoord.z).toDouble())
-            f in 1.25..3.65
+            f in 1.4..3.65 && it.second < 8.5
+        }
+        val ideal = if (multiVisIdeal.isNotEmpty()) {
+            multiVisIdeal
+        } else {
+            out.filter {
+                val f = hypot((it.first.x - tikiCoord.x).toDouble(), (it.first.z - tikiCoord.z).toDouble())
+                f in 1.25..3.65
+            }
         }
         val pool = when {
             ideal.isNotEmpty() -> ideal
@@ -854,25 +962,63 @@ internal object TikiTerrainProbes {
         return TikiLivePlannerLogic.isForbiddenLandingMaterial(isLeaves, thinOnLeaves)
     }
 
-    fun isStandableFloor(level: ClientLevel, floor: BlockPos): Boolean {
-        if (!level.isLoaded(floor)) return false
-        val state = level.getBlockState(floor)
-        if (state.isAir || state.getCollisionShape(level, floor).isEmpty) return false
-        if (isForbiddenLandingBlock(level, floor, state)) return false
-        val a1 = level.getBlockState(floor.above())
-        val a2 = level.getBlockState(floor.above(2))
-        if (!a1.getCollisionShape(level, floor.above()).isEmpty || !a2.getCollisionShape(level, floor.above(2)).isEmpty) {
-            return false
+    fun isStandableFloor(level: ClientLevel, floor: BlockPos): Boolean =
+        TikiFloorCache.memoStandable(level, floor, Util.getMillis()) {
+            if (!level.isLoaded(floor)) return@memoStandable false
+            val state = level.getBlockState(floor)
+            if (state.isAir || state.getCollisionShape(level, floor).isEmpty) return@memoStandable false
+            if (isForbiddenLandingBlock(level, floor, state)) return@memoStandable false
+            val a1 = level.getBlockState(floor.above())
+            val a2 = level.getBlockState(floor.above(2))
+            if (!a1.getCollisionShape(level, floor.above()).isEmpty || !a2.getCollisionShape(level, floor.above(2)).isEmpty) {
+                return@memoStandable false
+            }
+            a1.fluidState.isEmpty && a2.fluidState.isEmpty
         }
-        return a1.fluidState.isEmpty && a2.fluidState.isEmpty
-    }
 
-    fun hasOpenSkyAbove(level: ClientLevel, floor: BlockPos): Boolean {
-        for (dy in 2..10) {
-            val bp = floor.above(dy)
-            if (!level.getBlockState(bp).getCollisionShape(level, bp).isEmpty) return false
+    fun hasOpenSkyAbove(level: ClientLevel, floor: BlockPos): Boolean =
+        TikiFloorCache.memoOpenSky(level, floor, Util.getMillis()) {
+            for (dy in 2..10) {
+                val bp = floor.above(dy)
+                if (!level.getBlockState(bp).getCollisionShape(level, bp).isEmpty) return@memoOpenSky false
+            }
+            true
+        }
+
+    /** True when walking [dist] blocks along [yawDeg] has continuous standable floor with no `>= 2` block cliff drop. */
+    fun isSafeGroundStep(level: ClientLevel, player: LocalPlayer, yawDeg: Float, dist: Double = 0.85): Boolean {
+        if (!player.onGround()) return false
+        val rad = Math.toRadians(yawDeg.toDouble())
+        val dx = -sin(rad)
+        val dz = cos(rad)
+        val curFloorY = floor(player.y - 0.05).toInt()
+        for (stepDist in doubleArrayOf(dist * 0.5, dist)) {
+            if (stepDist <= 0.05) continue
+            val sx = player.x + dx * stepDist
+            val sz = player.z + dz * stepDist
+            val g = findClearGroundBelow(level, Vec3(sx, player.y + 1.1, sz), 3) ?: return false
+            if (!TikiMoveRules.isSafeFloorStepDelta(curFloorY, g.y)) return false
         }
         return true
+    }
+
+    private fun hypot3(dx: Double, dy: Double, dz: Double): Double = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+
+    /** Counts standable floor neighbors (`0..8`) in a 3x3 ring around [floor] so wide open platforms beat rock pockets. */
+    fun countOpenFloorNeighbors(level: ClientLevel, floor: BlockPos): Int {
+        var count = 0
+        for (dx in -1..1) {
+            for (dz in -1..1) {
+                if (dx == 0 && dz == 0) continue
+                for (dy in -1..1) {
+                    if (isStandableFloor(level, BlockPos(floor.x + dx, floor.y + dy, floor.z + dz))) {
+                        count++
+                        break
+                    }
+                }
+            }
+        }
+        return count
     }
 
     /** Rejects isolated 1x1 pits or cramped holes by requiring open sky OR >= 2 adjacent standable floor neighbors. */

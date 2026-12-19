@@ -23,7 +23,7 @@ import kotlin.math.sqrt
  */
 object TikiRouteRepairLogic {
     /** A hop that travelled this much less than planned counts as blocked. */
-    const val BLOCK_SLACK = 1.5
+    const val BLOCK_SLACK = 2.5
 
     /** A repaired hop must land this close to its (shifted) planned landing. */
     const val LANDING_TOLERANCE = 1.5
@@ -93,7 +93,10 @@ object TikiRouteRepairLogic {
     )
 
     /** Trust distance: a start this close to the recorded launch point is the same spot the recording flew from. */
-    const val TRUST_LAUNCH_DISTANCE = 1.0
+    const val TRUST_LAUNCH_DISTANCE = 2.5
+
+    /** Minimum live ray clearance before a recorded launch may be trusted over a shorter trace (blocks pillar bonks). */
+    const val MIN_TRUST_CLEARANCE = 6.0
 
     /**
      * A recorded chain is trusted over the live trace for its first hop when the player stands at its recorded launch
@@ -102,6 +105,16 @@ object TikiRouteRepairLogic {
     @JvmStatic
     fun trustsRecordedLaunch(distToLaunch: Double, successCount: Int, failCount: Int): Boolean =
         distToLaunch <= TRUST_LAUNCH_DISTANCE && successCount > 0 && failCount == 0
+
+    /**
+     * Never allow `trustFirstHop` to blindly override a hop whose live ray hits solid rock within `< 6.0 m`
+     * (or returns null from an immediate pillar/margin obstruction).
+     */
+    @JvmStatic
+    fun canTrustFirstHop(hop: Hop?): Boolean {
+        if (hop == null) return false
+        return dist(hop.lx, hop.ly, hop.lz, hop.nx, hop.ny, hop.nz) >= MIN_TRUST_CLEARANCE
+    }
 
     private fun failNote(hop: Hop?, aimX: Double, aimY: Double, aimZ: Double, reach: Double): String {
         if (hop == null) return "no_hop"
@@ -160,7 +173,7 @@ object TikiRouteRepairLogic {
                 i++
                 continue
             }
-            if (i == 0 && trustFirstHop) {
+            if (i == 0 && trustFirstHop && canTrustFirstHop(hop)) {
                 trusted = 0
                 cx = s.x; cy = s.y; cz = s.z
                 airborne = true
@@ -231,20 +244,37 @@ object TikiRouteRepairLogic {
         val uz = if (flat < 1.0E-6) 0.0 else gz / flat
         val climbNeed = skyY - curY
         val dyBase = when {
-            climbNeed > 2.0 -> min(climbNeed, len * 0.55)
-            climbNeed < -6.0 -> -min(-climbNeed, len * 0.3)
+            climbNeed > 2.0 -> min(climbNeed, len * 0.45)
+            climbNeed < -3.0 -> -min(-climbNeed, len * 0.35)
             else -> 0.0
         }
         val specs = listOf(
-            doubleArrayOf(0.0, 0.0), doubleArrayOf(0.0, 0.2), doubleArrayOf(0.0, 0.35),
+            doubleArrayOf(0.0, 0.0),
             doubleArrayOf(20.0, 0.0), doubleArrayOf(-20.0, 0.0),
-            doubleArrayOf(20.0, 0.25), doubleArrayOf(-20.0, 0.25),
-            doubleArrayOf(40.0, 0.2), doubleArrayOf(-40.0, 0.2),
+            doubleArrayOf(0.0, 0.18), doubleArrayOf(0.0, -0.15),
+            doubleArrayOf(20.0, 0.18), doubleArrayOf(-20.0, 0.18),
+            doubleArrayOf(20.0, -0.12), doubleArrayOf(-20.0, -0.12),
+            doubleArrayOf(40.0, 0.15), doubleArrayOf(-40.0, 0.15),
         )
-        val out = ArrayList<DoubleArray>(specs.size)
+        val out = ArrayList<DoubleArray>(specs.size + 5)
         for (sp in specs) {
-            val dy = (dyBase + len * sp[1]).coerceAtMost(len * 0.8)
+            val dy = (dyBase + len * sp[1]).coerceIn(-len * 0.45, len * 0.57)
             // Never overshoot the goal column: the hop stops at it.
+            val h = min(sqrt(max(0.0, len * len - dy * dy)), max(flat, 2.0))
+            val rad = Math.toRadians(sp[0])
+            val rx = ux * cos(rad) - uz * sin(rad)
+            val rz = ux * sin(rad) + uz * cos(rad)
+            out.add(doubleArrayOf(curX + rx * h, curY + dy, curZ + rz * h))
+        }
+        // Climb-over fallback rays (-44..-58 deg) when a hill or tree wall right ahead blocks every low corridor ray.
+        val climbSpecs = listOf(
+            doubleArrayOf(0.0, 0.70),
+            doubleArrayOf(25.0, 0.70), doubleArrayOf(-25.0, 0.70),
+            doubleArrayOf(0.0, 0.84),
+            doubleArrayOf(45.0, 0.76),
+        )
+        for (sp in climbSpecs) {
+            val dy = len * sp[1]
             val h = min(sqrt(max(0.0, len * len - dy * dy)), max(flat, 2.0))
             val rad = Math.toRadians(sp[0])
             val rx = ux * cos(rad) - uz * sin(rad)
@@ -282,6 +312,7 @@ object TikiRouteRepair {
      * Re-traces every AOTV_CHAIN edge of [edges] against current terrain. Returns the (possibly bent) edges, or a
      * result with [Result.failedHop] >= 0 and the edge/hop that stayed blocked. Saved graph data is never touched.
      */
+    @JvmOverloads
     fun repairEdges(
         level: ClientLevel,
         player: LocalPlayer,
@@ -290,6 +321,7 @@ object TikiRouteRepair {
         startPos: Vec3?,
         edges: List<TikiTransitGraph.Edge>,
         reach: Double,
+        allowTrustFirstHop: Boolean = true,
     ): Result {
         val probe = TikiLodTerrain.hybridProbe(level)
         val hopDrop = TikiLivePlannerLogic.simulateGravityDrop(0.0, 2)
@@ -308,9 +340,13 @@ object TikiRouteRepair {
             val dz = az - lz
             val len = sqrt(dx * dx + dy * dy + dz * dz)
             if (len < 1.0E-6) return@HopTracer null
-            val t = InstantTransmission.trace(probe, lx, ly, lz, dx / len, dy / len, dz / len, reach, 0.1)
+            val ux = dx / len
+            val uy = dy / len
+            val uz = dz / len
+            val t = InstantTransmission.trace(probe, lx, ly, lz, ux, uy, uz, reach, 0.1)
             if (!t.moved || t.distance < 4.5) return@HopTracer null
             if (region.crossesShut(Vec3(lx, ly, lz), Vec3(t.x, t.y, t.z), halfWidth, 1.8)) return@HopTracer null
+            if (!TikiLiveNavigatorLogic.isHopClearWithMargin(probe, lx, ly, lz, ux, uy, uz, t.distance, 0.35)) return@HopTracer null
             val angles = SmoothRotation.lookAt(Vec3(lx, eyeY, lz), Vec3(ax, ay + InstantTransmission.EYE_HEIGHT, az))
             TikiRouteRepairLogic.Hop(lx, ly, lz, t.x, t.y, t.z, angles.yaw, angles.pitch)
         }
@@ -329,10 +365,11 @@ object TikiRouteRepair {
                 out.add(e)
                 continue
             }
-            // Only the player's own launch is trusted; later edges start at a recorded node and keep the tree repair.
+            // Only the player's own grounded launch (not a mid-corridor join) may be trusted, and never if < 6m solid hit.
             val launchDist = if (idx == 0 && startPos != null) from?.distanceTo(sx, sy, sz) ?: Double.MAX_VALUE else Double.MAX_VALUE
-            val trust = TikiRouteRepairLogic.trustsRecordedLaunch(launchDist, e.successCount, e.failCount)
-            val outcome = TikiRouteRepairLogic.repairChain(sx, sy, sz, false, e.curve, reach, tracer, trust)
+            val trust = allowTrustFirstHop && TikiRouteRepairLogic.trustsRecordedLaunch(launchDist, e.successCount, e.failCount)
+            val startAirborne = idx == 0 && startPos != null && !player.onGround()
+            val outcome = TikiRouteRepairLogic.repairChain(sx, sy, sz, startAirborne, e.curve, reach, tracer, trust)
             val fixed = outcome.samples ?: return Result(
                 edges, notes, idx * 1000 + outcome.failedHop, "edge=${e.id} hop=${outcome.failedHop} ${outcome.failNote}",
             )

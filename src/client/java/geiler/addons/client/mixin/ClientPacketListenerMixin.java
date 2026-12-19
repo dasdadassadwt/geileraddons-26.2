@@ -33,6 +33,11 @@ import net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket;
 import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket;
 import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerLookAtPacket;
+import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
+import net.minecraft.network.protocol.game.ClientboundOpenBookPacket;
+import net.minecraft.network.protocol.game.ClientboundOpenSignEditorPacket;
+import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
@@ -147,6 +152,37 @@ public abstract class ClientPacketListenerMixin {
 	@Inject(method = "handleSetHeldSlot", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
 	private void geileraddons$failsafeOnServerHeldSlot(ClientboundSetHeldSlotPacket packet, CallbackInfo ci) {
 		geiler.addons.client.macros.failsafe.MacroFailsafeHub.onServerHeldSlot(packet.slot());
+	}
+
+	@Inject(method = "handleLookAt", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
+	private void geileraddons$failsafeBeforeServerLookAt(ClientboundPlayerLookAtPacket packet, CallbackInfo ci) {
+		geiler.addons.client.macros.failsafe.MacroFailsafeHub.beforeServerLookAt();
+	}
+
+	@Inject(method = "handleLookAt", at = @At("TAIL"))
+	private void geileraddons$failsafeAfterServerLookAt(ClientboundPlayerLookAtPacket packet, CallbackInfo ci) {
+		geiler.addons.client.macros.failsafe.MacroFailsafeHub.afterServerLookAt();
+	}
+
+	@Inject(method = "handleSetEntityMotion", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
+	private void geileraddons$failsafeOnServerVelocity(ClientboundSetEntityMotionPacket packet, CallbackInfo ci) {
+		geiler.addons.client.macros.failsafe.MacroFailsafeHub.onServerVelocity(packet.id(), packet.movement());
+	}
+
+	@Inject(method = "handleOpenScreen", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
+	private void geileraddons$failsafeOnPacketOpenScreen(ClientboundOpenScreenPacket packet, CallbackInfo ci) {
+		String title = packet.getTitle() == null ? "Container" : packet.getTitle().getString();
+		geiler.addons.client.macros.failsafe.MacroFailsafeHub.onPacketScreenOpen("container", title);
+	}
+
+	@Inject(method = "handleOpenBook", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
+	private void geileraddons$failsafeOnPacketOpenBook(ClientboundOpenBookPacket packet, CallbackInfo ci) {
+		geiler.addons.client.macros.failsafe.MacroFailsafeHub.onPacketScreenOpen("book", "Written Book");
+	}
+
+	@Inject(method = "handleOpenSignEditor", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))
+	private void geileraddons$failsafeOnPacketOpenSignEditor(ClientboundOpenSignEditorPacket packet, CallbackInfo ci) {
+		geiler.addons.client.macros.failsafe.MacroFailsafeHub.onPacketScreenOpen("sign", "Sign Editor");
 	}
 
 	@Inject(method = "handleMovePlayer", at = @At(value = "INVOKE", target = ENSURE_RUNNING, shift = At.Shift.AFTER))

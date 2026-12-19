@@ -397,8 +397,7 @@ class PestHighlighterModule private constructor(settings: Settings) : Module(
             }
             val label = "Pest: " + sighting.kind.displayName()
             val bounds: AABB = ProjectedLabelRenderer.entityBox(entity)
-            val world = Vec3(bounds.getCenter().x, bounds.maxY + LABEL_HEIGHT, bounds.getCenter().z)
-            ProjectedLabelRenderer.draw(graphics, camera, minecraft.font, world, label, nameColor.argb(), scale)
+            ProjectedLabelRenderer.draw(graphics, camera, minecraft.font, bounds.getCenter(), label, nameColor.argb(), scale)
             labelCalls++
         }
         hudDeadSightingsInWindow = addBounded(hudDeadSightingsInWindow, deadSightings)
@@ -553,7 +552,6 @@ class PestHighlighterModule private constructor(settings: Settings) : Module(
 
         /** Beyond this distance a pest is not useful to the player, whatever the view distance is. */
         private const val RING_ENDPOINT_PADDING = 0.05
-        private const val LABEL_HEIGHT = 0.4
         private const val DIAGNOSTIC_MIN_INTERVAL_TICKS = 20L
         private const val DIAGNOSTIC_HEARTBEAT_TICKS = 100L
         private const val MAX_DIAGNOSTIC_COUNTER = 1_000_000

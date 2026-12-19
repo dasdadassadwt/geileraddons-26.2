@@ -133,6 +133,40 @@ object BazaarMenus {
             itemNames[10] == "Buy Instantly" && itemNames[11] == "Sell Instantly"
 
     /**
+     * Resolves a Bazaar product's API id from its NBT [apiId], falling back to enchanted-book name parsing
+     * ([bookId]), attribute-shard lookup ([shards]), and an optional display-name map ([fallbackByName]).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun resolveProductId(
+        apiId: String?,
+        isBook: Boolean,
+        realName: String,
+        shards: Map<String, String>,
+        fallbackByName: Map<String, String> = emptyMap(),
+    ): String? {
+        if (!apiId.isNullOrEmpty() && apiId != "ENCHANTED_BOOK") return apiId
+        val trimmed = realName.trim()
+        if (isBook || apiId == "ENCHANTED_BOOK") {
+            bookId(trimmed)?.let { return it }
+        }
+        geiler.addons.client.pricing.SkyblockItemIds.shardApiId(trimmed, shards)?.let { return it }
+        val bare = trimmed.removePrefix("BUY ").removePrefix("SELL ").trim()
+        return fallbackByName[bare]?.ifEmpty { null }
+    }
+
+    /**
+     * True once the orders chest has received its footer chrome ("Go Back" / "Close") in addition to enough filled
+     * slots, so border glass panes alone never trigger a partial-load overwrite.
+     */
+    @JvmStatic
+    fun isOrdersMenuLoaded(itemNames: List<String>, nonEmptyCount: Int, minLoaded: Int = 10): Boolean =
+        nonEmptyCount >= minLoaded && itemNames.any {
+            val t = it.trim()
+            t == "Go Back" || t == "Close"
+        }
+
+    /**
      * The Bazaar Volume sign's tooltip. Units only; "per day" is the rolling 7-day total over 7, since Hypixel sends
      * no daily history. [ageSeconds] below 0 hides the age line. [missing]: with no [book], null means still loading,
      * empty means the item's bazaar id is unknown, an id means a fetch came back without that product.

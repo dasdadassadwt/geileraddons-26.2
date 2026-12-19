@@ -164,7 +164,7 @@ public final class UtilityFeatureChecks {
 			&& module.category() == Category.MISCELLANEOUS && !module.defaultEnabled(),
 			"Performance HUD keeps its identity, category, and disabled fresh-install default");
 		check(module.groups().getFirst().settings().stream().map(Setting::name).toList().equals(List.of(
-			"Show Ping", "Show TPS", "Show FPS", "Show Memory", "Style", "Text Color")),
+			"Show Ping", "Show TPS", "Show FPS", "Show Memory", "Style", "Background", "Text Color")),
 			"Performance HUD keeps its settings in order");
 		check(module.booleanSettings().stream().allMatch(BooleanSetting::rawValue),
 			"Performance HUD shows every stat by default");
@@ -453,8 +453,17 @@ public final class UtilityFeatureChecks {
 				&& !store.put("Eve", true, "x".repeat(LobbySniperStore.MAX_TITLE_LENGTH + 1)),
 				"invalid player names and overlong custom titles cannot enter the saved target list");
 
+			check(store.put("Dana", true, "Line 1 Line 2", java.util.Set.of("HUB", "DUNGEON_HUB"))
+				&& store.find("Dana").allowsIsland("HUB") && !store.find("Dana").allowsIsland("GARDEN")
+				&& store.find("Alice").allowsIsland("GARDEN"),
+				"a target with islands is only watched there; one with none is watched everywhere");
+			check(store.put("Dana", true, "Line 1 Line 2") && store.find("Dana").islands().size() == 2,
+				"editing a target without islands keeps its saved island filter");
+
 			ClientJsonFile.flush();
 			LobbySniperStore reloaded = LobbySniperStore.forPathChecks(file);
+			check(reloaded.find("Dana").islands().equals(java.util.Set.of("HUB", "DUNGEON_HUB")) && reloaded.find("Alice").islands().isEmpty(),
+				"island filters survive disk reload and stay empty for older entries");
 			check(reloaded.entries().size() == 4 && reloaded.find("ALICE") != null
 				&& !reloaded.find("alice").enabled() && reloaded.find("Dana").title().equals("Line 1 Line 2"),
 				"lobby target state, enabled choices, custom titles, and case-insensitive keys survive disk reload");

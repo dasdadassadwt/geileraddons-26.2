@@ -31,6 +31,9 @@ public final class TikiMoveChecks {
 		checkSneakHold();
 		checkEtherDwell();
 		checkEtherRotationCalmer();
+		checkV2RecoveryAndVoidRescue();
+		checkV3RecoveryAndWalkRules();
+		checkV4MoveAndUnblockRules();
 	}
 
 	/** 13:22:48 run: one Tiki cut at the deadline 26 times in a row held the macro still for 13 s. */
@@ -71,11 +74,13 @@ public final class TikiMoveChecks {
 	}
 
 	private static void checkUpEtherScales() {
-		double up5 = TikiMoveRules.etherwarpStylePenalty(130.0, 135.0, 15.0, true, 135.0);
+		double up4 = TikiMoveRules.etherwarpStylePenalty(130.0, 134.0, 15.0, true, 134.0);
+		double up8 = TikiMoveRules.etherwarpStylePenalty(130.0, 138.0, 15.0, true, 138.0);
 		double up30 = TikiMoveRules.etherwarpStylePenalty(130.0, 160.0, 32.0, true, 160.0);
-		require(up5 >= 1.0, "a small upward warp still costs extra");
-		require(up30 > up5 + 1.0, "a 30 block warp up costs much more than climbing curves, got " + up30);
-		require(up30 <= 3.2, "capped, so it still wins when nothing else works");
+		require(up4 == 0.0, "a gentle <=5m upward warp onto a Tiki is free like a human warp, got " + up4);
+		require(up8 >= 0.35, "a steep >5m upward warp carries a light penalty, got " + up8);
+		require(up30 > up8 + 0.4, "a 30 block warp up costs more than a modest climb, got " + up30);
+		require(up30 <= 1.25, "capped gently so clean direct warps stay competitive");
 	}
 
 	/** Sneak flickers on and off for one tick; a player holds the key. */
@@ -107,10 +112,10 @@ public final class TikiMoveChecks {
 	}
 
 	private static void checkEtherDwell() {
-		require(TikiMoveRules.etherClickDwellMs(0.0, false, 12) >= 90L, "a ground warp settles at least 90 ms");
-		require(TikiMoveRules.etherClickDwellMs(0.999, false, 12) <= 170L, "but not much longer");
-		require(TikiMoveRules.etherClickDwellMs(0.999, true, 6) <= 6 * 50L / 3 + 1, "a falling warp fits in the fall window");
-		require(TikiMoveRules.etherClickDwellMs(0.0, true, 6) >= 50L, "a falling warp still waits a tick");
+		require(TikiMoveRules.etherClickDwellMs(0.0, false, 12) >= 45L, "a ground warp settles at least 45 ms");
+		require(TikiMoveRules.etherClickDwellMs(0.999, false, 12) <= 115L, "a ground warp does not freeze >115 ms");
+		require(TikiMoveRules.etherClickDwellMs(0.999, true, 6) <= 80L, "a falling warp fits briskly in the fall window");
+		require(TikiMoveRules.etherClickDwellMs(0.0, true, 6) >= 35L, "a falling warp keeps a brief natural dwell");
 	}
 
 	private static void checkEtherRotationCalmer() {
@@ -118,18 +123,18 @@ public final class TikiMoveChecks {
 		geiler.addons.client.macros.rotation.RotationConfig.Settings ether = TikiCurveLogic.etherAerialRotationSettings(base);
 		geiler.addons.client.macros.rotation.RotationConfig.Settings chain = TikiCurveLogic.aerialRotationSettings(base);
 		require(ether.paceMax < chain.paceMax, "an Etherwarp turn is calmer than an AOTV flick");
-		require(ether.timeMinMs >= 110.0, "an Etherwarp turn takes at least 110 ms");
-		require(ether.reactionMaxMs > 0.0, "an Etherwarp turn has a reaction time");
+		require(ether.timeMinMs >= 65.0 && ether.timeMinMs <= 90.0, "an Etherwarp turn stays brisk and natural (65-90 ms)");
+		require(ether.reactionMaxMs > 0.0, "an Etherwarp turn keeps a brief reaction time");
 	}
 
-	/** Recorded routes: 8 of 364 Etherwarps go up, 31 are under 10 m, 10 dip to a non-Tiki spot and climb again. */
+	/** Human-calibrated Etherwarp style: gentle climbs are free, tiny <4.5m warps and dips still carry penalties. */
 	private static void checkEtherwarpStyle() {
 		double level = TikiMoveRules.etherwarpStylePenalty(140.0, 138.0, 22.0, true, 138.0);
 		require(level == 0.0, "a normal Etherwarp onto a Tiki costs nothing extra, got " + level);
-		require(TikiMoveRules.etherwarpStylePenalty(130.0, 140.0, 15.0, true, 140.0) >= 1.0, "an upward Etherwarp loses to climbing");
+		require(TikiMoveRules.etherwarpStylePenalty(130.0, 142.0, 15.0, true, 142.0) >= 0.5, "a steep upward Etherwarp carries penalty");
 		require(TikiMoveRules.etherwarpStylePenalty(150.0, 135.0, 18.0, false, 150.0) >= 0.8, "dip down then climb again");
 		require(TikiMoveRules.etherwarpStylePenalty(150.0, 135.0, 18.0, true, 135.0) == 0.0, "down onto the Tiki itself is fine");
-		require(TikiMoveRules.etherwarpStylePenalty(140.0, 140.0, 4.0, true, 140.0) >= 1.0, "a 4 m Etherwarp is never worth it");
+		require(TikiMoveRules.etherwarpStylePenalty(140.0, 140.0, 4.0, true, 140.0) >= 0.8, "a 4 m Etherwarp is never worth it");
 		double ew9 = TikiLivePlannerLogic.etherwarpEffectiveCost(9.0, 0.62) + TikiMoveRules.etherwarpStylePenalty(140.0, 140.0, 9.0, true, 140.0);
 		require(ew9 > 2 * 0.55, "two right-clicks beat a 9 m Etherwarp, ew=" + ew9);
 	}
@@ -164,7 +169,7 @@ public final class TikiMoveChecks {
 	}
 
 	private static void checkHumanTiming() {
-		require(TikiMoveRules.reactionPauseMs(0.0) >= 80L && TikiMoveRules.reactionPauseMs(0.999) <= 230L, "short reaction pause");
+		require(TikiMoveRules.reactionPauseMs(0.0) == 0L && TikiMoveRules.reactionPauseMs(0.999) <= 75L, "subtle post-kill jitter (0-70ms)");
 		for (double bias : new double[] {0.0, 0.5, 1.0}) {
 			for (double r : new double[] {0.0, 0.5, 0.999}) {
 				long gap = TikiMoveRules.spamGapMs(90, 140, bias, r);
@@ -291,6 +296,123 @@ public final class TikiMoveChecks {
 		require(next(true, 12_000L, 8.0, true, true, 3_100L, false) == TikiRecoveryRules.Action.LOBBY_HOP, "warp did nothing: hop");
 		require(next(true, 9_000L, 8.0, true, true, 1_000L, true) == TikiRecoveryRules.Action.LAUNCH_UP, "back at spawn: up again");
 		require(next(true, 17_000L, 8.0, true, true, 9_000L, true) == TikiRecoveryRules.Action.LOBBY_HOP, "still stuck after the warp: hop");
+		// Escalation: after 1 failed LAUNCH_UP attempt in a stuck episode, escalate immediately to GO_KNOWN instead of looping forever.
+		require(TikiRecoveryRules.next(true, 1_200L, 12.0, true, false, 0L, false, 1) == TikiRecoveryRules.Action.GO_KNOWN,
+			"after 1 LAUNCH_UP attempt, recovery must escalate to GO_KNOWN instead of looping LAUNCH_UP");
+		require(TikiRecoveryRules.next(true, 1_200L, 12.0, false, false, 0L, false, 1) == TikiRecoveryRules.Action.NONE,
+			"after 1 LAUNCH_UP attempt with no known spots, wait for warp instead of repeating LAUNCH_UP");
+	}
+
+	private static void checkV2RecoveryAndVoidRescue() {
+		// Torrhus spawn / shaft chimney rules.
+		require(TikiRecoveryRules.isChimneyLaunchNeeded(true, 94.0, false), "spawn always uses chimney launch");
+		require(TikiRecoveryRules.isChimneyLaunchNeeded(false, 120.0, false), "under roof below rim uses chimney launch");
+		require(!TikiRecoveryRules.isChimneyLaunchNeeded(false, 145.0, true), "open sky above rim uses open-air launch");
+		require(TikiRecoveryRules.shouldContinueChimneyLaunch(2, 118.0, false, 10.0),
+			"chimney launch must not stop while under ceiling and below rim");
+		require(TikiRecoveryRules.shouldContinueChimneyLaunch(2, 132.0, true, 10.0),
+			"chimney launch continues below Y=136 rim height");
+		require(!TikiRecoveryRules.shouldContinueChimneyLaunch(4, 142.0, true, 10.0),
+			"chimney launch finishes cleanly once above Y=140 with open sky");
+		double steepSky = TikiRecoveryRules.scoreChimneyRay(11.5, 32.0, true, true, -84.0f);
+		double shallowOverhang = TikiRecoveryRules.scoreChimneyRay(6.0, 6.0, false, false, -46.0f);
+		require(steepSky > shallowOverhang + 50.0, "steep clear-sky chimney ray strongly beats shallow overhang ray");
+
+		// Instant airborne void/fall rescue rules.
+		require(TikiVoidRescueRules.shouldTriggerAirborneRescue(false, -0.55, 6.0), "fast fall triggers immediate rescue");
+		require(TikiVoidRescueRules.shouldTriggerAirborneRescue(false, -0.10, Double.NaN), "over void triggers immediate rescue");
+		require(TikiVoidRescueRules.shouldTriggerAirborneRescue(false, -0.10, 18.0), "deep drop >11m triggers immediate rescue");
+		require(!TikiVoidRescueRules.shouldTriggerAirborneRescue(true, -0.80, Double.NaN), "grounded never triggers airborne rescue");
+		require(!TikiVoidRescueRules.shouldTriggerAirborneRescue(false, -0.12, 4.0), "gentle hop over nearby solid ground settles cleanly");
+		require(TikiVoidRescueRules.isOverVoid(Double.NaN) && TikiVoidRescueRules.isOverVoid(42.0) && !TikiVoidRescueRules.isOverVoid(12.0),
+			"void detection distinguishes solid floor below from void");
+		float inward = TikiVoidRescueRules.inwardRescueYaw(-730.0, 218.0);
+		require(Math.abs(inward - (-90.0f)) < 1.0f, "west of Torrhus center aims east (-90 deg), got " + inward);
+	}
+
+	private static void checkV3RecoveryAndWalkRules() {
+		// WP-1: ArmorStand/pet/item/orb entities never block AOTV clicks; true interactive living entities do.
+		require(!TikiCurveLogic.isBlockingAotvEntity(true, false, true), "ArmorStand (pet/hologram) never blocks AOTV");
+		require(!TikiCurveLogic.isBlockingAotvEntity(false, true, true), "ItemEntity/ExperienceOrb never blocks AOTV");
+		require(!TikiCurveLogic.isBlockingAotvEntity(false, false, false), "non-interactive entity never blocks AOTV");
+		require(TikiCurveLogic.isBlockingAotvEntity(false, false, true), "interactive living mob/player blocks AOTV");
+		require(TikiCurveLogic.maxChainDurationMs(2) == 2_200L && TikiCurveLogic.maxChainDurationMs(6) == 4_200L,
+			"maxChainDurationMs scales dynamically with 2.2s floor");
+		require(!TikiCurveLogic.isZeroClickChainStalled(0, 900L) && TikiCurveLogic.isZeroClickChainStalled(0, 1_150L)
+			&& !TikiCurveLogic.isZeroClickChainStalled(1, 2_000L),
+			"zero-click watchdog fails cleanly after 1.1s with 0 clicks sent");
+
+		// WP-2: Active Ridge-Climb Recovery rules.
+		require(TikiVoidRescueRules.shouldTriggerRidgeClimbRecovery(true, 134.0, true, 1, 0.0),
+			"low canyon grounded recovery (<142) triggers ridge climb");
+		require(TikiVoidRescueRules.shouldTriggerRidgeClimbRecovery(true, 148.0, false, 1, 0.0),
+			"covered grounded recovery (!canSeeSky) triggers ridge climb");
+		require(TikiVoidRescueRules.shouldTriggerRidgeClimbRecovery(true, 148.0, true, 2, 0.0),
+			"second recover strike below Y=152 triggers ridge climb");
+		require(TikiVoidRescueRules.shouldTriggerRidgeClimbRecovery(false, 145.0, true, 1, 8.0),
+			"airborne drop >6.5m triggers ridge climb");
+		require(!TikiVoidRescueRules.shouldTriggerRidgeClimbRecovery(true, 155.0, true, 2, 0.0),
+			"already on high open ridge (>=152 + sky) does not needlessly climb");
+		require(TikiVoidRescueRules.shouldContinueRidgeClimb(0, 136.0, false, 10.0)
+			&& TikiVoidRescueRules.shouldContinueRidgeClimb(1, 146.0, true, 10.0)
+			&& !TikiVoidRescueRules.shouldContinueRidgeClimb(1, 153.0, true, 10.0)
+			&& !TikiVoidRescueRules.shouldContinueRidgeClimb(3, 145.0, true, 10.0),
+			"ridge climb runs 1-3 hops until reaching open sky at Y>=152");
+
+		// WP-3: Close-range walk camera hysteresis & rock-avoidance escalation.
+		require(!TikiCurveLogic.shouldLockWalkCameraOnTiki(3.0, false, 5, true, 8.5),
+			"aimWalkCamera NEVER locks onto hidden Tiki behind rock wall even at 3m");
+		require(!TikiCurveLogic.shouldLockWalkCameraOnTiki(6.0, true, 1, false, 8.5),
+			"requires >=2 consecutive visible ticks before engaging Tiki camera lock");
+		require(TikiCurveLogic.shouldLockWalkCameraOnTiki(6.0, true, 2, false, 8.5),
+			"engages Tiki camera lock once visible for 2+ ticks within 8.5m");
+		require(TikiCurveLogic.shouldLockWalkCameraOnTiki(9.5, true, 4, true, 8.5)
+			&& !TikiCurveLogic.shouldLockWalkCameraOnTiki(10.5, true, 4, true, 8.5),
+			"hysteresis holds camera lock smoothly to 10m without whipping");
+		require(TikiCurveLogic.walkTurnFirstDeg(true, 6.0, true) == 0.0
+			&& TikiCurveLogic.walkTurnFirstDeg(true, 6.0, false) == 45.0,
+			"smooth diagonal cornering lowers turnFirst on short local Tiki walks");
+		require(TikiCurveLogic.isCrookedRockDetour(12.5, 5.0) && !TikiCurveLogic.isCrookedRockDetour(6.2, 5.0),
+			"crooked rock detour detector triggers above 1.55x + 2m");
+		require(TikiCurveLogic.LOCAL_WALK_STALL_TICKS == 10 && TikiCurveLogic.LOCAL_WALK_MAX_STRIKES == 1,
+			"local walk stall & strike caps tightened to 10 ticks / 1 strike");
+
+		// WP-6: Pre-turn sprint gate requires aimed <= 20 deg.
+		require(TikiCurveLogic.shouldSprintBeforeLaunch(true, true, 5.0, 12.0)
+			&& !TikiCurveLogic.shouldSprintBeforeLaunch(true, true, 5.0, 28.0),
+			"hop-0 sprint launch requires camera aimed within 20 deg");
+	}
+
+	private static void checkV4MoveAndUnblockRules() {
+		// Monotonic unblock side selection: chooses side closer to current player yaw without crossing target center.
+		require(TikiCurveLogic.preferredUnblockSide(15.0f, 0.0f) == 1
+			&& TikiCurveLogic.preferredUnblockSide(-15.0f, 0.0f) == -1
+			&& TikiCurveLogic.preferredUnblockSide(-170.0f, 175.0f) == 1
+			&& TikiCurveLogic.preferredUnblockSide(170.0f, -175.0f) == -1,
+			"preferredUnblockSide selects yaw side closest to current view across 180/-180 wrap");
+		// Target along +Z (Minecraft yaw = 0): side +1 turns to +yaw (X < 0), side -1 turns to -yaw (X > 0).
+		List<double[]> rightPref = TikiCurveLogic.unblockAims(0.0, 0.0, 0.0, 100.0, 10.0, 15.0, 1);
+		List<double[]> leftPref = TikiCurveLogic.unblockAims(0.0, 0.0, 0.0, 100.0, 10.0, 15.0, -1);
+		require(rightPref.get(3)[0] < 0.0 && leftPref.get(3)[0] > 0.0,
+			"preferredSide orders matching yaw offset first without changing raised aims");
+
+		// Never sprint before hop 0 while holding an unblock or raised hop-0 override.
+		require(!TikiCurveLogic.shouldSprintBeforeLaunch(true, true, 5.0, 8.0, true)
+			&& TikiCurveLogic.shouldSprintBeforeLaunch(true, true, 5.0, 8.0, false),
+			"hop-0 sprint launch disabled while aimOverridden is true");
+
+		// Short walk-out turns smoothly with 45 deg gate; longer non-final walks keep 85 deg.
+		require(TikiCurveLogic.walkTurnFirstDeg(false, 5.0, false) == 45.0
+			&& TikiCurveLogic.walkTurnFirstDeg(false, 10.0, false) == 85.0,
+			"short <=7.5m walk-out uses 45 deg turnFirst instead of 85 deg");
+
+		// Puzzle/combat step safety rejects >=2 block drops and >+1 climbs.
+		require(TikiMoveRules.isSafeFloorStepDelta(140, 140)
+			&& TikiMoveRules.isSafeFloorStepDelta(140, 139)
+			&& TikiMoveRules.isSafeFloorStepDelta(140, 141)
+			&& !TikiMoveRules.isSafeFloorStepDelta(140, 138)
+			&& !TikiMoveRules.isSafeFloorStepDelta(140, 142),
+			"ground step safety permits +/-1 block steps and rejects >=2 block cliff drops");
 	}
 
 	private static TikiRecoveryRules.Action next(boolean spotsLeft, long stuckMs, double gain, boolean known, boolean warped,

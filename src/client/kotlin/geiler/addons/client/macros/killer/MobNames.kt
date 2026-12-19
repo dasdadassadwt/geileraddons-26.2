@@ -257,6 +257,21 @@ object MobNames {
         return Double.NaN
     }
 
+    /** Maximum health read from the creature's name tag (e.g. `50,000` from `25,000/50,000`), or NaN if none. */
+    @JvmStatic
+    fun maxHealthOf(rawNames: List<String>): Double {
+        for (raw in rawNames) {
+            val plain = ChatFormatting.stripFormatting(raw) ?: continue
+            val matcher = HEALTH.matcher(plain)
+            while (matcher.find()) {
+                val current = amount(matcher.group(1))
+                val maximum = amount(matcher.group(2))
+                if (maximum > 0.0 && current >= 0.0 && current <= maximum * 1.0001) return maximum
+            }
+        }
+        return Double.NaN
+    }
+
     /** `15,000` is 15000, `1.5M` is 1500000. NaN if it is neither. */
     private fun amount(text: String): Double {
         var compact = text.replace(",", "").replace(" ", "")

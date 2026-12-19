@@ -86,7 +86,7 @@ class PestTrackerModule private constructor(private val settings: Settings) : Pr
     init {
         val common = settings.common
         group(
-            SettingGroup("Tracker", common.price, common.view, common.rows, common.pause, common.hide, settings.separatePests),
+            SettingGroup("Tracker", common.price, common.view, common.rows, common.pause, common.hide, common.icons, settings.separatePests),
             SettingGroup("Rates", settings.resetSessionAction),
             SettingGroup(
                 "HUD Filter",

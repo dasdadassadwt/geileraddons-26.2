@@ -1,6 +1,7 @@
 package geiler.addons.client.command
 
 import com.mojang.brigadier.arguments.StringArgumentType
+import geiler.addons.client.config.ConfigClipboard
 import geiler.addons.client.config.ConfigTransferService
 import geiler.addons.client.dungeon.DungeonStatsCommand
 import geiler.addons.client.gui.ClickGuiStyle
@@ -16,6 +17,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands
 import net.minecraft.client.Minecraft
 import net.minecraft.network.chat.ClickEvent
 import net.minecraft.network.chat.Component
+import java.util.concurrent.CompletableFuture
 
 /** Brigadier commands owned by the client mod, including tab-completable /ga commands. */
 object GeilerAddonsCommand {
@@ -48,6 +50,17 @@ object GeilerAddonsCommand {
                             ClientCommands.literal("import")
                                 .executes { openConfigTransfer() },
                         )
+                        .then(ClientCommands.literal("copy").executes { copyConfig(share = false) })
+                        .then(ClientCommands.literal("share").executes { copyConfig(share = true) })
+                        .then(ClientCommands.literal("paste").executes { pasteConfig() })
+                        .then(
+                            ClientCommands.literal("get")
+                                .then(
+                                    ClientCommands.argument("code", StringArgumentType.word())
+                                        .executes { context -> getConfig(StringArgumentType.getString(context, "code")) },
+                                ),
+                        )
+                        .then(ClientCommands.literal("confirm").executes { confirmConfig() })
                         .then(
                             ClientCommands.literal("save")
                                 .executes { saveConfig() },
@@ -192,6 +205,94 @@ object GeilerAddonsCommand {
         if (ConfigTransferService.isBusy()) return busyNotice()
         ChatNotice.send("Exporting configuration…")
         ConfigTransferService.exportProfile(name, ::reportResult)
+        return 1
+    }
+
+    /** `/ga config copy` puts the whole config on the clipboard as one line; `share` also uploads it and copies a short code. */
+    private fun copyConfig(share: Boolean): Int {
+        if (ConfigTransferService.isBusy()) return busyNotice()
+        ChatNotice.send("Packing configuration…")
+        ConfigTransferService.exportProfile("clipboard") { result ->
+            val archive = result.path()
+            if (!result.success() || archive == null) {
+                reportResult(result)
+                return@exportProfile
+            }
+            CompletableFuture.supplyAsync {
+                val text = ConfigClipboard.encode(java.nio.file.Files.readAllBytes(archive))
+                text to (if (share) ConfigClipboard.upload(text) else null)
+            }.whenComplete { done, failure ->
+                Minecraft.getInstance().execute {
+                    if (failure != null || done == null) {
+                        ChatNotice.send("Could not read the exported configuration.")
+                        return@execute
+                    }
+                    val (text, code) = done
+                    val client = Minecraft.getInstance()
+                    client.keyboardHandler.setClipboard(code ?: text)
+                    ChatNotice.send(
+                        when {
+                            code != null -> "Share code $code copied (valid for 7 days). Friends run /ga config get $code"
+                            share -> "Upload failed or the config is too big to upload; the full config text was copied instead (/ga config paste)."
+                            else -> "Configuration copied (${text.length / 1024} KB). Friends run /ga config paste."
+                        },
+                    )
+                }
+            }
+        }
+        return 1
+    }
+
+    private fun pasteConfig(): Int {
+        if (ConfigTransferService.isBusy()) return busyNotice()
+        stageAndPreview(Minecraft.getInstance().keyboardHandler.clipboard) { it }
+        return 1
+    }
+
+    private fun getConfig(code: String): Int {
+        if (ConfigTransferService.isBusy()) return busyNotice()
+        ChatNotice.send("Downloading configuration…")
+        stageAndPreview(code) { ConfigClipboard.download(it) }
+        return 1
+    }
+
+    /** Decodes [source] off the client thread, checks it as a profile, then offers a one-click import. */
+    private fun stageAndPreview(source: String, text: (String) -> String) {
+        CompletableFuture.supplyAsync { ConfigClipboard.stage(ConfigClipboard.decode(text(source))) }
+            .whenComplete { path, failure ->
+                Minecraft.getInstance().execute {
+                    if (failure != null || path == null) {
+                        ChatNotice.send("Import blocked: ${(failure?.cause ?: failure)?.message ?: "unknown error"}")
+                        return@execute
+                    }
+                    ConfigTransferService.preview(path) { preview ->
+                        if (!preview.success()) {
+                            ChatNotice.send("Import blocked: ${preview.message()}")
+                            return@preview
+                        }
+                        val profile = preview.profile()
+                        Minecraft.getInstance().gui.hud.getChat().addClientSystemMessage(
+                            Component.literal(
+                                "[GeilerAddons] Config with ${profile?.entries() ?: 0} files is valid. Importing REPLACES your current " +
+                                    "configuration (a recovery copy is made first).  [Click to import]",
+                            ).withStyle { style ->
+                                style.withUnderlined(true).withClickEvent(ClickEvent.RunCommand("/ga config confirm"))
+                            },
+                        )
+                    }
+                }
+            }
+    }
+
+    private fun confirmConfig(): Int {
+        if (ConfigTransferService.isBusy()) return busyNotice()
+        val path = ConfigClipboard.takePending()
+        if (path == null) {
+            ChatNotice.send("Nothing to import. Run /ga config paste or /ga config get <code> first.")
+            return 0
+        }
+        ChatNotice.send("Creating recovery copy and importing…")
+        ConfigTransferService.importProfile(path, ::reportResult)
         return 1
     }
 

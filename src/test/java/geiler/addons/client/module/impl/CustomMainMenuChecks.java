@@ -38,6 +38,12 @@ public final class CustomMainMenuChecks {
 		check(CustomMainMenuModule.closeGaps(new int[] {48, 48, 72}, new int[] {20, 20, 20}, new boolean[] {true, false, false})[2] == 72,
 			"a shared Realms row stays");
 
+		kotlin.Triple<Integer, Integer, Integer> join = CustomMainMenuModule.splitJoinButtons(100, 200);
+		check(join.getFirst() == 98 && join.getSecond() == 202 && join.getThird() == 98 && join.getSecond() + join.getThird() == 300,
+			"the two join buttons fill the Multiplayer slot with a 4 px gap: " + join);
+		kotlin.Triple<Integer, Integer, Integer> odd = CustomMainMenuModule.splitJoinButtons(0, 99);
+		check(odd.getFirst() + 4 + odd.getThird() == 99, "an odd slot width is split without losing a pixel");
+
 		ChoiceSetting scene = module.choiceSettings().stream().filter(s -> s.name().equals("Scene")).findFirst().orElseThrow();
 		String saved = scene.value();
 		try {

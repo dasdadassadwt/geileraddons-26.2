@@ -40,9 +40,26 @@ internal fun MacroRunner.start(macro: MacroDefinition?, script: MacroScript?): B
     return true
 }
 
+/** Runs a stack as a dry run: blocks that touch the game are reported in chat instead; [stepMode] pauses before each. */
+internal fun MacroRunner.startDry(macro: MacroDefinition?, script: MacroScript?, stepMode: Boolean): Boolean {
+    if (macro == null || script == null || script.steps().isEmpty()) return false
+    if (isScriptRunning(script.id()) || activeRuns.size >= MAX_ACTIVE_RUNS) return false
+    val run = Run(macro, script)
+    run.dryRun = true
+    run.stepMode = stepMode
+    finishedScripts.remove(script.id())
+    activeRuns.add(run)
+    message(Minecraft.getInstance(), "[dry run] '" + macro.name() + "' started" +
+        if (stepMode) " · press Step Dry Run in the Macros settings for each block" else " · nothing will be sent or clicked")
+    log(macro, "START dry stepMode=$stepMode")
+    return true
+}
+
 internal fun MacroRunner.finishRun(run: Run?, reason: String?, completed: Boolean) {
     if (run == null || !activeRuns.remove(run)) return
     run.releaseAllInputs()
+    // Parallel branches belong to the stack that started them; stopping it stops them, finishing it does not.
+    if (!completed) for (child in java.util.List.copyOf(activeRuns)) if (child.parentRun === run) finishRun(child, "parent run ended", false)
     if (completed) finishedScripts[run.script.id()] = System.nanoTime()
     if (run.script.trigger() == MacroScript.Trigger.WORLD_REGION) {
         worldTriggerStates[run.script.id()]?.lastCompletedNanos = System.nanoTime()

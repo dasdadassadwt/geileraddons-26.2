@@ -51,6 +51,7 @@ object TikiLivePlannerLogic {
         val label: String = mode.name,
         val distanceBlocks: Double = 0.0,
         val clusterBonus: Double = 0.0,
+        val isDirectRecorded: Boolean = false,
     )
 
     data class CurveSimResult(
@@ -205,7 +206,10 @@ object TikiLivePlannerLogic {
         return best
     }
 
-    /** True when a route pre-planned during solving/combat is still fresh, uncontested, live, and near current position. */
+    /** Maximum player drift from pre-plan origin before invalidating a pre-planned route (2.0 m prevents combat-drift bonks). */
+    const val PREPLAN_MAX_DRIFT_BLOCKS = 2.0
+
+    /** True when a route pre-planned during solving/combat is still fresh, uncontested, live, and within 2.0 m of origin. */
     @JvmStatic
     fun isPrePlanReusable(
         originX: Double,
@@ -222,7 +226,7 @@ object TikiLivePlannerLogic {
         val dx = curX - originX
         val dy = curY - originY
         val dz = curZ - originZ
-        return dx * dx + dy * dy + dz * dz <= 4.5 * 4.5
+        return dx * dx + dy * dy + dz * dz <= PREPLAN_MAX_DRIFT_BLOCKS * PREPLAN_MAX_DRIFT_BLOCKS
     }
 
     /** Suppresses menu-open failsafes during lobby hop, initial GUI close, and world change load settle. */
@@ -508,6 +512,7 @@ object TikiLivePlannerLogic {
      * jammed `< 1.35` blocks and `> 3.35` blocks edge tiles.
      */
     @JvmStatic
+    @JvmOverloads
     fun scoreTikiLanding(
         approachX: Double,
         approachZ: Double,
@@ -517,6 +522,7 @@ object TikiLivePlannerLogic {
         floorZ: Double,
         dy: Int,
         visibleSkulls: Int,
+        openNeighbors: Int = 4,
     ): Double {
         val flatToTiki = hypot(floorX - tikiX, floorZ - tikiZ)
         val sightPenalty = (TikiStacks.STACK_HEIGHT - visibleSkulls.coerceIn(0, TikiStacks.STACK_HEIGHT)) * 4.5
@@ -540,7 +546,9 @@ object TikiLivePlannerLogic {
         } else {
             0.0
         }
-        return sightPenalty + turnPenalty + standoffPenalty
+        // Prefer open platforms (8 standable neighbors in 3x3 ring -> -1.4 bonus) over rock pockets (0 neighbors -> +1.4 penalty).
+        val opennessAdjustment = (4 - openNeighbors.coerceIn(0, 8)) * 0.35
+        return sightPenalty + turnPenalty + standoffPenalty + opennessAdjustment
     }
 
     /**
@@ -574,12 +582,17 @@ object TikiLivePlannerLogic {
     const val USER_HOP_BLOCKS = 11.8
 
     /**
-     * The recorded travel style as one arc: straight at the target in [USER_HOP_BLOCKS] hops, climb at -27 deg to a
-     * cruise height (highest endpoint + 12, +32 for 150 m or more, capped near y 183), glide level, then dive at
-     * 45..70 deg. Pairs under 25 m get a 1-2 hop arch (up: -47 deg, down: +65 deg). Every waypoint lies on the bearing.
+     * Terrain-hugging travel arc: straight at the target in [USER_HOP_BLOCKS] hops, climbing gently (`18–24°`)
+     * to a local corridor ceiling (clearing [terrainCeilingY] if provided, otherwise `top + 9 m`, capped around
+     * `y = 165` unless terrain underfoot is higher), gliding low, then diving cleanly onto the target.
      */
     @JvmStatic
-    fun buildUserProfileArc(start: TikiTransitGraph.Point3, end: TikiTransitGraph.Point3): ArcCandidate {
+    @JvmOverloads
+    fun buildUserProfileArc(
+        start: TikiTransitGraph.Point3,
+        end: TikiTransitGraph.Point3,
+        terrainCeilingY: Double = Double.NaN,
+    ): ArcCandidate {
         val dx = end.x - start.x
         val dz = end.z - start.z
         val dy = end.y - start.y
@@ -596,15 +609,25 @@ object TikiLivePlannerLogic {
             sample(end.x, end.y, end.z)
         } else if (total < 25.0) {
             val down = dy < -3.0
-            val rad = (if (down) 65.0 else 47.0) * PI / 180.0
+            val rad = (if (down) 58.0 else 32.0) * PI / 180.0
             val h = min(USER_HOP_BLOCKS * cos(rad), flat * 0.9)
             val v = USER_HOP_BLOCKS * sin(rad) * (if (down) -1.0 else 1.0)
             sample(start.x + ux * h, start.y + v, start.z + uz * h)
             sample(end.x, end.y, end.z)
         } else {
             val top = max(start.y, end.y)
-            val cruise = min(top + if (total >= 150.0) 32.0 else 12.0, max(183.0, top))
-            val climbDeg = if (total >= 150.0) 28.0 else 27.0
+            val desiredCruise = if (!terrainCeilingY.isNaN()) {
+                max(top + 7.0, terrainCeilingY + 8.0)
+            } else {
+                top + if (total >= 150.0) 16.0 else 9.0
+            }
+            val hardCap = if (!terrainCeilingY.isNaN()) {
+                max(165.0, terrainCeilingY + 8.0)
+            } else {
+                max(165.0, top + 10.0)
+            }
+            val cruise = min(desiredCruise, min(hardCap, top + 18.0))
+            val climbDeg = if (total >= 150.0) 24.0 else 21.0
             val climbRad = climbDeg * PI / 180.0
             var f = 0.0
             var y = start.y
@@ -615,7 +638,7 @@ object TikiLivePlannerLogic {
                 val reqDive = atan2(h, max(remFlat, 0.1)) * 180.0 / PI
                 val rad: Double
                 if (reqDive >= 38.0) {
-                    rad = reqDive.coerceIn(45.0, 70.0) * PI / 180.0
+                    rad = reqDive.coerceIn(42.0, 68.0) * PI / 180.0
                 } else if (y < cruise - 0.05 &&
                     h + USER_HOP_BLOCKS * sin(climbRad) <= (remFlat - USER_HOP_BLOCKS * cos(climbRad)) * tan(60.0 * PI / 180.0)
                 ) {
@@ -665,10 +688,34 @@ object TikiLivePlannerLogic {
         return dist3d <= trigger
     }
 
-    /** A single Etherwarp loses to a spam arch whenever any arch passed physics. */
+    /**
+     * Keeps clean 1-hop direct Etherwarps (`<= 44 m`) intact so the planner takes direct warps like a human instead
+     * of replacing them with multi-hop sky curves; only drops extreme `> 44 m` single warps when a curve also passed.
+     */
     @JvmStatic
     fun dropSingleEtherWhenArch(options: List<PlanOption>): List<PlanOption> =
-        if (options.any { it.mode == PlanMode.LIVE_CURVE_AOTV }) options.filter { it.mode != PlanMode.DIRECT_ETHERWARP_1 } else options
+        if (options.any { it.mode == PlanMode.LIVE_CURVE_AOTV }) {
+            options.filter { it.mode != PlanMode.DIRECT_ETHERWARP_1 || it.distanceBlocks <= 44.0 }
+        } else {
+            options
+        }
+
+    /**
+     * Pure arrival visibility gate: in Black Hole / non-sneak mode only standing LOS is needed (and seeing the active
+     * required skull is enough to start solving immediately instead of triggering a green-box walk ceremony).
+     */
+    @JvmStatic
+    fun acceptsSkullArrival(
+        presentSkulls: Int,
+        standVisible: Int,
+        sneakVisible: Int,
+        activeSkullVisible: Boolean,
+        requireSneakLos: Boolean,
+    ): Boolean {
+        if (presentSkulls <= 0) return false
+        if (requireSneakLos) return standVisible >= presentSkulls && sneakVisible >= presentSkulls
+        return standVisible >= presentSkulls || (standVisible >= 1 && activeSkullVisible)
+    }
 
     /** Walking is only the final settle: a WALK edge may only be the last edge and must be short (about 14 m). */
     @JvmStatic
@@ -711,6 +758,36 @@ object TikiLivePlannerLogic {
         return liveCount > 0 && (nearestLoadedLiveDist <= 60.0 || hasDirectNearby)
     }
 
+    /** Wait window after an early-release capture despawn before warping lobbies so shards are collected. */
+    const val CAPTURE_HOP_DEFER_MS = 2_600L
+
+    /**
+     * True when a low-density or empty-lobby hop should pause briefly in place while an early-released Tiki is still
+     * being captured by the deployed Black Hole (`pendingCaptureSinceMs` clears immediately on capture chat).
+     */
+    @JvmStatic
+    fun shouldDeferLobbyHopForCapture(pendingCaptureSinceMs: Long, nowMs: Long): Boolean =
+        pendingCaptureSinceMs > 0L && (nowMs - pendingCaptureSinceMs) in 0L until CAPTURE_HOP_DEFER_MS
+
+    /** True when a verified `< 1.0 s` close-natural or `<= 44 m` direct 1-hop Etherwarp already beats any 2-hop Etherwarp. */
+    @JvmStatic
+    fun shouldSkipTwoHopTier(options: List<PlanOption>): Boolean =
+        options.any {
+            (it.mode == PlanMode.CLOSE_NATURAL ||
+                (it.mode == PlanMode.DIRECT_ETHERWARP_1 && it.distanceBlocks <= 44.0)) &&
+                it.costSeconds < 1.0
+        }
+
+    /** True when a verified `< 1.0 s` direct EW (`<= 44 m`), open curve, or close-natural option already beats A-star/corridor. */
+    @JvmStatic
+    fun shouldSkipSlowerTiers(options: List<PlanOption>): Boolean =
+        options.any {
+            (it.mode == PlanMode.CLOSE_NATURAL ||
+                (it.mode == PlanMode.DIRECT_ETHERWARP_1 && it.distanceBlocks <= 44.0) ||
+                (it.mode == PlanMode.LIVE_CURVE_AOTV && isWalkOnlyAsSettle(it.edges))) &&
+                it.costSeconds < 1.0
+        }
+
     /** Counts actual teleport clicks in a planned route (expand each `AOTV_CHAIN` to `curve.size` clicks). */
     @JvmStatic
     fun countTeleportActions(edges: List<TikiTransitGraph.Edge>): Int {
@@ -728,9 +805,8 @@ object TikiLivePlannerLogic {
     /**
      * Decides between Etherwarp and open-air AOTV spam:
      * - Non-open/cave areas always prefer Etherwarp / ground movement (never sky AOTV spam).
-     * - Close range (`<= 26` blocks) with a direct 1-hop Etherwarp and `<= 45` deg turn prefers Etherwarp.
-     * - Up to `30` blocks with a direct 1-hop Etherwarp and small turn (`<= 35` deg) keeps Etherwarp.
-     * - Beyond `30` blocks (or larger camera turns / multi-hop routes in open air) prefers AOTV spam!
+     * - Direct 1-hop Etherwarps up to `38 m` (or `44 m` within a `45°` turn) win immediately like a human player.
+     * - Beyond `44 m` (or multi-hop routes in open air) prefers low terrain-hugging AOTV hops!
      */
     @JvmStatic
     fun shouldPreferEtherwarpOverSpam(
@@ -741,8 +817,8 @@ object TikiLivePlannerLogic {
     ): Boolean {
         if (!openArea) return true
         if (!directEw1Available) return false
-        if (distBlocks <= 26.0 && abs(cameraTurnDeg) <= 45.0) return true
-        return distBlocks <= 30.0 && abs(cameraTurnDeg) <= 35.0
+        if (distBlocks <= 38.0 && abs(cameraTurnDeg) <= 75.0) return true
+        return distBlocks <= 44.0 && abs(cameraTurnDeg) <= 45.0
     }
 
     /**
@@ -828,7 +904,7 @@ object TikiLivePlannerLogic {
                     teleports <= 3 -> -0.20
                     else -> 0.0
                 }
-                PlanMode.GUIDELINE_CORRIDOR -> -0.90
+                PlanMode.GUIDELINE_CORRIDOR -> if (opt.isDirectRecorded) -0.15 else 0.0
             }
             val proximityBonus = when {
                 opt.distanceBlocks <= 14.0 -> -0.75
@@ -1003,6 +1079,23 @@ object TikiLivePlannerLogic {
     fun shouldYieldCommittedApproach(committed: Boolean, committedLoaded: Boolean, hasNewLive: Boolean, hasDirectLive: Boolean): Boolean =
         if (committed) committedLoaded else hasNewLive || hasDirectLive
 
+    /**
+     * Plan-before-yield invariant: a mid-air explore flight must NEVER yield and clear its active route unless a
+     * verified replacement plan to a loaded live Tiki already succeeded. Grounded explore legs may yield freely.
+     */
+    @JvmStatic
+    fun shouldYieldExploreLeg(airborne: Boolean, wantYield: Boolean, hasVerifiedReplacementPlan: Boolean): Boolean =
+        wantYield && (!airborne || hasVerifiedReplacementPlan)
+
+    /** Total failures (off-route aborts + recover strikes) within 15 s before locally backing off a spot for 15 s. */
+    const val SPOT_FAIL_BACKOFF_THRESHOLD = 2
+    const val SPOT_FAIL_BACKOFF_MS = 15_000L
+
+    /** True once a spot has hit [SPOT_FAIL_BACKOFF_THRESHOLD] failures and should back off for 15 s. */
+    @JvmStatic
+    fun shouldBackoffSpotAfterFailure(totalFailuresForSpot: Int): Boolean =
+        totalFailuresForSpot >= SPOT_FAIL_BACKOFF_THRESHOLD
+
     /** After a stall the committed Tiki is re-planned first while it is still LIVE, off cooldown and under 2 fails. */
     @JvmStatic
     fun shouldRetryCommittedTarget(committedLive: Boolean, onCooldown: Boolean, failCount: Int): Boolean =
@@ -1055,19 +1148,26 @@ object TikiLivePlannerLogic {
 
     private val CANONICAL_ARC_SPECS = listOf(
         Triple("direct", 2.0, 0.0),
-        Triple("arch_low", 10.0, 0.0),
+        Triple("arch_low", 8.0, 0.0),
         Triple("arch_high", 22.0, 0.0),
-        Triple("curve_left", 6.0, -16.0),
-        Triple("curve_right", 6.0, 16.0),
-        Triple("curve_wide_left", 14.0, -28.0),
-        Triple("curve_wide_right", 14.0, 28.0),
+        Triple("curve_left", 5.0, -14.0),
+        Triple("curve_right", 5.0, 14.0),
+        Triple("curve_wide_left", 10.0, -24.0),
+        Triple("curve_wide_right", 10.0, 24.0),
     )
 
-    private val EXTENDED_ARC_SPECS = CANONICAL_ARC_SPECS + listOf(
-        Triple("arch_steep", 32.0, 0.0),
+    private val EXTENDED_ARC_SPECS = listOf(
+        Triple("direct", 2.0, 0.0),
         Triple("curve_tight_left", 4.0, -9.0),
         Triple("curve_tight_right", 4.0, 9.0),
-        Triple("curve_high_left", 24.0, -18.0),
-        Triple("curve_high_right", 24.0, 18.0),
+        Triple("arch_low", 8.0, 0.0),
+        Triple("curve_left", 5.0, -14.0),
+        Triple("curve_right", 5.0, 14.0),
+        Triple("curve_wide_left", 10.0, -28.0),
+        Triple("curve_wide_right", 10.0, 28.0),
+        Triple("arch_high", 22.0, 0.0),
+        Triple("curve_high_left", 22.0, -18.0),
+        Triple("curve_high_right", 22.0, 18.0),
+        Triple("arch_steep", 30.0, 0.0),
     )
 }

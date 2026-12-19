@@ -37,6 +37,8 @@ class GeneralModule private constructor(private val settings: Settings) : Module
     settings.petCandyNumber,
     settings.skillLevelNumber,
     settings.callAutofill,
+    settings.marketAutofill,
+    settings.syncIntervalMinutes,
     settings.shareCosmetics,
     settings.shareNames,
     settings.shareSize,
@@ -75,10 +77,11 @@ class GeneralModule private constructor(private val settings: Settings) : Module
                 settings.timerTitleDurationTicks,
             ),
             SettingGroup("Window", settings.customWindowIcon),
-            SettingGroup("Autofill", settings.friendsAutofill, settings.clearFriends, settings.callAutofill),
+            SettingGroup("Autofill", settings.friendsAutofill, settings.clearFriends, settings.callAutofill, settings.marketAutofill),
             SettingGroup("Menus", settings.enterConfirmsSigns, settings.petCandyNumber, settings.skillLevelNumber),
             SettingGroup(
                 "Share My Data",
+                settings.syncIntervalMinutes,
                 settings.shareCosmetics,
                 settings.shareNames,
                 settings.shareSize,
@@ -142,11 +145,19 @@ class GeneralModule private constructor(private val settings: Settings) : Module
         val petCandyNumber = BooleanSetting("Pet Candy Number", false)
         val skillLevelNumber = BooleanSetting("Skill Level Number", false)
         val callAutofill = BooleanSetting("Call Autofill", false)
+        val marketAutofill = BooleanSetting("BZ & AH Autofill", false)
         /**
-         * Ten sync switches, all off by default (see `sync/SyncService`): Share sends your own data when the game closes,
-         * Show applies other players' data read when the game starts. A change applies from the next game start. The
-         * icon's saved key stays "Mod User Icon"; it is the Show switch for the prefix.
+         * Ten sync switches, all off by default (see `sync/SyncService`): Share uploads your own data on the periodic
+         * sync timer (and on clean exit if unpushed), Show applies other players' data. Turning any switch on starts
+         * syncing right away. The icon's saved key stays "Mod User Icon"; it is the Show switch for the prefix.
          */
+        val syncIntervalMinutes = NumberSetting(
+            "Sync Interval (min)",
+            geiler.addons.client.sync.SyncRules.MIN_INTERVAL_MINUTES.toFloat(),
+            geiler.addons.client.sync.SyncRules.MAX_INTERVAL_MINUTES.toFloat(),
+            geiler.addons.client.sync.SyncRules.DEFAULT_INTERVAL_MINUTES.toFloat(),
+            true,
+        )
         val shareCosmetics = BooleanSetting("Share Cosmetics", false)
         val shareNames = BooleanSetting("Share Player Names", false)
         val shareSize = BooleanSetting("Share Player Size", false)
@@ -154,10 +165,10 @@ class GeneralModule private constructor(private val settings: Settings) : Module
         val shareShitter = BooleanSetting("Share Shitter List", false)
         val clearShared = ModuleAction(
             "Clear My Shared Data",
-            "Switches every Share switch off and removes your cosmetics, name, size, icon and shitter reports from the shared list when the game closes.",
+            "Switches every Share switch off and removes your cosmetics, name, size, icon and shitter reports from the shared list on the next sync (or when the game closes).",
             Runnable {
                 geiler.addons.client.sync.SyncService.requestClear()
-                geiler.addons.client.utility.ChatNotice.sendGold("§aYour shared data will be removed when the game closes. All Share switches are off.")
+                geiler.addons.client.utility.ChatNotice.sendGold("§aYour shared data will be removed on the next sync (or when the game closes). All Share switches are off.")
             },
         )
         val showCosmetics = BooleanSetting("Show Cosmetics", false)
@@ -189,7 +200,11 @@ class GeneralModule private constructor(private val settings: Settings) : Module
         geiler.addons.client.config.ModConfig.markDirty()
     }
 
-    /** Categories whose own data is uploaded when the game closes. */
+    /** Periodic read/write sync delay in minutes (3..60, default 3). */
+    fun syncIntervalMinutes(): Int =
+        geiler.addons.client.sync.SyncRules.clampIntervalMinutes(settings.syncIntervalMinutes.intValue())
+
+    /** Categories whose own data is uploaded when changed. */
     fun shareToggles(): geiler.addons.client.sync.SyncRules.Toggles = geiler.addons.client.sync.SyncRules.Toggles(
         settings.shareCosmetics.value(),
         settings.shareNames.value(),
@@ -243,12 +258,19 @@ class GeneralModule private constructor(private val settings: Settings) : Module
 
     fun callAutofill(): BooleanSetting = settings.callAutofill
 
+    fun marketAutofill(): BooleanSetting = settings.marketAutofill
+
     fun modUserIcon(): BooleanSetting = settings.modUserIcon
 
-    override fun settingTooltip(setting: geiler.addons.client.module.Setting): String? =
-        if (setting === settings.modUserIcon) {
+    override fun settingTooltip(setting: geiler.addons.client.module.Setting): String? = when {
+        setting === settings.modUserIcon ->
             "Show the GeilerAddons icon before mod users' names in nametags, tab list, and chat."
-        } else null
+        setting === settings.syncIntervalMinutes ->
+            "Minutes between background sync checks (minimum 3 min). Writes only happen when your shared data changed."
+        setting === settings.marketAutofill ->
+            "Tab-completes Bazaar items for /bz and /bazaar, and Auction House items for /ah and /ahs."
+        else -> null
+    }
 
     override fun showsToggleControl(): Boolean = false
 

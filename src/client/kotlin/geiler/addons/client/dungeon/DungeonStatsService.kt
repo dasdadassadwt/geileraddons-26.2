@@ -1944,6 +1944,4 @@ object DungeonStatsService {
     private val INTERNAL_ITEM_IDENTIFIER = Regex("[A-Z0-9]+(?:_[A-Z0-9]+)+")
 }
 
-/** Implementation behind the stable Java facade used by modules and commands. */
-
 private val PROFILE_TEXT_GSON = com.google.gson.Gson()

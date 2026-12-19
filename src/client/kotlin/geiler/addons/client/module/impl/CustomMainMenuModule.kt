@@ -18,6 +18,8 @@ import net.fabricmc.fabric.api.client.screen.v1.Screens
 import net.fabricmc.fabric.api.event.Event
 import net.fabricmc.loader.api.FabricLoader
 import net.minecraft.client.Minecraft
+import net.minecraft.client.multiplayer.ServerData
+import net.minecraft.client.multiplayer.resolver.ServerAddress
 import net.minecraft.client.Screenshot
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.components.AbstractButton
@@ -26,6 +28,7 @@ import net.minecraft.client.gui.components.Button
 import net.minecraft.client.gui.components.FriendsButton
 import net.minecraft.client.gui.components.PlainTextButton
 import net.minecraft.client.gui.components.Tooltip
+import net.minecraft.client.gui.screens.ConnectScreen
 import net.minecraft.client.gui.screens.PauseScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.gui.screens.TitleScreen
@@ -87,6 +90,7 @@ class CustomMainMenuModule private constructor() : Module(
     COPYRIGHT,
     EXTRA_BUTTONS,
     QUIT_BUTTON,
+    JOIN_BUTTONS,
 ) {
     private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 200L, 300)
     private val startNanos = System.nanoTime()
@@ -151,6 +155,7 @@ class CustomMainMenuModule private constructor() : Module(
         VERSION -> "The version line in the title screen's bottom-left corner, including mod counts other mods add."
         COPYRIGHT -> "The Mojang copyright line in the title screen's bottom-right corner."
         EXTRA_BUTTONS -> "Minecraft Realms (and its notification icons), friends, language and accessibility buttons on the title screen; in the pause menu the advancements, statistics, feedback, bug report, friends, player reporting, Mods and server links buttons. Off removes them and closes the gaps."
+        JOIN_BUTTONS -> "Replaces the title screen's Multiplayer button with Join Hypixel (hypixel.net) and Join Alpha (alpha.hypixel.net), which connect at once without the server list. Off keeps Multiplayer."
         QUIT_BUTTON -> "Adds a Quit to Desktop button under the pause menu's buttons; one click closes the game the vanilla way."
         else -> null
     }
@@ -334,9 +339,27 @@ class CustomMainMenuModule private constructor() : Module(
             if (screen is PauseScreen && screen.showsPauseMenu() && !showExtraButtons()) removeExtraButtons(widgets, "PAUSE", PAUSE_KEYS)
             if (screen !is TitleScreen) return@register
             if (!showExtraButtons()) removeExtraButtons(widgets, "TITLE", EXTRA_KEYS)
+            if (JOIN_BUTTONS.value()) replaceMultiplayer(screen, widgets)
             settingsButton(width, height)?.let { widgets.add(it) }
         }
     }
+
+    /** Swaps the Multiplayer button for two half-width buttons in the same spot that connect straight to Hypixel. */
+    private fun replaceMultiplayer(screen: Screen, widgets: MutableList<AbstractWidget>) {
+        val multiplayer = widgets.firstOrNull { (it.message.contents as? TranslatableContents)?.key == "menu.multiplayer" } ?: return
+        val (leftWidth, rightX, rightWidth) = splitJoinButtons(multiplayer.x, multiplayer.width)
+        widgets.remove(multiplayer)
+        widgets.add(joinButton("Join Hypixel", HYPIXEL, screen, multiplayer.x, multiplayer.y, leftWidth, multiplayer.height))
+        widgets.add(joinButton("Join Alpha", ALPHA, screen, rightX, multiplayer.y, rightWidth, multiplayer.height))
+        diagnostics.event("TITLE JOIN_BUTTONS replaced=multiplayer")
+    }
+
+    private fun joinButton(label: String, address: String, screen: Screen, x: Int, y: Int, w: Int, h: Int): Button =
+        Button.builder(Component.literal(label)) {
+            diagnostics.event("JOIN address=$address")
+            val client = Minecraft.getInstance()
+            ConnectScreen.startConnecting(screen, client, ServerAddress.parseString(address), ServerData(address, address, ServerData.Type.OTHER), false, null)
+        }.bounds(x, y, w, h).build()
 
     private fun removeExtraButtons(widgets: MutableList<AbstractWidget>, menu: String, keys: Set<String>) {
         // The copyright line stays at the bottom of the window.
@@ -525,6 +548,17 @@ class CustomMainMenuModule private constructor() : Module(
         private val EXTRA_BUTTONS = BooleanSetting("Realms and icon buttons", true)
         // Moved here from General; ModConfigMigrations carries the saved value over.
         private val QUIT_BUTTON = BooleanSetting("Quit To Desktop Button", true)
+        private val JOIN_BUTTONS = BooleanSetting("Hypixel join buttons", true)
+        private const val HYPIXEL = "hypixel.net"
+        private const val ALPHA = "alpha.hypixel.net"
+        private const val JOIN_GAP = 4
+
+        /** Left width, right x and right width of two buttons that share the [x], [width] slot with a small gap. */
+        @JvmStatic
+        fun splitJoinButtons(x: Int, width: Int): Triple<Int, Int, Int> {
+            val left = (width - JOIN_GAP) / 2
+            return Triple(left, x + left + JOIN_GAP, width - JOIN_GAP - left)
+        }
 
         /**
          * New top of every widget after the [hidden] ones go: a row with nothing left in it is closed, and

@@ -100,7 +100,7 @@ object ShitterListService {
                     ShitterListRules.upsert(data().local, targetUuid, canonicalName, reporterUuid, reporterName, cleanReason, now)
                     persist()
                 }
-                val detail = if (targetUuid != null) "uploads when the game closes" else "saved locally; could not resolve the UUID to upload it"
+                val detail = if (targetUuid != null) "uploads on the next sync" else "saved locally; could not resolve the UUID to upload it"
                 onDone(SubmitResult(canonicalName, targetUuid, overwritten, detail))
             }
         }
@@ -115,7 +115,7 @@ object ShitterListService {
         val removedShared = ShitterListRules.removeReporterEntry(store.shared, null, cleanTarget, user.profileId.toString(), user.name)
         if (removedLocal || removedShared) persist()
         val ok = removedLocal || removedShared
-        onDone(ok, if (ok) "Removed your entry for $cleanTarget. The shared list updates when the game closes." else "You had no entry for $cleanTarget.")
+        onDone(ok, if (ok) "Removed your entry for $cleanTarget. The shared list updates on the next sync." else "You had no entry for $cleanTarget.")
     }
 
     /** A UUID already known from the shared list, your own reports or the online players, or null. */

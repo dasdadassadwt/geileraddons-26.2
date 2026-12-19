@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.sqrt
 
 /** Fixed Torrhus spawn: where `/warp torrhus` puts the player and which way they face. */
@@ -97,12 +98,85 @@ object TikiPairRoutesLogic {
         return cursor == toNodeId
     }
 
-    /** Cheapest route from [fromNodeId] to [toNodeId] that avoids hopping through another Tiki spot. */
+    /**
+     * Computes actual 3D path length of [edges] in [graph], summing individual curve hop segments for `AOTV_CHAIN`
+     * edges and node-to-node 3D distances for all other edges.
+     */
     @JvmStatic
-    fun deriveRoute(graph: TikiTransitGraph, fromNodeId: Int, toNodeId: Int): TikiTransitGraph.RouteResult? =
-        graph.shortestToAny(fromNodeId, setOf(toNodeId), viaPenalty = { n ->
+    @JvmOverloads
+    fun routePathLength(
+        graph: TikiTransitGraph,
+        fromNode: TikiTransitGraph.Node?,
+        edges: List<TikiTransitGraph.Edge>,
+        startX: Double = Double.NaN,
+        startY: Double = Double.NaN,
+        startZ: Double = Double.NaN,
+    ): Double {
+        if (edges.isEmpty()) return 0.0
+        var cx = if (!startX.isNaN()) startX else fromNode?.x ?: graph.node(edges[0].fromId)?.x ?: return 0.0
+        var cy = if (!startY.isNaN()) startY else fromNode?.y ?: graph.node(edges[0].fromId)?.y ?: return 0.0
+        var cz = if (!startZ.isNaN()) startZ else fromNode?.z ?: graph.node(edges[0].fromId)?.z ?: return 0.0
+        var total = 0.0
+        for (e in edges) {
+            if (e.kind == TikiTransitGraph.EdgeKind.AOTV_CHAIN && e.curve.isNotEmpty()) {
+                for (s in e.curve) {
+                    val dx = s.x - cx
+                    val dy = s.y - cy
+                    val dz = s.z - cz
+                    total += sqrt(dx * dx + dy * dy + dz * dz)
+                    cx = s.x; cy = s.y; cz = s.z
+                }
+                graph.node(e.toId)?.let { to ->
+                    val dx = to.x - cx; val dy = to.y - cy; val dz = to.z - cz
+                    val tail = sqrt(dx * dx + dy * dy + dz * dz)
+                    if (tail > 0.5) total += tail
+                    cx = to.x; cy = to.y; cz = to.z
+                }
+            } else {
+                val to = graph.node(e.toId)
+                if (to != null) {
+                    val dx = to.x - cx; val dy = to.y - cy; val dz = to.z - cz
+                    total += sqrt(dx * dx + dy * dy + dz * dz)
+                    cx = to.x; cy = to.y; cz = to.z
+                }
+            }
+        }
+        return total
+    }
+
+    /**
+     * Strict runtime detour guard for recorded pairs & corridors: rejects stitched multi-island detours where actual
+     * 3D path length exceeds `max(straightDist * 1.45, straightDist + 22.0)` OR a `< 85 m` pair uses `> 4` edges.
+     */
+    @JvmStatic
+    fun isRecordedRouteDetour(straightDist: Double, pathLength: Double, edgeCount: Int): Boolean =
+        pathLength > max(straightDist * 1.45, straightDist + 22.0) || (straightDist < 85.0 && edgeCount > 4)
+
+    /** True when a recorded route is genuinely direct (`<= 1.25x` straight distance) and earns a modest tie-breaker. */
+    @JvmStatic
+    fun isRecordedRouteDirect(straightDist: Double, pathLength: Double): Boolean =
+        pathLength <= max(straightDist * 1.25, straightDist + 6.0)
+
+    /** Rejects giant multi-island graph stitches when deriving/backfilling pairs so they are never cached. */
+    @JvmStatic
+    fun isGiantDerivedDetour(straightDist: Double, pathLength: Double, edgeCount: Int): Boolean =
+        pathLength > max(straightDist * 2.25, straightDist + 55.0) || (straightDist < 85.0 && edgeCount > 4)
+
+    /** Cheapest route from [fromNodeId] to [toNodeId] that avoids hopping through another Tiki spot or giant detours. */
+    @JvmStatic
+    fun deriveRoute(graph: TikiTransitGraph, fromNodeId: Int, toNodeId: Int): TikiTransitGraph.RouteResult? {
+        val result = graph.shortestToAny(fromNodeId, setOf(toNodeId), viaPenalty = { n ->
             if (n.kind == TikiTransitGraph.NodeKind.TIKI_SPOT && n.id != toNodeId) 1000.0 else 0.0
-        })
+        }) ?: return null
+        val fromNode = graph.node(fromNodeId)
+        val toNode = graph.node(toNodeId)
+        if (fromNode != null && toNode != null && result.edges.isNotEmpty()) {
+            val straight = fromNode.distanceTo(toNode.x, toNode.y, toNode.z)
+            val pathLen = routePathLength(graph, fromNode, result.edges)
+            if (isGiantDerivedDetour(straight, pathLen, result.edges.size)) return null
+        }
+        return result
+    }
 
     @JvmStatic
     fun isWalkSpeedPlausible(distance: Double, seconds: Double): Boolean =
@@ -151,11 +225,16 @@ object TikiPairRoutesLogic {
     fun rejectedUntil(nowMs: Long): Long = nowMs + REJECT_MS
 
     private const val REPAIRABLE_REJECT_MS = 5_000L
-    private val REPAIRABLE_REASONS = setOf("hop_blocked", "entry_unreachable", "entry_floor_missing", "chain_lands_mid_air")
+    private const val HOP_BLOCKED_REJECT_MS = 15_000L
+    private val REPAIRABLE_REASONS = setOf("entry_unreachable", "entry_floor_missing", "chain_lands_mid_air")
 
-    /** Milliseconds a rejection for [reason] is remembered: terrain-dependent reasons are retried sooner. */
+    /** Milliseconds a rejection for [reason] is remembered: blocked pairs back off 15 s so live planning takes over. */
     @JvmStatic
-    fun rejectMs(reason: String): Long = if (reason in REPAIRABLE_REASONS) REPAIRABLE_REJECT_MS else REJECT_MS
+    fun rejectMs(reason: String): Long = when {
+        reason == "hop_blocked" -> HOP_BLOCKED_REJECT_MS
+        reason in REPAIRABLE_REASONS -> REPAIRABLE_REJECT_MS
+        else -> REJECT_MS
+    }
 
     @JvmStatic
     fun rejectedUntil(nowMs: Long, reason: String): Long = nowMs + rejectMs(reason)
@@ -183,12 +262,28 @@ object TikiPairRoutes {
 
     private fun routes(route: String): LinkedHashMap<String, List<Int>> = cache.getOrPut(route) { load(route) }
 
+    /** Drops the cached pairs of [route] so the next read comes from disk (after a download). */
+    @JvmStatic
+    fun forget(route: String) {
+        cache.remove(route)
+    }
+
     private fun load(route: String): LinkedHashMap<String, List<Int>> {
-        val out = LinkedHashMap<String, List<Int>>()
         val file = pairsFile(route)
-        if (!Files.isRegularFile(file)) return out
+        if (!Files.isRegularFile(file)) return LinkedHashMap()
+        return try {
+            parse(Files.readString(file, StandardCharsets.UTF_8))
+        } catch (_: IOException) {
+            LinkedHashMap()
+        }
+    }
+
+    @JvmStatic
+    fun parse(text: String?): LinkedHashMap<String, List<Int>> {
+        val out = LinkedHashMap<String, List<Int>>()
+        if (text == null) return out
         try {
-            val obj = JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).asJsonObject
+            val obj = JsonParser.parseString(text).asJsonObject
             for ((key, el) in obj.entrySet()) {
                 if (!el.isJsonArray) continue
                 val ids = ArrayList<Int>(el.asJsonArray.size())
@@ -197,7 +292,6 @@ object TikiPairRoutes {
             }
         } catch (_: RuntimeException) {
             // Corrupt file: start empty; pairs are re-derived from the graph on demand.
-        } catch (_: IOException) {
         }
         return out
     }

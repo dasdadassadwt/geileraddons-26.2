@@ -16,6 +16,7 @@ import geiler.addons.client.gui.ScratchMacroEditorScreen.PaletteBlock
 import geiler.addons.client.gui.ScratchMacroEditorScreen.PaletteLayout
 import geiler.addons.client.gui.ScratchMacroEditorScreen.PaletteRow
 import geiler.addons.client.macro.MacroCondition
+import geiler.addons.client.macro.MacroFlowRules
 import geiler.addons.client.macro.MacroRunner
 import geiler.addons.client.macro.MacroScript
 import geiler.addons.client.macro.MacroStep
@@ -85,7 +86,15 @@ internal fun ScratchMacroEditorScreen.categoryColor(category: Category): Int {
 internal fun ScratchMacroEditorScreen.macroAccentText(fallback: Int): Int =
     if (VisualModule.INSTANCE.themeSurfaces().value()) TEXT_ON_ACCENT else fallback
 
-internal fun ScratchMacroEditorScreen.blockLabel(step: MacroStep): String {
+internal fun ScratchMacroEditorScreen.blockLabel(step: MacroStep): String =
+    if (step.disabled()) "[off]  " + baseBlockLabel(step) else baseBlockLabel(step)
+
+/** "weight 2" or "weight from <variable>" for the label above a Random split branch. */
+internal fun randomBranchWeightLabel(branch: MacroStep.RandomBranch): String =
+    if (branch.weightVariable().isNotEmpty()) "weight from ${branch.weightVariable()}"
+    else "weight ${MacroFlowRules.formatNumber(branch.weight())}"
+
+private fun ScratchMacroEditorScreen.baseBlockLabel(step: MacroStep): String {
     if (step is MacroStep.Unknown) return "unknown block  ${step.originalType()}"
     if (step is MacroStep.Command) return "run command  ${step.command()}"
     if (step is MacroStep.Chat) return "send chat  ${step.message()}"
@@ -101,9 +110,14 @@ internal fun ScratchMacroEditorScreen.blockLabel(step: MacroStep): String {
     if (step is MacroStep.StopRun) return "stop this macro run"
     if (step is MacroStep.Scroll) return "scroll ${step.direction().name.lowercase(Locale.ROOT)}  ${step.amount()} step" +
         if (step.amount() == 1) "" else "s"
-    if (step is MacroStep.InventoryClick) return if (step.target() == MacroStep.InventoryClick.Target.SLOT)
-        "inventory click  slot ${step.slotId()}" else "inventory click  ${if (JavaStringSemantics.isBlank(step.name())) "[item name]" else step.name()}"
-    if (step is MacroStep.UpdateVariable) return "${step.operation().name.lowercase(Locale.ROOT)} variable  ${step.name()}"
+    if (step is MacroStep.InventoryClick) return when (step.action()) {
+        MacroStep.InventoryClick.Action.DROP_ONE -> "drop one"
+        MacroStep.InventoryClick.Action.DROP_STACK -> "drop stack"
+        MacroStep.InventoryClick.Action.SWAP_HOTBAR -> "swap with hotbar ${step.hotbarSlot()}"
+        MacroStep.InventoryClick.Action.CLICK -> "inventory click"
+    } + if (step.target() == MacroStep.InventoryClick.Target.SLOT) "  slot ${step.slotId()}"
+        else "  ${if (JavaStringSemantics.isBlank(step.name())) "[item name]" else step.name()}"
+    if (step is MacroStep.UpdateVariable) return "${step.operation().name.lowercase(Locale.ROOT)} variable  ${liveVariableName(step.name(), step.globalVariableId())}"
     if (step is MacroStep.CloseScreen) return "close current screen"
     if (step is MacroStep.SelectHotbarSlot) return "select hotbar slot  ${step.slot()}"
     if (step is MacroStep.MouseButton) return (if (step.hold()) "hold " else "click ") +
@@ -130,6 +144,32 @@ internal fun ScratchMacroEditorScreen.blockLabel(step: MacroStep): String {
     if (step is MacroStep.RepeatUntil) return "repeat until  ${conditionLabel(step.condition())}"
     if (step is MacroStep.WaitUntil) return "wait until  ${conditionLabel(step.condition())}"
     if (step is MacroStep.Switch) return "switch  ${step.name()}  ·  ${step.cases().size} cases"
+    if (step is MacroStep.Log) return "log  ${step.text()}"
+    if (step is MacroStep.Break) return "break out of repeat"
+    if (step is MacroStep.Continue) return "continue with next pass"
+    if (step is MacroStep.Return) return "return from function or macro"
+    if (step is MacroStep.ReadValue) return "read ${step.source().name.lowercase(Locale.ROOT).replace('_', ' ')}  into  ${liveVariableName(step.name(), step.globalVariableId())}"
+    if (step is MacroStep.LookAtMob) return "look at nearest mob  " +
+        listOf(step.mobName(), step.entityType()).filter { it.isNotBlank() }.joinToString(" · ").ifEmpty { "[any]" }
+    if (step is MacroStep.Etherwarp) return "etherwarp  ${step.x()} ${step.y()} ${step.z()}"
+    if (step is MacroStep.TypeText) return "type text  ${step.text()}"
+    if (step is MacroStep.LookAtBlock) return "look at block  ${step.x()} ${step.y()} ${step.z()}"
+    if (step is MacroStep.HotbarItem) return "select hotbar item  ${step.name().ifBlank { "[choose]" }}"
+    if (step is MacroStep.RunControl) return when (step.action()) {
+        MacroStep.RunControl.Action.START_MACRO -> "start macro  ${MacrosModule.INSTANCE.macro(step.macroId())?.name() ?: "[choose]"}"
+        MacroStep.RunControl.Action.STOP_MACRO -> "stop macro  ${MacrosModule.INSTANCE.macro(step.macroId())?.name() ?: "[choose]"}"
+        MacroStep.RunControl.Action.STOP_ALL_MACROS -> "stop all macros"
+        MacroStep.RunControl.Action.ENABLE_MODULE -> "enable module  ${step.moduleName().ifBlank { "[name]" }}"
+        MacroStep.RunControl.Action.DISABLE_MODULE -> "disable module  ${step.moduleName().ifBlank { "[name]" }}"
+        MacroStep.RunControl.Action.TOGGLE_MODULE -> "toggle module  ${step.moduleName().ifBlank { "[name]" }}"
+    }
+    if (step is MacroStep.RandomSplit) return "random split  ·  ${step.branches().size} branches" +
+        when (step.mode()) {
+            MacroStep.RandomSplit.Mode.SHUFFLE_ALL -> "  ·  shuffled"
+            MacroStep.RandomSplit.Mode.PARALLEL -> "  ·  parallel"
+            MacroStep.RandomSplit.Mode.TRY_ON_ERROR -> "  ·  try / on error"
+            MacroStep.RandomSplit.Mode.PICK_ONE -> ""
+        }
     if (step is MacroStep.Title) return "show title  ${step.text()}"
     if (step is MacroStep.Sound) return "play sound  ${step.soundId()}"
     if (step is MacroStep.WorldSwitch) return "switch world  ${step.target().label()}"
@@ -194,6 +234,7 @@ internal fun ScratchMacroEditorScreen.previewWidth(preview: BlockPreview): Int =
         if (JavaStringSemantics.isBlank(preview.suffix)) 0 else 4 + font.width(preview.suffix)
 
 internal fun ScratchMacroEditorScreen.inlinePreview(step: MacroStep): BlockPreview? {
+    if (step.disabled()) return null
     if (step is MacroStep.Unknown) return BlockPreview("preserved block", step.originalType(), "stops this run")
     if (step is MacroStep.Command) return BlockPreview("run command", step.command(), "")
     if (step is MacroStep.Chat) return BlockPreview("send chat", step.message(), "")
@@ -212,7 +253,7 @@ internal fun ScratchMacroEditorScreen.inlinePreview(step: MacroStep): BlockPrevi
         "${step.amount()} step(s)", ChipKind.CHOICE)
     if (step is MacroStep.InventoryClick) return BlockPreview("inventory click",
         if (step.target() == MacroStep.InventoryClick.Target.SLOT) "slot ${step.slotId()}" else step.name(), "")
-    if (step is MacroStep.UpdateVariable) return BlockPreview(step.operation().name.lowercase(Locale.ROOT), step.name(),
+    if (step is MacroStep.UpdateVariable) return BlockPreview(step.operation().name.lowercase(Locale.ROOT), liveVariableName(step.name(), step.globalVariableId()),
         if (step.operation() == MacroStep.UpdateVariable.Operation.SET) step.value().value() else step.amount().toString(),
         ChipKind.CHOICE)
     if (step is MacroStep.SelectHotbarSlot) return BlockPreview("select hotbar slot", step.slot().toString(), "")
@@ -245,12 +286,17 @@ internal fun ScratchMacroEditorScreen.inlinePreview(step: MacroStep): BlockPrevi
     return null
 }
 
+/** A global variable shows its current name, so renaming it never leaves an old name on the canvas. */
+internal fun liveVariableName(localName: String, globalId: String?): String =
+    if (globalId == null) localName else MacrosModule.INSTANCE.globalVariables().definition(globalId)?.name() ?: localName
+
 internal fun ScratchMacroEditorScreen.blockColor(step: MacroStep): Int {
     if (step is MacroStep.Unknown) return TEXT_ERROR
     if (step is MacroStep.IfElse || step is MacroStep.Repeat || step is MacroStep.RepeatUntil ||
         step is MacroStep.Switch || step is MacroStep.WaitUntil || step is MacroStep.Comment ||
-        step is MacroStep.Wait || step is MacroStep.MacroCall) return categoryColor(Category.CONTROL)
-    if (step is MacroStep.UpdateVariable) {
+        step is MacroStep.Wait || step is MacroStep.MacroCall || step is MacroStep.RandomSplit ||
+        step is MacroStep.Break || step is MacroStep.Continue || step is MacroStep.Return || step is MacroStep.RunControl) return categoryColor(Category.CONTROL)
+    if (step is MacroStep.UpdateVariable || step is MacroStep.ReadValue) {
         return categoryColor(Category.VARIABLES)
     }
     if (step is MacroStep.FunctionCall) return categoryColor(Category.FUNCTIONS)
@@ -258,12 +304,13 @@ internal fun ScratchMacroEditorScreen.blockColor(step: MacroStep): Int {
     if (step is MacroStep.InventoryClick) {
         return categoryColor(Category.INVENTORY)
     }
-    if (step is MacroStep.Title || step is MacroStep.Sound || step is MacroStep.CloseScreen) {
+    if (step is MacroStep.Title || step is MacroStep.Sound || step is MacroStep.CloseScreen || step is MacroStep.Log) {
         return categoryColor(Category.DISPLAY)
     }
     if (step is MacroStep.Key || step is MacroStep.MouseButton || step is MacroStep.SelectHotbarSlot ||
         step is MacroStep.BlockPlayerInput || step is MacroStep.StartBlockPlayerInput || step is MacroStep.SetView ||
-        step is MacroStep.StopBlockPlayerInput || step is MacroStep.Scroll || step is MacroStep.StopRun) {
+        step is MacroStep.StopBlockPlayerInput || step is MacroStep.Scroll || step is MacroStep.StopRun ||
+        step is MacroStep.LookAtMob || step is MacroStep.Etherwarp || step is MacroStep.LookAtBlock || step is MacroStep.HotbarItem || step is MacroStep.TypeText) {
         return categoryColor(Category.INPUT)
     }
     return categoryColor(Category.ACTIONS)

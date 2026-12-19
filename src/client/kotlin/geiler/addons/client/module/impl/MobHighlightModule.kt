@@ -372,9 +372,7 @@ class MobHighlightModule private constructor(
             for (entity in highlight.matches()) {
                 if (entity.isRemoved() || !entity.isAlive()) continue
                 val box: AABB = ProjectedLabelRenderer.entityBox(entity)
-                val center: Vec3 = box.getCenter()
-                val world = Vec3(center.x, box.maxY + LABEL_HEIGHT, center.z)
-                ProjectedLabelRenderer.draw(graphics, camera, minecraft.font, world, label, color, scale)
+                ProjectedLabelRenderer.draw(graphics, camera, minecraft.font, box.getCenter(), label, color, scale)
                 labelSubmissions++
             }
         }
@@ -466,7 +464,6 @@ class MobHighlightModule private constructor(
         const val MAX_HIGHLIGHTS = 32
         private const val MAX_RANGE = 64
         private const val BOX_LINE_WIDTH = 2f
-        private const val LABEL_HEIGHT = 0.4
         private const val DIAGNOSTIC_MIN_INTERVAL_TICKS = 20L
         private const val DIAGNOSTIC_HEARTBEAT_TICKS = 100L
         private const val MAX_DIAGNOSTIC_HIGHLIGHT_SAMPLES = 8

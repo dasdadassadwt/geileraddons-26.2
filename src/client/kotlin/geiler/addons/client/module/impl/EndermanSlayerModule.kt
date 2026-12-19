@@ -253,19 +253,19 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
         if (s.beacons.value()) {
             for (beacon in glyphs.beacons(now)) {
                 val seconds = (YangGlyphTracker.BEACON_TICKS - (now - beacon.startTick) - SlayerRender.partialTick()) / 20.0
-                val world = Vec3(beacon.x + 0.5, beacon.y + 1.6, beacon.z + 0.5)
+                val world = Vec3(beacon.x + 0.5, beacon.y + 0.5, beacon.z + 0.5)
                 ProjectedLabelRenderer.draw(graphics, camera, client.font, world, format(seconds), AQUA, 1.0f)
             }
             for (stand in glyphs.flying()) {
-                val world = Vec3(stand[0], stand[1] + FLYING_HEAD_OFFSET + 1.4, stand[2])
+                val world = Vec3(stand[0], stand[1] + FLYING_HEAD_OFFSET + 0.25, stand[2])
                 ProjectedLabelRenderer.draw(graphics, camera, client.font, world, "Beacon", RED, 1.2f)
             }
         }
-        val boss = bossBody?.getPosition(SlayerRender.partialTick())
+        val boss = bossBody?.let { ProjectedLabelRenderer.entityBox(it).center }
         if (s.laserTimer.value() && boss != null && laser.active(now)) {
             val seconds = (laser.remainingTicks(now) - SlayerRender.partialTick()) / 20.0
             ProjectedLabelRenderer.draw(
-                graphics, camera, client.font, Vec3(boss.x, boss.y + LASER_LABEL_HEIGHT, boss.z), format(seconds), AQUA, 1.4f,
+                graphics, camera, client.font, boss, format(seconds), AQUA, 1.4f,
             )
         }
     }
@@ -295,7 +295,6 @@ class EndermanSlayerModule private constructor(private val s: Settings) : Module
         private const val HEAD_HEIGHT = 1.45
         private const val SMALL_HEAD_HEIGHT = 0.7
         private const val SKULL_HALF = 0.3
-        private const val LASER_LABEL_HEIGHT = 3.2
         /** A thrown glyph is a beacon worn on an armor stand's head, about this far above its feet. */
         private const val FLYING_HEAD_OFFSET = 1.2
 

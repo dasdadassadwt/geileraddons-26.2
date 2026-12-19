@@ -458,6 +458,13 @@ public final class DungeonFeatureChecks {
 		assertEquals(DungeonFloor.ENTRANCE, entrance.floor(), "Entrance resolves to the shared floor value");
 		assertFalse(DungeonContextTracker.readSidebarText("Dungeon Finder\nSearch for a party").inDungeon(),
 			"the party finder scoreboard does not activate dungeon context");
+		// M7 boss: the sidebar loses its Master Mode text and only reads "f7" (real player log, 2026-12-18).
+		DungeonContextTracker.Signal boss = DungeonContextTracker.readSidebarText(
+			"SKYBLOCK\n12/18/26 m199DM f7\nNo Alive Dragons\nTime Elapsed: 09m 54s\nCleared: 100% (285)\nThe Catacombs");
+		assertEquals(DungeonFloor.M7, DungeonContextTracker.lockedFloor(DungeonFloor.M7, boss.floor()),
+			"a floor seen earlier in the run is kept when the boss sidebar reads a different floor");
+		assertEquals(DungeonFloor.F7, DungeonContextTracker.lockedFloor(null, DungeonFloor.F7),
+			"the first floor seen in a run is taken");
 	}
 
 	private static void checkDungeonFloorSources() {

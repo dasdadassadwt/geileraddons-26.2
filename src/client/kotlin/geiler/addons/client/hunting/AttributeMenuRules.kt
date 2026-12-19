@@ -57,7 +57,14 @@ object AttributeMenuRules {
     fun toMax(costs: List<Int>, level: Int): Int = costs.drop(level.coerceAtLeast(0)).sum()
 
     /** One priced attribute: [unit] is the cheapest per-shard price, 0 when the bazaar has none. */
-    class Row(val reading: Reading, val bazaarId: String?, val next: Int?, val max: Int, val unit: Double) {
+    class Row @JvmOverloads constructor(
+        val reading: Reading,
+        val bazaarId: String?,
+        val next: Int?,
+        val max: Int,
+        val unit: Double,
+        val rarity: String = reading.rarity,
+    ) {
         val nextCoins: Double get() = (next ?: 0) * unit
         val maxCoins: Double get() = max * unit
         val priced: Boolean get() = unit > 0.0
@@ -73,11 +80,28 @@ object AttributeMenuRules {
 
     /** The Syphon count replaces the table entry for the current level; later levels come from the table. */
     @JvmStatic
-    fun row(reading: Reading, bazaarId: String?, costs: List<Int>, price: ShardPrice?): Row {
+    @JvmOverloads
+    fun row(reading: Reading, bazaarId: String?, costs: List<Int>, price: ShardPrice?, rarity: String = reading.rarity): Row {
         val next = reading.syphonLeft ?: toNext(costs, reading.level)
         val max = if (next == null) 0 else next + toMax(costs, reading.level + 1)
-        return Row(reading, bazaarId, next, max, unit(price))
+        return Row(reading, bazaarId, next, max, unit(price), rarity)
     }
+
+    const val LIST_NEXT = "Next Level"
+    const val LIST_MAX = "To Max"
+    const val LIST_UNLOCK = "To Unlock"
+
+    /** The cheapest attributes of the chosen list; an unknown value is the Next Level list. */
+    @JvmStatic
+    fun cheapest(rows: List<Row>, list: String, limit: Int): List<Row> = when (list) {
+        LIST_MAX -> cheapestMax(rows, limit)
+        LIST_UNLOCK -> cheapestUnlock(rows, limit)
+        else -> cheapestNext(rows, limit)
+    }
+
+    /** The shards a row needs for the chosen list: all the way to max, or the next level (or the unlock). */
+    @JvmStatic
+    fun shards(row: Row, list: String): Int = if (list == LIST_MAX) row.max else row.next ?: 0
 
     /** Cheapest unlocked attributes to raise one level. */
     @JvmStatic

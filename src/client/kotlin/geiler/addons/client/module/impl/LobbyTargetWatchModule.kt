@@ -1,6 +1,8 @@
 package geiler.addons.client.module.impl
 
 import geiler.addons.client.hud.TitleAlertStack
+import geiler.addons.client.location.HypixelModApi
+import geiler.addons.client.location.Island
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
@@ -42,6 +44,11 @@ class LobbyTargetWatchModule private constructor(private val ui: Settings) : Mod
     private class PlayerRow(entry: LobbySniperStore.Entry) {
         val enabled = BooleanSetting("Enabled", entry.enabled())
         val title = TextSetting("Title", "Title (blank = default)", entry.title(), LobbySniperStore.MAX_TITLE_LENGTH)
+
+        /** One switch per island; none on = watched on every island. */
+        val islands: Map<Island, BooleanSetting> = ISLANDS.associateWith { BooleanSetting(it.label(), it.name in entry.islands()) }
+
+        fun selectedIslands(): Set<String> = islands.filterValues { it.value() }.keys.mapTo(HashSet()) { it.name }
     }
 
     override fun groups(): List<SettingGroup> {
@@ -53,7 +60,9 @@ class LobbyTargetWatchModule private constructor(private val ui: Settings) : Mod
                 ModuleAction("Delete Player", "Remove this player from the watch list.",
                     Runnable { remove(entry.playerName()) })
             }
-            children.add(SettingGroup.switched(entry.playerName(), row.enabled, row.title, delete)
+            val islands = SettingGroup.folded("Only On Islands (none = any)", *row.islands.values.toTypedArray())
+                .keyed("lobby-sniper-islands:${entry.playerName().lowercase(Locale.ROOT)}")
+            children.add(SettingGroup.switched(entry.playerName(), row.enabled, row.title, delete).containing(islands)
                 .keyed("lobby-sniper:${entry.playerName().lowercase(Locale.ROOT)}"))
         }
         return listOf(
@@ -70,9 +79,10 @@ class LobbyTargetWatchModule private constructor(private val ui: Settings) : Mod
             live.add(entry.playerName())
             val row = rows[entry.playerName()] ?: continue
             val title = row.title.value().trim()
-            if (row.enabled.value() != entry.enabled() || title != entry.title()) {
-                if (store.put(entry.playerName(), row.enabled.value(), title)) {
-                    diagnostics.event("PLAYER_EDITED name=${entry.playerName()} enabled=${row.enabled.value()} customTitle=${title.isNotEmpty()}")
+            val islands = row.selectedIslands()
+            if (row.enabled.value() != entry.enabled() || title != entry.title() || islands != entry.islands()) {
+                if (store.put(entry.playerName(), row.enabled.value(), title, islands)) {
+                    diagnostics.event("PLAYER_EDITED name=${entry.playerName()} enabled=${row.enabled.value()} customTitle=${title.isNotEmpty()} islands=${islands.size}")
                 }
             }
         }
@@ -193,7 +203,8 @@ class LobbyTargetWatchModule private constructor(private val ui: Settings) : Mod
         }
 
         val confirmedNames = LobbyTargetPresence.confirmedNames(candidates)
-        val targets = store.entries().filter { it.enabled() }.map { it.playerName() }
+        val island = HypixelModApi.currentIsland().name
+        val targets = store.entries().filter { it.enabled() && it.allowsIsland(island) }.map { it.playerName() }
         val gui = client.gui
         val newMatches = watchState.update(targets, confirmedNames, outputAvailable = gui != null)
         var outputs = 0
@@ -278,6 +289,7 @@ class LobbyTargetWatchModule private constructor(private val ui: Settings) : Mod
         private const val LEGACY_CONFIG_NAME = "Lobby Target Watch"
         private const val TITLE_DURATION_TICKS = 60
         private const val DEFAULT_TITLE = "Lobby Sniper"
+        private val ISLANDS = Island.entries.filter { it != Island.OTHER && it != Island.NONE }
 
         @JvmField
         val INSTANCE = LobbyTargetWatchModule(Settings())

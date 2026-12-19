@@ -21,11 +21,13 @@ public final class HudFeatureChecks {
 	}
 
 	private static void checkHudBackgroundToggles() {
-		for (geiler.addons.client.module.Module module : List.of(BazaarModule.INSTANCE, CarnivalModule.INSTANCE,
+		for (geiler.addons.client.module.Module module : List.of(CarnivalModule.INSTANCE,
 				ShardFusionModule.INSTANCE,
 				SecretRoutesModule.INSTANCE, VisitorShoppingListModule.INSTANCE)) {
 			requireToggle(module, "Background", true);
 		}
+		// The Bazaar panel uses the profit tracker look, which has no background.
+		requireToggle(BazaarModule.INSTANCE, "Background", false);
 		requireToggle(CrystalHollowsHelperModule.INSTANCE, "Map Background", true);
 		requireToggle(TabWidgetModule.INSTANCE, "Background", false);
 	}

@@ -19,7 +19,7 @@ class NoCursorResetModule private constructor(
 ) {
     companion object {
         @JvmField
-        val INSTANCE = NoCursorResetModule(NumberSetting("Unhook Timeout", 0f, 1000f, 150f, true))
+        val INSTANCE = NoCursorResetModule(NumberSetting("Unhook Timeout", 0f, 60_000f, 150f, true))
 
         /** Only a container screen opened within [timeoutMs] of the last screen activity keeps the cursor. */
         @JvmStatic

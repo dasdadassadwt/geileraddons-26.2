@@ -52,6 +52,7 @@ class MacroFunction @JvmOverloads constructor(id: String? = null) {
         canvasYValue = if (y.isFinite()) y.coerceIn(-100_000.0f, 100_000.0f) else 0.0f
     }
 
+    @ConsistentCopyVisibility
     data class Parameter private constructor(
         private val nameValue: String,
         private val typeValue: MacroValue.Type,

@@ -70,10 +70,12 @@ import geiler.addons.client.utility.ChatNotice
 import geiler.addons.client.utility.ClientThread
 import geiler.addons.client.window.WindowIconController
 import geiler.addons.client.module.impl.DungeonClassEspModule
+import geiler.addons.client.module.impl.PlayerEspModule
 import geiler.addons.client.module.impl.InstanceRequeueModule
 import geiler.addons.client.module.impl.TrailModule
 import geiler.addons.client.module.impl.ItemRarityBackgroundsModule
 import geiler.addons.client.module.impl.NoCursorResetModule
+import geiler.addons.client.module.impl.FastSkyblockModule
 import geiler.addons.client.module.impl.NoLoadingScreenModule
 import geiler.addons.client.module.impl.DungeonMobEspModule
 import geiler.addons.client.module.impl.DungeonAssistModule
@@ -455,6 +457,7 @@ class GeilerAddonsClient : ClientModInitializer {
         HudManager.register(SecretRoutesModule.INSTANCE.hudPanel, Category.F7, 0.02f, 0.34f)
         // Must come after registration: this restores saved settings, HUD positions and gift counts.
         ModConfig.load()
+        geiler.addons.client.module.impl.LogsModule.pruneOldSessionsAsync()
         DungeonSplitPersonalBestStore.initialize()
         geiler.addons.client.dungeon.secretroutes.SecretRoutePersonalBestStore.initialize()
         geiler.addons.client.dungeon.secretroutes.SecretRoutePreferencesStore.initialize()
@@ -470,6 +473,7 @@ class GeilerAddonsClient : ClientModInitializer {
         PlayerSizeModule.INSTANCE.tick()
         UpdateChecker.start()
         geiler.addons.client.sync.SyncService.start()
+        geiler.addons.client.macros.tiki.TikiDefaultRouteSync.startOnce()
         // Subscribe before joining a server; the official API owns channel registration.
         HypixelModApi.init()
         CosmeticsRenderLayer.register()
@@ -570,13 +574,16 @@ class GeilerAddonsClient : ClientModInitializer {
             if (!overlay) guarded("DianaMobs") { geiler.addons.client.diana.DianaMobs.onChat(content) }
             if (!overlay) guarded("DianaMobSharingModule") { geiler.addons.client.module.impl.DianaMobSharingModule.INSTANCE.onChat(content) }
             if (!overlay) guarded("RareMobSpawnModule") { geiler.addons.client.module.impl.RareMobSpawnModule.INSTANCE.onChat(content) }
-            if (overlay) ItemCooldownsModule.INSTANCE.onActionBar(content)
-            else {
+            if (overlay) {
+                ItemCooldownsModule.INSTANCE.onActionBar(content)
+                guarded("MacroFailsafeHub") { geiler.addons.client.macros.failsafe.MacroFailsafeHub.onActionBar(content) }
+            } else {
                 MimicAnnouncerModule.INSTANCE.onChatMessage(content)
                 ChatWaypointsModule.INSTANCE.onChatMessage(content)
                 CroesusModule.INSTANCE.onChatMessage(content)
                 RagnarockModule.INSTANCE.onChatMessage(content)
                 ItemCooldownsModule.INSTANCE.onChatMessage(content)
+                guarded("MacroFailsafeHub") { geiler.addons.client.macros.failsafe.MacroFailsafeHub.onChatMessage(content) }
             }
             guarded("I4HelperModule") { I4HelperModule.INSTANCE.onChatMessage(content) }
             guarded("TikiHelperModule") { TikiHelperModule.INSTANCE.onChatMessage(content) }
@@ -715,6 +722,7 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("ConfigSyncModule") { geiler.addons.client.module.impl.ConfigSyncModule.INSTANCE.tick() }
             guarded("FriendsAutofill") { geiler.addons.client.friends.FriendsAutofill.tick() }
             guarded("CallAutofill") { geiler.addons.client.friends.CallAutofill.tick() }
+            guarded("MarketAutofill") { geiler.addons.client.friends.MarketAutofill.tick() }
             guarded("ScreenShortcuts") { geiler.addons.client.gui.ScreenShortcuts.tick() }
             guarded("PetCandyOverlay") { geiler.addons.client.gui.PetCandyOverlay.tick() }
             guarded("SkillLevelOverlay") { geiler.addons.client.gui.SkillLevelOverlay.tick() }
@@ -754,6 +762,7 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("ScreenshotCopyModule") { geiler.addons.client.module.impl.ScreenshotCopyModule.INSTANCE.tick() }
             guarded("AttributeMenuHelperModule") { geiler.addons.client.module.impl.AttributeMenuHelperModule.INSTANCE.tick() }
             guarded("HuntingBoxValueModule") { geiler.addons.client.module.impl.HuntingBoxValueModule.INSTANCE.tick() }
+            guarded("AccessoryHelperModule") { geiler.addons.client.module.impl.AccessoryHelperModule.INSTANCE.tick() }
             guarded("ContainerValueModule") { geiler.addons.client.module.impl.ContainerValueModule.INSTANCE.tick() }
             guarded("BazaarModule") { geiler.addons.client.module.impl.BazaarModule.INSTANCE.tick() }
             guarded("BazaarVolumeModule") { geiler.addons.client.module.impl.BazaarVolumeModule.INSTANCE.tick() }
@@ -889,6 +898,7 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("DungeonMobEspModule") { DungeonMobEspModule.INSTANCE.tick() }
             guarded("DungeonBossEspModule") { DungeonBossEspModule.INSTANCE.tick() }
             guarded("DungeonClassEspModule") { DungeonClassEspModule.INSTANCE.tick() }
+            guarded("PlayerEspModule") { PlayerEspModule.INSTANCE.tick() }
             guarded("ItemRarityBackgroundsModule") { ItemRarityBackgroundsModule.INSTANCE.tick() }
             guarded("AnyRenameModule") { geiler.addons.client.module.impl.AnyRenameModule.INSTANCE.tick() }
             guarded("NoCursorResetModule") { NoCursorResetModule.INSTANCE.tick() }
@@ -897,6 +907,7 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("InstanceRequeueModule") { InstanceRequeueModule.INSTANCE.tick() }
             guarded("TrailModule") { TrailModule.INSTANCE.tick() }
             guarded("NoLoadingScreenModule") { NoLoadingScreenModule.INSTANCE.tick() }
+            guarded("FastSkyblockModule") { FastSkyblockModule.INSTANCE.tick() }
             guarded("BlockEspModule") { BlockEspModule.INSTANCE.tick() }
             guarded("InventoryButtonsModule") { InventoryButtonsModule.INSTANCE.tick() }
             // Release a chat line held while deciding whether it opened a gift block.
@@ -909,6 +920,7 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("PerformanceHudModule") { PerformanceHudModule.INSTANCE.tick() }
             guarded("ModuleManager") { ModuleManager.endClientTick() }
             guarded("ModConfig") { ModConfig.flushIfDirty() }
+            guarded("SyncService") { geiler.addons.client.sync.SyncService.tick() }
         }
 
         ClientLifecycleEvents.CLIENT_STOPPING.register { _ ->
@@ -1018,6 +1030,7 @@ class GeilerAddonsClient : ClientModInitializer {
                 VampireSlayerModule.INSTANCE.render(context)
                 geiler.addons.client.module.impl.WolfSlayerModule.INSTANCE.render(context)
                 DungeonClassEspModule.INSTANCE.render(context)
+                PlayerEspModule.INSTANCE.render(context)
                 TrailModule.INSTANCE.render(context)
                 BlockEspModule.INSTANCE.render(context)
                 BlockOverlayModule.INSTANCE.render(context)
@@ -1072,6 +1085,7 @@ class GeilerAddonsClient : ClientModInitializer {
                 geiler.addons.client.module.impl.WolfSlayerModule.INSTANCE.renderHud(graphics)
             },
             "dungeon_class_esp_titles" to { graphics -> DungeonClassEspModule.INSTANCE.renderHud(graphics) },
+            "player_esp_labels" to { graphics -> PlayerEspModule.INSTANCE.renderHud(graphics) },
             "block_esp_labels" to { graphics -> BlockEspModule.INSTANCE.renderHud(graphics) },
             "foraging_highlight_labels" to { graphics -> ForagingHighlightsModule.INSTANCE.renderHud(graphics) },
             "temple_puzzle_labels" to { graphics -> TemplePuzzlesModule.INSTANCE.renderHud(graphics) },
@@ -1207,6 +1221,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(PartyCommandsModule.INSTANCE)
             registerModule(HideAllParticlesModule.INSTANCE)
             registerModule(HidePlayersModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.GamblingModule.INSTANCE)
             registerModule(HideF7BossSoundsModule.INSTANCE)
             registerModule(SoundHiderModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.ProfileViewerModule.INSTANCE)
@@ -1218,6 +1233,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(geiler.addons.client.module.impl.ScreenshotCopyModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.AttributeMenuHelperModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.HuntingBoxValueModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.AccessoryHelperModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.ContainerValueModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.HuntingProfitTrackerModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.HuntingAxeBlockerModule.INSTANCE)
@@ -1250,6 +1266,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(DungeonMobEspModule.INSTANCE)
             registerModule(DungeonBossEspModule.INSTANCE)
             registerModule(DungeonClassEspModule.INSTANCE)
+            registerModule(PlayerEspModule.INSTANCE)
             registerModule(ItemRarityBackgroundsModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.AnyRenameModule.INSTANCE)
             registerModule(NoCursorResetModule.INSTANCE)
@@ -1257,6 +1274,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(InstanceRequeueModule.INSTANCE)
             registerModule(TrailModule.INSTANCE)
             registerModule(NoLoadingScreenModule.INSTANCE)
+            registerModule(FastSkyblockModule.INSTANCE)
             registerModule(BlockEspModule.INSTANCE)
             registerModule(InventoryButtonsModule.INSTANCE)
             registerModule(SnapTapModule.INSTANCE)
@@ -1413,6 +1431,8 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(AreaKillerModule.INSTANCE)
             registerModule(geiler.addons.client.macros.module.DojoMacroModule.INSTANCE)
             registerModule(geiler.addons.client.macros.module.TikiMacroModule.INSTANCE)
+            // Last: its per-module toggles are built from the modules registered before it.
+            registerModule(geiler.addons.client.module.impl.LogsModule.INSTANCE)
         }
 
         private fun registerModule(module: Module) {

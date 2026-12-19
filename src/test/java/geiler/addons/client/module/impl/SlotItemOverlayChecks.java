@@ -186,8 +186,8 @@ public final class SlotItemOverlayChecks {
 			"No Cursor Reset is a disabled-by-default Miscellaneous module");
 		NumberSetting timeout = module.numberSettings().getFirst();
 		check(names(module.numberSettings()).equals(List.of("Unhook Timeout")) && Float.compare(timeout.min(), 0f) == 0
-			&& Float.compare(timeout.max(), 1000f) == 0 && Float.compare(timeout.value(), 150f) == 0 && timeout.isInteger(),
-			"Unhook Timeout is 0-1000 ms, default 150");
+			&& Float.compare(timeout.max(), 60000f) == 0 && Float.compare(timeout.value(), 150f) == 0 && timeout.isInteger(),
+			"Unhook Timeout is 0-60000 ms (1 minute), default 150");
 	}
 
 	private static List<String> names(List<? extends Setting> settings) {

@@ -52,15 +52,19 @@ public final class MacrosModuleChecks {
 			"Macros retains its registered singleton, persisted identity, description, category, and disabled fresh-install default");
 
 		List<BooleanSetting> toggles = module.booleanSettings();
-		check(toggles.size() == 1
+		check(toggles.size() == 2
 			&& "Enable Macro System".equals(toggles.get(0).name())
-			&& toggles.get(0).rawValue(),
-			"the master switch keeps its persisted setting name and enabled default");
+			&& toggles.get(0).rawValue()
+			&& "Stop On Hotkey Re-press".equals(toggles.get(1).name())
+			&& !toggles.get(1).rawValue(),
+			"the master switch keeps its persisted setting name and enabled default; hotkey re-press stop starts off");
 
 		List<ModuleAction> actions = module.actions();
-		check(actions.size() == 5
+		check(actions.size() == 7
 			&& labels(actions).equals(List.of(
 				"Replay Last Blocked Macro",
+				"Stop All Macros",
+				"Step Dry Run",
 				"Create Macro",
 				"Share Macros",
 				"Paste Macros",
@@ -72,14 +76,14 @@ public final class MacrosModuleChecks {
 		check("Starts the chat-triggered macro stack that was most recently refused."
 				.equals(actions.get(0).description())
 			&& "Opens a list of all macros; switch on the ones to share, then press Copy."
-				.equals(actions.get(2).description()),
+				.equals(actions.get(4).description()),
 			"the replay and transfer actions retain their help text");
 	}
 
 	private static void checkGroupsAndNodeColors(MacrosModule module) {
 		List<SettingGroup> groups = module.groups();
 		check(groups.size() == 3
-			&& groups.get(0).settings().size() == 6
+			&& groups.get(0).settings().size() == 9
 			&& "Macro Library".equals(groups.get(1).name())
 			&& groups.get(1).collapsedByDefault()
 			&& "macro-library".equals(groups.get(1).stateKey())

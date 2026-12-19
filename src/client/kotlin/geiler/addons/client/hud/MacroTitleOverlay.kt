@@ -16,12 +16,13 @@ object MacroTitleOverlay {
     private var current: State? = null
 
     @JvmStatic
-    fun show(title: MacroStep.Title?) {
-        if (title == null || title.text().isBlank()) return
+    @JvmOverloads
+    fun show(title: MacroStep.Title?, text: String? = title?.text()) {
+        if (title == null || text == null || text.isBlank()) return
         val now = System.nanoTime()
         val total = title.fadeInMillis().toLong() + title.holdMillis() + title.fadeOutMillis()
         current = State(
-            title.text(), title.font(), title.scale(), title.textColor(),
+            text, title.font(), title.scale(), title.textColor(),
             title.showBackground(), title.backgroundColor(), title.backgroundOpacity(),
             title.fadeInMillis(), title.holdMillis(), title.fadeOutMillis(), now,
             now + maxOf(1L, total) * 1_000_000L,

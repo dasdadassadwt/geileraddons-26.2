@@ -2,6 +2,7 @@ package geiler.addons.client.module.impl
 
 import geiler.addons.client.collections.FolderTree
 import geiler.addons.client.config.GeilerAddonsLog
+import geiler.addons.client.config.MacroStepConfigCodec
 import geiler.addons.client.config.ModConfig
 import geiler.addons.client.gui.FolderManagerScreen
 import geiler.addons.client.gui.MacroShareScreen
@@ -11,8 +12,11 @@ import geiler.addons.client.macro.MacroCondition
 import geiler.addons.client.macro.MacroDefinition
 import geiler.addons.client.macro.MacroFunction
 import geiler.addons.client.macro.MacroRunner
+import geiler.addons.client.macro.MacroScript
 import geiler.addons.client.macro.MacroStep
+import geiler.addons.client.macro.MacroRisk
 import geiler.addons.client.macro.MacroTransfer
+import geiler.addons.client.macro.MacroTreeRules
 import geiler.addons.client.macro.MacroTriggerContext
 import geiler.addons.client.macro.MacroValue
 import geiler.addons.client.macro.MacroVariableStore
@@ -24,6 +28,7 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.ModuleKeybindManager
 import geiler.addons.client.module.Setting
+import geiler.addons.client.module.Risk
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
 import geiler.addons.client.utility.JavaStringSemantics
@@ -96,6 +101,17 @@ class MacrosModule private constructor(
             "Starts the chat-triggered macro stack that was most recently refused.",
             Runnable { MacroRunner.replayLastBlocked() },
         )
+        val stepDry = ModuleAction(
+            "Step Dry Run",
+            "Runs the next block of a dry run that is stepping block by block (started from the editor).",
+            Runnable { if (MacroRunner.stepDryRuns() == 0) message("No dry run is waiting for a step.") },
+        )
+        val stopOnRepress = BooleanSetting("Stop On Hotkey Re-press", false)
+        val stopAll = ModuleAction(
+            "Stop All Macros",
+            "Ends every running macro stack now and releases the keys, mouse and view they hold.",
+            Runnable { MacroRunner.stopAll("stop all pressed") },
+        )
         val create = ModuleAction(
             "Create Macro",
             "Create a new macro workflow.",
@@ -120,6 +136,9 @@ class MacrosModule private constructor(
         fun allSettings(): Array<Setting> = arrayOf(
             systemEnabled,
             replayBlocked,
+            stopAll,
+            stepDry,
+            stopOnRepress,
             create,
             copyShared,
             paste,
@@ -141,12 +160,18 @@ class MacrosModule private constructor(
     private val controls = HashMap<Int, Controls>()
     private val systemEnabled = settings.systemEnabled
     private val replayBlocked = settings.replayBlocked
+    private val stopAllAction = settings.stopAll
+    private val stepDryAction = settings.stepDry
+    private val stopOnRepressSetting = settings.stopOnRepress
     private val createAction = settings.create
     private val copySharedAction = settings.copyShared
     private val pasteAction = settings.paste
     private val foldersAction = settings.foldersAction
     private val folders = FolderTree()
     private var nextId = 0
+
+    /** When on, pressing a running macro's hotkey again ends it instead of being ignored. */
+    fun stopOnRepress(): Boolean = stopOnRepressSetting.value()
 
     fun macros(): List<MacroDefinition> {
         syncSettings()
@@ -175,6 +200,26 @@ class MacrosModule private constructor(
         if (id == null) return null
         for (function in functions) if (function.id() == id) return function
         return null
+    }
+
+    /** Every call block that targets [functionId], in all macros, their loose blocks and other functions. */
+    fun functionCalls(functionId: String): List<MacroStep.FunctionCall> {
+        val calls = ArrayList<MacroStep.FunctionCall>()
+        val collect: (MacroStep) -> Unit = { if (it is MacroStep.FunctionCall && it.functionId() == functionId) calls.add(it) }
+        for (macro in macros) {
+            for (script in macro.scripts()) MacroTreeRules.walk(script.steps(), collect)
+            MacroTreeRules.walk(macro.detachedBlocks(), collect)
+        }
+        for (function in functions) MacroTreeRules.walk(function.steps(), collect)
+        return calls
+    }
+
+    /** Deletes a reusable block; refused (false) while any call block still uses it. */
+    fun removeFunction(function: MacroFunction): Boolean {
+        if (functionCalls(function.id()).isNotEmpty()) return false
+        if (!functions.remove(function)) return false
+        ModConfig.markDirty()
+        return true
     }
 
     fun createFunction(): MacroFunction? {
@@ -248,7 +293,7 @@ class MacrosModule private constructor(
     override fun groups(): List<SettingGroup> {
         syncSettings()
         val groups = ArrayList<SettingGroup>(3)
-        groups.add(SettingGroup(null, systemEnabled, replayBlocked, createAction, copySharedAction, pasteAction, foldersAction))
+        groups.add(SettingGroup(null, systemEnabled, replayBlocked, stopAllAction, stepDryAction, stopOnRepressSetting, createAction, copySharedAction, pasteAction, foldersAction))
         val library = ArrayList<SettingGroup>(macros.size + folders.folders().size)
         for (folder in folders.childrenOf(null)) library.add(folderGroup(folder))
         for (macro in macros) if (!folders.contains(macro.folderId())) library.add(macroGroup(macro))
@@ -304,7 +349,11 @@ class MacrosModule private constructor(
             Runnable { remove(macro) },
         )
         val macroGroup = SettingGroup(
-            "Macro ${macro.id()} • ${macro.name()}",
+            when (MacroRisk.of(macro)) {
+                Risk.RED -> "§c⚠ "
+                Risk.YELLOW -> "§e⚠ "
+                Risk.NONE -> ""
+            } + "Macro ${macro.id()} • ${macro.name()}",
             currentControls.enabled,
             currentControls.name,
             currentControls.context,
@@ -388,6 +437,43 @@ class MacrosModule private constructor(
                 Runnable { ModConfig.markDirty() },
             ),
         )
+    }
+
+    /**
+     * A copy of [source] as a new macro ("Save as"): fresh ids, hotkeys removed and the copy switched off so two
+     * macros never answer the same key. Calls keep pointing at the same macros, reusable blocks and global variables.
+     */
+    fun duplicateMacro(source: MacroDefinition): MacroDefinition {
+        syncSettings()
+        val copy = createMacro()
+        copy.setName((source.name() + " copy").take(48))
+        copy.setEnabled(false)
+        copy.setFolderId(source.folderId())
+        copy.setTriggerContext(source.triggerContext())
+        copy.setIslandRestricted(source.islandRestricted())
+        copy.setIslands(source.islands())
+        val scripts = ArrayList<MacroScript>()
+        for (original in source.scripts()) {
+            val script = MacroScript(original.trigger())
+            script.setChatPattern(original.chatPattern())
+            script.setChatContains(original.chatContains())
+            script.setChatCooldownMillis(original.chatCooldownMillis())
+            script.setCanvasPosition(original.canvasX(), original.canvasY())
+            val region = original.worldRegion()
+            val target = script.worldRegion()
+            target.setShape(region.shape()); target.setSize(region.size()); target.setInnerSize(region.innerSize())
+            target.setYTolerance(region.yTolerance()); target.setRepeatDelayMillis(region.repeatDelayMillis())
+            target.setOncePerWorld(region.oncePerWorld()); target.setColor(region.color())
+            target.setFillOpacity(region.fillOpacity()); target.setLineWidth(region.lineWidth())
+            target.restorePlacement(region.placed(), region.worldKey(), region.x(), region.y(), region.z())
+            script.steps().addAll(MacroStepConfigCodec.decode(MacroStepConfigCodec.encode(original.steps())))
+            scripts.add(script)
+        }
+        copy.restoreScripts(scripts)
+        copy.restoreDetachedBlocks(MacroStepConfigCodec.decode(MacroStepConfigCodec.encode(source.detachedBlocks())))
+        copy.setCanvasView(source.canvasPanX(), source.canvasPanY(), source.canvasZoom())
+        ModConfig.markDirty()
+        return copy
     }
 
     /** Appends imported macros with fresh ids and leaves all existing macros untouched. */
@@ -484,6 +570,9 @@ class MacrosModule private constructor(
                     if (!JavaStringSemantics.isBlank(step.functionId())) functionQueue.add(step.functionId())
                     for (argument in step.arguments()) collectValueReference(argument, globalVariableIds)
                 }
+                is MacroStep.RunControl -> if (step.macroId() >= 0) macroQueue.add(step.macroId())
+                is MacroStep.HotbarItem -> collectGlobalTemplateReferences(step.name(), globalVariableIds)
+                is MacroStep.TypeText -> collectGlobalTemplateReferences(step.text(), globalVariableIds)
                 is MacroStep.MacroCall -> {
                     if (step.macroId() >= 0) macroQueue.add(step.macroId())
                     // A gated call can reference a global variable inside its condition, which an
@@ -496,7 +585,18 @@ class MacrosModule private constructor(
                     collectReferences(step.thenSteps(), macroQueue, functionQueue, globalVariableIds, depth + 1)
                     collectReferences(step.elseSteps(), macroQueue, functionQueue, globalVariableIds, depth + 1)
                 }
-                is MacroStep.Repeat -> collectReferences(step.steps(), macroQueue, functionQueue, globalVariableIds, depth + 1)
+                is MacroStep.Repeat -> {
+                    // An UNTIL loop can stop on a global variable; the imported copy needs that variable too.
+                    if (step.mode() == MacroStep.Repeat.Mode.UNTIL) collectConditionReference(step.condition(), globalVariableIds)
+                    collectReferences(step.steps(), macroQueue, functionQueue, globalVariableIds, depth + 1)
+                }
+                is MacroStep.Title -> collectGlobalTemplateReferences(step.text(), globalVariableIds)
+                is MacroStep.Log -> collectGlobalTemplateReferences(step.text(), globalVariableIds)
+                is MacroStep.ReadValue -> step.globalVariableId()?.let(globalVariableIds::add)
+                is MacroStep.RandomSplit -> for (branch in step.branches()) {
+                    collectConditionReference(branch.condition(), globalVariableIds)
+                    collectReferences(branch.steps(), macroQueue, functionQueue, globalVariableIds, depth + 1)
+                }
                 is MacroStep.RepeatUntil -> {
                     collectConditionReference(step.condition(), globalVariableIds)
                     collectReferences(step.steps(), macroQueue, functionQueue, globalVariableIds, depth + 1)

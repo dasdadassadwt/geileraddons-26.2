@@ -30,6 +30,8 @@ public final class SyncChecks {
 		checkSizeBoundsAreWorkerBounds();
 		checkShareAndShowAreIndependent();
 		checkClearRequest();
+		checkIntervalAndJitter();
+		checkTickAction();
 	}
 
 	private static final String LIST = "{\"version\":2,\"updatedAt\":9,\"users\":{"
@@ -204,6 +206,47 @@ public final class SyncChecks {
 		require(SyncRules.visibleReports(users, none, shitter, ALICE).containsKey(CARL), "share alone keeps your own reports");
 		require(SyncRules.visibleReports(users, none, shitter, BOB).isEmpty(), "share alone hides other players' reports");
 		require(!names.union(shitter).cosmetics && names.union(shitter).names && names.union(shitter).shitter, "union");
+		require(names.equals(new SyncRules.Toggles(false, true, false, false, false)), "toggles equality");
+		require(!names.equals(shitter), "toggles inequality");
+	}
+
+	private static void checkIntervalAndJitter() {
+		require(SyncRules.clampIntervalMinutes(0) == 3, "interval clamped to minimum 3 min");
+		require(SyncRules.clampIntervalMinutes(1) == 3, "1 min clamped to minimum 3 min");
+		require(SyncRules.clampIntervalMinutes(3) == 3, "3 min kept");
+		require(SyncRules.clampIntervalMinutes(10) == 10, "10 min kept");
+		require(SyncRules.clampIntervalMinutes(999) == 60, "interval clamped to maximum 60 min");
+
+		require(SyncRules.nextDelayMillis(3, 0.0) == 180_000L, "zero jitter is exact base interval");
+		require(SyncRules.nextDelayMillis(3, -1.0) == 165_000L, "min jitter subtracts 15s");
+		require(SyncRules.nextDelayMillis(3, 1.0) == 195_000L, "max jitter adds 15s");
+		require(SyncRules.nextDelayMillis(1, -5.0) == 165_000L, "out-of-range interval and jitter clamped");
+		require(SyncRules.nextDelayMillis(5, Double.NaN) == 300_000L, "NaN jitter falls back to zero");
+	}
+
+	private static void checkTickAction() {
+		SyncRules.Toggles off = new SyncRules.Toggles(false, false, false, false, false);
+		SyncRules.Toggles showOnly = new SyncRules.Toggles(true, false, false, false, false);
+		SyncRules.Toggles shareOnly = new SyncRules.Toggles(false, true, false, false, false);
+		String hashA = SyncRules.payloadHash(JsonParser.parseString("{\"alias\":\"A\"}").getAsJsonObject(), null, "Alice");
+		String hashB = SyncRules.payloadHash(JsonParser.parseString("{\"alias\":\"B\"}").getAsJsonObject(), null, "Alice");
+
+		SyncRules.UploadState clean = new SyncRules.UploadState();
+		clean.lastHash = hashA;
+
+		require(SyncRules.tickAction(off, off, clean, hashA) == SyncRules.TickAction.SKIP, "all off skips network");
+		require(SyncRules.tickAction(showOnly, off, clean, hashA) == SyncRules.TickAction.READ_ONLY, "show-only reads");
+		require(SyncRules.tickAction(off, shareOnly, clean, hashA) == SyncRules.TickAction.READ_ONLY, "clean share reads");
+		require(SyncRules.tickAction(off, shareOnly, clean, hashB) == SyncRules.TickAction.WRITE_AND_READ, "dirty share writes");
+
+		SyncRules.UploadState pending = new SyncRules.UploadState();
+		pending.lastHash = hashA;
+		pending.pending = true;
+		require(SyncRules.tickAction(off, shareOnly, pending, hashA) == SyncRules.TickAction.WRITE_AND_READ, "pending retries write");
+
+		SyncRules.UploadState clearing = new SyncRules.UploadState();
+		clearing.clear = true;
+		require(SyncRules.tickAction(off, off, clearing, hashA) == SyncRules.TickAction.WRITE_AND_READ, "clear writes even with switches off");
 	}
 
 	private static void require(boolean condition, String message) {

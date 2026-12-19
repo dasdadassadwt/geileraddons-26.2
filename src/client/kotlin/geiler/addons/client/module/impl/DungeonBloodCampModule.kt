@@ -505,7 +505,7 @@ class DungeonBloodCampModule private constructor() : Module(
         for (candidate in candidates) {
             val endpoint = interpolatedDestination(candidate, trackerNowNanos)
             val seconds = candidate.timeLeftMillis.toFloat() / 1000.0f
-            val world = Vec3(endpoint.x, endpoint.y + 2.0, endpoint.z)
+            val world = Vec3(endpoint.x, endpoint.y + 1.0, endpoint.z)
             if (ProjectedLabelRenderer.draw(graphics, camera, client.font, world,
                     String.format(Locale.ROOT, "%.2fs", seconds), timeColor(seconds), HUD_SCALE)) labelSubmissions++
         }

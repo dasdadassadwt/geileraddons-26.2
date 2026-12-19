@@ -264,7 +264,7 @@ class MetalDetectorModule private constructor(settings: Settings) : Module(
         for (spot in predicted) {
             val distance = Math.sqrt(player.distanceToSqr(spot.x + 0.5, spot.y + 0.5, spot.z + 0.5))
             ProjectedLabelRenderer.draw(
-                graphics, camera, client.font, Vec3(spot.x + 0.5, spot.y + 2.0, spot.z + 0.5),
+                graphics, camera, client.font, Vec3(spot.x + 0.5, spot.y + 0.5, spot.z + 0.5),
                 "Treasure: ${MetalDetectorRules.distanceText(distance)}", 0xFFFFFF55.toInt(), 1.5f,
             )
         }

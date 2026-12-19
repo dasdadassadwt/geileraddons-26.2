@@ -17,6 +17,10 @@ import geiler.addons.client.macro.MacroCondition
 import geiler.addons.client.macro.MacroDefinition
 import geiler.addons.client.macro.MacroFunction
 import geiler.addons.client.macro.MacroRunner
+import geiler.addons.client.macro.start
+import geiler.addons.client.macro.startDry
+import geiler.addons.client.macro.formatVariableValue
+import geiler.addons.client.macro.MacroVariableScan
 import geiler.addons.client.macro.MacroScript
 import geiler.addons.client.macro.MacroStep
 import geiler.addons.client.macro.MacroValue
@@ -85,10 +89,39 @@ internal fun ScratchMacroEditorScreen.drawScriptProperties(graphics: GuiGraphics
         y[0] += 28
     }
     if (isActiveRunState(runState)) {
+        val live = MacroRunner.liveVariables(script.id())
+        if (live.isNotEmpty()) {
+            sectionTitle(graphics, viewport, y, "Live variables")
+            for ((name, value) in live.entries.take(12)) lineText(graphics, viewport, y, name, formatVariableValue(value))
+        }
         button(graphics, "Stop Run", rowRect(viewport, y[0], 23), mouseX, mouseY, viewport, {
             MacroRunner.cancelMacro(macro!!, "macro run stopped in the editor")
             flash("Macro run stopped.")
         }, false, TEXT_ERROR)
+        y[0] += 28
+    } else {
+        button(graphics, "Run this stack now (closes the editor)", rowRect(viewport, y[0], 23), mouseX, mouseY, viewport, {
+            val target = macro
+            if (target == null) return@button
+            if (!MacrosModule.INSTANCE.isActive()) { flash("The macro system is switched off."); return@button }
+            if (target.islandRestricted() && !target.allowsIsland(geiler.addons.client.location.HypixelModApi.currentIsland())) {
+                flash("This macro is not allowed on the current island."); return@button
+            }
+            onClose()
+            MacroRunner.start(target, script)
+        }, false, categoryColor(Category.ACTIONS))
+        y[0] += 28
+        button(graphics, "Dry run (nothing is sent or clicked)", rowRect(viewport, y[0], 23), mouseX, mouseY, viewport, {
+            val target = macro
+            if (target != null && MacrosModule.INSTANCE.isActive()) { onClose(); MacroRunner.startDry(target, script, false) }
+            else flash("The macro system is switched off.")
+        }, false, categoryColor(Category.DISPLAY))
+        y[0] += 28
+        button(graphics, "Step through (dry, block by block)", rowRect(viewport, y[0], 23), mouseX, mouseY, viewport, {
+            val target = macro
+            if (target != null && MacrosModule.INSTANCE.isActive()) { onClose(); MacroRunner.startDry(target, script, true) }
+            else flash("The macro system is switched off.")
+        }, false, categoryColor(Category.DISPLAY))
         y[0] += 28
     }
     when (script.trigger()) {
@@ -181,6 +214,9 @@ internal fun ScratchMacroEditorScreen.drawFunctionProperties(graphics: GuiGraphi
     drawTextField(graphics, viewport, y, "Name", "function-name-${function.id()}",
         function::name, function::setName)
     lineText(graphics, viewport, y, "Body", "${function.steps().size} blocks")
+    button(graphics, "Delete this reusable block", rowRect(viewport, y[0], 22), mouseX, mouseY, viewport,
+        { deleteFunction(function) }, false, TEXT_ERROR)
+    y[0] += 26
     sectionTitle(graphics, viewport, y, "Inputs")
     button(graphics, "+  Add input", rowRect(viewport, y[0], 22), mouseX, mouseY, viewport,
         { addFunctionParameter(function) }, false, categoryColor(Category.FUNCTIONS))
@@ -210,10 +246,39 @@ internal fun ScratchMacroEditorScreen.drawFunctionProperties(graphics: GuiGraphi
     if (function.parameters().size > count) lineText(graphics, viewport, y, "More inputs", "Scroll to edit")
 }
 
+/** The steps and input names of the stack the selected block sits in, or null for a loose block. */
+private fun ScratchMacroEditorScreen.selectedStack(): Pair<List<MacroStep>, List<String>>? {
+    val function = selectedFunction
+    if (tab == Tab.FUNCTIONS && function != null) return function.steps() to function.parameters().mapNotNull { it?.name() }
+    val script = selectedScript
+    if (tab == Tab.CODE && script != null) return script.steps() to emptyList()
+    return null
+}
+
+/** Names the stack writes, shown so a typed variable name can be matched against them. */
+internal fun ScratchMacroEditorScreen.knownLocalNames(): List<String> {
+    val (steps, parameters) = selectedStack() ?: return emptyList()
+    return MacroVariableScan.writtenLocals(steps, parameters).toList()
+}
+
+private fun ScratchMacroEditorScreen.drawVariableWarnings(graphics: GuiGraphicsExtractor, viewport: GuiRect, y: IntArray, step: MacroStep) {
+    val (steps, parameters) = selectedStack() ?: return
+    val unset = MacroVariableScan.unsetLocals(step, MacroVariableScan.writtenLocals(steps, parameters))
+    if (unset.isNotEmpty()) {
+        graphics.text(font, trim("⚠ never set in this stack: ${unset.joinToString(", ")}", viewport.w - 8), viewport.x + 4, y[0] + 4, TEXT_ERROR)
+        y[0] += 17
+    }
+    if (step is MacroStep.UpdateVariable || step is MacroStep.ReadValue || step is MacroStep.Switch) {
+        val known = knownLocalNames()
+        if (known.isNotEmpty()) lineText(graphics, viewport, y, "Locals here", known.joinToString(", "))
+    }
+}
+
 internal fun ScratchMacroEditorScreen.drawStepProperties(graphics: GuiGraphicsExtractor, viewport: GuiRect, y: IntArray,
     step: MacroStep, mouseX: Int, mouseY: Int) {
     sectionTitle(graphics, viewport, y, "Block settings")
     lineText(graphics, viewport, y, "Block", blockLabel(step))
+    drawVariableWarnings(graphics, viewport, y, step)
     val actions = rowRect(viewport, y[0], 21)
     val actionW = maxOf(1, (actions.w - 3) / 2)
     button(graphics, "Delete", GuiRect(actions.x, actions.y, actionW, actions.h),
@@ -235,12 +300,15 @@ internal fun ScratchMacroEditorScreen.drawStepProperties(graphics: GuiGraphicsEx
         { value -> step.setDelayMin(value) })
     drawIntField(graphics, viewport, y, "Delay maximum (ms)", "delay-max", step::delayMax,
         { value -> step.setDelayMax(value) })
+    toggleRow(graphics, viewport, y, "Block disabled (skipped)", step.disabled(),
+        { step.setDisabled(!step.disabled()); dirty() }, mouseX, mouseY)
 
     when (step) {
         is MacroStep.Command -> drawTextField(graphics, viewport, y, "Command", "command", step::command, step::setCommand)
         is MacroStep.Chat -> {
             drawTextField(graphics, viewport, y, "Message or command", "chat", step::message, step::setMessage)
             lineText(graphics, viewport, y, "Commands", "Start the message with /.")
+            lineText(graphics, viewport, y, "Variables", "\${name} or \${global:name}; works in title, sound, log and item names too")
         }
         is MacroStep.Comment -> drawTextField(graphics, viewport, y, "Editor note", "comment-text", step::text, step::setText)
         is MacroStep.Wait -> {
@@ -259,6 +327,10 @@ internal fun ScratchMacroEditorScreen.drawStepProperties(graphics: GuiGraphicsEx
             } else {
                 drawConditionButton(graphics, viewport, y, "Wait until", step.condition(), step::setCondition, mouseX, mouseY, 0)
                 drawConditionProperties(graphics, viewport, y, step.condition(), step::setCondition, mouseX, mouseY, 0)
+                drawIntField(graphics, viewport, y, "Give up after (ms, 0 = never)", "wait-timeout", step::timeoutMillis,
+                    step::setTimeoutMillis)
+                if (step.timeoutMillis() > 0) toggleRow(graphics, viewport, y, "Continue after timeout (else stop)",
+                    step.continueOnTimeout(), { step.setContinueOnTimeout(!step.continueOnTimeout()); dirty() }, mouseX, mouseY)
             }
         }
         is MacroStep.Key -> {
@@ -333,8 +405,171 @@ internal fun ScratchMacroEditorScreen.drawStepProperties(graphics: GuiGraphicsEx
             y[0] += 26
             if (step.operation() == MacroStep.UpdateVariable.Operation.SET) {
                 drawMacroValueEditor(graphics, viewport, y, "Value", "update-var-value", step.value(),
-                    step.value().type(), step::setValue, mouseX, mouseY)
+                    step.value().type(), step::setValue, mouseX, mouseY, !step.targetsGlobal())
+            } else if (step.operation() == MacroStep.UpdateVariable.Operation.RANDOM) {
+                drawDoubleField(graphics, viewport, y, "Random from", "update-var-amount", step::amount, step::setAmount)
+                drawDoubleField(graphics, viewport, y, "Random to", "update-var-amount-max", step::amountMax, step::setAmountMax)
+                lineText(graphics, viewport, y, "Whole numbers", "Both ends whole: a whole number, both ends included")
             } else drawDoubleField(graphics, viewport, y, "Amount", "update-var-amount", step::amount, step::setAmount)
+        }
+        is MacroStep.Log -> drawTextField(graphics, viewport, y, "Message (only you see it)", "log-text", step::text, step::setText)
+        is MacroStep.Break -> lineText(graphics, viewport, y, "Action", "Leaves the innermost Repeat")
+        is MacroStep.Continue -> lineText(graphics, viewport, y, "Action", "Jumps to the next pass of the innermost Repeat")
+        is MacroStep.Return -> lineText(graphics, viewport, y, "Action", "Ends this function or called macro; at the top it ends the run")
+        is MacroStep.ReadValue -> {
+            drawVariableTarget(graphics, viewport, y, "Store in", step.name(), step.targetsGlobal(), step.globalVariableId(),
+                { definition -> step.setGlobalVariableId(definition.id()); step.setName(definition.name()); dirty() },
+                { step.setGlobalVariableId(null); dirty() }, mouseX, mouseY)
+            if (!step.targetsGlobal()) drawTextField(graphics, viewport, y, "Local variable name",
+                "read-var-name", step::name, step::setName)
+            button(graphics, "Read  ·  ${title(step.source().name)}", rowRect(viewport, y[0], 22), mouseX, mouseY,
+                viewport, { step.setSource(nextEnum(step.source())); dirty() }, false, categoryColor(Category.VARIABLES))
+            y[0] += 26
+            val source = step.source()
+            if (source == MacroStep.ReadValue.Source.SLOT_ITEM_NAME || source == MacroStep.ReadValue.Source.SLOT_ITEM_COUNT ||
+                source == MacroStep.ReadValue.Source.SLOT_LORE_NUMBER) {
+                drawIntField(graphics, viewport, y, "Slot id", "read-slot", step::slotId, step::setSlotId)
+                lineText(graphics, viewport, y, "Menu", "Waits up to 5 s for the slot to exist")
+            } else if (source == MacroStep.ReadValue.Source.CHAT_CAPTURE) {
+                drawTextField(graphics, viewport, y, "Pattern (regex, e.g. Coins: ([\\d,]+))", "read-pattern", step::pattern, step::setPattern)
+                drawIntField(graphics, viewport, y, "Group number (0 = whole match)", "read-group", step::slotId, step::setSlotId)
+            } else if (source == MacroStep.ReadValue.Source.SIDEBAR_LINE || source == MacroStep.ReadValue.Source.SIDEBAR_LINE_NUMBER) {
+                drawIntField(graphics, viewport, y, "Sidebar line (0 = title)", "read-line", step::slotId, step::setSlotId)
+            }
+            lineText(graphics, viewport, y, "Numbers", "1,234 and 1.2M style text become numbers")
+        }
+        is MacroStep.LookAtMob -> {
+            drawTextField(graphics, viewport, y, "Mob name (whole words)", "look-mob-name", step::mobName, step::setMobName)
+            drawTextField(graphics, viewport, y, "Entity type (zombie, enderman…)", "look-mob-type", step::entityType, step::setEntityType)
+            drawDoubleField(graphics, viewport, y, "Search range (blocks)", "look-mob-range", step::range, step::setRange)
+            drawIntField(graphics, viewport, y, "Give up after (ms)", "look-mob-time", step::maxMillis, step::setMaxMillis)
+            drawTextField(graphics, viewport, y, "Store name in variable (optional)", "look-mob-store", step::storeName, step::setStoreName)
+            button(graphics, "No mob found  ·  ${if (step.onMissing() == MacroStep.LookAtMob.OnMissing.SKIP) "skip" else "wait 5 s, then stop"}",
+                rowRect(viewport, y[0], 22), mouseX, mouseY, viewport,
+                { step.setOnMissing(nextEnum(step.onMissing())); dirty() }, false, categoryColor(Category.INPUT))
+            y[0] += 26
+            lineText(graphics, viewport, y, "Match", "Leave both blank for the nearest creature")
+        }
+        is MacroStep.Etherwarp -> {
+            drawIntField(graphics, viewport, y, "Block X", "etherwarp-x", step::x, step::setX)
+            drawIntField(graphics, viewport, y, "Block Y", "etherwarp-y", step::y, step::setY)
+            drawIntField(graphics, viewport, y, "Block Z", "etherwarp-z", step::z, step::setZ)
+            button(graphics, "Use the block under me", rowRect(viewport, y[0], 22), mouseX, mouseY, viewport, {
+                val player = net.minecraft.client.Minecraft.getInstance().player
+                if (player == null) flash("Join a world first.") else {
+                    step.setX(Math.floor(player.x).toInt()); step.setY(Math.floor(player.y).toInt() - 1)
+                    step.setZ(Math.floor(player.z).toInt()); dirty()
+                }
+            }, false, categoryColor(Category.INPUT))
+            y[0] += 26
+            drawIntField(graphics, viewport, y, "Give up after (ms)", "etherwarp-time", step::maxMillis, step::setMaxMillis)
+            lineText(graphics, viewport, y, "Needs", "An Etherwarp item in hand (Press or hold key → hotbar slot)")
+            lineText(graphics, viewport, y, "Steps", "Turns, crouches, right clicks, waits for the landing")
+        }
+        is MacroStep.RunControl -> {
+            val action = step.action()
+            button(graphics, "Action  ·  ${title(action.name)}", rowRect(viewport, y[0], 22), mouseX, mouseY, viewport,
+                { step.setAction(nextEnum(action)); dirty() }, false, categoryColor(Category.CONTROL))
+            y[0] += 26
+            if (action == MacroStep.RunControl.Action.START_MACRO || action == MacroStep.RunControl.Action.STOP_MACRO) {
+                val current = MacrosModule.INSTANCE.macro(step.macroId())
+                button(graphics, "Macro  ·  ${if (current == null) "Choose macro" else trim(current.name(), 100)}",
+                    rowRect(viewport, y[0], 22), mouseX, mouseY, viewport, {
+                        val options = ArrayList<PickerOption>()
+                        for (candidate in MacrosModule.INSTANCE.macros()) {
+                            options.add(PickerOption(candidate.name()) { step.setMacroId(candidate.id()); dirty() })
+                        }
+                        openPicker("Choose a macro", options)
+                    }, false, categoryColor(Category.CONTROL))
+                y[0] += 27
+                if (action == MacroStep.RunControl.Action.START_MACRO) {
+                    lineText(graphics, viewport, y, "Starts", "Its On Call stack, else its hotkey stack; does not wait for it")
+                } else lineText(graphics, viewport, y, "Stops", "Every running stack of that macro")
+            } else if (action == MacroStep.RunControl.Action.STOP_ALL_MACROS) {
+                lineText(graphics, viewport, y, "Stops", "Every running macro stack, including this one")
+            } else {
+                drawTextField(graphics, viewport, y, "Module name (as in the Click GUI)", "run-control-module",
+                    step::moduleName, step::setModuleName)
+                lineText(graphics, viewport, y, "Note", "The Macros module itself cannot be switched from here")
+            }
+        }
+        is MacroStep.TypeText -> {
+            drawTextField(graphics, viewport, y, "Text to type", "type-text", step::text, step::setText)
+            toggleRow(graphics, viewport, y, "Clear the field first", step.clearFirst(),
+                { step.setClearFirst(!step.clearFirst()); dirty() }, mouseX, mouseY)
+            toggleRow(graphics, viewport, y, "Press Enter afterwards", step.pressEnter(),
+                { step.setPressEnter(!step.pressEnter()); dirty() }, mouseX, mouseY)
+            lineText(graphics, viewport, y, "Needs", "A screen with a focused text field (anvil, sign, book); ${'$'}{variables} work")
+        }
+        is MacroStep.HotbarItem -> {
+            drawTextField(graphics, viewport, y, "Item name contains", "hotbar-item-name", step::name, step::setName)
+            toggleRow(graphics, viewport, y, "Stop the macro when no slot matches", step.required(),
+                { step.setRequired(!step.required()); dirty() }, mouseX, mouseY)
+            lineText(graphics, viewport, y, "Match", "Case does not matter; ${'$'}{variables} work; hotbar slots only")
+        }
+        is MacroStep.LookAtBlock -> {
+            drawIntField(graphics, viewport, y, "Block X", "lookblock-x", step::x, step::setX)
+            drawIntField(graphics, viewport, y, "Block Y", "lookblock-y", step::y, step::setY)
+            drawIntField(graphics, viewport, y, "Block Z", "lookblock-z", step::z, step::setZ)
+            button(graphics, "Use the block under me", rowRect(viewport, y[0], 22), mouseX, mouseY, viewport, {
+                val player = net.minecraft.client.Minecraft.getInstance().player
+                if (player == null) flash("Join a world first.") else {
+                    step.setX(Math.floor(player.x).toInt()); step.setY(Math.floor(player.y).toInt() - 1)
+                    step.setZ(Math.floor(player.z).toInt()); dirty()
+                }
+            }, false, categoryColor(Category.INPUT))
+            y[0] += 26
+            drawIntField(graphics, viewport, y, "Hold the aim up to (ms)", "lookblock-time", step::maxMillis, step::setMaxMillis)
+        }
+        is MacroStep.RandomSplit -> {
+            val tryMode = step.mode() == MacroStep.RandomSplit.Mode.TRY_ON_ERROR
+            button(graphics, "Mode  ·  ${when (step.mode()) {
+                MacroStep.RandomSplit.Mode.PICK_ONE -> "pick one (weighted)"
+                MacroStep.RandomSplit.Mode.SHUFFLE_ALL -> "run all, shuffled"
+                MacroStep.RandomSplit.Mode.PARALLEL -> "run all at once (parallel)"
+                MacroStep.RandomSplit.Mode.TRY_ON_ERROR -> "try / on error"
+            }}",
+                rowRect(viewport, y[0], 22), mouseX, mouseY, viewport,
+                { step.setMode(nextEnum(step.mode())); dirty() }, false, categoryColor(Category.CONTROL))
+            y[0] += 26
+            if (step.mode() == MacroStep.RandomSplit.Mode.PICK_ONE) {
+                drawTextField(graphics, viewport, y, "Store picked branch no. in variable", "random-store", step::storeIndex, step::setStoreIndex)
+            } else if (tryMode) {
+                drawTextField(graphics, viewport, y, "Store the error text in variable (optional)", "random-store", step::storeIndex, step::setStoreIndex)
+                lineText(graphics, viewport, y, "Try", "Branch 1 runs; if a block in it fails (its 5 s retry runs out, a Wait times out, a key can't be applied) branch 2 runs instead of stopping the macro")
+            } else if (step.mode() == MacroStep.RandomSplit.Mode.PARALLEL) {
+                toggleRow(graphics, viewport, y, "Continue only after every branch finished", step.waitForAll(),
+                    { step.setWaitForAll(!step.waitForAll()); dirty() }, mouseX, mouseY)
+                lineText(graphics, viewport, y, "Parallel", "Each branch is its own run with a copy of the variables; stopping this stack stops them")
+            }
+            for (index in step.branches().indices) {
+                val branchIndex = index
+                val branch = step.branches()[index]
+                sectionTitle(graphics, viewport, y, if (tryMode) (if (index == 0) "Try" else if (index == 1) "On error" else "Branch ${index + 1} (ignored)") else "Branch ${index + 1}")
+                if (tryMode) continue
+                if (step.mode() == MacroStep.RandomSplit.Mode.PICK_ONE) {
+                    drawDoubleField(graphics, viewport, y, "Weight", "random-weight-$index", branch::weight, branch::setWeight)
+                    drawTextField(graphics, viewport, y, "Weight from variable (optional)", "random-weight-var-$index",
+                        branch::weightVariable, branch::setWeightVariable)
+                }
+                toggleRow(graphics, viewport, y, "Only when a condition holds", branch.condition() != null, {
+                    branch.setCondition(if (branch.condition() == null) MacroCondition.Always(true) else null); dirty()
+                }, mouseX, mouseY)
+                if (branch.condition() != null) {
+                    drawConditionButton(graphics, viewport, y, "Condition", branch.condition(), branch::setCondition, mouseX, mouseY, 0)
+                    drawConditionProperties(graphics, viewport, y, branch.condition(), branch::setCondition, mouseX, mouseY, 0)
+                }
+                if (step.branches().size > 1) {
+                    button(graphics, "Remove branch ${index + 1}", rowRect(viewport, y[0], 19), mouseX, mouseY,
+                        viewport, { step.branches().removeAt(branchIndex); dirty() }, false, TEXT_ERROR)
+                    y[0] += 23
+                }
+            }
+            if (step.branches().size < 16 && !tryMode) {
+                button(graphics, "+ Add branch", rowRect(viewport, y[0], 21), mouseX, mouseY, viewport,
+                    { step.addBranch(); dirty() }, false, categoryColor(Category.CONTROL))
+                y[0] += 25
+            }
         }
         is MacroStep.FunctionCall -> drawFunctionCallProperties(graphics, viewport, y, step, mouseX, mouseY)
         is MacroStep.MacroCall -> drawMacroCallProperties(graphics, viewport, y, step, mouseX, mouseY)
@@ -417,6 +652,19 @@ internal fun ScratchMacroEditorScreen.drawStepProperties(graphics: GuiGraphicsEx
             y[0] += 26
             toggleRow(graphics, viewport, y, "Shift click", step.shift(),
                 { step.setShift(!step.shift()); dirty() }, mouseX, mouseY)
+            button(graphics, "Action  ·  ${when (step.action()) {
+                MacroStep.InventoryClick.Action.CLICK -> "click"
+                MacroStep.InventoryClick.Action.DROP_ONE -> "drop one item"
+                MacroStep.InventoryClick.Action.DROP_STACK -> "drop the whole stack"
+                MacroStep.InventoryClick.Action.SWAP_HOTBAR -> "swap with a hotbar slot"
+            }}", rowRect(viewport, y[0], 22), mouseX, mouseY, viewport,
+                { step.setAction(nextEnum(step.action())); dirty() }, false, categoryColor(Category.INVENTORY))
+            y[0] += 26
+            if (step.action() == MacroStep.InventoryClick.Action.SWAP_HOTBAR) {
+                drawIntField(graphics, viewport, y, "Hotbar slot (1–9)", "inventory-click-hotbar", step::hotbarSlot, step::setHotbarSlot)
+            }
+            toggleRow(graphics, viewport, y, "Double click", step.doubleClick(),
+                { step.setDoubleClick(!step.doubleClick()); dirty() }, mouseX, mouseY)
         }
         is MacroStep.Scroll -> {
             button(graphics, "Direction · ${title(step.direction().name)}", rowRect(viewport, y[0], 22),
@@ -588,8 +836,19 @@ internal fun ScratchMacroEditorScreen.drawVariableTarget(graphics: GuiGraphicsEx
 
 internal fun ScratchMacroEditorScreen.drawMacroValueEditor(graphics: GuiGraphicsExtractor, viewport: GuiRect, y: IntArray,
     fieldLabel: String, fieldId: String, value: MacroValue, expectedType: MacroValue.Type?,
-    setter: Consumer<MacroValue>, mouseX: Int, mouseY: Int) {
+    setter: Consumer<MacroValue>, mouseX: Int, mouseY: Int, allowTypeChange: Boolean = false) {
     val type = expectedType ?: MacroValue.Type.TEXT
+    if (allowTypeChange && type != MacroValue.Type.ITEM_COUNT) {
+        button(graphics, "Value type  ·  ${title(type.name)}", rowRect(viewport, y[0], 22), mouseX, mouseY, viewport, {
+            val next = when (type) {
+                MacroValue.Type.TEXT -> MacroValue.Type.NUMBER
+                MacroValue.Type.NUMBER -> MacroValue.Type.BOOLEAN
+                else -> MacroValue.Type.TEXT
+            }
+            setter.accept(withType(value, next)); dirty()
+        }, false, categoryColor(Category.VARIABLES))
+        y[0] += 26
+    }
     val mode = if (type == MacroValue.Type.ITEM_COUNT && value.scope() == MacroValue.Scope.NONE)
         "Carried inventory count" else when (value.scope()) {
         MacroValue.Scope.GLOBAL -> "Global · ${globalVariableName(value.value())}"
@@ -676,9 +935,11 @@ internal fun ScratchMacroEditorScreen.drawConditionProperties(graphics: GuiGraph
         }
         is MacroCondition.Slot -> {
             drawIntField(graphics, viewport, y, "Slot id", "condition-slot-id", condition::slotId,
-                IntConsumer { value -> setter.accept(MacroCondition.Slot(maxOf(0, value), condition.mustExist())) })
+                IntConsumer { value -> setter.accept(MacroCondition.Slot(maxOf(0, value), condition.mustExist(), condition.requireItem())) })
             toggleRow(graphics, viewport, y, "Slot must exist", condition.mustExist(),
-                { setter.accept(MacroCondition.Slot(condition.slotId(), !condition.mustExist())); dirty() }, mouseX, mouseY)
+                { setter.accept(MacroCondition.Slot(condition.slotId(), !condition.mustExist(), condition.requireItem())); dirty() }, mouseX, mouseY)
+            toggleRow(graphics, viewport, y, "Slot must hold an item", condition.requireItem(),
+                { setter.accept(MacroCondition.Slot(condition.slotId(), condition.mustExist(), !condition.requireItem())); dirty() }, mouseX, mouseY)
         }
         is MacroCondition.Item -> {
             drawTextField(graphics, viewport, y, "Item name", "condition-item-name",
@@ -709,6 +970,9 @@ internal fun ScratchMacroEditorScreen.drawConditionProperties(graphics: GuiGraph
                 rowRect(viewport, y[0], 22), mouseX, mouseY, viewport, {
                     val options = ArrayList<PickerOption>()
                     for (operator in MacroCondition.Variable.Operator.values()) {
+                        // CONTAINS and STARTS WITH are text comparisons; an item count is always a number.
+                        if (operator == MacroCondition.Variable.Operator.CONTAINS ||
+                            operator == MacroCondition.Variable.Operator.STARTS_WITH) continue
                         options.add(PickerOption(title(operator.name.replace('_', ' '))) {
                             setter.accept(MacroCondition.InventoryCount(condition.skyBlockItemId(),
                                 condition.vanillaItemId(), operator, condition.threshold()))
@@ -767,7 +1031,7 @@ internal fun ScratchMacroEditorScreen.drawConditionProperties(graphics: GuiGraph
                 condition.value(), condition.value().type(), Consumer { value ->
                     setter.accept(MacroCondition.Variable(condition.name(), condition.operator(), value,
                         condition.globalVariableId()))
-                }, mouseX, mouseY)
+                }, mouseX, mouseY, !condition.comparesGlobal())
         }
         is MacroCondition.Hypixel -> {
             button(graphics, "Hypixel value · ${title(condition.field().name.replace('_', ' '))}",

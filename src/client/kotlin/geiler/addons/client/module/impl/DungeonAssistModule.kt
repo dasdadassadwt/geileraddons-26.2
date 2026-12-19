@@ -936,7 +936,7 @@ class DungeonAssistModule private constructor() : Module(
             val position = label.position() ?: continue
             val text = label.text() ?: continue
             if (text.isBlank()) continue
-            val world = Vec3(position.x() + 0.5, position.y() + 0.8, position.z() + 0.5)
+            val world = Vec3(position.x() + 0.5, position.y() + 0.5, position.z() + 0.5)
             if (ProjectedLabelRenderer.draw(graphics, camera, client.font, world, text, label.color(), 1.0f))
                 submitted++
         }

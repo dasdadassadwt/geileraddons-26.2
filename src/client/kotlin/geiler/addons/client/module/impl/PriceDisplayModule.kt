@@ -116,6 +116,9 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     /** The price data downloaded so far (empty maps until a data set arrives). */
     fun prices(): PriceSnapshot = data
 
+    /** Attribute shard display name -> Bazaar id map downloaded so far. */
+    fun shardNames(): Map<String, String> = shardNames
+
     /** The modules that can ask for prices. Item List needs Bazaar, Lowest BIN and NPC; Visitor Shopping List and Hunting Methods only the Bazaar; Container Value also the item, 3-day average and shard data; the others Bazaar and Lowest BIN. */
     enum class Demand(val lowestBin: Boolean) {
         ITEM_LIST(true),
@@ -125,6 +128,8 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
         CROESUS(true),
         HUNTING(false),
         CONTAINER_VALUE(true),
+        MARKET_AUTOFILL(true),
+        ACCESSORY_HELPER(true),
     }
 
     /** Turns [source]'s price demand on or off; switching it on asks for a refresh on the next tick. */
@@ -149,11 +154,11 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
         Dataset.BAZAAR -> s.bazaarPrice.value() || demands.isNotEmpty() || craftingOn() || s.essenceCost.value() || s.estimatedValue.value()
         Dataset.LOWEST_BIN -> s.lowestBin.value() || demands.any { it.lowestBin } || craftingOn() || s.estimatedValue.value()
         Dataset.ONE_DAY -> s.averageBin.value() && s.averageType.value() != "THREE_DAY"
-        Dataset.THREE_DAY -> (s.averageBin.value() && s.averageType.value() != "ONE_DAY") || estimating()
+        Dataset.THREE_DAY -> (s.averageBin.value() && s.averageType.value() != "ONE_DAY") || estimating() || Demand.ACCESSORY_HELPER in demands
         Dataset.MOTES -> s.motesPrice.value() && HypixelModApi.currentIsland() == Island.THE_RIFT
         Dataset.GEORGE -> s.georgePrice.value()
-        Dataset.ITEMS -> estimating()
-        Dataset.SHARDS -> s.bazaarPrice.value() || estimating()
+        Dataset.ITEMS -> estimating() || Demand.ACCESSORY_HELPER in demands
+        Dataset.SHARDS -> s.bazaarPrice.value() || estimating() || Demand.MARKET_AUTOFILL in demands
     }
 
     private fun estimating() = s.estimatedValue.value() || Demand.CONTAINER_VALUE in demands

@@ -32,12 +32,9 @@ public final class DungeonProfitChecks {
 		require(DungeonProfitRules.isNearCroesus(-27.5, 119.0, 35.5, 5.0), "exact Croesus coords are inside radius");
 		require(DungeonProfitRules.isNearCroesus(-22.5, 119.0, 35.5, 5.0), "5 blocks away is inside default 5-block radius");
 		require(!DungeonProfitRules.isNearCroesus(-22.4, 119.0, 35.5, 5.0), "5.1 blocks away is outside 5-block radius");
-		require(DungeonProfitRules.shouldShow(true, true, false, false, false), "shows in dungeon");
-		require(DungeonProfitRules.shouldShow(true, false, true, true, false), "shows near Croesus in Dungeon Hub");
-		require(!DungeonProfitRules.shouldShow(true, false, true, false, false), "hidden in Dungeon Hub away from Croesus");
-		require(!DungeonProfitRules.shouldShow(true, false, false, true, false), "near coords outside Dungeon Hub stays hidden");
-		require(DungeonProfitRules.shouldShow(true, false, false, false, true), "shows while in dungeon chest menu");
-		require(!DungeonProfitRules.shouldShow(false, true, true, true, true), "never shows when disabled");
+		require(DungeonProfitRules.shouldShow(true, true), "shows while in a dungeon chest or Croesus menu");
+		require(!DungeonProfitRules.shouldShow(true, false), "hidden everywhere else, including inside a dungeon");
+		require(!DungeonProfitRules.shouldShow(false, true), "never shows when disabled");
 	}
 
 	private static void checkRealLogChestParsing() {

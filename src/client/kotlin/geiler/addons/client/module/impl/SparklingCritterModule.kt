@@ -483,7 +483,7 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
             }
             val label = SparklingCritterDecisions.hudLabel(sighting.species)
             val box = ProjectedLabelRenderer.entityBox(sighting.body)
-            val world = Vec3(box.getCenter().x, box.maxY + LABEL_HEIGHT, box.getCenter().z)
+            val world = box.getCenter()
             attempted++
             if (ProjectedLabelRenderer.draw(graphics, camera, mc.font, world, label, argb, scale)) {
                 submitted++
@@ -580,7 +580,6 @@ class SparklingCritterModule private constructor(settings: Settings) : Module(
         private const val TRACER_WIDTH = 2.0f
 
         /** Clear of the critter's own nameplate rather than fighting it for the same pixels. */
-        private const val LABEL_HEIGHT = 0.4
 
         private const val MAX_RANGE_TEXT_LENGTH = 6
         private const val MAX_DIAGNOSTIC_LINE_LENGTH = 480

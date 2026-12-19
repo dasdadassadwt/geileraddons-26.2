@@ -65,6 +65,9 @@ abstract class Module {
 
     open fun description(): String = moduleDescription
 
+    /** The warning triangle this module shows in the Click GUI; see [ModuleRisk]. */
+    open fun risk(): Risk = ModuleRisk.of(this)
+
     open fun category(): Category = moduleCategory
 
     open fun colorSettings(): List<ColorSetting> = colorSettings
@@ -156,6 +159,9 @@ abstract class Module {
     ): ModuleDiagnostics =
         ModuleDiagnostics(category, { name() }, maxEventsPerTick, statusIntervalTicks, maxLineChars)
             .also { ownedDiagnostics.add(it) }
+
+    /** Whether this module owns bounded diagnostics (the Logs module lists one toggle per such module). */
+    fun hasDiagnostics(): Boolean = ownedDiagnostics.isNotEmpty()
 
     /** Called at the end of every client tick for each enabled module, after every module's own tick ran. */
     fun endClientTick() {

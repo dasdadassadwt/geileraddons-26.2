@@ -70,17 +70,53 @@ object SpinWheelRules {
 
     /**
      * The final rotation of a spin from [from] that puts [winner] under the pointer after at least [turns] full turns.
-     * [inside] (0..1) chooses the spot within the winner's segment, kept away from its edges.
+     * [inside] (0..1) chooses the spot within the winner's segment, kept away from its edges. [pointerDeg] is where the
+     * pointer sits on screen (0 = right, -90 = top).
      */
     @JvmStatic
-    fun landingRotation(entries: List<SpinEntry>, winner: Int, from: Double, inside: Double, turns: Int): Double {
+    @JvmOverloads
+    fun landingRotation(entries: List<SpinEntry>, winner: Int, from: Double, inside: Double, turns: Int, pointerDeg: Double = 0.0): Double {
         val target = startAngle(entries, winner) + entries[winner].chance * 3.6 * (0.1 + 0.8 * inside.coerceIn(0.0, 1.0))
-        return from + turns * 360.0 + (-target - from).mod(360.0)
+        return from + turns * 360.0 + (pointerDeg - target - from).mod(360.0)
     }
 
     @JvmStatic
-    fun entryAtPointer(entries: List<SpinEntry>, rotation: Double): Int =
-        if (entries.isEmpty()) -1 else pick(entries, (-rotation).mod(360.0) / 360.0)
+    @JvmOverloads
+    fun entryAtPointer(entries: List<SpinEntry>, rotation: Double, pointerDeg: Double = 0.0): Int =
+        if (entries.isEmpty()) -1 else pick(entries, (pointerDeg - rotation).mod(360.0) / 360.0)
+
+    /**
+     * Wheel rotation [elapsedMs] into a spin of [totalMs] from [from] to [to]: the first [windupMs] ease back by
+     * [windupDeg], the rest carries the wheel to [to] with [ease]. A zero [windupMs] is the plain eased spin.
+     */
+    @JvmStatic
+    fun spinRotation(from: Double, to: Double, elapsedMs: Double, totalMs: Double, windupMs: Double, windupDeg: Double): Double {
+        if (elapsedMs >= totalMs) return to
+        if (windupMs <= 0.0) return from + (to - from) * ease(elapsedMs / totalMs)
+        if (elapsedMs < windupMs) {
+            val t = (elapsedMs / windupMs).coerceIn(0.0, 1.0)
+            return from - windupDeg * (1.0 - (1.0 - t) * (1.0 - t))
+        }
+        val back = from - windupDeg
+        return back + (to - back) * ease((elapsedMs - windupMs) / (totalMs - windupMs))
+    }
+
+    /** Distinct slice borders that cross the pointer at [pointerDeg] while the rotation goes from [before] to [after]. */
+    @JvmStatic
+    fun bordersPassed(entries: List<SpinEntry>, before: Double, after: Double, pointerDeg: Double): Int {
+        if (after <= before) return 0
+        var count = 0
+        var last = Double.NaN
+        for ((index, entry) in entries.withIndex()) {
+            if (entry.chance <= 0) continue
+            val border = startAngle(entries, index)
+            if (border == last) continue
+            last = border
+            val at = pointerDeg - border
+            count += (Math.floor((after - at) / 360.0) - Math.floor((before - at) / 360.0)).toInt()
+        }
+        return count
+    }
 
     /** Fast start, long slow finish. */
     @JvmStatic

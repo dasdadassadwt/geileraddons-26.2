@@ -131,6 +131,29 @@ object TikiLodTerrain {
             }
             return if (best > Int.MIN_VALUE) best else null
         }
+
+        /** Maximum terrain surface Y along the local corridor segment `(x0,z0) -> (x1,z1)` within `±halfWidth`. */
+        fun maxSurfaceYAlongSegment(x0: Double, z0: Double, x1: Double, z1: Double, halfWidth: Int = 6): Int? {
+            val dx = x1 - x0
+            val dz = z1 - z0
+            val len = kotlin.math.hypot(dx, dz).coerceAtLeast(1.0)
+            val steps = (len / 4.0).toInt().coerceIn(2, 48)
+            val rx = -dz / len
+            val rz = dx / len
+            var best = Int.MIN_VALUE
+            for (i in 0..steps) {
+                val t = i.toDouble() / steps.toDouble()
+                val bx = x0 + dx * t
+                val bz = z0 + dz * t
+                var lat = -halfWidth
+                while (lat <= halfWidth) {
+                    val sy = surfaceY(floor(bx + rx * lat).toInt(), floor(bz + rz * lat).toInt())
+                    if (sy != null && sy > best) best = sy
+                    lat += 3
+                }
+            }
+            return if (best > Int.MIN_VALUE) best else null
+        }
     }
 
     @Volatile
@@ -201,12 +224,36 @@ object TikiLodTerrain {
         return BlockPos(wx, floorY, wz)
     }
 
-    /** Returns an open-sky orbit altitude clear of loaded/cached mushroom caps & cliffs around ([cx], [cz]). */
+    /** Returns a terrain-hugging orbit altitude clear of nearby roofs/cliffs around ([cx], [cz]) without sky-rocketing. */
     @JvmStatic
     @JvmOverloads
-    fun recommendedOrbitSkyY(cx: Int, cz: Int, radius: Int = 56, fallbackMinY: Double = 158.0): Double {
-        val maxLod = cachedWorld?.maxSurfaceYInRadius(cx, cz, radius) ?: return fallbackMinY
-        return max(fallbackMinY, maxLod + 14.0)
+    fun recommendedOrbitSkyY(cx: Int, cz: Int, radius: Int = 32, fallbackMinY: Double = 152.0): Double {
+        val effRadius = radius.coerceAtMost(32)
+        val maxLod = cachedWorld?.maxSurfaceYInRadius(cx, cz, effRadius) ?: return fallbackMinY.coerceAtMost(165.0)
+        return max(fallbackMinY.coerceAtMost(156.0), maxLod + 9.0).coerceAtMost(max(165.0, maxLod + 7.0))
+    }
+
+    /**
+     * Terrain-hugging corridor flight ceiling along `(x0,z0) -> (x1,z1)`: clears actual obstacles on that segment by
+     * [clearance] blocks without inflating to a distant island peak (`<= 165` unless terrain underfoot exceeds it).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun recommendedCorridorSkyY(
+        x0: Double,
+        z0: Double,
+        x1: Double,
+        z1: Double,
+        startY: Double,
+        goalY: Double,
+        clearance: Double = 8.5,
+        hardCapY: Double = 165.0,
+    ): Double {
+        val endpointsTop = max(startY, goalY)
+        val segMax = cachedWorld?.maxSurfaceYAlongSegment(x0, z0, x1, z1, 6)?.toDouble()
+        val desired = if (segMax != null) max(endpointsTop + 6.0, segMax + clearance) else endpointsTop + clearance
+        val ceiling = max(hardCapY, if (segMax != null) segMax + clearance else endpointsTop + 12.0)
+        return desired.coerceAtMost(minOf(ceiling, endpointsTop + 18.0))
     }
 
     /** Converts a decoded [IslandData] snapshot into an indexed [LodWorld] collision & floor query structure. */

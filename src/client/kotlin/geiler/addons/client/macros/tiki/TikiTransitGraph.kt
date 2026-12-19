@@ -614,6 +614,9 @@ object TikiRouteStore {
     private const val MAX_FILE_BYTES = 2_097_152L
     private val NAME_PATTERN = Regex("[a-z0-9_-]{1,32}")
 
+    /** Route fetched once from GitHub into the routes folder (see [TikiDefaultRouteSync]). */
+    const val DEFAULT_ROUTE = "default"
+
     private val loaded = HashMap<String, TikiTransitGraph>()
     private var undoBackupName: String? = null
     private var undoBackupGraph: TikiTransitGraph? = null

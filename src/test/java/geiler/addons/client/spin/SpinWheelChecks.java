@@ -54,6 +54,21 @@ public final class SpinWheelChecks {
 				check(SpinWheelRules.entryAtPointer(wheel, end) == winner, "lands on the winner " + winner + " " + inside);
 			}
 		}
+		// Pointer at the top (-90 degrees): the fancy wheel still lands on the picked winner.
+		for (int winner : new int[] {0, 2}) {
+			double end = SpinWheelRules.landingRotation(wheel, winner, 77.0, 0.5, 6, -90.0);
+			check(SpinWheelRules.entryAtPointer(wheel, end, -90.0) == winner, "top pointer lands on the winner " + winner);
+		}
+		// Windup pulls back first, then the eased spin; total time unchanged.
+		near(10.0, SpinWheelRules.spinRotation(10, 1000, 0, 5000, 250, 8), "spin starts at from");
+		near(2.0, SpinWheelRules.spinRotation(10, 1000, 250, 5000, 250, 8), "windup reaches from - windupDeg");
+		near(1000.0, SpinWheelRules.spinRotation(10, 1000, 5000, 5000, 250, 8), "spin ends at to");
+		near(1000.0, SpinWheelRules.spinRotation(10, 1000, 9000, 5000, 250, 8), "past the end stays at to");
+		near(10 + 990 * SpinWheelRules.ease(0.5), SpinWheelRules.spinRotation(10, 1000, 2500, 5000, 0, 8), "no windup is the plain ease");
+		// Flapper ticks: one per distinct slice border; a zero-chance slice adds no second border.
+		check(SpinWheelRules.bordersPassed(wheel, 0, 360, 0) == 2, "a full turn passes both borders");
+		check(SpinWheelRules.bordersPassed(wheel, 1, 2, 0) == 0, "a small move passes no border");
+		check(SpinWheelRules.bordersPassed(new ArrayList<>(List.of(new SpinEntry("solo", 100))), 0, 720, 0) == 2, "one entry ticks once a turn");
 		near(0.0, SpinWheelRules.ease(0.0), "ease start");
 		near(1.0, SpinWheelRules.ease(1.0), "ease end");
 		check(SpinWheelRules.ease(0.5) > 0.5, "ease slows down");

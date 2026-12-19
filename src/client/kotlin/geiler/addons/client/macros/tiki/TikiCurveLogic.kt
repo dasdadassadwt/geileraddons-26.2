@@ -43,8 +43,8 @@ object TikiCurveLogic {
         fast.overshootChance = 0.0
         fast.pausesPerSecondMin = 0.0
         fast.pausesPerSecond = 0.0
-        fast.curveStrengthMin = min(base.curveStrengthMin, 0.25)
-        fast.curveStrength = min(base.curveStrength, 0.45)
+        fast.curveStrengthMin = if (base.curveStrengthMin > 0.0) base.curveStrengthMin.coerceIn(0.20, 0.35) else 0.0
+        fast.curveStrength = if (base.curveStrength > 0.0) base.curveStrength.coerceIn(0.25, 0.45) else 0.0
         fast.aimWanderMin = 0.0
         fast.aimWander = 0.0
         fast.normalize()
@@ -52,18 +52,18 @@ object TikiCurveLogic {
     }
 
     /**
-     * Mid-air Etherwarp aim: a little quicker than the user's preset but never the AOTV flick, which read as an
-     * instant snap onto the warp floor. Keeps a short reaction and at least [ETHER_TURN_MIN_MS] per turn.
+     * Mid-air Etherwarp aim: crisp enough to catch falling ledges naturally (`75 ms` floor) while remaining noticeably
+     * calmer than an AOTV curve flick.
      */
     @JvmStatic
     fun etherAerialRotationSettings(base: RotationConfig.Settings): RotationConfig.Settings {
         val calm = base.copy()
-        calm.paceMin = min(base.paceMin * 1.1, 1.25).coerceAtLeast(RotationConfig.SPEED_LOW)
-        calm.paceMax = max(min(base.paceMax * 1.2, 1.4), calm.paceMin)
-        calm.timeMinMs = max(base.timeMinMs, ETHER_TURN_MIN_MS)
-        calm.timeMaxMs = max(min(base.timeMaxMs, 260.0), calm.timeMinMs)
-        calm.reactionMinMs = 40.0
-        calm.reactionMaxMs = 90.0
+        calm.paceMin = max(base.paceMin * 1.15, 1.20).coerceAtMost(1.40).coerceAtLeast(RotationConfig.SPEED_LOW)
+        calm.paceMax = max(min(base.paceMax * 1.30, 1.55), calm.paceMin)
+        calm.timeMinMs = max(min(base.timeMinMs, ETHER_TURN_MIN_MS), 65.0)
+        calm.timeMaxMs = max(min(base.timeMaxMs, 220.0), calm.timeMinMs)
+        calm.reactionMinMs = 20.0
+        calm.reactionMaxMs = 55.0
         calm.overshootChanceMin = 0.0
         calm.overshootChance = 0.0
         calm.pausesPerSecondMin = 0.0
@@ -72,7 +72,7 @@ object TikiCurveLogic {
         return calm
     }
 
-    private const val ETHER_TURN_MIN_MS = 110.0
+    private const val ETHER_TURN_MIN_MS = 75.0
 
     /**
      * Humanized continuation profile for back-to-back grounded chained Etherwarps (skips idle reaction delay
@@ -224,20 +224,23 @@ object TikiCurveLogic {
 
     /**
      * Smooth lookahead target along [curve] from the player's live position ([px], [py], [pz]).
-     * As the player approaches point i, blends progressively toward point i+1 so the camera sweeps smoothly through the curve.
+     * Hop 0 (`clicksSent == 0`) aims directly at `curve[index]` (matching live pre-plan hop clearance checks) so
+     * lookahead blending never pulls the initial launch aim sideways into nearby rocks or foliage.
      */
     @JvmStatic
+    @JvmOverloads
     fun lookaheadTarget(
         curve: List<TikiTransitGraph.CurveSample>,
         index: Int,
         px: Double,
         py: Double,
         pz: Double,
+        clicksSent: Int = 1,
     ): TikiTransitGraph.Point3 {
         if (curve.isEmpty()) return TikiTransitGraph.Point3(px, py, pz)
         val clamped = index.coerceIn(0, curve.size - 1)
         val cur = curve[clamped]
-        if (clamped + 1 >= curve.size) return TikiTransitGraph.Point3(cur.x, cur.y, cur.z)
+        if (clicksSent <= 0 || clamped + 1 >= curve.size) return TikiTransitGraph.Point3(cur.x, cur.y, cur.z)
         val next = curve[clamped + 1]
         val dist = sqrt((cur.x - px) * (cur.x - px) + (cur.y - py) * (cur.y - py) + (cur.z - pz) * (cur.z - pz))
         val blend = if (dist >= BLEND_RADIUS) 0.0 else (1.0 - dist / BLEND_RADIUS).coerceIn(0.0, 0.65)
@@ -269,19 +272,55 @@ object TikiCurveLogic {
         return true
     }
 
-    /** Other aims for a hop whose live trace is blocked: the same point higher, then the same height turned to each side. */
+    /** Preferred yaw rotation sign (`+1` or `-1`) closer to [currentYawDeg] so unblock turns monotonically without whipping across [targetYawDeg]. */
     @JvmStatic
-    fun unblockAims(fromX: Double, fromZ: Double, x: Double, y: Double, z: Double): List<DoubleArray> {
+    fun preferredUnblockSide(currentYawDeg: Float, targetYawDeg: Float): Int {
+        var diff = (currentYawDeg - targetYawDeg) % 360.0f
+        if (diff >= 180.0f) diff -= 360.0f
+        if (diff < -180.0f) diff += 360.0f
+        return if (diff >= 0.0f) 1 else -1
+    }
+
+    /** Other aims for a hop whose live trace is blocked: the same point higher, then the same height turned to [preferredSide] first. */
+    @JvmStatic
+    @JvmOverloads
+    fun unblockAims(
+        fromX: Double,
+        fromZ: Double,
+        x: Double,
+        y: Double,
+        z: Double,
+        yawDeg: Double = UNBLOCK_YAW_DEG,
+        preferredSide: Int = 1,
+    ): List<DoubleArray> {
         val out = ArrayList<DoubleArray>(5)
         for (raise in 1..3) out.add(doubleArrayOf(x, y + raise, z))
-        for (side in intArrayOf(1, -1)) {
-            val angle = Math.toRadians(UNBLOCK_YAW_DEG * side)
+        val first = if (preferredSide < 0) -1 else 1
+        for (side in intArrayOf(first, -first)) {
+            val angle = Math.toRadians(yawDeg * side)
             val dx = x - fromX
             val dz = z - fromZ
             out.add(doubleArrayOf(fromX + dx * cos(angle) - dz * sin(angle), y, fromZ + dx * sin(angle) + dz * cos(angle)))
         }
         return out
     }
+
+    /**
+     * Whether an entity under the crosshair genuinely blocks an AOTV Instant Transmission right-click.
+     * Hypixel pets and holograms are [ArmorStand]s, and dropped items / XP orbs are non-interactive: they NEVER block AOTV.
+     */
+    @JvmStatic
+    fun isBlockingAotvEntity(isArmorStand: Boolean, isItemOrOrb: Boolean, isInteractiveLiving: Boolean): Boolean =
+        !isArmorStand && !isItemOrOrb && isInteractiveLiving
+
+    /** Dynamic max wall-clock budget for an AOTV chain scaled to hop count (minimum 2.2 s). */
+    @JvmStatic
+    fun maxChainDurationMs(hopCount: Int): Long = max(2_200L, hopCount.coerceAtLeast(1) * 700L)
+
+    /** Hard zero-click progress watchdog: fails cleanly if no click fired within 1.1 s of starting the chain. */
+    @JvmStatic
+    fun isZeroClickChainStalled(clicksSent: Int, elapsedSinceStartMs: Long): Boolean =
+        clicksSent == 0 && elapsedSinceStartMs > 1_100L
 
     private const val UNBLOCK_YAW_DEG = 15.0
 
@@ -345,13 +384,19 @@ object TikiCurveLogic {
     }
 
     /**
-     * Whether the player may sprint toward the first hop before it fires. Only when the trace from a block ahead is
-     * clear, the floor ahead is level and the aim is not steeply down: otherwise the sprint runs along a bridge or into
-     * the floor while the aimed hop cannot fire.
+     * Whether the player may sprint toward the first hop before it fires. Only when not holding an unblock/raised
+     * hop-0 override, the trace from a block ahead is clear (with player-width margin), the floor ahead is level,
+     * the aim is not steeply down, and the camera has turned within 20 deg of hop 0.
      */
     @JvmStatic
-    fun shouldSprintBeforeLaunch(traceAheadClear: Boolean, floorAheadLevel: Boolean, aimPitchDeg: Double): Boolean =
-        traceAheadClear && floorAheadLevel && aimPitchDeg < 20.0
+    @JvmOverloads
+    fun shouldSprintBeforeLaunch(
+        traceAheadClear: Boolean,
+        floorAheadLevel: Boolean,
+        aimPitchDeg: Double,
+        aimResidualDeg: Double = 0.0,
+        aimOverridden: Boolean = false,
+    ): Boolean = !aimOverridden && traceAheadClear && floorAheadLevel && aimPitchDeg < 20.0 && aimResidualDeg <= 20.0
 
     /** Whether the player has drifted too far off the active curve segment to safely keep spamming. */
     @JvmStatic
@@ -379,6 +424,45 @@ object TikiCurveLogic {
     /** Ticks without progress before a direct walk drops back to path planning (was 12: a wall was walked into for 0.6 s). */
     const val WALK_STUCK_FALLBACK_TICKS = 6
 
+    /** Local walk stall escalation threshold (10 ticks = 0.5 s) before hopping over rocks or re-planning. */
+    const val LOCAL_WALK_STALL_TICKS = 10
+
+    /** Local walk fail strike cap before escalating to hop-over / replan. */
+    const val LOCAL_WALK_MAX_STRIKES = 1
+
+    /**
+     * Walk camera Tiki lock with visibility hysteresis:
+     * - NEVER locks onto the Tiki when [visible] is false (never stares through rock walls).
+     * - Engages lock only after [visibleTicks] >= 2 consecutive visible ticks within [lockRange] (8.5 m).
+     * - Holds lock until occluded or outside `[lockRange] + 1.5 m`, eliminating right-left-right camera whipping.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun shouldLockWalkCameraOnTiki(
+        flatDist: Double,
+        visible: Boolean,
+        visibleTicks: Int,
+        wasLocked: Boolean,
+        lockRange: Double = 8.5,
+    ): Boolean {
+        if (!visible) return false
+        return if (wasLocked) flatDist <= lockRange + 1.5 else (visibleTicks >= 2 && flatDist <= lockRange)
+    }
+
+    /** Smooth cornering turn-first gate: `0°` when Tiki visible, `45°` on short local/walk-out walks, else `85°`. */
+    @JvmStatic
+    fun walkTurnFirstDeg(finalTikiWalk: Boolean, distNow: Double, tikiVisible: Boolean): Double = when {
+        finalTikiWalk && distNow <= 9.0 && tikiVisible -> 0.0
+        finalTikiWalk && distNow <= 9.0 -> 45.0
+        !finalTikiWalk && distNow <= 7.5 -> 45.0
+        else -> 85.0
+    }
+
+    /** True when a local walk path detours crookedly around a boulder and should escalate to a short hop-over / Etherwarp. */
+    @JvmStatic
+    fun isCrookedRockDetour(pathLength: Double, straightDist: Double): Boolean =
+        straightDist >= 1.8 && pathLength > straightDist * 1.55 + 2.0
+
     /** Dead zone: a look target that moves under 6 degrees of yaw is ignored when closer than 2 blocks, so the view does not jitter. */
     @JvmStatic
     fun shouldRetargetLook(yawDeltaDeg: Double, distBlocks: Double): Boolean = !(distBlocks < 2.0 && abs(yawDeltaDeg) < 6.0)
@@ -386,6 +470,50 @@ object TikiCurveLogic {
     /** Freecam/Freelook move the camera with the movement keys, so the macro must not read them as a manual takeover. */
     @JvmStatic
     fun shouldIgnoreMovementKeys(setting: Boolean, freecam: Boolean, freelook: Boolean): Boolean = setting && (freecam || freelook)
+
+    /**
+     * Hard invariant for pre-swapping to Black Hole on arrival: ONLY permitted on the final edge with zero upcoming
+     * teleport edges, and for teleport edges strictly AFTER landing is confirmed (never mid-flight / pre-confirm).
+     */
+    @JvmStatic
+    fun canPreSwapBlackHoleOnEdge(
+        kind: TikiTransitGraph.EdgeKind,
+        isLastEdge: Boolean,
+        hasUpcomingTeleport: Boolean,
+        teleportConfirmedLanded: Boolean,
+        onGround: Boolean,
+    ): Boolean {
+        if (!isLastEdge || hasUpcomingTeleport) return false
+        return when (kind) {
+            TikiTransitGraph.EdgeKind.WALK, TikiTransitGraph.EdgeKind.FALL -> true
+            TikiTransitGraph.EdgeKind.ETHERWARP,
+            TikiTransitGraph.EdgeKind.AOTV_HOP,
+            TikiTransitGraph.EdgeKind.AOTV_CHAIN -> teleportConfirmedLanded || onGround
+        }
+    }
+
+    /**
+     * Strict gate for pre-swapping to Black Hole mid-WALK: only when on the final Tiki walk with no upcoming teleport
+     * edge, already within `4.2 m`, visually locked on the Tiki, and with a verified clear ground walk line (so
+     * rough walks that escalate to rock hop-over never pre-swap prematurely).
+     */
+    @JvmStatic
+    fun canPreSwapBlackHoleDuringWalk(
+        finalTikiWalk: Boolean,
+        hasUpcomingTeleport: Boolean,
+        distBlocks: Double,
+        tikiCameraLocked: Boolean,
+        clearWalkLine: Boolean,
+    ): Boolean = finalTikiWalk && !hasUpcomingTeleport && distBlocks <= 4.2 && tikiCameraLocked && clearWalkLine
+
+    /** True once an Etherwarp aim has stalled >= 3 ticks while the live simulated landing misses target floor by > 2.5 m. */
+    @JvmStatic
+    fun isEtherwarpBlockedOffTarget(simValid: Boolean, landErrorBlocks: Double, aimTicks: Int): Boolean =
+        aimTicks >= 3 && (!simValid || landErrorBlocks > 2.5)
+
+    /** Fast blocked-Etherwarp bailout threshold (<= 4 ticks / 200 ms instead of staring frozen at a hillside). */
+    @JvmStatic
+    fun shouldBailBlockedEtherwarp(blockedTicks: Int): Boolean = blockedTicks >= 4
 
     /**
      * Three parallel rays that cover the player's width along a walk: for offsets -[halfWidth], 0 and +[halfWidth] across the

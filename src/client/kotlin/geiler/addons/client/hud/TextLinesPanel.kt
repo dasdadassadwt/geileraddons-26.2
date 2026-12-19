@@ -38,6 +38,8 @@ class TextLinesPanel(
     private val overScreens: Boolean = false,
     /** For a panel whose rows come and go: the saved position is its top-left corner, whatever its size. */
     private val fixedCorner: Boolean = false,
+    /** The first line is a title drawn in the profit tracker style (large, gold) with the rows starting below it. */
+    private val titleStyle: Boolean = false,
 ) : HudElement {
     override fun drawsOverScreens(): Boolean = overScreens
     override fun mouseClicked(localX: Double, localY: Double, button: Int): Boolean = onClick?.invoke(localX, localY, button) ?: false
@@ -68,20 +70,36 @@ class TextLinesPanel(
 
     private fun pad(): Int = if (background()) 4 else 0
 
-    private fun widthOf(font: Font, lines: List<HudLine>): Int =
-        (lines.maxOfOrNull { labelWidth(font, it) + if (it.icon != null) ICON_STEP else 0 } ?: 0) + pad() * 2
+    private fun widthOf(font: Font, lines: List<HudLine>): Int {
+        var widest = 0
+        for ((index, line) in lines.withIndex()) {
+            val width = if (titleStyle && index == 0) (font.width(line.text) * PanelStyle.TITLE_SCALE).toInt() + 4
+            else labelWidth(font, line) + if (line.icon != null) ICON_STEP else 0
+            widest = maxOf(widest, width)
+        }
+        return widest + pad() * 2
+    }
 
     private fun labelWidth(font: Font, line: HudLine): Int = line.label?.let { font.width(it) } ?: font.width(line.text)
 
     private fun step(font: Font, line: HudLine): Int = if (line.icon != null) ICON_STEP else font.lineHeight + 1
 
-    private fun heightOf(font: Font, lines: List<HudLine>): Int = lines.sumOf { step(font, it) } + pad() * 2
+    private fun heightOf(font: Font, lines: List<HudLine>): Int {
+        var height = pad() * 2
+        for ((index, line) in lines.withIndex()) height += if (titleStyle && index == 0) PanelStyle.ROWS_Y else step(font, line)
+        return height
+    }
 
     private fun draw(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, lines: List<HudLine>) {
         if (lines.isEmpty()) return
         if (background()) GuiTheme.roundedRect(graphics, x, y, widthOf(font, lines), heightOf(font, lines), 3, GuiTheme.PANEL_TOP)
         var row = y + pad()
-        for (line in lines) {
+        for ((index, line) in lines.withIndex()) {
+            if (titleStyle && index == 0) {
+                PanelStyle.drawTitle(graphics, font, x + pad(), row, line.text)
+                row += PanelStyle.ROWS_Y
+                continue
+            }
             var textX = x + pad()
             var textY = row
             line.icon?.let {

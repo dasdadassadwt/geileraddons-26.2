@@ -11,6 +11,7 @@ import geiler.addons.client.macros.tiki.TikiDecideLogic
 import geiler.addons.client.macros.tiki.TikiLobbyHopperRules
 import geiler.addons.client.macros.tiki.TikiMacro
 import geiler.addons.client.macros.tiki.TikiPuzzleExecutor
+import geiler.addons.client.macros.tiki.TikiRouteStore
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.ChoiceSetting
@@ -72,7 +73,7 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
             MacroWorkspaceConfig.save()
         }
         TikiMacro.bindSettings(object : TikiMacro.Settings {
-            override fun routeName(): String = c.routeName.value().trim().ifEmpty { "torrhus" }
+            override fun routeName(): String = c.routeName.value().trim().ifEmpty { TikiRouteStore.DEFAULT_ROUTE }
             override fun paintArea(): String = c.paintArea.value().trim()
             override fun ungrabMouse(): Boolean = c.ungrabMouse.rawValue()
             override fun allowCameraModules(): Boolean = c.allowCameraModules.rawValue()
@@ -90,7 +91,7 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
             override fun varyEtherPad(): Boolean = c.varyEtherPad.rawValue()
             override fun rightClickMode(): TikiPuzzleExecutor.RightClickMode =
                 runCatching { TikiPuzzleExecutor.RightClickMode.valueOf(c.rightClickMode.value()) }
-                    .getOrDefault(TikiPuzzleExecutor.RightClickMode.HUNTAXE_SNEAK)
+                    .getOrDefault(TikiPuzzleExecutor.RightClickMode.BLACK_HOLE)
             override fun puzzleSpamMinMs(): Int = c.puzzleSpam.low().toInt()
             override fun puzzleSpamMaxMs(): Int = c.puzzleSpam.high().toInt()
             override fun hypixelRule(): Boolean = c.hypixelRule.rawValue()
@@ -133,7 +134,7 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
         mc.execute { mc.player?.sendSystemMessage(Component.literal("§b[Tiki] §7$line")) }
     }
 
-    fun routeName(): String = c.routeName.value().trim().ifEmpty { "torrhus" }
+    fun routeName(): String = c.routeName.value().trim().ifEmpty { TikiRouteStore.DEFAULT_ROUTE }
 
     fun setRouteName(name: String) {
         c.routeName.setValue(name)
@@ -288,7 +289,7 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
     // ------------------------------------------------------------------ Settings carrier
 
     private class Carrier {
-        val routeName = TextSetting("Route name", "torrhus", 32)
+        val routeName = TextSetting("Route name", TikiRouteStore.DEFAULT_ROUTE, 32)
         val paintArea = TextSetting("Painted area (optional)", "", 32)
         val ungrabMouse = BooleanSetting("Ungrab mouse while running", true)
         val allowCameraModules = BooleanSetting("Allow Freecam/Freelook", true)
@@ -308,11 +309,11 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
 
         val rightClickMode = ChoiceSetting(
             "Skull right-click mode",
-            TikiPuzzleExecutor.RightClickMode.HUNTAXE_SNEAK.name,
+            TikiPuzzleExecutor.RightClickMode.BLACK_HOLE.name,
             TikiPuzzleExecutor.RightClickMode.entries.associate { it.name to it.label },
             *TikiPuzzleExecutor.RightClickMode.entries.map { it.name }.toTypedArray(),
         )
-        val puzzleSpam = RangeSetting("Skull click interval (ms)", "Skull click min (ms)", "Skull click max (ms)", 60.0f, 450.0f, 130.0f, 195.0f, true)
+        val puzzleSpam = RangeSetting("Skull click interval (ms)", "Skull click min (ms)", "Skull click max (ms)", 60.0f, 450.0f, 105.0f, 185.0f, true)
         val hypixelRule = BooleanSetting("Wiki puzzle rule (override)", false)
 
         val deployBlackHoleOnWake = BooleanSetting("Deploy Black Hole on wake", true)
@@ -370,7 +371,7 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
             "Simple route graph" to "Draws every recorded route edge as one clean simplified line (single colour, no node boxes), culled beyond 96 blocks. Off keeps the detailed overlay.",
             "Debug in chat" to "Echoes the macro's decisions (hunt, explore, commit, recover, back-off, off-route) to chat, at most one line per 150 ms. Status and per-tick lines stay in the log only.",
             "Vary Etherwarp pads" to "When an Etherwarp landing lies on a painted etherpad region, pick a varied visible landing block on each pass.",
-            "Skull right-click mode" to "Huntaxe (Sneak) holds Shift while right-clicking skulls; Huntaxe (Block Only) clicks skulls without sneaking and blocks only the Huntaxe item menu; Empty Hand switches to a safe slot.",
+            "Skull right-click mode" to "Black Hole (recommended) solves both left and right clicks holding Pocket Black Hole with no sneaking, auto-deploying it on right-clicks; Huntaxe (Sneak) holds Shift; Huntaxe (Block Only) cancels only the Huntaxe menu; Empty Hand uses a safe slot.",
             "Deploy Black Hole on wake" to "Places the Pocket Black Hole onto a clear solid floor block the moment the final puzzle click wakes the Tiki, then swaps to Huntaxe to finish it.",
             "Max Damage (2-tap)" to "For max-damage Huntaxes (50% cap) when 'Deploy Black Hole on wake' is off: hits once, fast-swaps to floor Black Hole, swaps back and finishes on the 2nd hit.",
             "Explore unloaded Tikis" to "Separates hunting known live Tikis from exploring unloaded map zones; yields to Hunt mode as soon as chunks load a live Tiki.",

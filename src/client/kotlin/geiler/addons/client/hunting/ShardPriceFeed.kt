@@ -158,10 +158,17 @@ object ShardPriceFeed {
         val next = ids.asSequence().filter { it.matches(PRODUCT_ID) }.take(100).toSet()
         val grew = !products.containsAll(next)
         products = next
+        if (next.isEmpty()) return false
         fastMillis = refreshMillis.coerceIn(20_000L, REFRESH_MILLIS)
         fastUntil = nowMillis + 60_000L
         if (nowMillis + fastMillis < nextAt && failures == 0) nextAt = fetchedAt + fastMillis
         return grew
+    }
+
+    /** Clears the Bazaar order-alert product watch list when no open orders remain. */
+    @JvmStatic
+    fun clearProducts() {
+        products = emptySet()
     }
 
     /** The bazaar product page open now (Bazaar Volume); read deep for a minute after the last ask. */
@@ -221,6 +228,7 @@ object ShardPriceFeed {
     private val SHARD_ID = Regex("SHARD_[A-Z0-9_]{1,40}")
     private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "geileraddons-shard-prices").also { it.isDaemon = true } }
     private val fetching = AtomicBoolean()
+    @Volatile private var pendingRefetch = false
     private val client: HttpClient get() = geiler.addons.client.utility.HttpFetch.client
 
     @Volatile private var prices: Map<String, ShardPrice> = emptyMap()
@@ -249,7 +257,11 @@ object ShardPriceFeed {
     fun tick(nowMillis: Long, wantedNow: Boolean, force: Boolean = false) {
         if (!wantedNow && !force) return
         if (!force && nowMillis < nextAt) return
-        if (!fetching.compareAndSet(false, true)) return
+        if (!fetching.compareAndSet(false, true)) {
+            // A forced refresh arriving mid-fetch (e.g. new tracked product IDs) re-runs right after it finishes.
+            if (force) pendingRefetch = true
+            return
+        }
         if (force) failures = 0
         worker.execute { fetch() }
     }
@@ -277,6 +289,10 @@ object ShardPriceFeed {
             nextAt = System.currentTimeMillis() + if (failures > QUIET_FAILURES) BACK_OFF_MILLIS else RETRY_MILLIS
         } finally {
             fetching.set(false)
+            if (pendingRefetch && failures == 0) {
+                pendingRefetch = false
+                if (fetching.compareAndSet(false, true)) worker.execute { fetch() }
+            }
         }
     }
 }

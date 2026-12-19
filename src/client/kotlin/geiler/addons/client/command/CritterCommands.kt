@@ -34,6 +34,7 @@ object CritterCommands {
             leaf(root, "prices") { prices() }
             leaf(root, "text") { summary() }
             leaf(root, "reset") { reset() }
+            leaf(root, "resetsession") { resetSession() }
             leaf(root, "waypoints") { waypoints() }
             leaf(root, "debug") { debug() }
             leaf(root, "testalert") { testAlert() }
@@ -118,6 +119,12 @@ object CritterCommands {
     private fun reset(): Int {
         CritterSafari.resetRun()
         say("Run cleared.", ChatFormatting.GREEN)
+        return 1
+    }
+
+    private fun resetSession(): Int {
+        CritterSafari.resetSession()
+        say("Session stats cleared.", ChatFormatting.GREEN)
         return 1
     }
 

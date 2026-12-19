@@ -613,7 +613,7 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
         }
         val rec = game.recommendation
         if (s.showBestDig.value() && rec != null && game.cell(rec.targetRow, rec.targetCol).diggable) {
-            val pos = Vec3(FruitDiggingGame.START_X + rec.targetCol + 0.5, FruitDiggingGame.GRID_Y + 1.35, FruitDiggingGame.START_Z + rec.targetRow + 0.5)
+            val pos = Vec3(FruitDiggingGame.START_X + rec.targetCol + 0.5, FruitDiggingGame.GRID_Y + 0.5, FruitDiggingGame.START_Z + rec.targetRow + 0.5)
             ProjectedLabelRenderer.draw(graphics, camera, mc.font, pos,
                 "Dig HERE with (${rec.shovel}) ${percent(rec.pBomb)} bomb", s.bestDigColor.argb(), 1.0f)
         }

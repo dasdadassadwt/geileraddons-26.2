@@ -35,10 +35,12 @@ import geiler.addons.client.gui.ScratchMacroEditorScreen.ListLayout
 import geiler.addons.client.gui.ScratchMacroEditorScreen.PickerOption
 import geiler.addons.client.gui.ScratchMacroEditorScreen.Tab
 import geiler.addons.client.macro.MacroFunction
+import geiler.addons.client.macro.MacroRisk
 import geiler.addons.client.macro.MacroRunner
 import geiler.addons.client.macro.MacroScript
 import geiler.addons.client.macro.MacroStep
 import geiler.addons.client.module.ModuleKeybindManager
+import geiler.addons.client.module.Risk
 import geiler.addons.client.module.impl.MacrosModule
 import geiler.addons.client.utility.JavaStringSemantics
 import java.util.ArrayList
@@ -391,6 +393,7 @@ internal fun ScratchMacroEditorScreen.renderScriptStack(graphics: GuiGraphicsExt
     val stateColor = stateColor(state)
     roundedRect(graphics, stateRect.x, stateRect.y, stateRect.w, stateRect.h, 7, withOpacity(0xFF000000.toInt(), 0.30f))
     graphics.centeredText(font, stateLabel(state), stateRect.x + stateRect.w / 2, stateRect.y + 5, stateColor)
+    macro?.let { RiskBadge.draw(graphics, stateRect.x - RiskBadge.WIDTH - 4, stateRect.y + (stateRect.h - RiskBadge.HEIGHT) / 2, MacroRisk.cached(it)) }
     registerHit(hat, viewport, { selectScript(script) }, null, null, null, script, null)
 
     val contentY = hat.y + hat.h
@@ -501,7 +504,7 @@ internal fun ScratchMacroEditorScreen.ownStepWidth(step: MacroStep): Int {
 }
 
 internal fun ScratchMacroEditorScreen.isContainer(step: MacroStep?): Boolean = step is MacroStep.IfElse || step is MacroStep.Repeat ||
-    step is MacroStep.RepeatUntil || step is MacroStep.Switch
+    step is MacroStep.RepeatUntil || step is MacroStep.Switch || step is MacroStep.RandomSplit
 
 internal fun ScratchMacroEditorScreen.cacheRequiredStepWidth(step: MacroStep, nesting: Int, width: Int, cachedWidths: IntArray?) {
     val widths = cachedWidths ?: IntArray(MAX_TREE_DEPTH + 1)
@@ -539,7 +542,7 @@ internal fun ScratchMacroEditorScreen.drawStepList(graphics: GuiGraphicsExtracto
 internal fun ScratchMacroEditorScreen.drawStepNode(graphics: GuiGraphicsExtractor, viewport: GuiRect, step: MacroStep,
     owner: MutableList<MacroStep>?, index: Int, bounds: GuiRect, script: MacroScript?, function: MacroFunction?, nesting: Int) {
     val color = blockColor(step)
-    val selected = step === selectedStep
+    val selected = step === selectedStep || extraSelected.contains(step)
     val active = script != null && MacroRunner.activeStep(script.id()) === step
     val control = isContainer(step)
     recordCanvasNodeBounds(bounds, viewport)
@@ -561,6 +564,10 @@ internal fun ScratchMacroEditorScreen.drawStepNode(graphics: GuiGraphicsExtracto
     val textColor = macroAccentText(0xFFFFFFFF.toInt())
     val head = GuiRect(bounds.x, bounds.y, bounds.w, headH)
     drawInlineBlockPreview(graphics, viewport, head, step, color, textColor)
+    val nodeRisk = currentMacro?.let { MacroRisk.node(step, MacroRisk.cached(it)) } ?: Risk.NONE
+    if (nodeRisk != Risk.NONE && bounds.w >= 70) {
+        RiskBadge.draw(graphics, bounds.x + bounds.w - RiskBadge.WIDTH - (if (control) 22 else 6), bounds.y + (headH - RiskBadge.HEIGHT) / 2, nodeRisk)
+    }
     registerHit(head, viewport, null, step, owner, null, script, function)
     val slotW = maxOf(bounds.w, 96)
     val functionScope = function != null
@@ -743,6 +750,15 @@ internal fun ScratchMacroEditorScreen.cBlockLayout(step: MacroStep, nesting: Int
         is MacroStep.Switch -> {
             for (branch in step.cases()) { branches.add(branch.steps()); labels.add("case ${branch.value()}") }
             branches.add(step.defaultSteps()); labels.add("otherwise")
+        }
+        is MacroStep.RandomSplit -> for ((index, branch) in step.branches().withIndex()) {
+            branches.add(branch.steps())
+            labels.add(when (step.mode()) {
+                MacroStep.RandomSplit.Mode.SHUFFLE_ALL -> "part ${index + 1}"
+                MacroStep.RandomSplit.Mode.PARALLEL -> "lane ${index + 1}"
+                MacroStep.RandomSplit.Mode.TRY_ON_ERROR -> if (index == 0) "try" else if (index == 1) "on error" else "ignored"
+                MacroStep.RandomSplit.Mode.PICK_ONE -> "branch ${index + 1}  ·  ${randomBranchWeightLabel(branch)}"
+            })
         }
         else -> return null
     }

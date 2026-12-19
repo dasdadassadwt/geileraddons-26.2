@@ -681,15 +681,22 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         val currentPlan = plan ?: return false
         val level = Minecraft.getInstance().level ?: return false
         val pos = base.above(currentPlan.index)
-        val shape = level.getBlockState(pos).getShape(level, pos)
-        // A hidden slot has no readable head; fall back to the floor skull's 8x8x8 box.
-        val box = if (shape.isEmpty) AABB(0.25, 0.0, 0.25, 0.75, 0.5, 0.75) else shape.bounds()
+        val state = level.getBlockState(pos)
+        val shape = state.getShape(level, pos)
         val line = if (currentPlan.direction > 0) leftColor.argb() else rightColor.argb()
         val fill = skullOutlineFill(line)
         poseStack.pushPose()
         poseStack.translate(pos.x - camPos.x, pos.y - camPos.y, pos.z - camPos.z)
-        EspRenderer.renderBox(poseStack, bufferSource, box.minX, box.minY, box.minZ, box.xsize, box.ysize, box.zsize,
-            fill, line, BOX_LINE_WIDTH)
+        if (state.hasProperty(SkullBlock.ROTATION)) {
+            // A floor head turns in 16 steps of 22.5 degrees; its block shape stays grid-aligned, so turn the box with the head.
+            val yaw = state.getValue(SkullBlock.ROTATION) * 22.5f
+            EspRenderer.renderRotatedBox(poseStack, bufferSource, 0.5, 0.0, 0.5, 0.5f, yaw, fill, line, BOX_LINE_WIDTH, false)
+        } else {
+            // Wall heads are grid-aligned already; a hidden slot has no readable head, so use the floor skull's 8x8x8 box.
+            val box = if (shape.isEmpty) AABB(0.25, 0.0, 0.25, 0.75, 0.5, 0.75) else shape.bounds()
+            EspRenderer.renderBox(poseStack, bufferSource, box.minX, box.minY, box.minZ, box.xsize, box.ysize, box.zsize,
+                fill, line, BOX_LINE_WIDTH)
+        }
         poseStack.popPose()
         return true
     }

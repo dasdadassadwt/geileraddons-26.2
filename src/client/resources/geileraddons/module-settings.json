@@ -1,5 +1,9 @@
 {
   "modules": {
+    "Bazaar": {"settings": [{"id": "refresh", "type": "slider", "name": "Refresh (s)", "min": 20, "max": 120, "default": 20, "integer": true}, {"id": "gap", "type": "toggle", "name": "Show Outbid Amount", "default": true}, {"id": "all", "type": "toggle", "name": "Show All Orders", "default": false}, {"id": "maxRows", "type": "slider", "name": "Max Rows", "min": 1, "max": 20, "default": 10, "integer": true}, {"id": "title", "type": "toggle", "name": "Title", "default": true}, {"id": "sound", "type": "toggle", "name": "Sound", "default": true}, {"id": "chat", "type": "toggle", "name": "Chat Message", "default": true}, {"id": "matched", "type": "toggle", "name": "Alert When Matched", "default": true}, {"id": "menuHighlight", "type": "toggle", "name": "Highlight Outbid In Orders Menu", "default": true}, {"id": "background", "type": "toggle", "name": "Background", "default": false}], "groups": [{"name": "Display", "settings": ["all", "gap", "maxRows", "refresh", "background"]}, {"name": "Alerts", "settings": ["title", "sound", "chat", "matched"]}, {"name": "Menu", "settings": ["menuHighlight"]}]},
+    "Attribute Menu Helper": {"settings": [{"id": "panel", "type": "toggle", "name": "Cheapest Panel", "default": true}, {"id": "tooltip", "type": "toggle", "name": "Tooltip Costs", "default": true}, {"id": "rows", "type": "slider", "name": "Rows Per List", "min": 1, "max": 10, "default": 3, "integer": true}, {"id": "list", "type": "dropdown", "name": "Cheapest List", "default": "Next Level", "choices": ["Next Level", "To Max", "To Unlock"]}, {"id": "scope", "type": "dropdown", "name": "Page Scope", "default": "All Pages", "choices": ["All Pages", "This Page"]}]},
+    "Hunting Box Value": {"settings": [{"id": "offers", "type": "toggle", "name": "Sell Offer Prices", "default": false}, {"id": "icons", "type": "toggle", "name": "Item Icons", "label": "Show The Item Before Each Entry", "default": true}, {"id": "scope", "type": "dropdown", "name": "Page Scope", "default": "All Pages", "choices": ["All Pages", "This Page"]}]},
+    "Accessory Helper": {"settings": [{"id": "type", "type": "dropdown", "name": "View Type", "default": "Best MP/Coin", "choices": ["Best MP/Coin", "Missing", "Upgrades", "Enrichments", "Unbuyable"]}, {"id": "price", "type": "dropdown", "name": "Price Source", "default": "Cheapest", "choices": ["Cheapest", "Lowest BIN", "Craft Cost", "3-Day Avg"]}, {"id": "soulbound", "type": "dropdown", "name": "Soulbound Placement", "default": "Bottom", "choices": ["Bottom", "Top", "Hidden"]}, {"id": "tier", "type": "dropdown", "name": "Family Tier", "default": "Max", "choices": ["Max", "Lowest"]}, {"id": "showIn", "type": "dropdown", "name": "Show Panel In", "default": "Bag + Helper Market", "choices": ["Accessory Bag", "Bag + Helper Market", "All Containers"]}, {"id": "icons", "type": "toggle", "name": "Item Icons", "label": "Show The Item Before Each Entry", "default": true}, {"id": "recipeSearch", "type": "toggle", "name": "Recipe Quick Search", "label": "Right-Click Items In /recipe To Search BZ Or AH", "default": true}]},
     "Reputation Helper": {"settings": [{"id": "hideCompleted", "type": "toggle", "name": "Hide Completed", "default": true}, {"id": "useHotkey", "type": "toggle", "name": "Use Hotkey", "default": false, "label": "Show List Only While Hotkey Is Held"}, {"id": "hotkey", "type": "text", "name": "Hotkey", "default": "", "maxLength": 64, "keybind": true}, {"id": "showLocations", "type": "dropdown", "name": "Show Locations", "default": "Only With Hotkey", "choices": ["Always", "Only With Hotkey", "Never"]}, {"id": "agentPath", "type": "toggle", "name": "Agent Path", "default": true, "label": "Path To The Rescue Agent"}, {"id": "hostagePath", "type": "toggle", "name": "Hostage Path", "default": true, "label": "Show The Hostage Course"}, {"id": "variant", "type": "dropdown", "name": "Path Variant", "label": "Path Variant (Barbarian S Tier)", "default": "1", "choices": ["1", "2"]}, {"id": "lookAhead", "type": "slider", "name": "Look Ahead", "min": 1, "max": 10, "default": 2, "integer": true}, {"id": "rainbow", "type": "toggle", "name": "Rainbow Color", "default": true}, {"id": "solidColor", "type": "color", "name": "Single Color", "default": [0, 0, 255, 60]}, {"id": "background", "type": "toggle", "name": "Background", "default": true}], "groups": [{"name": "List", "settings": ["hideCompleted", "useHotkey", "hotkey", "showLocations", "background"]}, {"name": "Rescue Mission", "settings": ["agentPath", "hostagePath", "variant", "lookAhead", "rainbow", "solidColor"]}]},
     "Video Panel": {"settings": [{"id": "panelWidth", "type": "slider", "name": "Panel Width", "min": 80, "max": 640, "default": 200, "integer": true}, {"id": "quality", "type": "dropdown", "name": "Quality", "default": "Medium", "choices": ["Low", "Medium", "High"]}, {"id": "background", "type": "toggle", "name": "Background", "default": true}], "groups": [{"name": "Panel", "settings": ["panelWidth", "quality", "background"]}]},
     "Matriarch Helper": {
@@ -737,6 +741,43 @@
         { "name": "Click Confirmation", "settings": ["feedbackWindowMillis", "allowSecretBlocksInBoss"] }
       ]
     },
+    "Fast Skyblock": {
+      "settings": [
+        {"id": "autoJoin", "type": "toggle", "name": "Auto Join SkyBlock", "label": "Run /play skyblock After Joining The Hypixel Lobby", "default": true},
+        {"id": "joinDelay", "type": "slider", "name": "Join Delay", "label": "Delay Before /play skyblock (seconds)", "min": 0, "max": 10, "default": 1},
+        {"id": "packCache", "type": "toggle", "name": "Pack Cache", "label": "Keep A Local Copy Of The Hypixel Pack", "default": true},
+        {"id": "maxPackMb", "type": "slider", "name": "Max Pack Size", "label": "Largest Pack To Download (MB)", "min": 16, "max": 512, "default": 256, "integer": true}
+      ],
+      "groups": [
+        {"name": "Auto Join", "toggle": "autoJoin", "settings": ["joinDelay"]},
+        {"name": "Pack Cache", "toggle": "packCache", "settings": ["maxPackMb"]}
+      ]
+    },
+    "Logs": {
+      "settings": [
+        {"id": "deleteOld", "type": "toggle", "name": "Delete Old Logs", "label": "Keep Only The 3 Newest Log Sessions", "default": true}
+      ],
+      "groups": []
+    },
+    "Player ESP": {
+      "settings": [
+        {"id": "range", "type": "slider", "name": "Range", "label": "Highlight Range (blocks)", "min": 8, "max": 128, "default": 64, "integer": true},
+        {"id": "depthCheck", "type": "toggle", "name": "Depth Check", "label": "Hide Behind Walls", "default": false},
+        {"id": "box", "type": "toggle", "name": "Box", "label": "Draw A Box", "default": true},
+        {"id": "fill", "type": "color", "name": "Fill", "default": [85, 255, 255, 40]},
+        {"id": "outline", "type": "color", "name": "Outline", "default": [85, 255, 255, 255]},
+        {"id": "tracers", "type": "toggle", "name": "Tracers", "label": "Draw A Line To Each Player", "default": false},
+        {"id": "names", "type": "toggle", "name": "Names", "label": "Show A Name Above Each Player", "default": true},
+        {"id": "fullName", "type": "toggle", "name": "Full Name", "label": "Full Tab Name (Level, Rank, Name)", "default": true},
+        {"id": "nameScale", "type": "slider", "name": "Name Scale", "min": 0.6, "max": 2, "default": 1},
+        {"id": "onlyPlayers", "type": "text", "name": "Only These Players", "label": "Only These Players (blank = everyone)", "default": "", "maxLength": 512}
+      ],
+      "groups": [
+        {"name": "Highlight", "settings": ["range", "depthCheck", "box", "fill", "outline", "tracers"]},
+        {"name": "Names", "toggle": "names", "settings": ["fullName", "nameScale"]},
+        {"name": "Players", "settings": ["onlyPlayers"]}
+      ]
+    },
     "Hide Players": {
       "settings": [
         {"id": "onlyInDungeons", "type": "toggle", "name": "Only in Dungeons", "label": "Only Hide In Dungeons", "default": false},
@@ -765,6 +806,18 @@
         {"id": "spadeMessages", "type": "toggle", "name": "Spade Messages", "label": "Hide Spade Arrow And No Burrow Messages (Diana)", "default": false},
         {"id": "burrowMessages", "type": "toggle", "name": "Burrow Messages", "label": "Hide Burrow Dug, Mob Dug And Defender Messages (Diana)", "default": false},
         {"id": "burrowLootMessages", "type": "toggle", "name": "Burrow Loot Messages", "label": "Hide Griffin Feather, Mythos Fragment And Coins Messages (Diana)", "default": false}
+      ]
+    },
+    "Gambling": {
+      "settings": [
+        {"id": "rimBulbs", "type": "toggle", "name": "Rim And Bulbs", "label": "Gold Rim, Pegs And Chasing Lights", "default": true},
+        {"id": "windup", "type": "toggle", "name": "Windup", "label": "Pull Back Before Launch", "default": true},
+        {"id": "flapperTicks", "type": "toggle", "name": "Flapper Ticks", "label": "Flapper Clicks On Every Peg", "default": true},
+        {"id": "speedBlur", "type": "toggle", "name": "Speed Blur", "label": "Blur Names At Top Speed", "default": true},
+        {"id": "winnerHighlight", "type": "toggle", "name": "Winner Highlight", "label": "Light Up The Winning Slice And Row", "default": true},
+        {"id": "confetti", "type": "toggle", "name": "Confetti", "label": "Confetti Burst On Landing", "default": true},
+        {"id": "winChime", "type": "toggle", "name": "Win Chime", "label": "Play A Chime On Landing", "default": true},
+        {"id": "winnerCard", "type": "toggle", "name": "Winner Card", "label": "Pop-In Winner Card", "default": true}
       ]
     },
     "Sphinx Solver": {

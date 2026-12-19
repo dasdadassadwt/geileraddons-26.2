@@ -5,15 +5,18 @@ import geiler.addons.client.bazaar.BazaarOrderRules
 import geiler.addons.client.bazaar.BazaarOrderRules.Order
 import geiler.addons.client.bazaar.BazaarOrderRules.Side
 import geiler.addons.client.bazaar.BazaarOrderRules.State
+import geiler.addons.client.inventory.EquipmentRules
+import geiler.addons.client.itemlist.ItemListRepository
 import geiler.addons.client.utility.ClientJsonFile
 import geiler.addons.client.hud.HudLine
 import geiler.addons.client.hud.TextLinesPanel
 import geiler.addons.client.hud.TitleAlertStack
 import geiler.addons.client.hunting.ShardPriceFeed
-import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
-import geiler.addons.client.module.NumberSetting
+import geiler.addons.client.module.ModuleAction
+import geiler.addons.client.module.ModuleSettingsSpec
+import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.pricing.SkyblockItemIds
 import geiler.addons.client.utility.CoinFormat
 import geiler.addons.client.utility.ModPaths
@@ -28,6 +31,7 @@ import net.minecraft.network.chat.TextColor
 import net.minecraft.sounds.SoundEvents
 import net.minecraft.world.inventory.Slot
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
 import java.nio.file.Path
 import java.util.Locale
 
@@ -37,31 +41,52 @@ import java.util.Locale
  * menu is open; the book top comes from Hypixel's public bazaar endpoint through [ShardPriceFeed], refreshed every
  * [refreshSetting] seconds while orders are tracked. Saved in `bazaar-orders.json`.
  */
-class BazaarModule private constructor() : Module(
+class BazaarModule private constructor(clearOrders: ModuleAction) : Module(
     "Bazaar",
     "Shows a small panel and a title when one of your bazaar buy orders or sell offers is outbid or matched.",
     Category.MISCELLANEOUS,
     false,
-    refreshSetting, gapSetting, allSetting, titleSetting, soundSetting, chatSetting, matchedSetting, menuHighlightSetting, backgroundSetting,
+    *spec.settings.toTypedArray(),
+    clearOrders,
 ) {
+    private val refreshSetting = spec.slider("refresh")
+    private val gapSetting = spec.toggle("gap")
+    private val allSetting = spec.toggle("all")
+    private val maxRowsSetting = spec.slider("maxRows")
+    private val titleSetting = spec.toggle("title")
+    private val soundSetting = spec.toggle("sound")
+    private val chatSetting = spec.toggle("chat")
+    private val matchedSetting = spec.toggle("matched")
+    private val menuHighlightSetting = spec.toggle("menuHighlight")
+    private val backgroundSetting = spec.toggle("background")
+
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 200L, 300)
     private var orders: List<Order>? = null
+    private val ordersByProfile = LinkedHashMap<String, List<Order>>()
+    private var currentProfile: String? = null
     private val states = HashMap<String, State>()
     private var rows: List<Row> = emptyList()
     private var dirty = false
     private var pageId: String? = null
     private var pageName: String? = null
-    private var lastMenuSig = ""
+    private var confirmSide: Side? = null
+    private var confirmPrice: Double = 0.0
+    private var confirmAtMs: Long = 0L
+    private var lastMenuSig: String? = null
+    private var pendingMenuSig: String? = null
+    private var pendingMenuTicks = 0
     private var lastFetch = -1L
     private var alerts = 0
     private var shardNames: Map<String, String> = emptyMap()
+    private var fallbackIds: Map<String, String> = emptyMap()
+    private var fallbackSource: ItemListRepository.Compiled? = null
     private var menuSlots: Map<Int, Order> = emptyMap()
     private var menuHighlighted = -1
 
     private class Row(val order: Order, val kind: BazaarOrderRules.Kind, val detail: String)
 
     val hud = TextLinesPanel(
-        "bazaar_orders", "Bazaar", this, { shown().isNotEmpty() }, ::lines,
+        "bazaar_orders", "Bazaar", this, { SkyblockItems.inSkyblock() && shown().isNotEmpty() }, ::lines,
         listOf(
             HudLine("Bazaar", 0xFFFFAA00.toInt()),
             HudLine("Outbid BUY Enchanted Diamond +0.3 coins, 640x in 3 orders", RED),
@@ -69,32 +94,79 @@ class BazaarModule private constructor() : Module(
         ),
         background = { backgroundSetting.value() },
         fixedCorner = true,
+        titleStyle = true,
     )
 
+    init {
+        group(*spec.groups.toTypedArray(), SettingGroup("Data", null, false, listOf(clearOrders), emptyList()))
+    }
+
     override fun onEnable() {
+        clearTransientState()
         states.clear()
         rows = emptyList()
         lastFetch = -1L
-        diagnostics.enable("orders=${orders().size} refreshS=${refreshSetting.intValue()} matched=${matchedSetting.value()} background=${backgroundSetting.value()}")
+        diagnostics.enable("orders=${orders().size} refreshS=${refreshSetting.intValue()} maxRows=${maxRowsSetting.intValue()} matched=${matchedSetting.value()} background=${backgroundSetting.value()}")
     }
 
     override fun onDisable() {
         save()
+        ShardPriceFeed.clearProducts()
+        clearTransientState()
+        rows = emptyList()
         diagnostics.event("DISABLE orders=${orders().size} alerts=$alerts")
         diagnostics.disable()
+    }
+
+    override fun onWorldChanged() {
+        clearTransientState()
+    }
+
+    private fun clearMenuState() {
+        lastMenuSig = null
+        pendingMenuSig = null
+        pendingMenuTicks = 0
+        menuSlots = emptyMap()
+        menuHighlighted = -1
+    }
+
+    private fun clearTransientState() {
+        clearMenuState()
+        pageId = null
+        pageName = null
+        confirmSide = null
+        confirmPrice = 0.0
+        confirmAtMs = 0L
+    }
+
+    private fun clearSavedOrders() {
+        orders()
+        setOrders(emptyList())
+        states.clear()
+        rows = emptyList()
+        ShardPriceFeed.clearProducts()
+        save()
+        diagnostics.event("CLEAR_SAVED profile=${currentProfile ?: "default"}")
     }
 
     fun tick() {
         if (!isEnabled()) return
         diagnostics.advance()
+        if (!SkyblockItems.inSkyblock()) {
+            clearTransientState()
+            ShardPriceFeed.clearProducts()
+            return
+        }
         val now = System.currentTimeMillis()
-        if (shardNames.isEmpty()) loadShardNames()
+        loadCatalogs()
         readScreen()
         val list = orders()
         val ids = list.filter { !it.full }.mapNotNull { it.productId }
         if (ids.isNotEmpty()) {
             val grew = ShardPriceFeed.wantProducts(ids, refreshSetting.intValue() * 1000L, now)
             ShardPriceFeed.tick(now, true, grew)
+        } else {
+            ShardPriceFeed.clearProducts()
         }
         if (ShardPriceFeed.fetchedAt() != lastFetch) {
             lastFetch = ShardPriceFeed.fetchedAt()
@@ -108,57 +180,135 @@ class BazaarModule private constructor() : Module(
     }
 
     fun onChatMessage(plain: String) {
+        EquipmentRules.profileId(plain)?.let { switchProfile(it) }
         if (!isEnabled()) return
         val event = BazaarOrderRules.parseChat(plain) ?: return
         val before = orders()
-        val after = BazaarOrderRules.apply(before, event, pageId, pageName)
+        val freshConfirm = confirmSide != null && System.currentTimeMillis() - confirmAtMs <= CONFIRM_MEMORY_MS
+        val after = BazaarOrderRules.apply(
+            before, event, pageId, pageName,
+            if (freshConfirm) confirmSide else null,
+            if (freshConfirm) confirmPrice else 0.0,
+        )
+        if (event is BazaarOrderRules.ChatEvent.Setup && freshConfirm) {
+            confirmSide = null
+            confirmPrice = 0.0
+            confirmAtMs = 0L
+        }
         diagnostics.event("CHAT ${event.javaClass.simpleName} changed=${after != before} orders=${after.size} line=${plain.take(120)}")
         if (after != before) setOrders(after)
     }
 
-    /** Remembers the product page (for the id of a new order) and takes the orders menu as the truth. */
+    private fun switchProfile(profile: String) {
+        if (profile == currentProfile) return
+        val prevProfile = currentProfile
+        val current = orders()
+        prevProfile?.let { ordersByProfile[it] = current }
+        currentProfile = profile
+        // On first profile detection of a session, keep already-loaded orders if this profile has no saved entry yet.
+        val next = ordersByProfile[profile] ?: if (prevProfile == null) current.also { ordersByProfile[profile] = it } else emptyList()
+        orders = next
+        if (next != current) {
+            states.clear()
+            rows = emptyList()
+            lastFetch = -1L
+            clearTransientState()
+        }
+        diagnostics.event("PROFILE id=$profile orders=${next.size}")
+    }
+
+    /** Remembers the product page (for the id of a new order) and takes the orders menu as the truth once stable. */
     private fun readScreen() {
-        val screen = Minecraft.getInstance().gui.screen() as? AbstractContainerScreen<*> ?: return
+        val mc = Minecraft.getInstance()
+        val screen = mc.gui.screen() as? AbstractContainerScreen<*>
+        if (screen == null) {
+            clearMenuState()
+            return
+        }
         val title = screen.title.string.trim()
-        val slots = screen.menu.slots
-        val items = slots.take(maxOf(0, slots.size - PLAYER_SLOTS)).map { it.item }
+        val playerInv = mc.player?.inventory
+        val chestSlots = screen.menu.slots.filter { it.container !== playerInv }
+        val items = chestSlots.map { it.item }
+        val names = items.map { SkyblockItems.realName(it) }
         if (BazaarOrderRules.isOrdersMenu(title)) {
-            if (items.count { !it.isEmpty } < MIN_LOADED) return
+            if (!BazaarMenus.isOrdersMenuLoaded(names, items.count { !it.isEmpty }, MIN_LOADED)) return
             val bySlot = LinkedHashMap<Int, Order>()
-            items.forEachIndexed { i, stack ->
-                if (stack.isEmpty || bySlot.size >= BazaarOrderRules.MAX_ORDERS) return@forEachIndexed
-                val order = BazaarOrderRules.parseMenuItem(stack.hoverName.string, SkyblockItems.loreLines(stack), productId(stack))
-                if (order != null) bySlot[i] = order
+            chestSlots.forEach { slot ->
+                val stack = slot.item
+                if (stack.isEmpty || bySlot.size >= BazaarOrderRules.MAX_ORDERS) return@forEach
+                val order = BazaarOrderRules.parseMenuItem(SkyblockItems.realName(stack), SkyblockItems.loreLines(stack), productId(stack))
+                if (order != null) bySlot[slot.index] = order
             }
-            val parsed = bySlot.values.toList()
+            val parsed = bySlot.values.map { BazaarOrderRules.withResolvedId(it, shardNames, fallbackIds) }
             val sig = parsed.joinToString(";") { BazaarOrderRules.key(it) + "/" + it.filled }
-            if (sig == lastMenuSig) return
+            if (sig == lastMenuSig) {
+                pendingMenuSig = null
+                pendingMenuTicks = 0
+                menuSlots = bySlot.mapValues { BazaarOrderRules.withResolvedId(it.value, shardNames, fallbackIds) }
+                return
+            }
+            if (sig == pendingMenuSig) {
+                pendingMenuTicks++
+            } else {
+                pendingMenuSig = sig
+                pendingMenuTicks = 1
+            }
+            if (pendingMenuTicks < STABLE_MENU_TICKS) return
             lastMenuSig = sig
-            menuSlots = bySlot.mapValues { BazaarOrderRules.withShardId(it.value, shardNames) }
+            pendingMenuSig = null
+            pendingMenuTicks = 0
+            menuSlots = bySlot.mapValues { BazaarOrderRules.withResolvedId(it.value, shardNames, fallbackIds) }
             diagnostics.event("MENU title=$title orders=${parsed.size} noId=${parsed.count { it.productId == null }}")
             setOrders(parsed)
             lastFetch = -1L
             return
         }
-        lastMenuSig = ""
-        menuSlots = emptyMap()
-        if (items.size > PRODUCT_SLOT && BazaarMenus.isBazaar(title, items.map { it.hoverName.string }) && !title.startsWith("Bazaar ➜")) {
+        // null, not "": an orders menu with no orders has an empty signature and must still clear the list.
+        clearMenuState()
+        // Capture exact unit price from Confirm Buy Order / Confirm Sell Offer before Setup chat fires (which is post-tax for sells).
+        val cSide = BazaarOrderRules.confirmSide(title)
+        if (cSide != null) {
+            val price = items.firstNotNullOfOrNull { stack ->
+                if (stack.isEmpty) null else BazaarOrderRules.parseConfirmPrice(SkyblockItems.loreLines(stack))
+            }
+            if (price != null) {
+                confirmSide = cSide
+                confirmPrice = price
+                confirmAtMs = System.currentTimeMillis()
+            }
+        }
+        // Only the main Bazaar category menu's "Manage Orders" reflects all orders; product pages show only that item's orders.
+        if (title.startsWith("Bazaar ➜")) {
+            val manageIndex = names.indexOfFirst { it.trim() == "Manage Orders" }
+            if (manageIndex >= 0 && orders().isNotEmpty()) {
+                val lore = SkyblockItems.loreLines(items[manageIndex])
+                if (BazaarOrderRules.saysNoOrders(lore)) {
+                    diagnostics.event("MANAGE_ORDERS empty title=$title cleared=${orders().size} lore=${lore.joinToString("|").take(120)}")
+                    setOrders(emptyList())
+                }
+            }
+        }
+        if (items.size > PRODUCT_SLOT && BazaarMenus.isBazaar(title, names) && !title.startsWith("Bazaar ➜")) {
             val product = items[PRODUCT_SLOT]
+            val realName = SkyblockItems.realName(product).trim()
             val id = productId(product) ?: return
-            if (id != pageId) diagnostics.event("PAGE id=$id name=${product.hoverName.string.take(40)}")
+            if (id != pageId) diagnostics.event("PAGE id=$id name=${realName.take(40)}")
             pageId = id
-            pageName = product.hoverName.string.trim()
+            pageName = realName
         }
     }
 
     /** Red fill and outline on each outbid order in the orders menu (drawn before the items). */
     fun drawSlotHighlights(graphics: GuiGraphicsExtractor, slots: List<Slot>) {
         if (!isEnabled() || !menuHighlightSetting.value() || menuSlots.isEmpty()) return
-        val screen = Minecraft.getInstance().gui.screen() as? AbstractContainerScreen<*> ?: return
+        val mc = Minecraft.getInstance()
+        val screen = mc.gui.screen() as? AbstractContainerScreen<*> ?: return
         if (!BazaarOrderRules.isOrdersMenu(screen.title.string)) return
+        val playerInv = mc.player?.inventory
         val outbid = BazaarOrderRules.outbidSlots(menuSlots, states)
         for (i in outbid) {
             val slot = slots.getOrNull(i) ?: continue
+            if (slot.container === playerInv) continue
             graphics.fill(slot.x, slot.y, slot.x + 16, slot.y + 16, OUTBID_FILL)
             graphics.outline(slot.x - 1, slot.y - 1, 18, 18, RED)
         }
@@ -168,26 +318,41 @@ class BazaarModule private constructor() : Module(
         }
     }
 
-    /** Shard orders get their `SHARD_*` id from the attribute shard table (loaded off the client thread). */
-    private fun loadShardNames() {
-        val cat = geiler.addons.client.hunting.AttributeShards.catalog() ?: return
-        shardNames = cat.bazaarByDisplayName
-        diagnostics.event("SHARDS names=${shardNames.size}")
-        menuSlots = menuSlots.mapValues { BazaarOrderRules.withShardId(it.value, shardNames) }
-        val list = orders()
-        val named = list.map { BazaarOrderRules.withShardId(it, shardNames) }
-        if (named != list) setOrders(named)
+    /** Loads shard names and the NEU display-name -> bazaar-id table off-thread once available. */
+    private fun loadCatalogs() {
+        var resolved = false
+        if (shardNames.isEmpty()) {
+            val cat = geiler.addons.client.hunting.AttributeShards.catalog()
+            if (cat != null) {
+                shardNames = cat.bazaarByDisplayName
+                diagnostics.event("SHARDS names=${shardNames.size}")
+                resolved = true
+            }
+        }
+        val compiled = ItemListRepository.compiled
+        if (compiled != null && compiled !== fallbackSource) {
+            fallbackSource = compiled
+            fallbackIds = SkyblockItemIds.menuIds(compiled.entries).mapValues { (_, neu) -> SkyblockItemIds.priceId(neu, false) }
+            resolved = true
+        }
+        if (resolved) {
+            menuSlots = menuSlots.mapValues { BazaarOrderRules.withResolvedId(it.value, shardNames, fallbackIds) }
+            val list = orders()
+            val named = list.map { BazaarOrderRules.withResolvedId(it, shardNames, fallbackIds) }
+            if (named != list) setOrders(named)
+        }
     }
 
     private fun productId(stack: ItemStack): String? {
-        val tag = SkyblockItems.readTag(stack) ?: return null
-        return SkyblockItemIds.apiId(tag).ifEmpty { null }
+        val fromTag = SkyblockItems.readTag(stack)?.let { SkyblockItemIds.apiId(it) }
+        return BazaarMenus.resolveProductId(fromTag, stack.`is`(Items.ENCHANTED_BOOK), SkyblockItems.realName(stack), shardNames, fallbackIds)
     }
 
     private fun evaluate(list: List<Order>) {
         val prices = ShardPriceFeed.prices()
         val next = ArrayList<Row>()
         val seen = HashSet<String>()
+        val occurrences = HashMap<String, Int>()
         val updated = list.map { order ->
             val book = order.productId?.let { prices[it]?.book } ?: return@map order
             val ownAtPrice = list.count { it.side == order.side && it.productId == order.productId && !it.full && Math.abs(it.unitPrice - order.unitPrice) < 0.05 }
@@ -198,6 +363,7 @@ class BazaarModule private constructor() : Module(
         }
         if (updated != list) {
             orders = updated
+            currentProfile?.let { ordersByProfile[it] = updated }
             dirty = true
         }
         for (order in updated) {
@@ -214,9 +380,16 @@ class BazaarModule private constructor() : Module(
             }
             val own = updated.count { it.side == order.side && it.productId == order.productId && !it.full && Math.abs(it.unitPrice - top) < 0.05 }
             val state = BazaarOrderRules.status(order, top, topOrders, own)
-            val key = BazaarOrderRules.key(order)
+            val baseKey = BazaarOrderRules.key(order)
+            val occ = (occurrences[baseKey] ?: 0).also { occurrences[baseKey] = it + 1 }
+            val key = BazaarOrderRules.stateKey(order, occ)
             seen += key
             val old = states.put(key, state)
+            // Keep baseKey reflecting OUTBID if any duplicate at this key is outbid, so menu highlighting stays accurate.
+            if (occ > 0 && state == State.OUTBID && states[baseKey] != State.OUTBID) {
+                states[baseKey] = State.OUTBID
+                seen += baseKey
+            }
             if (old != state) {
                 diagnostics.event(
                     "STATUS side=${order.side} id=${order.productId} mine=${order.unitPrice} top=$top orders=$topOrders own=$own " +
@@ -268,7 +441,8 @@ class BazaarModule private constructor() : Module(
         if (rows.isEmpty()) return emptyList()
         val out = ArrayList<HudLine>()
         out += HudLine("Bazaar", 0xFFFFAA00.toInt())
-        for (row in rows.take(MAX_ROWS)) {
+        val limit = maxRowsSetting.intValue()
+        for (row in rows.take(BazaarOrderRules.shownCount(rows.size, limit))) {
             val color = when (row.kind) {
                 BazaarOrderRules.Kind.OUTBID -> RED
                 BazaarOrderRules.Kind.FILLED -> GREEN
@@ -286,7 +460,8 @@ class BazaarModule private constructor() : Module(
             val name = if (row.order.name.length > NAME_CHARS) row.order.name.take(NAME_CHARS - 1) + "…" else row.order.name
             out += HudLine("$label ${row.order.side} $name$sold${row.detail}", color)
         }
-        if (rows.size > MAX_ROWS) out += HudLine("+${rows.size - MAX_ROWS} more", 0xFF888888.toInt())
+        val hidden = BazaarOrderRules.hiddenCount(rows.size, limit)
+        if (hidden > 0) out += HudLine("+$hidden more", 0xFF888888.toInt())
         return out
     }
 
@@ -300,33 +475,49 @@ class BazaarModule private constructor() : Module(
         if (Math.abs(v) < 1000) String.format(Locale.ROOT, "%.1f", v).removeSuffix(".0") else CoinFormat.coins(v)
 
     private fun setOrders(list: List<Order>) {
-        orders = if (shardNames.isEmpty()) list else list.map { BazaarOrderRules.withShardId(it, shardNames) }
+        val resolved = if (shardNames.isEmpty() && fallbackIds.isEmpty()) list else list.map { BazaarOrderRules.withResolvedId(it, shardNames, fallbackIds) }
+        orders = resolved
+        currentProfile?.let { ordersByProfile[it] = resolved }
         dirty = true
         lastFetch = -1L
     }
 
     // Gson can leave non-null fields null when the file was hand-edited; the null checks drop those rows.
     @Suppress("SENSELESS_COMPARISON")
-    private fun orders(): List<Order> = orders
-        ?: (path()?.let { ClientJsonFile.read(it, Saved::class.java) }?.orders?.filterNotNull()?.filter { it.side != null && it.name != null }
-            ?: emptyList()).also { orders = it }
+    private fun cleanOrders(raw: List<Order?>?): List<Order> =
+        raw?.filterNotNull()?.filter { it.side != null && it.name != null } ?: emptyList()
+
+    private fun orders(): List<Order> {
+        orders?.let { return it }
+        val saved = path()?.let { ClientJsonFile.read(it, Saved::class.java) }
+        saved?.byProfile?.forEach { (profile, list) ->
+            if (profile != null) ordersByProfile[profile] = cleanOrders(list)
+        }
+        val initial = currentProfile?.let { ordersByProfile[it] } ?: cleanOrders(saved?.orders)
+        orders = initial
+        return initial
+    }
 
     private fun save() {
         if (!dirty) return
         val path = path() ?: return
-        ClientJsonFile.writeAsync(path, ClientJsonFile.GSON.toJson(Saved(orders())))
+        if (ClientJsonFile.isLoadFailed(path)) return
+        val current = orders()
+        currentProfile?.let { ordersByProfile[it] = current }
+        val profiles = if (ordersByProfile.isEmpty()) null else LinkedHashMap(ordersByProfile)
+        ClientJsonFile.writeAsync(path, ClientJsonFile.GSON.toJson(Saved(current, profiles)))
         dirty = false
     }
 
     private fun path(): Path? = ModPaths.fileOrNull("bazaar-orders.json")
 
-    private class Saved(val orders: List<Order?>?)
+    private class Saved(val orders: List<Order?>?, val byProfile: Map<String, List<Order?>?>? = null)
 
     companion object {
-        private const val PLAYER_SLOTS = 36
         private const val PRODUCT_SLOT = 13
         private const val MIN_LOADED = 10
-        private const val MAX_ROWS = 10
+        private const val STABLE_MENU_TICKS = 2
+        private const val CONFIRM_MEMORY_MS = 10_000L
         private const val NAME_CHARS = 18
         private val RED = 0xFFFF5555.toInt()
         private val YELLOW = 0xFFFFFF55.toInt()
@@ -334,17 +525,13 @@ class BazaarModule private constructor() : Module(
         private val GREY = 0xFFAAAAAA.toInt()
         private val OUTBID_FILL = 0x80FF3030.toInt()
 
-        private val refreshSetting = NumberSetting("Refresh (s)", 20f, 120f, 20f, true)
-        private val gapSetting = BooleanSetting("Show Outbid Amount", true)
-        private val allSetting = BooleanSetting("Show All Orders", false)
-        private val titleSetting = BooleanSetting("Title", true)
-        private val soundSetting = BooleanSetting("Sound", true)
-        private val chatSetting = BooleanSetting("Chat Message", true)
-        private val matchedSetting = BooleanSetting("Alert When Matched", true)
-        private val menuHighlightSetting = BooleanSetting("Highlight Outbid In Orders Menu", true)
-        private val backgroundSetting = BooleanSetting("Background", true)
+        private val spec = ModuleSettingsSpec.of("Bazaar")
 
         @JvmField
-        val INSTANCE = BazaarModule()
+        val INSTANCE: BazaarModule = BazaarModule(
+            ModuleAction("Clear Saved Orders", "Clears locally cached Bazaar orders until the orders menu is opened again.") {
+                INSTANCE.clearSavedOrders()
+            },
+        )
     }
 }

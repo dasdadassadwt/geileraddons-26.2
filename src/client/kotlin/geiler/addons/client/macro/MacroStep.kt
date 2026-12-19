@@ -15,8 +15,14 @@ sealed interface MacroStep {
     fun setDelayMin(value: Int) = setDelay(value, delayMax())
     fun setDelayMax(value: Int) = setDelay(delayMin(), value)
     fun type(): String
+    /** A disabled node stays in the stack and is skipped by the runner. */
+    fun disabled(): Boolean = false
+    fun setDisabled(value: Boolean) {}
 
     abstract class Base : MacroStep {
+        private var disabledValue = false
+        override fun disabled(): Boolean = disabledValue
+        override fun setDisabled(value: Boolean) { disabledValue = value }
         private var delayMinValue = 0
         private var delayMaxValue = 0
         private var editorXValue = 0.0f
@@ -110,8 +116,16 @@ sealed interface MacroStep {
         private var maxMillisValue = 0
         private var modeValue = Mode.DURATION
         private var conditionValue: MacroCondition = MacroCondition.Always(true)
+        private var timeoutMillisValue = 0
+        private var continueOnTimeoutValue = false
 
         init { setRange(minMillis, maxMillis) }
+
+        /** Condition mode only: 0 waits forever, otherwise gives up after this long. */
+        fun timeoutMillis(): Int = timeoutMillisValue
+        fun continueOnTimeout(): Boolean = continueOnTimeoutValue
+        fun setTimeoutMillis(value: Int) { timeoutMillisValue = stepClamp(value, 0, 600_000) }
+        fun setContinueOnTimeout(value: Boolean) { continueOnTimeoutValue = value }
 
         fun minMillis(): Int = minMillisValue
         fun maxMillis(): Int = maxMillisValue
@@ -205,6 +219,7 @@ sealed interface MacroStep {
     /** New combined inventory action; legacy slot/item nodes remain readable and executable. */
     class InventoryClick : Base() {
         enum class Target { SLOT, ITEM }
+        enum class Action { CLICK, DROP_ONE, DROP_STACK, SWAP_HOTBAR }
         private var targetValue = Target.SLOT
         private var slotIdValue = 0
         private var nameValue = ""
@@ -213,6 +228,9 @@ sealed interface MacroStep {
         private var occurrenceValue = 0
         private var buttonValue = 0
         private var shiftValue = false
+        private var doubleClickValue = false
+        private var actionValue = Action.CLICK
+        private var hotbarSlotValue = 1
 
         fun target(): Target = targetValue
         fun slotId(): Int = slotIdValue
@@ -222,6 +240,14 @@ sealed interface MacroStep {
         fun occurrence(): Int = occurrenceValue
         fun button(): Int = buttonValue
         fun shift(): Boolean = shiftValue
+        /** Clicks twice quickly so the menu sees a double click (collects matching stacks). */
+        fun doubleClick(): Boolean = doubleClickValue
+        fun setDoubleClick(value: Boolean) { doubleClickValue = value }
+        /** What happens to the slot: a click, dropping one item, dropping the stack, or swapping with a hotbar slot. */
+        fun action(): Action = actionValue
+        fun hotbarSlot(): Int = hotbarSlotValue
+        fun setAction(value: Action?) { actionValue = value ?: Action.CLICK }
+        fun setHotbarSlot(value: Int) { hotbarSlotValue = stepClamp(value, 1, 9) }
         fun setTarget(value: Target?) { targetValue = value ?: Target.SLOT }
         fun setSlotId(value: Int) { slotIdValue = maxOf(0, value) }
         fun setName(value: String?) { nameValue = value ?: "" }
@@ -235,13 +261,17 @@ sealed interface MacroStep {
 
     /** New combined local/global variable action; legacy set/change nodes remain compatible. */
     class UpdateVariable : Base() {
-        enum class Operation { SET, ADD, SUBTRACT }
+        enum class Operation { SET, ADD, SUBTRACT, MULTIPLY, DIVIDE, MODULO, RANDOM }
         private var operationValue = Operation.SET
         private var nameValue = "value"
         private var globalVariableIdValue: String? = null
         private var valueValue = MacroValue.literal(MacroValue.Type.TEXT, "")
         private var amountValue = 1.0
+        private var amountMaxValue = 10.0
 
+        /** Upper end of the RANDOM operation; [amount] is its lower end. */
+        fun amountMax(): Double = amountMaxValue
+        fun setAmountMax(value: Double) { amountMaxValue = if (value.isFinite()) value.coerceIn(-1_000_000.0, 1_000_000.0) else 0.0 }
         fun operation(): Operation = operationValue
         fun name(): String = nameValue
         fun globalVariableId(): String? = globalVariableIdValue
@@ -482,6 +512,217 @@ sealed interface MacroStep {
             return value
         }
         override fun type(): String = "switch"
+    }
+
+    /** Writes a client-only line to the player's chat; `${name}` is expanded. */
+    class Log : Base() {
+        private var textValue = ""
+        fun text(): String = textValue
+        fun setText(value: String?) { textValue = stepClampText(value, 256) }
+        override fun type(): String = "log"
+    }
+
+    /** Leaves the innermost Repeat. */
+    class Break : Base() {
+        override fun type(): String = "break"
+    }
+
+    /** Jumps to the next pass of the innermost Repeat. */
+    class Continue : Base() {
+        override fun type(): String = "continue"
+    }
+
+    /** Ends the current function or called macro; at the top of a stack it ends the run. */
+    class Return : Base() {
+        override fun type(): String = "return"
+    }
+
+    /** Copies one live value from the game into a local or global variable. */
+    class ReadValue : Base() {
+        enum class Source {
+            LAST_CHAT_LINE, LAST_CHAT_NUMBER, HELD_ITEM_NAME, HELD_ITEM_COUNT, SLOT_ITEM_NAME, SLOT_ITEM_COUNT, SLOT_LORE_NUMBER,
+            SIDEBAR_TEXT, SIDEBAR_LINE, SIDEBAR_LINE_NUMBER, PLAYER_X, PLAYER_Y, PLAYER_Z, PLAYER_HEALTH, PLAYER_YAW, PLAYER_PITCH,
+            UNIX_SECONDS, RUN_SECONDS, CHAT_CAPTURE,
+        }
+        private var sourceValue = Source.LAST_CHAT_LINE
+        private var slotIdValue = 0
+        private var nameValue = "value"
+        private var globalVariableIdValue: String? = null
+        private var patternValue = ""
+
+        /** Regular expression for CHAT_CAPTURE; the group number is [slotId] (0 = the whole match). */
+        fun pattern(): String = patternValue
+        fun setPattern(value: String?) { patternValue = stepClampText(value, 128) }
+        fun source(): Source = sourceValue
+        fun slotId(): Int = slotIdValue
+        fun name(): String = nameValue
+        fun globalVariableId(): String? = globalVariableIdValue
+        fun targetsGlobal(): Boolean = globalVariableIdValue != null
+        fun setSource(value: Source?) { sourceValue = value ?: Source.LAST_CHAT_LINE }
+        fun setSlotId(value: Int) { slotIdValue = maxOf(0, value) }
+        fun setName(value: String?) {
+            val clean = if (JavaStringSemantics.isBlank(value)) "" else JavaStringSemantics.stripOrNull(value)!!
+            nameValue = if (clean.isEmpty()) "value" else clean.substring(0, minOf(32, clean.length))
+        }
+        fun setGlobalVariableId(value: String?) {
+            globalVariableIdValue = if (JavaStringSemantics.isBlank(value)) null else value!!.substring(0, minOf(64, value.length))
+        }
+        override fun type(): String = "read_value"
+    }
+
+    /** Turns to the nearest creature that matches a name and/or an entity type. */
+    class LookAtMob : Base() {
+        enum class OnMissing { SKIP, WAIT_THEN_STOP }
+        private var nameValue = ""
+        private var entityTypeValue = ""
+        private var rangeValue = 16.0
+        private var maxMillisValue = 1_000
+        private var storeNameValue = ""
+        private var onMissingValue = OnMissing.SKIP
+
+        /** Words of the mob's name (whole words, any colour or level tag); blank matches any name. */
+        fun mobName(): String = nameValue
+        /** Entity type such as `zombie` or `minecraft:enderman`; blank matches any type. */
+        fun entityType(): String = entityTypeValue
+        fun range(): Double = rangeValue
+        fun maxMillis(): Int = maxMillisValue
+        /** Optional local variable that receives the matched mob's name. */
+        fun storeName(): String = storeNameValue
+        fun onMissing(): OnMissing = onMissingValue
+        fun setMobName(value: String?) { nameValue = stepClampText(value, 64) }
+        fun setEntityType(value: String?) { entityTypeValue = stepClampText(value, 64) }
+        fun setRange(value: Double) { rangeValue = if (value.isFinite()) value.coerceIn(1.0, 64.0) else 16.0 }
+        fun setMaxMillis(value: Int) { maxMillisValue = stepClamp(value, 50, 10_000) }
+        fun setStoreName(value: String?) { storeNameValue = stepClampText(value, 32).trim() }
+        fun setOnMissing(value: OnMissing?) { onMissingValue = value ?: OnMissing.SKIP }
+        override fun type(): String = "look_at_mob"
+    }
+
+    /** Etherwarps to a fixed block: turns to it, crouches, right clicks the held item and waits for the landing. */
+    class Etherwarp : Base() {
+        private var xValue = 0
+        private var yValue = 64
+        private var zValue = 0
+        private var maxMillisValue = 4_000
+
+        fun x(): Int = xValue
+        fun y(): Int = yValue
+        fun z(): Int = zValue
+        fun maxMillis(): Int = maxMillisValue
+        fun setX(value: Int) { xValue = stepClamp(value, -30_000_000, 30_000_000) }
+        fun setY(value: Int) { yValue = stepClamp(value, -2_048, 2_048) }
+        fun setZ(value: Int) { zValue = stepClamp(value, -30_000_000, 30_000_000) }
+        fun setMaxMillis(value: Int) { maxMillisValue = stepClamp(value, 500, 15_000) }
+        override fun type(): String = "etherwarp"
+    }
+
+    /** Types text into the open screen: an anvil name, a sign line, a book or any other focused text field. */
+    class TypeText : Base() {
+        private var textValue = ""
+        private var clearFirstValue = true
+        private var pressEnterValue = false
+        fun text(): String = textValue
+        fun clearFirst(): Boolean = clearFirstValue
+        fun pressEnter(): Boolean = pressEnterValue
+        fun setText(value: String?) { textValue = stepClampText(value, 256) }
+        fun setClearFirst(value: Boolean) { clearFirstValue = value }
+        fun setPressEnter(value: Boolean) { pressEnterValue = value }
+        override fun type(): String = "type_text"
+    }
+
+    /** Starts or stops another macro, or switches a module, without waiting for it. */
+    class RunControl : Base() {
+        enum class Action { START_MACRO, STOP_MACRO, STOP_ALL_MACROS, ENABLE_MODULE, DISABLE_MODULE, TOGGLE_MODULE }
+        private var actionValue = Action.START_MACRO
+        private var macroIdValue = -1
+        private var moduleNameValue = ""
+
+        fun action(): Action = actionValue
+        fun macroId(): Int = macroIdValue
+        fun moduleName(): String = moduleNameValue
+        fun setAction(value: Action?) { actionValue = value ?: Action.START_MACRO }
+        fun setMacroId(value: Int) { macroIdValue = if (value < 0) -1 else value }
+        fun setModuleName(value: String?) { moduleNameValue = stepClampText(value, 64).trim() }
+        override fun type(): String = "run_control"
+    }
+
+    /** Selects the hotbar slot whose item name contains the given text. */
+    class HotbarItem : Base() {
+        private var nameValue = ""
+        private var requiredValue = true
+        fun name(): String = nameValue
+        /** When true a missing item retries for 5 seconds and then stops the run; otherwise the block is skipped. */
+        fun required(): Boolean = requiredValue
+        fun setName(value: String?) { nameValue = stepClampText(value, 64) }
+        fun setRequired(value: Boolean) { requiredValue = value }
+        override fun type(): String = "hotbar_item"
+    }
+
+    /** Turns to a fixed block position and holds the aim until it is reached. */
+    class LookAtBlock : Base() {
+        private var xValue = 0
+        private var yValue = 64
+        private var zValue = 0
+        private var maxMillisValue = 1_000
+        fun x(): Int = xValue
+        fun y(): Int = yValue
+        fun z(): Int = zValue
+        fun maxMillis(): Int = maxMillisValue
+        fun setX(value: Int) { xValue = stepClamp(value, -30_000_000, 30_000_000) }
+        fun setY(value: Int) { yValue = stepClamp(value, -2_048, 2_048) }
+        fun setZ(value: Int) { zValue = stepClamp(value, -30_000_000, 30_000_000) }
+        fun setMaxMillis(value: Int) { maxMillisValue = stepClamp(value, 50, 10_000) }
+        override fun type(): String = "look_at_block"
+    }
+
+    /** Runs one randomly chosen branch (weighted), or every branch once in random order. */
+    class RandomSplit : Base() {
+        /**
+         * PICK_ONE / SHUFFLE_ALL are the random modes. PARALLEL starts every branch as its own run at once. TRY_ON_ERROR
+         * runs branch 1 and, if one of its blocks fails, branch 2 instead of stopping the macro.
+         */
+        enum class Mode { PICK_ONE, SHUFFLE_ALL, PARALLEL, TRY_ON_ERROR }
+        private var modeValue = Mode.PICK_ONE
+        private var storeIndexValue = ""
+        private var waitForAllValue = true
+        private val branchesValue = ArrayList<RandomBranch>()
+
+        init {
+            branchesValue.add(RandomBranch())
+            branchesValue.add(RandomBranch())
+        }
+
+        fun mode(): Mode = modeValue
+        /** Optional local variable that receives the 1-based number of the branch picked (PICK_ONE only). */
+        fun storeIndex(): String = storeIndexValue
+        fun branches(): MutableList<RandomBranch> = branchesValue
+        /** PARALLEL only: whether the stack continues once every branch has finished. */
+        fun waitForAll(): Boolean = waitForAllValue
+        fun setWaitForAll(value: Boolean) { waitForAllValue = value }
+        fun setMode(value: Mode?) { modeValue = value ?: Mode.PICK_ONE }
+        fun setStoreIndex(value: String?) { storeIndexValue = stepClampText(value, 32).trim() }
+        fun addBranch(): RandomBranch? {
+            if (branchesValue.size >= 16) return null
+            return RandomBranch().also { branchesValue.add(it) }
+        }
+        override fun type(): String = "random_split"
+    }
+
+    /** One branch of a [RandomSplit]: a weight (or a variable that holds it), an optional gate and its own stack. */
+    class RandomBranch {
+        private var weightValue = 1.0
+        private var weightVariableValue = ""
+        private var conditionValue: MacroCondition? = null
+        private val stepsValue = ArrayList<MacroStep>()
+        fun weight(): Double = weightValue
+        /** Local variable whose numeric value replaces [weight] when it is set. */
+        fun weightVariable(): String = weightVariableValue
+        /** Only a branch whose condition holds can be picked; null means always eligible. */
+        fun condition(): MacroCondition? = conditionValue
+        fun steps(): MutableList<MacroStep> = stepsValue
+        fun setWeight(value: Double) { weightValue = if (value.isFinite()) value.coerceIn(0.0, 1_000.0) else 1.0 }
+        fun setWeightVariable(value: String?) { weightVariableValue = stepClampText(value, 32).trim() }
+        fun setCondition(value: MacroCondition?) { conditionValue = value }
     }
 
     class SwitchCase(value: String?) {

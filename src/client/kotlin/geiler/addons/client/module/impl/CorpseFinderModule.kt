@@ -130,7 +130,7 @@ class CorpseFinderModule private constructor(settings: Settings) : Module(
             if (done && hideLooted.value()) continue
             val text = "${item.type} Corpse" + if (done) " (Looted)" else ""
             ProjectedLabelRenderer.draw(
-                graphics, camera, client.font, Vec3(item.x, item.y + 2.2, item.z), text,
+                graphics, camera, client.font, Vec3(item.x, item.y + 1.0, item.z), text,
                 if (done) LOOTED_COLOR else corpseColor(item), 1.4f,
             )
         }

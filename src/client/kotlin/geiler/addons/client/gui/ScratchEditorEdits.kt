@@ -20,6 +20,7 @@ import geiler.addons.client.gui.ScratchMacroEditorScreen.Layout
 import geiler.addons.client.gui.ScratchMacroEditorScreen.PaletteBlock
 import geiler.addons.client.gui.ScratchMacroEditorScreen.Tab
 import geiler.addons.client.macro.MacroFunction
+import geiler.addons.client.macro.MacroRunner
 import geiler.addons.client.macro.MacroScript
 import geiler.addons.client.macro.MacroStep
 import geiler.addons.client.macro.MacroTreeRules
@@ -28,6 +29,7 @@ import geiler.addons.client.macro.MacroVariableStore
 import geiler.addons.client.module.ModuleKeybindManager
 import geiler.addons.client.module.impl.MacrosModule
 import java.util.ArrayList
+import java.util.HashMap
 
 internal fun ScratchMacroEditorScreen.setZoomAround(factor: Float, mouseX: Double, mouseY: Double) {
     val activeMacro = macro ?: return
@@ -146,6 +148,11 @@ internal fun ScratchMacroEditorScreen.canvasWorldY(screenY: Int): Float {
 
 internal fun ScratchMacroEditorScreen.moveStep(source: DragState?, target: DropSlot?) {
     if (source?.owner == null || source.step == null || target == null) return
+    val group = source.group
+    if (group != null && group.size > 1) {
+        moveGroup(source.owner, group, target, source.function != null)
+        return
+    }
     if ((source.function != null) != target.functionScope || isDescendantOwner(source.step, target.owner) ||
         target.depth + subtreeDepth(source.step) > MAX_TREE_DEPTH) return
     val sourceIndex = source.owner.indexOf(source.step)
@@ -160,6 +167,52 @@ internal fun ScratchMacroEditorScreen.moveStep(source: DragState?, target: DropS
     selectedOwner = destinationOwner
     selectDropContext(target)
     dirty()
+}
+
+/** Moves several blocks of one stack together to a drop slot, keeping their order. */
+private fun ScratchMacroEditorScreen.moveGroup(sourceOwner: MutableList<MacroStep>, group: List<MacroStep>, target: DropSlot,
+    fromFunction: Boolean) {
+    if (fromFunction != target.functionScope) return
+    for (step in group) {
+        if (isDescendantOwner(step, target.owner) || target.depth + subtreeDepth(step) > MAX_TREE_DEPTH) {
+            flash("That does not fit there (nesting too deep or into itself)")
+            return
+        }
+    }
+    val indices = group.map { member -> sourceOwner.indexOfFirst { it === member } }
+    if (indices.any { it < 0 }) return
+    var destination = clamp(target.index, 0, target.owner.size)
+    if (sourceOwner === target.owner) destination -= indices.count { it < destination }
+    sourceOwner.removeIf { existing -> group.any { it === existing } }
+    target.owner.addAll(clamp(destination, 0, target.owner.size), group)
+    selectedStep = group.first()
+    selectedOwner = target.owner
+    extraSelected.clear()
+    extraSelected.addAll(group.drop(1))
+    selectDropContext(target)
+    flash("Moved ${group.size} blocks")
+    dirty()
+}
+
+/** The selected blocks in stack order (just the one block when nothing else is selected with it). */
+internal fun ScratchMacroEditorScreen.selectionGroup(): List<MacroStep> {
+    val primary = selectedStep ?: return emptyList()
+    val owner = selectedOwner
+    if (owner == null || extraSelected.isEmpty()) return listOf(primary)
+    return owner.filter { it === primary || extraSelected.contains(it) }
+}
+
+internal fun ScratchMacroEditorScreen.toggleExtraSelection(step: MacroStep) {
+    if (!extraSelected.remove(step)) extraSelected.add(step)
+}
+
+/** Shift+click: selects every block between the selected one and [step] in the same stack. */
+internal fun ScratchMacroEditorScreen.selectRange(owner: List<MacroStep>, step: MacroStep) {
+    val from = owner.indexOfFirst { it === selectedStep }
+    val to = owner.indexOfFirst { it === step }
+    if (from < 0 || to < 0) return
+    extraSelected.clear()
+    for (index in minOf(from, to)..maxOf(from, to)) if (owner[index] !== selectedStep) extraSelected.add(owner[index])
 }
 
 internal fun ScratchMacroEditorScreen.selectDropContext(target: DropSlot) {
@@ -182,7 +235,9 @@ internal fun ScratchMacroEditorScreen.removeSelectedStep() {
     val owner = selectedOwner ?: return
     val index = owner.indexOf(step)
     if (index < 0) return
-    owner.removeAt(index)
+    val group = selectionGroup()
+    owner.removeIf { existing -> group.any { it === existing } }
+    extraSelected.clear()
     selectedStep = null
     selectedOwner = null
     inspectorScroll = 0
@@ -195,7 +250,8 @@ internal fun ScratchMacroEditorScreen.deleteDraggedStep(source: DragState) {
     val owner = source.owner ?: return
     val index = owner.indexOf(source.step ?: return)
     if (index < 0) return
-    owner.removeAt(index)
+    val group = source.group
+    if (group != null && group.size > 1) owner.removeIf { existing -> group.any { it === existing } } else owner.removeAt(index)
     if (selectedStep === source.step) {
         selectedStep = null
         selectedOwner = null
@@ -203,6 +259,69 @@ internal fun ScratchMacroEditorScreen.deleteDraggedStep(source: DragState) {
     }
     flash("Block deleted · Ctrl+Z restores it")
     dirty()
+}
+
+/** One block (with everything nested in it) copied with Ctrl+C; shared by every editor window so it can move between macros. */
+internal object MacroBlockClipboard {
+    @JvmField var json: String? = null
+}
+
+internal fun ScratchMacroEditorScreen.copySelectedStep() {
+    val step = selectedStep ?: run { flash("Select a block first"); return }
+    val group = selectionGroup()
+    MacroBlockClipboard.json = MacroStepConfigCodec.encode(group).toString()
+    flash(if (group.size > 1) "${group.size} blocks copied · Ctrl+V pastes them below the selected block" else "Block copied · Ctrl+V pastes it below the selected block")
+}
+
+/** Ctrl+D: copies the selected block and inserts the copy right below it. */
+internal fun ScratchMacroEditorScreen.duplicateSelectedStep() {
+    if (selectedStep == null) { flash("Select a block first"); return }
+    pasteStep(MacroStepConfigCodec.encode(selectionGroup()).toString())
+}
+
+internal fun ScratchMacroEditorScreen.pasteStep(source: String? = MacroBlockClipboard.json) {
+    if (source == null) { flash("Nothing copied yet · select a block and press Ctrl+C"); return }
+    val steps = try {
+        MacroStepConfigCodec.decode(JsonParser.parseString(source).asJsonArray)
+    } catch (_: RuntimeException) { emptyList() }
+    if (steps.isEmpty()) { flash("The copied block could not be read"); return }
+    val owner = insertionList() ?: return
+    // Without a known slot depth only a flat block is safe to paste: a too-deep tree would not save.
+    val slot = dropSlots.firstOrNull { it.owner === owner }
+    val ownerDepth = slot?.depth ?: (MAX_TREE_DEPTH - 1)
+    if (steps.any { ownerDepth + subtreeDepth(it) > MAX_TREE_DEPTH }) { flash("Too deeply nested to paste here"); return }
+    val detached = macro?.detachedBlocks()
+    if (owner === detached) for (step in steps) (step as? MacroStep.Base)?.let { it.setEditorPosition(it.editorX() + 28f, it.editorY() + 28f) }
+    owner.addAll(clamp(insertionIndex(owner), 0, owner.size), steps)
+    extraSelected.clear()
+    selectedStep = steps.first()
+    extraSelected.addAll(steps.drop(1))
+    selectedOwner = owner
+    inspectorScroll = 0
+    dirty()
+}
+
+/** Two clicks: the first arms it, the second puts every block back the way it was when the editor opened. */
+internal fun ScratchMacroEditorScreen.discardChanges() {
+    commitFocusedField()
+    val now = System.nanoTime()
+    if (now >= discardArmedUntilNanos) {
+        discardArmedUntilNanos = now + 4_000_000_000L
+        flash("Click Discard changes again to put the blocks back as they were when you opened the editor")
+        return
+    }
+    discardArmedUntilNanos = 0L
+    restoreDocumentSnapshot(openingSnapshot)
+    dirty()
+    flash("Changes discarded · Ctrl+Z brings them back")
+}
+
+/** Saves the open macro as a new, switched-off copy and leaves this one untouched. */
+internal fun ScratchMacroEditorScreen.saveAsCopy() {
+    val source = macro ?: return
+    commitFocusedField()
+    val copy = MacrosModule.INSTANCE.duplicateMacro(source)
+    flash("Saved a copy: '${copy.name()}' (switched off, no hotkey) · find it in the macro list")
 }
 
 internal fun ScratchMacroEditorScreen.undoLastEdit() {
@@ -306,8 +425,27 @@ internal fun ScratchMacroEditorScreen.updateParameter(function: MacroFunction?, 
 internal fun ScratchMacroEditorScreen.removeFunctionParameter(function: MacroFunction?, index: Int) {
     if (function != null && index >= 0 && index < function.parameters().size) {
         function.parameters().removeAt(index)
+        // Arguments are positional: drop the matching one at every call site so later inputs keep their values.
+        for (call in MacrosModule.INSTANCE.functionCalls(function.id())) {
+            if (index < call.arguments().size) call.arguments().removeAt(index)
+        }
         dirty()
     }
+}
+
+internal fun ScratchMacroEditorScreen.deleteFunction(function: MacroFunction) {
+    val uses = MacrosModule.INSTANCE.functionCalls(function.id()).size
+    if (uses > 0) {
+        flash("'${function.name()}' is still used by $uses call block${if (uses == 1) "" else "s"} · remove those first")
+        return
+    }
+    if (!MacrosModule.INSTANCE.removeFunction(function)) return
+    selectedFunction = firstFunction()
+    selectedStep = null
+    selectedOwner = null
+    inspectorScroll = 0
+    flash("Reusable block deleted · Ctrl+Z restores it")
+    dirty()
 }
 
 internal fun ScratchMacroEditorScreen.selectScript(script: MacroScript?) {
@@ -327,6 +465,7 @@ internal fun ScratchMacroEditorScreen.selectFunction(function: MacroFunction?) {
 }
 
 internal fun ScratchMacroEditorScreen.selectStep(step: MacroStep, owner: List<MacroStep>?, script: MacroScript?, function: MacroFunction?) {
+    extraSelected.clear()
     selectedStep = step
     selectedOwner = owner as? MutableList<MacroStep>
     if (function != null) {
@@ -340,6 +479,7 @@ internal fun ScratchMacroEditorScreen.selectStep(step: MacroStep, owner: List<Ma
 }
 
 internal fun ScratchMacroEditorScreen.clearSelection() {
+    extraSelected.clear()
     selectedStep = null
     selectedOwner = null
     inspectorScroll = 0
@@ -397,6 +537,12 @@ internal fun ScratchMacroEditorScreen.cancelFocusedField() {
 }
 
 internal fun ScratchMacroEditorScreen.dirty() {
+    // Running stacks hold the live block lists; editing one under them could skip or repeat blocks.
+    val editing = macro
+    if (editing != null && MacroRunner.isMacroRunning(editing)) {
+        MacroRunner.cancelMacro(editing, "edited while running")
+        flash("Stopped the running macro: editing a running stack could skip or repeat blocks")
+    }
     recordDocumentEdit()
     workspaceRevision++
     canvasTargetCacheValid = false
@@ -457,12 +603,17 @@ internal fun ScratchMacroEditorScreen.restoreDocumentSnapshot(snapshot: Document
         MacrosModule.INSTANCE.restoreFunctions(restoredFunctions)
 
         val store = MacrosModule.INSTANCE.globalVariables()
+        // A variable that still exists keeps the value a running macro gave it; only a restored (deleted) one gets its old value.
+        val live = HashMap<String, Any?>()
+        for (definition in store.definitions()) live[definition.id()] = store.value(definition.id())
+        fun valueFor(saved: GlobalVariableSnapshot): Any? =
+            if (live.containsKey(saved.definition.id())) live[saved.definition.id()] else saved.liveValue
         val savedVariables = snapshot.globals.map { saved ->
             MacroVariableStore.SavedVariable(saved.definition,
-                if (saved.definition.persistValue()) saved.liveValue else null)
+                if (saved.definition.persistValue()) valueFor(saved)?.toString() else null)
         }
         store.restore(savedVariables)
-        for (saved in snapshot.globals) store.setValue(saved.definition.id(), saved.liveValue)
+        for (saved in snapshot.globals) store.setValue(saved.definition.id(), valueFor(saved))
     } finally {
         restoringHistory = false
     }

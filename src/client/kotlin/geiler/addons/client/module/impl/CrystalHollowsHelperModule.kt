@@ -435,7 +435,7 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
         player: net.minecraft.world.entity.player.Player, text: String, argb: Int, x: Int, y: Int, z: Int,
     ) {
         val distance = Math.sqrt(player.distanceToSqr(x + 0.0, y + 0.0, z + 0.0)).toInt()
-        ProjectedLabelRenderer.draw(graphics, camera, client.font, Vec3(x + 0.0, y + 1.6, z + 0.0), "$text §7${distance}m", argb, 1.4f)
+        ProjectedLabelRenderer.draw(graphics, camera, client.font, Vec3(x + 0.0, y + 0.5, z + 0.0), "$text §7${distance}m", argb, 1.4f)
     }
 
     private class Settings {

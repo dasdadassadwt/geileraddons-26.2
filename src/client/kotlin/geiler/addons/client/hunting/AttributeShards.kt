@@ -17,6 +17,8 @@ object AttributeShards {
         val rarity: String,
         /** The NEU item id (`ATTRIBUTE_SHARD_X;1`), or the Bazaar name when the data has none. */
         val itemId: String = bazaarName,
+        /** Alignment from NEU (`Combat`, `Water`, `Forest`), or empty when unknown. */
+        val alignment: String = "",
     )
 
     class Catalog(
@@ -25,6 +27,7 @@ object AttributeShards {
         val bazaarByDisplayKey: Map<String, String>,
         val bazaarByDisplayName: Map<String, String>,
         val levellingCosts: Map<String, List<Int>>,
+        val byBazaarName: Map<String, Entry> = emptyMap(),
     )
 
     @Volatile private var cachedSource: JsonObject? = null
@@ -45,6 +48,7 @@ object AttributeShards {
     @JvmStatic
     fun parse(json: JsonObject): Catalog {
         val byShardId = HashMap<String, Entry>()
+        val byBazaarName = HashMap<String, Entry>()
         val bazaarByShardId = HashMap<String, String>()
         val bazaarByDisplayKey = HashMap<String, String>()
         val bazaarByDisplayName = HashMap<String, String>()
@@ -55,8 +59,12 @@ object AttributeShards {
             val bazaar = obj.str("bazaarName") ?: return@forEach
             val display = obj.str("displayName") ?: ""
             val rarity = obj.str("rarity") ?: "COMMON"
+            val itemId = obj.str("internalName") ?: bazaar
+            val alignment = obj.str("alignment") ?: ""
+            val entry = Entry(shardId ?: bazaar, bazaar, display, rarity, itemId, alignment)
+            byBazaarName[bazaar] = entry
             if (shardId != null) {
-                byShardId[shardId] = Entry(shardId, bazaar, display, rarity, obj.str("internalName") ?: bazaar)
+                byShardId[shardId] = entry
                 bazaarByShardId[shardId] = bazaar
             }
             if (display.isNotEmpty()) {
@@ -74,7 +82,7 @@ object AttributeShards {
             }
         }
 
-        return Catalog(byShardId, bazaarByShardId, bazaarByDisplayKey, bazaarByDisplayName, costs)
+        return Catalog(byShardId, bazaarByShardId, bazaarByDisplayKey, bazaarByDisplayName, costs, byBazaarName)
     }
 
 }

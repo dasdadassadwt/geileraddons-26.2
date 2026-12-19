@@ -41,16 +41,15 @@ object TikiMoveRules {
     fun lockOnTarget(dist: Double, visible: Boolean): Boolean = visible && dist <= LOCK_BLOCKS
 
     /**
-     * Extra seconds on top of an Etherwarp's own cost for moves the recorded routes almost never use: warping up
-     * (8 of 364 recorded warps), warping under 6 m, and dipping down to a spot that is not the Tiki when the goal is
-     * higher again (the climb back costs right-clicks the plan does not see).
+     * Extra seconds on top of an Etherwarp's own cost for genuinely awkward warps: steep upward climbs (`> 5 m`),
+     * tiny `< 4.5 m` warps where walking is faster, and dipping down to a non-Tiki spot when the goal is higher again.
      */
     @JvmStatic
     fun etherwarpStylePenalty(fromFeetY: Double, landFeetY: Double, hopDist: Double, landsOnTiki: Boolean, goalFeetY: Double): Double {
         var penalty = 0.0
         val rise = landFeetY - fromFeetY
-        if (rise > 2.0) penalty += min(UP_EW_PENALTY_CAP, UP_EW_PENALTY + (rise - 2.0) * UP_EW_PER_BLOCK)
-        if (hopDist < 6.0) penalty += TINY_EW_PENALTY
+        if (rise > 5.0) penalty += min(UP_EW_PENALTY_CAP, UP_EW_PENALTY + (rise - 5.0) * UP_EW_PER_BLOCK)
+        if (hopDist < 4.5) penalty += TINY_EW_PENALTY
         if (!landsOnTiki && fromFeetY - landFeetY > 3.0 && goalFeetY - landFeetY > 3.0) penalty += DIP_EW_PENALTY
         return penalty
     }
@@ -66,9 +65,9 @@ object TikiMoveRules {
         return (2 + switchTicks + turnTicks).coerceIn(6, 12)
     }
 
-    /** A short human pause after a capture before the next move ([r] uniform in 0..1). */
+    /** A subtle human jitter after a capture before the next move ([r] uniform in 0..1); never a dead standstill. */
     @JvmStatic
-    fun reactionPauseMs(r: Double): Long = 90L + (r.coerceIn(0.0, 1.0) * 130.0).toLong()
+    fun reactionPauseMs(r: Double): Long = (r.coerceIn(0.0, 1.0) * 70.0).toLong()
 
     /** Click gap inside min..max; [legBias] (0..1, drawn once per leg) makes some legs calmer than others. */
     @JvmStatic
@@ -100,28 +99,34 @@ object TikiMoveRules {
     }
 
     /**
-     * How long an Etherwarp aim settles before the click ([r] uniform in 0..1). Falling, the floor may drop out of
-     * sight, so the wait fits in a third of the [holdTicks] fall window and is never under one tick.
+     * How long an Etherwarp aim settles before the click ([r] uniform in 0..1). Airborne dives tap quickly (`35–75 ms`);
+     * grounded warps settle naturally (`45–110 ms`) without freezing crouched.
      */
     @JvmStatic
     fun etherClickDwellMs(r: Double, airborne: Boolean, holdTicks: Int): Long {
-        val ground = 90L + (r.coerceIn(0.0, 1.0) * 70.0).toLong()
-        if (!airborne) return ground
-        return min(ground, max(50L, holdTicks * 50L / 3L))
+        val u = r.coerceIn(0.0, 1.0)
+        if (!airborne) return 45L + (u * 65.0).toLong()
+        val air = 35L + (u * 40.0).toLong()
+        return min(air, max(35L, holdTicks * 50L / 3L))
     }
+
+    /** True when stepping from [fromFloorY] to [toFloorY] has no `>= 2` block drop or steep climb. */
+    @JvmStatic
+    fun isSafeFloorStepDelta(fromFloorY: Int, toFloorY: Int): Boolean =
+        toFloorY >= fromFloorY - 1 && toFloorY <= fromFloorY + 1
 
     const val WALK_NOT_TELEPORT_BLOCKS = 8.0
     const val LOCK_BLOCKS = 12.0
-    private const val UP_EW_PENALTY = 1.0
-    private const val UP_EW_PER_BLOCK = 0.08
-    private const val UP_EW_PENALTY_CAP = 3.0
+    private const val UP_EW_PENALTY = 0.35
+    private const val UP_EW_PER_BLOCK = 0.04
+    private const val UP_EW_PENALTY_CAP = 1.2
     private const val FLIGHT_HOP_SECONDS = 0.22
     private const val FLIGHT_FINISH_SECONDS = 0.62
-    private const val PAIR_SHORT_CIRCUIT_RATIO = 1.5
-    private const val SNEAK_MIN_HOLD = 6
-    private const val SNEAK_MIN_RELEASE = 4
-    private const val TINY_EW_PENALTY = 1.1
-    private const val DIP_EW_PENALTY = 0.9
+    private const val PAIR_SHORT_CIRCUIT_RATIO = 1.25
+    private const val SNEAK_MIN_HOLD = 2
+    private const val SNEAK_MIN_RELEASE = 2
+    private const val TINY_EW_PENALTY = 0.85
+    private const val DIP_EW_PENALTY = 0.85
 }
 
 /** One sneak key with [TikiMoveRules.sneakHold] applied; [apply] once per tick with what the caller wants. */

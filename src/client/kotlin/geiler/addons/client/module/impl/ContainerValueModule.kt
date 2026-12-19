@@ -26,7 +26,7 @@ class ContainerValueModule private constructor(private val s: Settings) : Module
     "Shows what the open container is worth. Auction House and Bazaar menus are never counted.",
     Category.MISCELLANEOUS,
     false,
-    s.chests, s.enderChest, s.backpacks, s.dungeonChests, s.otherMenus,
+    s.chests, s.enderChest, s.backpacks, s.dungeonChests, s.otherMenus, s.icons,
 ) {
     private class Settings {
         val chests = BooleanSetting("Chests", true)
@@ -34,6 +34,7 @@ class ContainerValueModule private constructor(private val s: Settings) : Module
         val backpacks = BooleanSetting("Backpacks", true)
         val dungeonChests = BooleanSetting("Dungeon Chests", true)
         val otherMenus = BooleanSetting("Other Menus", false)
+        val icons = BooleanSetting("Item Icons", true)
     }
 
     /** What the panel shows for [screen], computed for [signature] of its slots and the price data [prices]. */
@@ -59,6 +60,7 @@ class ContainerValueModule private constructor(private val s: Settings) : Module
         s.chests -> "Chests and Large Chests, such as the ones on your island."
         s.dungeonChests -> "Dungeon reward chests (Wood to Bedrock)."
         s.otherMenus -> "Every other chest-type menu, including server menus whose icons are real items."
+        s.icons -> "Show the item before each entry."
         else -> null
     }
 
@@ -104,6 +106,8 @@ class ContainerValueModule private constructor(private val s: Settings) : Module
         // The server does not bump the menu state for a click it agrees with, so the slots themselves are compared.
         var signature = 1
         for (stack in stacks) signature = 31 * signature + System.identityHashCode(stack) + 131 * stack.count
+        val icons = s.icons.value()
+        if (icons) signature = signature * 31 + 1
         val prices = PriceDisplayModule.INSTANCE.prices()
         val old = view
         if (old != null && old.screen === screen && old.signature == signature && old.prices === prices) return
@@ -120,7 +124,8 @@ class ContainerValueModule private constructor(private val s: Settings) : Module
             val count = if (row.count > 1) " §7x${row.count}" else ""
             val stack = looks[row.name]
             val label = stack?.let { RenameApplier.original(it).hoverName.copy().append(Component.literal("$count §6${CoinFormat.coins(row.value)}")) }
-            lines += HudLine("§f${row.name}$count §6${CoinFormat.coins(row.value)}", WHITE, stack, label)
+            lines += if (icons) HudLine("§f${row.name}$count §6${CoinFormat.coins(row.value)}", WHITE, stack, label)
+            else HudLine("§f${row.name}$count §6${CoinFormat.coins(row.value)}", WHITE)
         }
         view = View(screen, signature, prices, lines)
         counted++

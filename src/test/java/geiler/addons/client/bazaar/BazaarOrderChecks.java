@@ -19,6 +19,9 @@ public final class BazaarOrderChecks {
 		feed();
 		volume();
 		fills();
+		maxRows();
+		checkSellCancelWithRoundedFill();
+		checkRobustOrderTracking();
 	}
 
 	private static void chat() {
@@ -137,6 +140,16 @@ public final class BazaarOrderChecks {
 		check(d.getBuyOrdersAtTop() == 3 && d.getSellOffersAtTop() == 1, "order counts at the top level");
 	}
 
+	private static void maxRows() {
+		check(BazaarOrderRules.shownCount(3, 10) == 3, "fewer orders than the limit are all shown");
+		check(BazaarOrderRules.shownCount(25, 10) == 10, "more orders than the limit are cut to it");
+		check(BazaarOrderRules.shownCount(25, 1) == 1, "a limit of one shows one order");
+		check(BazaarOrderRules.shownCount(25, 20) == 20, "a limit of twenty shows twenty orders");
+		check(BazaarOrderRules.shownCount(5, 0) == 1, "a limit below one still shows one order");
+		check(BazaarOrderRules.hiddenCount(3, 10) == 0, "nothing is hidden when everything fits");
+		check(BazaarOrderRules.hiddenCount(25, 10) == 15 && BazaarOrderRules.hiddenCount(25, 20) == 5, "the rest are counted as hidden");
+	}
+
 	private static void volume() {
 		String json = "{\"products\":{\"BOOSTER_COOKIE\":{\"sell_summary\":[{\"amount\":5,\"pricePerUnit\":13.0,\"orders\":1}],"
 			+ "\"buy_summary\":[],\"quick_status\":{\"buyMovingWeek\":70000,\"sellMovingWeek\":13}}}}";
@@ -183,6 +196,80 @@ public final class BazaarOrderChecks {
 		var expired = BazaarOrderRules.parseMenuItem("BUY Coal", List.of("Order amount: 71,000x", "Filled: 1.2k/71k 1.7%", "Expired!", "Price per unit: 8.3 coins"), "COAL");
 		check(expired.getFilled() == 1_200 && expired.getExpired() && BazaarOrderRules.kind(expired, BazaarOrderRules.State.UNKNOWN) == BazaarOrderRules.Kind.EXPIRED,
 			"an expired order keeps its real fill count and reads expired");
+	}
+
+	/** Fill counts are rounded (`1.8k`), so a sell cancel removes the same-name offer whose remainder is closest to the refund. */
+	private static void checkSellCancelWithRoundedFill() {
+		var a = new BazaarOrderRules.Order(BazaarOrderRules.Side.SELL, "Cheeky Tiki Shard", null, 30000.0, 4000, 1800, false);
+		var b = new BazaarOrderRules.Order(BazaarOrderRules.Side.SELL, "Cheeky Tiki Shard", null, 30000.0, 500, 0, false);
+		var c = new BazaarOrderRules.Order(BazaarOrderRules.Side.SELL, "Sneaky Tiki Shard", null, 30000.0, 2195, 0, false);
+		var list = BazaarOrderRules.apply(List.of(a, b, c),
+			BazaarOrderRules.parseChat("[Bazaar] Cancelled! Refunded 2,195x Cheeky Tiki Shard from cancelling Sell Offer!"), null, null);
+		check(list.equals(List.of(b, c)), "the closest same-name sell offer is removed");
+		list = BazaarOrderRules.apply(List.of(b),
+			BazaarOrderRules.parseChat("[Bazaar] Cancelled! Refunded 2,195x Cheeky Tiki Shard from cancelling Sell Offer!"), null, null);
+		check(list.equals(List.of(b)), "a refund larger than the whole offer matches nothing");
+		check(BazaarOrderRules.saysNoOrders(List.of("Manage your active Bazaar orders.", "", "You don't have any ongoing orders.")),
+			"Manage Orders lore with no orders is recognised");
+		check(!BazaarOrderRules.saysNoOrders(List.of("SELL Cheeky Tiki Shard", "Click to manage!")), "lore with orders is not");
+	}
+
+	private static void checkRobustOrderTracking() {
+		// Partial-load protection: border glass panes alone must not look loaded without footer chrome.
+		List<String> panesOnly = java.util.Collections.nCopies(20, " ");
+		check(!BazaarMenus.isOrdersMenuLoaded(panesOnly, 20, 10), "border panes alone are not a loaded orders menu");
+		List<String> withFooter = new java.util.ArrayList<>(panesOnly);
+		withFooter.add("Go Back");
+		check(BazaarMenus.isOrdersMenuLoaded(withFooter, 21, 10), "orders menu with Go Back footer is loaded");
+		check(!BazaarMenus.isOrdersMenuLoaded(List.of("Go Back"), 1, 10), "too few loaded slots is still not loaded");
+
+		// Shared product-id resolution: NBT id, enchanted books, shards, and display-name fallback.
+		var shards = Map.of("Sneaky Tiki", "SHARD_SNEAKY_TIKI");
+		var fallback = Map.of("Booster Cookie", "BOOSTER_COOKIE");
+		check("ENCHANTED_DIAMOND".equals(BazaarMenus.resolveProductId("ENCHANTED_DIAMOND", false, "Enchanted Diamond", shards, fallback)), "nbt api id wins");
+		check("ENCHANTMENT_SHARPNESS_7".equals(BazaarMenus.resolveProductId("ENCHANTED_BOOK", true, "Sharpness VII", shards, fallback)), "book id resolves from name");
+		check("SHARD_SNEAKY_TIKI".equals(BazaarMenus.resolveProductId(null, false, "SELL Sneaky Tiki Shard", shards, fallback)), "shard id resolves from name");
+		check("BOOSTER_COOKIE".equals(BazaarMenus.resolveProductId(null, false, "BUY Booster Cookie", shards, fallback)), "fallback map resolves unknown chat/menu item");
+		var bookOrder = new BazaarOrderRules.Order(BazaarOrderRules.Side.BUY, "Sharpness VII", "ENCHANTED_BOOK", 1000.0, 1, 0, false);
+		check("ENCHANTMENT_SHARPNESS_7".equals(BazaarOrderRules.withResolvedId(bookOrder, shards, fallback).getProductId()), "withResolvedId fixes bare ENCHANTED_BOOK");
+
+		// Claimed matches by unit price so a partial claim does not delete another order of the same item.
+		var big = new BazaarOrderRules.Order(BazaarOrderRules.Side.SELL, "Cheeky Tiki Shard", "SHARD_CHEEKY_TIKI", 55000.0, 2240, 0, false);
+		var small = new BazaarOrderRules.Order(BazaarOrderRules.Side.SELL, "Cheeky Tiki Shard", "SHARD_CHEEKY_TIKI", 54000.0, 158, 0, false);
+		var afterPartial = BazaarOrderRules.apply(List.of(big, small),
+			BazaarOrderRules.parseChat("[Bazaar] Claimed 8,690,000 coins from selling 158x Cheeky Tiki Shard at 55,000 each!"), null, null);
+		check(afterPartial.size() == 2 && afterPartial.get(0).getFilled() == 158 && afterPartial.get(1).equals(small),
+			"partial claim at 55k updates the 55k order instead of deleting the 158x order at 54k");
+
+		// Flipped replaces the buy order with an approximate sell offer keeping productId.
+		var buy = new BazaarOrderRules.Order(BazaarOrderRules.Side.BUY, "Enchanted Diamond", "ENCHANTED_DIAMOND", 160.0, 64, 64, false);
+		var afterFlip = BazaarOrderRules.apply(List.of(buy),
+			BazaarOrderRules.parseChat("[Bazaar] Order Flipped! 64x Enchanted Diamond for 640 coins of total expected profit."), null, null);
+		check(afterFlip.size() == 1 && afterFlip.get(0).getSide() == BazaarOrderRules.Side.SELL
+			&& "ENCHANTED_DIAMOND".equals(afterFlip.get(0).getProductId())
+			&& Math.abs(afterFlip.get(0).getUnitPrice() - 170.0) < 1e-6 && afterFlip.get(0).getApprox(),
+			"flipped buy order becomes an approximate sell offer");
+
+		// Duplicate state keys disambiguate identical orders.
+		check(BazaarOrderRules.stateKey(buy, 0).equals(BazaarOrderRules.key(buy)), "first occurrence uses base key");
+		check(!BazaarOrderRules.stateKey(buy, 1).equals(BazaarOrderRules.key(buy)), "second occurrence has distinct state key");
+
+		// Product-page Manage Orders ("don't have any ... for this item") must not clear orders of other products.
+		check(!BazaarOrderRules.saysNoOrders(List.of("You don't have any ongoing orders for this item.")),
+			"product-page no-orders lore must not clear all orders");
+
+		// Confirm Sell Offer price overrides post-tax chat total so sell offers are exact, not ~1.125% too low.
+		check(BazaarOrderRules.confirmSide("Confirm Sell Offer") == BazaarOrderRules.Side.SELL, "confirm sell side");
+		check(BazaarOrderRules.confirmSide("Confirm Buy Order") == BazaarOrderRules.Side.BUY, "confirm buy side");
+		check(BazaarOrderRules.confirmSide("Co-op Bazaar Orders") == null, "orders menu is not confirm screen");
+		Double confirmPrice = BazaarOrderRules.parseConfirmPrice(List.of("Selling: 1,570x Sneaky Tiki Shard", "Price per unit: 41,652.8 coins", "Click to submit!"));
+		check(confirmPrice != null && Math.abs(confirmPrice - 41652.8) < 1e-9, "confirm price parses exact unit price");
+		var setupWithConfirm = BazaarOrderRules.apply(List.of(),
+			BazaarOrderRules.parseChat("[Bazaar] Sell Offer Setup! 1,570x Sneaky Tiki Shard for 64,659,203 coins."),
+			"SHARD_SNEAKY_TIKI", "Sneaky Tiki Shard", BazaarOrderRules.Side.SELL, confirmPrice);
+		check(setupWithConfirm.size() == 1 && !setupWithConfirm.get(0).getApprox()
+			&& Math.abs(setupWithConfirm.get(0).getUnitPrice() - 41652.8) < 1e-9,
+			"sell offer setup uses exact confirm price instead of post-tax chat total");
 	}
 
 	private static void check(boolean condition, String message) {

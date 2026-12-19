@@ -1,5 +1,6 @@
 package geiler.addons.client.hunting;
 
+import geiler.addons.client.config.ModConfigMigrations;
 import java.util.List;
 
 public final class AttributeMenuChecks {
@@ -39,6 +40,50 @@ public final class AttributeMenuChecks {
 		check(AttributeMenuRules.cheapestNext(rows, 5).equals(List.of(b, a)), "next level ranks unlocked, priced attributes cheapest first");
 		check(AttributeMenuRules.cheapestUnlock(rows, 5).equals(List.of(c)), "unlock lists only locked attributes");
 		check(AttributeMenuRules.cheapestMax(rows, 1).equals(List.of(b)), "the limit caps each list");
+		check(a.getRarity().equals("COMMON"), "row exposes resolved rarity");
+		var rareRow = AttributeMenuRules.row(read, "SHARD_GROVE", common, cheap, "RARE");
+		check(rareRow.getRarity().equals("RARE"), "row accepts explicit catalog rarity override");
+
+		var pages = new HuntingMenuPages<AttributeMenuRules.Row>(r -> r.getReading().getShardId());
+		pages.update("(1/2) Attribute Menu", List.of(a));
+		pages.update("(2/2) Attribute Menu", List.of(b, unpriced));
+		pages.update("(1/2) Attribute Menu", List.of(a));
+		check(pages.visitedCount() == 2 && pages.allItems().size() == 3, "attribute menu pages merge across visited pages");
+		check(AttributeMenuRules.cheapestNext(pages.allItems(), 5).equals(List.of(b, a)), "cheapestNext works across merged pages");
+
+		check(AttributeMenuRules.cheapest(rows, "Next Level", 5).equals(List.of(b, a)), "the Next Level list is the cheapest next level");
+		check(AttributeMenuRules.cheapest(rows, "To Max", 5).equals(AttributeMenuRules.cheapestMax(rows, 5)), "the To Max list is the cheapest to max");
+		check(AttributeMenuRules.cheapest(rows, "To Unlock", 5).equals(List.of(c)), "the To Unlock list is the locked attributes");
+		check(AttributeMenuRules.cheapest(rows, "bogus", 5).equals(List.of(b, a)), "an unknown list falls back to Next Level");
+		check(AttributeMenuRules.shards(a, "To Max") == a.getMax() && AttributeMenuRules.shards(a, "Next Level") == a.getNext(), "shards are the amount the chosen list ranks");
+
+		var next = "Attribute Menu Helper.Show Next Level";
+		var max = "Attribute Menu Helper.Show To Max";
+		var unlock = "Attribute Menu Helper.Show To Unlock";
+		var list = "Attribute Menu Helper.Cheapest List";
+		var toggles = new java.util.HashMap<String, Boolean>(java.util.Map.of(next, false, max, true, unlock, true));
+		var choices = new java.util.HashMap<String, String>();
+		check(ModConfigMigrations.migrateAttributeMenuList(toggles, choices) && "To Max".equals(choices.get(list)) && toggles.isEmpty(),
+			"the first old toggle that was on picks the list and the old keys go");
+		check(!ModConfigMigrations.migrateAttributeMenuList(toggles, choices), "the migration runs once");
+		var onlyNext = new java.util.HashMap<String, Boolean>(java.util.Map.of(next, true, max, false, unlock, false));
+		var c1 = new java.util.HashMap<String, String>();
+		ModConfigMigrations.migrateAttributeMenuList(onlyNext, c1);
+		check("Next Level".equals(c1.get(list)), "only Next on gives Next Level");
+		var onlyUnlock = new java.util.HashMap<String, Boolean>(java.util.Map.of(unlock, true));
+		var c2 = new java.util.HashMap<String, String>();
+		ModConfigMigrations.migrateAttributeMenuList(onlyUnlock, c2);
+		check("To Unlock".equals(c2.get(list)), "only Unlock on gives To Unlock");
+		var allOff = new java.util.HashMap<String, Boolean>(java.util.Map.of(next, false, max, false, unlock, false));
+		var c3 = new java.util.HashMap<String, String>();
+		check(ModConfigMigrations.migrateAttributeMenuList(allOff, c3) && "Next Level".equals(c3.get(list)), "all three off gives Next Level");
+		var fresh = new java.util.HashMap<String, Boolean>();
+		var c4 = new java.util.HashMap<String, String>();
+		check(!ModConfigMigrations.migrateAttributeMenuList(fresh, c4) && c4.isEmpty(), "no old keys leaves the config alone");
+		var kept = new java.util.HashMap<String, Boolean>(java.util.Map.of(max, true));
+		var c5 = new java.util.HashMap<String, String>(java.util.Map.of(list, "To Unlock"));
+		ModConfigMigrations.migrateAttributeMenuList(kept, c5);
+		check("To Unlock".equals(c5.get(list)) && kept.isEmpty(), "a saved Cheapest List is never overwritten");
 	}
 
 	private static void check(boolean condition, String message) {

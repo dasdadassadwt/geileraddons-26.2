@@ -257,7 +257,7 @@ class ForagingHighlightsModule private constructor(settings: Settings) : Module(
         val camera = minecraft.gameRenderer.mainCamera()
         val argb = honeyColor.argb() or OPAQUE
         for (pos in hives.take(MAX_LABELS)) {
-            val world = Vec3(pos.x + 0.5, pos.y + 1.2, pos.z + 0.5)
+            val world = Vec3(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5)
             val distance = String.format(Locale.ROOT, "%.0f", camera.position().distanceTo(world))
             ProjectedLabelRenderer.draw(graphics, camera, minecraft.font, world, "Honeyhive ${distance}m", argb, 1.0f)
         }

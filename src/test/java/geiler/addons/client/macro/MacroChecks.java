@@ -113,7 +113,8 @@ public final class MacroChecks {
 		assertTrue(MacroFlowRules.compareValues("10", 9.0) > 0, "text 10 is greater than number 9");
 		assertEquals(0, MacroFlowRules.compareValues("5", 5.0), "text 5 equals number 5");
 		assertEquals(0, MacroFlowRules.compareValues(5.0, " 5.0 "), "number 5 equals padded text 5.0");
-		assertTrue(MacroFlowRules.compareValues("10", "9") < 0, "two texts keep comparing as text");
+		assertTrue(MacroFlowRules.compareValues("10", "9") > 0, "two texts that read as plain numbers compare as numbers");
+		assertTrue(MacroFlowRules.compareValues("abc", "abd") < 0, "other texts keep comparing as text");
 		assertTrue(MacroFlowRules.compareValues("abc", 9.0) != 0, "non-numeric text never equals a number");
 		assertEquals(5.0, MacroFlowRules.parsePlainNumber("5"), "plain integers parse");
 		assertEquals(-2.5, MacroFlowRules.parsePlainNumber(" -2.5 "), "signed decimals parse");

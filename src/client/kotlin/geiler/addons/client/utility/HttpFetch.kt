@@ -53,6 +53,31 @@ object HttpFetch {
         }
     }
 
+    /** POSTs [fields] as a form and returns the UTF-8 body when the status is 200 or 201 and the body fits [maxBytes], else null. */
+    @JvmStatic
+    @JvmOverloads
+    fun postForm(
+        url: String,
+        fields: Map<String, String>,
+        timeout: Duration = Duration.ofSeconds(30),
+        maxBytes: Int = 64 * 1024,
+        userAgent: String? = "GeilerAddons",
+    ): String? {
+        val form = fields.entries.joinToString("&") {
+            java.net.URLEncoder.encode(it.key, Charsets.UTF_8) + "=" + java.net.URLEncoder.encode(it.value, Charsets.UTF_8)
+        }
+        val builder = HttpRequest.newBuilder(URI.create(url)).timeout(timeout)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(HttpRequest.BodyPublishers.ofString(form))
+        if (!userAgent.isNullOrBlank()) builder.header("User-Agent", userAgent)
+        val response = client.send(builder.build(), HttpResponse.BodyHandlers.ofInputStream())
+        if (response.statusCode() != 200 && response.statusCode() != 201) {
+            response.body().close()
+            return null
+        }
+        return response.body().use { String(CappedInputStream(it, maxBytes.toLong(), throwOnLimit = true).readAllBytes(), Charsets.UTF_8) }
+    }
+
     /**
      * Wraps [input] to cap total bytes read at [limit].
      * When [throwOnLimit] is true, exceeding [limit] throws [IOException];

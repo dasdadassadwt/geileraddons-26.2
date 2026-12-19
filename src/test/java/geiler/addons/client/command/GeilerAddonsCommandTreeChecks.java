@@ -43,13 +43,13 @@ public final class GeilerAddonsCommandTreeChecks {
 		require(command(child(root, "startdoor")), "/ga startdoor retains its usage response without a child");
 
 		CommandNode<FabricClientCommandSource> config = child(root, "config");
-		for (String child : new String[] {"export", "import", "save", "folder"}) {
+		for (String child : new String[] {"export", "import", "save", "folder", "copy", "share", "paste", "get", "confirm"}) {
 			require(child(config, child) != null, "/ga config has child " + child);
 		}
 		require(command(child(config, "export")), "/ga config export works without a name");
 		assertStringArgument(child(child(config, "export"), "name"), StringArgumentType.StringType.GREEDY_PHRASE,
 			"/ga config export accepts a greedy optional name");
-		for (String child : new String[] {"import", "save", "folder"}) {
+		for (String child : new String[] {"import", "save", "folder", "copy", "share", "paste", "confirm"}) {
 			require(command(child(config, child)), "/ga config " + child + " executes");
 		}
 

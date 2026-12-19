@@ -1,8 +1,10 @@
 package geiler.addons.client.profit
 
+import geiler.addons.client.hud.PanelStyle
 import geiler.addons.client.hunting.ShardPriceFeed
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
+import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.Module
@@ -19,8 +21,9 @@ class ProfitSettings(val views: List<String> = ProfitRules.VIEWS) {
     val rows = NumberSetting("Item Rows", 1f, 20f, 8f, true)
     val pause = NumberSetting("Pause After (s)", 5f, 600f, 60f, true)
     val hide = NumberSetting("Hide After Idle (s)", 10f, 1800f, 120f, true)
+    val icons = BooleanSetting("Item Icons", true)
 
-    fun all(): List<Setting> = listOf(price, view, rows, pause, hide)
+    fun all(): List<Setting> = listOf(price, view, rows, pause, hide, icons)
 }
 
 /**
@@ -105,7 +108,7 @@ abstract class ProfitTrackerModule(
     }
 
     /** Optional extra clickable control rows shown when chat or a container screen is open. */
-    open fun extraControlRows(): List<ProfitHud.ControlRow> = emptyList()
+    open fun extraControlRows(): List<PanelStyle.ControlRow> = emptyList()
 
     /** Handles clicks on an option from [extraControlRows]; returns true if handled. */
     open fun onExtraControlClick(action: String): Boolean = false
@@ -216,9 +219,10 @@ abstract class ProfitTrackerModule(
         val window = ProfitRules.window(summary.rows, common.rows.intValue(), open, offset)
         val rows = window.rows.map { row ->
             val display = ProfitItems.display(row.id)
-            ProfitHud.Row(
+            PanelStyle.Row(
                 row.id, if (row.id == ProfitRules.COINS) "" else "${grouped(row.amount)}x", display.name, display.argb,
                 if (row.priced) CoinFormat.coins(row.value) else "?", row.hidden,
+                icon = if (common.icons.value()) ProfitItems.icon(row.id) else null, compactIcon = true,
             )
         }
         val activeMs = panelActiveMs(view, bucket, now)

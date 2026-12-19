@@ -15,6 +15,7 @@ public final class HuntingMethodsChecks {
 		checkView();
 		checkHistory();
 		checkGroups();
+		checkFortuneAndShardsPerKill();
 	}
 
 	private static void checkGroups() {
@@ -31,22 +32,64 @@ public final class HuntingMethodsChecks {
 		require(near(resolved.get(0).getKillsPerHour(), 60.0) && near(resolved.get(2).getKillsPerHour(), 60.0),
 			"unset members split what the group total leaves after the set members");
 		require(near(resolved.get(1).getKillsPerHour(), 60.0), "a member's own rate wins");
-		List<HuntingMethods.Row> rows = HuntingMethods.table(methods, prices, 0.0, true, (id, days) -> Double.NaN, groups);
+		List<HuntingMethods.Row> rows = HuntingMethods.table(methods, prices, 0.0, true, (id, days) -> 100.0, groups);
 		HuntingMethods.Row header = rows.stream().filter(r -> r.getGroup() != null).findFirst().orElseThrow();
 		double taxed = 1.0 - ShardValue.TAX;
 		require(near(header.getPerHour(), 60 * (10 + 20 + 30) * taxed), "a group earns the sum of its members");
-		require(near(header.getLostPerHour(), 0.0), "the best unit loses nothing");
+		require(header.isBest(), "the highest-earning unit is marked best");
+		require(Double.isNaN(header.getSellOffer()) && Double.isNaN(header.getInstantSell()),
+			"group Offer and Insta are left empty because they are shard-specific");
+		require(near(header.getAvg3(), 180 * 100.0 * taxed) && near(header.getAvg7(), 180 * 100.0 * taxed),
+			"group 3d and 7d avg are total Coins/h using each member's average price");
 		HuntingMethods.Row lone = rows.stream().filter(r -> r.getMethod().getShardId().equals("LONE")).findFirst().orElseThrow();
-		require(near(lone.getLostPerHour(), (3600 - 1000) * taxed), "lost profit compares groups and single shards");
+		require(!lone.isBest(), "a lower-earning unit is not marked best");
 		List<HuntingMethods.Row> view = HuntingMethods.view(rows, "", HuntingMethods.Column.PER_HOUR, true);
 		require(view.get(0).getGroup() != null && view.get(1).getInGroup().equals("tiki") && view.get(4).getMethod().getShardId().equals("LONE"),
 			"members follow their group header");
 		require(HuntingMethods.view(rows, "sneaky", HuntingMethods.Column.SHARD, false).size() == 4,
 			"a search hit in a member shows the whole group");
+
+		List<HuntingMethods.Group> collapsed = List.of(new HuntingMethods.Group("tiki", "Tikis", 180.0, null, true));
+		List<HuntingMethods.Row> collapsedRows = HuntingMethods.table(methods, prices, 0.0, true, (id, days) -> Double.NaN, collapsed);
+		List<HuntingMethods.Row> collapsedView = HuntingMethods.view(collapsedRows, "", HuntingMethods.Column.PER_HOUR, true);
+		require(collapsedView.size() == 2 && collapsedView.get(0).getGroup() != null,
+			"collapsed groups show only their header row");
+		require(HuntingMethods.view(collapsedRows, "sneaky", HuntingMethods.Column.SHARD, false).size() == 1,
+			"a search hit inside a collapsed group still shows its header");
+
 		List<HuntingMethods.Row> noTotal = HuntingMethods.table(methods, prices, 0.0, true, (id, days) -> Double.NaN,
 			List.of(new HuntingMethods.Group("tiki", "Tikis", null)));
 		require(noTotal.stream().filter(r -> "CHEEKY".equals(r.getMethod().getShardId())).noneMatch(HuntingMethods.Row::getRanked),
 			"without a group total, unset members stay unranked");
+		HuntingMethods.Row noTotalHeader = noTotal.stream().filter(r -> r.getGroup() != null).findFirst().orElseThrow();
+		require(Double.isNaN(noTotalHeader.getSellOffer()) && Double.isNaN(noTotalHeader.getAvg3()),
+			"without kill rates or averages, group price columns stay empty");
+	}
+
+	private static void checkFortuneAndShardsPerKill() {
+		List<HuntingMethods.Method> methods = List.of(
+			new HuntingMethods.Method("OWN", "Own", "M", "P", 10.0, 1.0, "g", 100.0),
+			new HuntingMethods.Method("INHERIT", "Inherit", "M", "P", 10.0, 1.0, "g", null),
+			new HuntingMethods.Method("GLOBAL", "Global", "M", "P", 10.0, 1.0, null, null));
+		List<HuntingMethods.Group> groups = List.of(new HuntingMethods.Group("g", "G", null, 50.0, false));
+		Map<String, ShardPrice> prices = Map.of(
+			"OWN", new ShardPrice(100.0, 100.0),
+			"INHERIT", new ShardPrice(100.0, 100.0),
+			"GLOBAL", new ShardPrice(100.0, 100.0));
+		List<HuntingMethods.Row> rows = HuntingMethods.table(methods, prices, 200.0, true, (id, days) -> Double.NaN, groups);
+		HuntingMethods.Row own = rows.stream().filter(r -> r.getMethod().getShardId().equals("OWN")).findFirst().orElseThrow();
+		HuntingMethods.Row inherit = rows.stream().filter(r -> r.getMethod().getShardId().equals("INHERIT")).findFirst().orElseThrow();
+		HuntingMethods.Row global = rows.stream().filter(r -> r.getMethod().getShardId().equals("GLOBAL")).findFirst().orElseThrow();
+		HuntingMethods.Row header = rows.stream().filter(r -> r.getGroup() != null).findFirst().orElseThrow();
+
+		require(near(own.getFortune(), 100.0) && own.getFortuneOwn(), "a shard's own fortune wins over its group and global");
+		require(near(inherit.getFortune(), 50.0) && !inherit.getFortuneOwn(), "a shard inherits its group's fortune");
+		require(near(global.getFortune(), 200.0) && !global.getFortuneOwn(), "an ungrouped shard uses the top global fortune");
+		require(near(own.getEffectiveShardsPerKill(), 2.0), "effective shards/kill applies 100 fortune as 2x");
+		require(near(inherit.getEffectiveShardsPerKill(), 1.5), "effective shards/kill applies 50 fortune as 1.5x");
+		require(near(global.getEffectiveShardsPerKill(), 3.0), "effective shards/kill applies 200 fortune as 3x");
+		require(near(header.getFortuneMin(), 50.0) && near(header.getFortuneMax(), 100.0), "group header tracks member fortune range");
+		require(near(header.getEffectiveShardsPerKill(), 1.75), "group header shards/kill is kill-weighted average");
 	}
 
 	private static HuntingMethods.Method method(String id, Double killsPerHour, double shardsPerKill) {

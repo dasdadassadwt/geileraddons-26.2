@@ -55,7 +55,8 @@ class DungeonRunSplitsModule private constructor() : Module(
     init {
         group(
             SettingGroup.switched("Split Display", showSplits, showCurrentSplit, secondTimeDisplay),
-            SettingGroup.switched("Completion Summary", localRunSummary),
+            // A lone toggle, shown inline instead of as a section that holds only its own switch.
+            SettingGroup(null, null, false, listOf(localRunSummary), emptyList(), false, null),
         )
     }
 

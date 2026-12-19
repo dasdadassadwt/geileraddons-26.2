@@ -56,19 +56,16 @@ public final class PlayerPresentationProfileSourceChecks {
 	private static void storeRetainsJavaCallerAbi() throws Exception {
 		var type = PlayerPresentationProfileStore.class;
 		var instance = type.getField("INSTANCE");
-		var profileUrl = type.getField("PROFILE_URL");
 		check(instance.getType() == type && Modifier.isPublic(instance.getModifiers())
 			&& Modifier.isStatic(instance.getModifiers()) && Modifier.isFinal(instance.getModifiers()),
 			"singleton remains a public static final Java field");
-		check(profileUrl.getType() == String.class && Modifier.isPublic(profileUrl.getModifiers())
-			&& Modifier.isStatic(profileUrl.getModifiers()) && Modifier.isFinal(profileUrl.getModifiers()),
-			"profile URL remains a public static final Java field");
 		check(type.getMethod("current").getReturnType() == PlayerPresentationProfiles.class
 			&& !Modifier.isStatic(type.getMethod("current").getModifiers()),
 			"current remains a public instance method for Java callers");
-		check(type.getMethod("refreshIfDue").getReturnType() == void.class
-			&& !Modifier.isStatic(type.getMethod("refreshIfDue").getModifiers()),
-			"refreshIfDue remains a public instance method for Java callers");
+		// Since 2.8.0 the shared sync list fills the store once per session (no own download or refresh).
+		check(type.getMethod("set", PlayerPresentationProfiles.class).getReturnType() == void.class
+			&& !Modifier.isStatic(type.getMethod("set", PlayerPresentationProfiles.class).getModifiers()),
+			"set remains a public instance method for the sync list");
 		check(Modifier.isPrivate(type.getDeclaredConstructor().getModifiers()),
 			"callers continue to obtain the store through its singleton field");
 	}

@@ -9,6 +9,7 @@ import geiler.addons.client.hunting.CritterSpecies
 import geiler.addons.client.hunting.FoundTrade
 import geiler.addons.client.hunting.MarkerRules
 import geiler.addons.client.hunting.SafariRun
+import geiler.addons.client.hunting.SafariStats
 import geiler.addons.client.hunting.SafariVisibility
 import geiler.addons.client.hunting.ShardPriceFeed
 import geiler.addons.client.hunting.TradeBook
@@ -18,6 +19,7 @@ import geiler.addons.client.hunting.TradeSpot
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
 import geiler.addons.client.location.SafariBiome
+import geiler.addons.client.profit.ProfitStore
 import geiler.addons.client.slayer.SlayerPairingRules
 import net.minecraft.ChatFormatting
 import net.minecraft.client.Minecraft
@@ -67,6 +69,9 @@ object CritterSafari {
         private set
     var lastRun: SafariRun? = null
         private set
+    val stats = SafariStats()
+    private val statsStore = ProfitStore("critter-safari-total.json", SafariStats.Data::class.java, SafariStats::Data)
+    private var statsLoaded = false
     val trades = TradeBook()
     private val tradeParser = TradeParser()
     private val tradeSpots = HashMap<String, TradeSpot>()
@@ -95,7 +100,8 @@ object CritterSafari {
     private var announcedAllButMacaw = false
     private var announcedAllDone = false
 
-    private var lastWorld: Any? = null
+    private var runWorld: Any? = null
+    private var runServer: String = ""
     var instanceResets = 0
         private set
 
@@ -103,6 +109,47 @@ object CritterSafari {
     @JvmStatic
     fun worldSwapped(inSafari: Boolean, hasRun: Boolean, previous: Any?, current: Any?): Boolean =
         inSafari && hasRun && previous != null && current != null && previous !== current
+
+    /**
+     * Whether the Safari instance changed under a live run: either the client level swapped from the run's bound
+     * level, or Hypixel reported a different server name. Neither [runWorld] nor [runServer] is cleared by transient
+     * `null` levels or non-Safari ticks, so late location packets and rapid re-warps still reset cleanly.
+     */
+    @JvmStatic
+    fun instanceChanged(
+        inSafari: Boolean,
+        hasRun: Boolean,
+        boundWorld: Any?,
+        currentWorld: Any?,
+        boundServer: String,
+        currentServer: String,
+    ): Boolean {
+        if (!inSafari || !hasRun) return false
+        if (boundWorld != null && currentWorld != null && boundWorld !== currentWorld) return true
+        return boundServer.isNotEmpty() && currentServer.isNotEmpty() && boundServer != currentServer
+    }
+
+    fun ensureStatsLoaded() {
+        if (statsLoaded) return
+        statsLoaded = true
+        stats.load(statsStore.load())
+    }
+
+    fun persistStats(force: Boolean = true) {
+        if (!statsLoaded) return
+        statsStore.save(stats.total, stats.changes, System.currentTimeMillis(), force)
+    }
+
+    fun resetSession() {
+        ensureStatsLoaded()
+        stats.resetSession(System.currentTimeMillis())
+    }
+
+    fun resetTotal() {
+        ensureStatsLoaded()
+        stats.resetTotal()
+        persistStats(force = true)
+    }
 
     /** Whether a critter counts toward the nearby tally: in line of sight, or anywhere in range with Count Through Walls on. */
     @JvmStatic
@@ -124,11 +171,16 @@ object CritterSafari {
     // ---- lifecycle ----
 
     fun startRun(trigger: String) {
+        ensureStatsLoaded()
+        val now = System.currentTimeMillis()
         val finished = run
-        run = SafariRun(selfName(), System.currentTimeMillis()).also { it.uniqueOnly = CritterTrackerModule.INSTANCE.uniqueOnly() }
+        run = SafariRun(selfName(), now).also { it.uniqueOnly = CritterTrackerModule.INSTANCE.uniqueOnly() }
         if (finished != null && !finished.isEmpty()) lastRun = finished
+        runWorld = if (inSafari()) Minecraft.getInstance().level else null
+        runServer = if (inSafari()) HypixelModApi.serverName() else ""
         startedBy = trigger
-        lastEventMillis = System.currentTimeMillis()
+        lastEventMillis = now
+        stats.onRunStart(now)
         announcedBiomes.clear()
         announcedAllButMacaw = false
         announcedAllDone = false
@@ -148,9 +200,12 @@ object CritterSafari {
     private fun endRun() {
         val finished = run ?: return
         run = null
+        runWorld = null
+        runServer = ""
         critterLatch.clear()
         finished.endedAtMillis = lastEventMillis.coerceAtLeast(finished.startedAtMillis + 1)
         if (!finished.isEmpty()) lastRun = finished
+        persistStats(force = true)
     }
 
     /** Wipes the live run without waiting to leave the island (`/critters reset`). */
@@ -166,31 +221,43 @@ object CritterSafari {
             return
         }
         flushOutbox()
+        ensureStatsLoaded()
 
+        val now = System.currentTimeMillis()
+        val inSafariNow = inSafari()
         val world: Any? = Minecraft.getInstance().level
-        if (inSafari()) {
+        val server = HypixelModApi.serverName()
+        stats.tick(inSafariNow, now)
+        statsStore.save(stats.total, stats.changes, now, false)
+
+        if (inSafariNow) {
             if (ticksAway >= AWAY_TICKS) arrivalStartsRun = true
             ticksAway = 0
             if (arrivalStartsRun || run == null) {
                 arrivalStartsRun = false
                 startRun("arrival")
-            } else if (worldSwapped(true, run != null, lastWorld, world)) {
-                // Warping to another Safari instance keeps the island, so only the world object tells the runs apart.
+            } else if (instanceChanged(true, true, runWorld, world, runServer, server)) {
+                // Warping to another Safari instance (directly or via a brief trip out) swaps level and/or server name.
                 instanceResets++
                 sightingList.clear()
                 critterLatch.clear()
                 previousIds = emptySet()
                 startRun("instance")
+            } else {
+                if (runWorld == null && world != null) runWorld = world
+                if (runServer.isEmpty() && server.isNotEmpty()) runServer = server
             }
-            lastWorld = world
         } else {
-            if (lastWorld !== world) critterLatch.clear()
-            lastWorld = world
+            if (world != null && runWorld != null && world !== runWorld) critterLatch.clear()
             ticksAway++
-            val quiet = System.currentTimeMillis() - lastEventMillis >= RECENT_ACTIVITY_MILLIS
+            val quiet = now - lastEventMillis >= RECENT_ACTIVITY_MILLIS
             if (run != null && quiet && ticksAway >= LEAVE_GRACE_TICKS) endRun()
             sightingList.clear()
             critterLatch.clear()
+            val tracker = CritterTrackerModule.INSTANCE
+            if (tracker.isEnabled() && tracker.shardValueOn() && tracker.showsHere()) {
+                ShardPriceFeed.tick(now, true)
+            }
             return
         }
 
@@ -201,7 +268,7 @@ object CritterSafari {
         val markers = CritterMarkersModule.INSTANCE
 
         run?.uniqueOnly = tracker.uniqueOnly()
-        ShardPriceFeed.tick(System.currentTimeMillis(), tracker.isEnabled() && tracker.shardValueOn() && run != null)
+        ShardPriceFeed.tick(now, tracker.isEnabled() && tracker.shardValueOn() && run != null)
 
         if (++sweepTicks >= SWEEP_TICKS) {
             sweepTicks = 0
@@ -406,11 +473,14 @@ object CritterSafari {
     }
 
     private fun onEvent(event: CritterEvent) {
+        ensureStatsLoaded()
         // A catch or capsule throw only happens in the Safari, so it opens a run even if arrival was missed.
         if (run == null) startRun("first catch")
         val current = run ?: return
-        lastEventMillis = System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        lastEventMillis = now
         current.record(event)
+        stats.record(event, now)
         val critter = event.critter ?: return
         if (!event.isCatch()) return
         CritterAlertsModule.INSTANCE.onCatch(critter)

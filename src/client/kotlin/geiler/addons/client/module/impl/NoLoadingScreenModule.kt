@@ -6,6 +6,7 @@ import java.util.UUID
 
 /**
  * Closes the terrain loading screen shown after joining a world or changing dimension, so the game is visible at once.
+ * While connecting (no world yet) the previous screen stays drawn with a small "Connecting" line instead.
  * The chunks still load in the background and the player does not move until its chunk is loaded, as in vanilla.
  *
  * Hypixel's server pack: the server holds the join until the client reports the pack as loaded, so that is reported at
@@ -13,13 +14,18 @@ import java.util.UUID
  */
 class NoLoadingScreenModule private constructor() : Module(
     "No Loading Screen",
-    "Skips the terrain loading screen and joins Hypixel while its server pack is still downloading.",
+    "Skips the terrain loading screen, keeps the previous screen while connecting, and joins Hypixel while its server pack is still downloading.",
     Category.MISCELLANEOUS,
     false,
 ) {
     companion object {
         @JvmField
         val INSTANCE = NoLoadingScreenModule()
+
+        /** The corner line shown over the previous screen while connecting: `Connecting · Logging in...`. */
+        @JvmStatic
+        fun connectingLine(status: String?): String =
+            if (status.isNullOrBlank() || status.startsWith("Connecting", ignoreCase = true)) "Connecting..." else "Connecting \u00b7 $status"
     }
 
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS)
@@ -32,7 +38,7 @@ class NoLoadingScreenModule private constructor() : Module(
 
     override fun onEnable() {
         skipped = 0
-        diagnostics.enable("screens=LevelLoadingScreen,serverPack=Hypixel")
+        diagnostics.enable("screens=LevelLoadingScreen,ConnectScreen,serverPack=Hypixel")
     }
 
     override fun onDisable() {
@@ -47,6 +53,11 @@ class NoLoadingScreenModule private constructor() : Module(
 
     /** True while the loading screen should be skipped. */
     fun shouldSkip(): Boolean = isEnabled()
+
+    /** Called once per connecting screen that the mixin draws as the previous screen instead. */
+    fun recordConnectHidden(parent: String) {
+        diagnostics.event("HIDDEN ConnectScreen parent=$parent")
+    }
 
     /** Called by the mixin each time it closes a loading screen. */
     fun recordSkip(reason: String) {

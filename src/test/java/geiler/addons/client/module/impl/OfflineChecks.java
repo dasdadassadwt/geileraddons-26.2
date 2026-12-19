@@ -45,6 +45,7 @@ import geiler.addons.client.gui.SlotIdBadgeLayoutChecks;
 import geiler.addons.client.gui.ThemeContrastChecks;
 import geiler.addons.client.hud.HudExpiryChecks;
 import geiler.addons.client.hud.HudManagerChecks;
+import geiler.addons.client.hud.PanelStyleChecks;
 import geiler.addons.client.entity.ClientEntitySnapshotChecks;
 import geiler.addons.client.entity.NameplatesChecks;
 import geiler.addons.client.entity.OfflineEntityFixtures;
@@ -148,6 +149,7 @@ public final class OfflineChecks {
 		step("AutoExperimentsModuleChecks.run", () -> AutoExperimentsModuleChecks.run());
 		step("PestTrackerModuleChecks.run", () -> PestTrackerModuleChecks.run());
 		step("DebugModuleChecks.run", () -> DebugModuleChecks.run());
+		step("LogsGateChecks.run", () -> geiler.addons.client.config.LogsGateChecks.run());
 		step("PlayerNamesModuleChecks.run", () -> PlayerNamesModuleChecks.run());
 		step("PlayerPresentationModuleChecks.run", () -> PlayerPresentationModuleChecks.run());
 		step("CosmeticsChecks.run", () -> geiler.addons.client.cosmetics.CosmeticsChecks.run());
@@ -238,6 +240,7 @@ public final class OfflineChecks {
 		step("ConfigSyncChecks.run", () -> geiler.addons.client.config.ConfigSyncChecks.run());
 		step("FriendListChecks.run", () -> geiler.addons.client.friends.FriendListChecks.run());
 		step("CallNameChecks.run", () -> geiler.addons.client.friends.CallNameChecks.run());
+		step("MarketAutofillChecks.run", () -> geiler.addons.client.friends.MarketAutofillChecks.run());
 		step("ScreenShortcutChecks.run", () -> geiler.addons.client.gui.ScreenShortcutChecks.run());
 		step("MobHealthChecks.run", () -> geiler.addons.client.slayer.MobHealthChecks.run());
 		step("MinecraftCapeChecks.run", () -> geiler.addons.client.cosmetics.MinecraftCapeChecks.run());
@@ -306,6 +309,8 @@ public final class OfflineChecks {
 		step("checkLegacyPresentationAndSecretMigrations", () -> checkLegacyPresentationAndSecretMigrations());
 		step("HudManagerChecks.run", () -> HudManagerChecks.run());
 		step("HudExpiryChecks.run", () -> HudExpiryChecks.run());
+		step("PanelStyleChecks.run", () -> PanelStyleChecks.run());
+		step("AccessoryHelperChecks.run", () -> geiler.addons.client.accessory.AccessoryHelperChecks.run());
 		step("ProjectedLabelChecks.run", () -> geiler.addons.client.render.ProjectedLabelChecks.run());
 		step("DungeonRunSplitsModuleChecks.run", () -> DungeonRunSplitsModuleChecks.run());
 		step("ClientJsonFileFlushChecks.run", () -> ClientJsonFileFlushChecks.run());
@@ -389,6 +394,7 @@ public final class OfflineChecks {
 		step("checkAutoExperiments", () -> checkAutoExperiments());
 		step("checkExperimentStateEdges", () -> checkExperimentStateEdges());
 		step("MacroChecks.run", () -> MacroChecks.run());
+		step("MacroEditorNodeChecks.run", () -> geiler.addons.client.macro.MacroEditorNodeChecks.run());
 		step("FolderTreeChecks.run", () -> FolderTreeChecks.run());
 		step("BoundedHttpBodyReaderChecks.run", () -> BoundedHttpBodyReaderChecks.run());
 		step("BlockEspChecks.run", () -> BlockEspChecks.run());
@@ -438,6 +444,10 @@ public final class OfflineChecks {
 		step("ZoomRulesChecks.run", () -> geiler.addons.client.visual.ZoomRulesChecks.run());
 		step("PanoramaChecks.run", () -> geiler.addons.client.visual.PanoramaChecks.run());
 		step("CustomMainMenuChecks.run", CustomMainMenuChecks::run);
+		step("RiskChecks.run", RiskChecks::run);
+		step("FastSkyblockChecks.run", FastSkyblockChecks::run);
+		step("GamblingChecks.run", geiler.addons.client.spin.GamblingChecks::run);
+		step("ConfigClipboardChecks.run", geiler.addons.client.config.ConfigClipboardChecks::run);
 		step("AshfangRulesChecks.run", () -> geiler.addons.client.crimson.AshfangRulesChecks.run());
 		step("MatriarchRulesChecks.run", () -> geiler.addons.client.crimson.MatriarchRulesChecks.run());
 		step("ReputationRulesChecks.run", () -> geiler.addons.client.crimson.ReputationRulesChecks.run());
@@ -528,6 +538,7 @@ public final class OfflineChecks {
 		step("ScreenshotCopyChecks.run", () -> ScreenshotCopyChecks.run());
 		step("AttributeMenuChecks.run", () -> geiler.addons.client.hunting.AttributeMenuChecks.run());
 		step("HuntingBoxValueChecks.run", () -> geiler.addons.client.hunting.HuntingBoxValueChecks.run());
+		step("MenuSidePanelChecks.run", () -> geiler.addons.client.hunting.MenuSidePanelChecks.run());
 		step("HuntingProfitChecks.run", () -> geiler.addons.client.hunting.HuntingProfitChecks.run());
 		step("BazaarOrderChecks.run", () -> geiler.addons.client.bazaar.BazaarOrderChecks.run());
 		step("ShardFusionChecks.run", () -> geiler.addons.client.fusion.ShardFusionChecks.run());

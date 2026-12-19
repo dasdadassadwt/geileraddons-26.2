@@ -128,6 +128,31 @@ class HuntingMethodsModule private constructor(
         diagnostics.event("RATE_EDIT rated=${list.count { (it.killsPerHour ?: 0.0) > 0.0 }}")
     }
 
+    /** Saves a per-shard Hunting Fortune override; null clears it so it falls back to the group or global value. */
+    fun setFortune(shardId: String, value: Double?) {
+        val clean = value?.takeIf { it.isFinite() && it >= 0.0 }
+        val list = methods().map { if (it.shardId == shardId) it.copy(fortune = clean) else it }
+        methods = list
+        saveMethods(list)
+        diagnostics.event("FORTUNE_EDIT set=${clean != null}")
+    }
+
+    /** Saves a per-group Hunting Fortune default and applies it to all children (clearing per-member overrides). */
+    fun setGroupFortune(groupId: String, value: Double?) {
+        val clean = value?.takeIf { it.isFinite() && it >= 0.0 }
+        groups = groups.map { if (it.id == groupId) it.copy(fortune = clean) else it }
+        val cleared = methods().map { m ->
+            if (m.group == groupId) m.copy(fortune = null) else m
+        }
+        commit(cleared, "GROUP_FORTUNE set=${clean != null}")
+    }
+
+    /** Toggles whether a group is collapsed in the table view. */
+    fun toggleGroupCollapsed(groupId: String) {
+        groups = groups.map { if (it.id == groupId) it.copy(collapsed = !it.collapsed) else it }
+        saveMethods(methods())
+    }
+
     fun note(text: String) = diagnostics.event(text)
 
     private fun say(text: String) = Minecraft.getInstance().gui.hud.chat.addClientSystemMessage(Component.literal(text))
@@ -146,6 +171,8 @@ class HuntingMethodsModule private constructor(
         @JvmField var name: String = ""
         /** Total kills per hour of the whole group; members without their own rate share it evenly. */
         @JvmField var killsPerHour: Double? = null
+        @JvmField var fortune: Double? = null
+        @JvmField var collapsed: Boolean = false
     }
 
     class SavedMethod {
@@ -156,6 +183,7 @@ class HuntingMethodsModule private constructor(
         @JvmField var killsPerHour: Double? = null
         @JvmField var shardsPerKill: Double = 1.0
         @JvmField var group: String? = null
+        @JvmField var fortune: Double? = null
     }
 
     private var loadFailed = false
@@ -187,10 +215,15 @@ class HuntingMethodsModule private constructor(
         }
         val list = read.value?.methods.orEmpty().filter { it.shard.isNotBlank() }.take(MAX_METHODS).map {
             HuntingMethods.Method(it.shard.trim(), it.name.ifBlank { it.shard }, it.mob, it.location, it.killsPerHour, it.shardsPerKill,
-                it.group?.takeIf { g -> g.isNotBlank() })
+                it.group?.takeIf { g -> g.isNotBlank() }, it.fortune?.takeIf { f -> f.isFinite() && f >= 0.0 })
         }
         groups = read.value?.groups.orEmpty().filter { it.id.isNotBlank() }.take(MAX_METHODS)
-            .map { HuntingMethods.Group(it.id, it.name.ifBlank { "Group" }, it.killsPerHour?.takeIf { k -> k > 0.0 }) }
+            .map {
+                HuntingMethods.Group(
+                    it.id, it.name.ifBlank { "Group" }, it.killsPerHour?.takeIf { k -> k > 0.0 },
+                    it.fortune?.takeIf { f -> f.isFinite() && f >= 0.0 }, it.collapsed,
+                )
+            }
         diagnostics.event("DATA_FILE loaded=${read.valid()} entries=${list.size} groups=${groups.size} error=${read.error}")
         return list
     }
@@ -204,11 +237,13 @@ class HuntingMethodsModule private constructor(
         list.forEach { m ->
             saved.methods.add(SavedMethod().also {
                 it.shard = m.shardId; it.name = m.name; it.mob = m.mob; it.location = m.location
-                it.killsPerHour = m.killsPerHour; it.shardsPerKill = m.shardsPerKill; it.group = m.group
+                it.killsPerHour = m.killsPerHour; it.shardsPerKill = m.shardsPerKill; it.group = m.group; it.fortune = m.fortune
             })
         }
         groups.filter { g -> list.any { it.group == g.id } }.forEach { g ->
-            saved.groups.add(SavedGroup().also { it.id = g.id; it.name = g.name; it.killsPerHour = g.killsPerHour })
+            saved.groups.add(SavedGroup().also {
+                it.id = g.id; it.name = g.name; it.killsPerHour = g.killsPerHour; it.fortune = g.fortune; it.collapsed = g.collapsed
+            })
         }
         ClientJsonFile.writeAsync(path, com.google.gson.GsonBuilder().setPrettyPrinting().serializeNulls().create().toJson(saved))
     }

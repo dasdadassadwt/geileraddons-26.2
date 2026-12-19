@@ -254,14 +254,14 @@ public final class DungeonRunSplitsModuleChecks {
 			DungeonRunSplitsModule module = DungeonRunSplitsModule.INSTANCE;
 			List<SettingGroup> groups = module.groups();
 			require(groups.stream().map(SettingGroup::name).toList()
-					.equals(List.of("Split Display", "Completion Summary")),
+					.equals(java.util.Arrays.asList("Split Display", null)),
 				"the visible settings group names and order remain stable");
 			require(groups.get(0).toggle() == DungeonRunSplitsModule.showSplits
 					&& groups.get(0).settings().equals(List.of(
 						DungeonRunSplitsModule.showCurrentSplit,
 						DungeonRunSplitsModule.secondTimeDisplay))
-					&& groups.get(1).toggle() == DungeonRunSplitsModule.localRunSummary
-					&& groups.get(1).settings().isEmpty(),
+					&& groups.get(1).toggle() == null
+					&& groups.get(1).settings().equals(List.of(DungeonRunSplitsModule.localRunSummary)),
 				"split, boss timer, and completion summary sections retain their toggles and settings");
 			require(groups.stream().flatMap(group -> group.settings().stream()).noneMatch(setting ->
 					setting == DungeonRunSplitsModule.showTickTime

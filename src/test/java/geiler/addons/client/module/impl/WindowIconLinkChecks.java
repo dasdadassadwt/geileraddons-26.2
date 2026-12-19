@@ -94,6 +94,10 @@ public final class WindowIconLinkChecks {
 		check(module.name().equals("No Loading Screen") && module.category() == Category.MISCELLANEOUS
 			&& !module.defaultEnabled() && !module.hasSettings(), "No Loading Screen is a disabled-by-default module with no settings");
 		check(!module.shouldSkip(), "a disabled module never skips the loading screen");
+		check(NoLoadingScreenModule.connectingLine(null).equals("Connecting...")
+			&& NoLoadingScreenModule.connectingLine("Connecting to the server...").equals("Connecting...")
+			&& NoLoadingScreenModule.connectingLine("Logging in...").equals("Connecting \u00b7 Logging in..."),
+			"the connecting corner line shows the game's later status steps");
 		java.util.UUID pack = java.util.UUID.randomUUID();
 		check(!module.answerPackEarly(pack, "mc.hypixel.net", true) && !module.dropsPackReport(pack),
 			"a disabled module never answers a server pack early");

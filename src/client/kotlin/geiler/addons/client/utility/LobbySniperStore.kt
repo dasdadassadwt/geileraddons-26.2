@@ -28,15 +28,17 @@ class LobbySniperStore private constructor(private val file: Path) {
         return if (playerName == null) null else entries[key(playerName)]
     }
 
+    /** [islands] are `Island` constant names; empty = any island, null keeps what an existing entry already has. */
     @Synchronized
-    fun put(playerName: String?, enabled: Boolean, title: String?): Boolean {
+    @JvmOverloads
+    fun put(playerName: String?, enabled: Boolean, title: String?, islands: Set<String>? = null): Boolean {
         loadIfNeeded()
         val cleanName = playerName?.trim { it <= ' ' } ?: ""
         val cleanTitle = sanitizeTitle(title) ?: return false
         if (!USERNAME.matcher(cleanName).matches()) return false
         val targetKey = key(cleanName)
         if (!entries.containsKey(targetKey) && entries.size >= MAX_TARGETS) return false
-        entries[targetKey] = Entry(cleanName, enabled, cleanTitle)
+        entries[targetKey] = Entry(cleanName, enabled, cleanTitle, islands ?: entries[targetKey]?.islands() ?: emptySet())
         save()
         return true
     }
@@ -84,7 +86,7 @@ class LobbySniperStore private constructor(private val file: Path) {
             val title = sanitizeTitle(target.title) ?: continue
             entries.putIfAbsent(
                 key(cleanName),
-                Entry(cleanName, target.enabled != false, title),
+                Entry(cleanName, target.enabled != false, title, target.islands?.filterNotNull()?.toSet() ?: emptySet()),
             )
             if (entries.size >= MAX_TARGETS) break
         }
@@ -100,6 +102,7 @@ class LobbySniperStore private constructor(private val file: Path) {
                 it.playerName = entry.playerName()
                 it.enabled = entry.enabled()
                 it.title = entry.title()
+                it.islands = entry.islands().takeIf { islands -> islands.isNotEmpty() }?.sorted()
             })
         }
         data.targets = targets
@@ -138,12 +141,18 @@ class LobbySniperStore private constructor(private val file: Path) {
         private val name: String,
         private val targetEnabled: Boolean,
         private val customTitle: String,
+        private val islandNames: Set<String> = emptySet(),
     ) {
         fun playerName(): String = name
 
         fun enabled(): Boolean = targetEnabled
 
         fun title(): String = customTitle
+
+        /** `Island` constant names the target is only watched on; empty = any island. */
+        fun islands(): Set<String> = islandNames
+
+        fun allowsIsland(island: String): Boolean = islandNames.isEmpty() || island in islandNames
     }
 
     /** Persisted Gson shape; keep the public field names stable for existing local data. */
@@ -164,5 +173,8 @@ class LobbySniperStore private constructor(private val file: Path) {
 
         @JvmField
         var title: String? = null
+
+        @JvmField
+        var islands: List<String?>? = null
     }
 }

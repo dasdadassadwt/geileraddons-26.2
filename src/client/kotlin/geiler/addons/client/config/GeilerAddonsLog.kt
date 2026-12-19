@@ -68,8 +68,7 @@ object GeilerAddonsLog {
             if (category == null || module == null) return@synchronized
             val source = DiagnosticSource(category, module)
             val changed = if (requested) independentSources.add(source) else independentSources.remove(source)
-            val shouldRun = masterEnabled || independentSources.isNotEmpty()
-            if (shouldRun) {
+            if (wantsWriter()) {
                 val nowNanos = System.nanoTime()
                 val workerMissing = worker == null || worker?.isAlive != true
                 if (recoveryBackoff.shouldStartWriter(changed, workerMissing, failure != null, nowNanos)) {
@@ -80,6 +79,20 @@ object GeilerAddonsLog {
                 stopWriter()
             }
         }
+
+    /** Dev Debug, or a module source the Logs module currently allows. */
+    private fun wantsWriter(): Boolean =
+        masterEnabled || independentSources.any { DiagnosticsGate.allows(it.module) }
+
+    /** Re-evaluates the writer after the Logs module or its toggles changed. */
+    @JvmStatic
+    fun refresh() = synchronized(lock) {
+        if (wantsWriter()) {
+            if (worker?.isAlive != true) ensureWriter()
+        } else if (worker != null) {
+            stopWriter()
+        }
+    }
 
     /** Starts the writer while preserving the current global/opt-in ownership state. */
     private fun ensureWriter() {
@@ -128,7 +141,7 @@ object GeilerAddonsLog {
             val recoveryThread = Thread({
                 try {
                     synchronized(lock) {
-                        if (worker?.isAlive == true || failure == null || (!masterEnabled && independentSources.isEmpty())) {
+                        if (worker?.isAlive == true || failure == null || !wantsWriter()) {
                             return@synchronized
                         }
                         ensureWriter()
@@ -165,7 +178,7 @@ object GeilerAddonsLog {
     @JvmStatic
     fun stop() = synchronized(lock) {
         masterEnabled = false
-        if (independentSources.isNotEmpty()) {
+        if (wantsWriter()) {
             ensureWriter()
             return@synchronized
         }
@@ -220,6 +233,10 @@ object GeilerAddonsLog {
         }
     }
 
+    /** The folder that holds one subfolder per game session. */
+    @JvmStatic
+    fun logRoot(): Path = root
+
     @JvmStatic
     fun enabled(): Boolean = enabledState
 
@@ -267,7 +284,9 @@ object GeilerAddonsLog {
         val text = "[${LocalDateTime.now().format(lineStamp)}] [t$tick] [${category.displayName()}/$module] " +
             safeLine + System.lineSeparator()
         synchronized(lock) {
-            if (!enabledState || (!masterEnabled && DiagnosticSource(category, module) !in independentSources)) {
+            if (!enabledState || (!masterEnabled &&
+                    (DiagnosticSource(category, module) !in independentSources || !DiagnosticsGate.allows(module)))
+            ) {
                 return false
             }
             val currentQueue = queue ?: return false
@@ -359,7 +378,7 @@ object GeilerAddonsLog {
                     stopRequested = false
                     if (closeRequested) sessionDirectory = null
                     val shouldRestart = restartRequested && !closeRequested &&
-                        (masterEnabled || independentSources.isNotEmpty())
+                        wantsWriter()
                     restartRequested = false
                     closeRequested = false
                     shouldRestart

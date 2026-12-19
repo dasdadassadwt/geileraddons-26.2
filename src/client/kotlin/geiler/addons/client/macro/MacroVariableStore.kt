@@ -193,6 +193,7 @@ class MacroVariableStore @JvmOverloads constructor(onConfigChanged: Runnable? = 
         }
     }
 
+    @ConsistentCopyVisibility
     data class Definition private constructor(
         private val idValue: String,
         private val nameValue: String,

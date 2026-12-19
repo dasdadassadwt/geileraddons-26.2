@@ -39,10 +39,12 @@ public abstract class ClientCommonPacketListenerMixin {
 		geiler.addons.client.module.impl.LegacyTexturesModule legacy = geiler.addons.client.module.impl.LegacyTexturesModule.INSTANCE;
 		boolean block = legacy.shouldBlockPack(address);
 		// No Loading Screen: same early answer, but vanilla still downloads and applies the pack.
-		boolean early = geiler.addons.client.module.impl.NoLoadingScreenModule.INSTANCE.answerPackEarly(packet.id(),
-			block ? null : address,
-			server != null && server.getResourcePackStatus() == net.minecraft.client.multiplayer.ServerData.ServerPackStatus.ENABLED);
-		if (!block && !early) return;
+		boolean packsAllowed = server != null && server.getResourcePackStatus() == net.minecraft.client.multiplayer.ServerData.ServerPackStatus.ENABLED;
+		// Fast Skyblock: a pack already on disk (or fetched in the background) is answered here, the game never loads a second copy.
+		boolean cached = !block && geiler.addons.client.module.impl.FastSkyblockModule.INSTANCE.swallowPackPush(packet.id(), packet.url(), packet.hash(), address, packsAllowed);
+		boolean early = !cached && geiler.addons.client.module.impl.NoLoadingScreenModule.INSTANCE.answerPackEarly(packet.id(),
+			block ? null : address, packsAllowed);
+		if (!block && !early && !cached) return;
 		ClientCommonPacketListenerImpl self = (ClientCommonPacketListenerImpl) (Object) this;
 		for (net.minecraft.network.protocol.common.ServerboundResourcePackPacket.Action action : new net.minecraft.network.protocol.common.ServerboundResourcePackPacket.Action[] {
 			net.minecraft.network.protocol.common.ServerboundResourcePackPacket.Action.ACCEPTED,
@@ -50,7 +52,11 @@ public abstract class ClientCommonPacketListenerMixin {
 			net.minecraft.network.protocol.common.ServerboundResourcePackPacket.Action.SUCCESSFULLY_LOADED }) {
 			self.send(new net.minecraft.network.protocol.common.ServerboundResourcePackPacket(packet.id(), action));
 		}
-		if (!block) return;
+		if (!block && !cached) return;
+		if (cached) {
+			ci.cancel();
+			return;
+		}
 		legacy.notePackBlocked(packet.id(), address);
 		ci.cancel();
 	}

@@ -12,7 +12,7 @@ import geiler.addons.client.module.Category
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.profit.ItemGainFeed
-import geiler.addons.client.profit.ProfitHud
+import geiler.addons.client.hud.PanelStyle
 import geiler.addons.client.profit.ProfitItems
 import geiler.addons.client.profit.ProfitRules
 import geiler.addons.client.profit.ProfitSettings
@@ -135,7 +135,7 @@ class DungeonProfitModule private constructor() : ProfitTrackerModule(
         if (removed) ledger.markChanged()
     }
 
-    override fun extraControlRows(): List<ProfitHud.ControlRow> {
+    override fun extraControlRows(): List<PanelStyle.ControlRow> {
         val (curMode, curFloor) = DungeonProfitRules.normalizeFilter(filterMode.value(), filterFloor.value())
         val modeOptions = DungeonProfitRules.FILTER_MODES.map { mode ->
             val tip = when (mode) {
@@ -143,7 +143,7 @@ class DungeonProfitModule private constructor() : ProfitTrackerModule(
                 DungeonProfitRules.MODE_NORMAL -> "Normal floors only (E, F1-F7)"
                 else -> "Both Normal and Master Mode floors"
             }
-            ProfitHud.ControlOption(mode, "$ACTION_MODE$mode", curMode == mode, tip)
+            PanelStyle.ControlOption(mode, "$ACTION_MODE$mode", curMode == mode, tip)
         }
         val floorOptions = DungeonProfitRules.FILTER_FLOORS.map { floorOpt ->
             val tip = when (floorOpt) {
@@ -152,11 +152,11 @@ class DungeonProfitModule private constructor() : ProfitTrackerModule(
                 DungeonProfitRules.FLOOR_E -> "Entrance only"
                 else -> "Floor $floorOpt"
             }
-            ProfitHud.ControlOption(floorOpt, "$ACTION_FLOOR$floorOpt", curFloor == floorOpt, tip)
+            PanelStyle.ControlOption(floorOpt, "$ACTION_FLOOR$floorOpt", curFloor == floorOpt, tip)
         }
         return listOf(
-            ProfitHud.ControlRow("Mode: ", modeOptions),
-            ProfitHud.ControlRow("Floor: ", floorOptions),
+            PanelStyle.ControlRow("Mode: ", modeOptions),
+            PanelStyle.ControlRow("Floor: ", floorOptions),
         )
     }
 
@@ -240,13 +240,8 @@ class DungeonProfitModule private constructor() : ProfitTrackerModule(
         super.onWorldChanged()
     }
 
-    override fun shown(nowMs: Long): Boolean = DungeonProfitRules.shouldShow(
-        enabled = isEnabled(),
-        inDungeon = DungeonContextTracker.inDungeon() || HypixelModApi.currentIsland() == Island.CATACOMBS,
-        onDungeonHub = HypixelModApi.currentIsland() == Island.DUNGEON_HUB,
-        nearCroesus = nearCroesus,
-        inChestMenu = inChestMenu,
-    )
+    /** Only in a reward chest or the Croesus menu; loot is still tracked everywhere else. */
+    override fun shown(nowMs: Long): Boolean = DungeonProfitRules.shouldShow(isEnabled(), inChestMenu)
 
     override fun update(nowMs: Long) {
         val mc = Minecraft.getInstance()

@@ -217,7 +217,7 @@ class MiningSolversModule private constructor(settings: Settings) : MiningHudMod
         val spot = puzzlerSpot ?: return
         val client = Minecraft.getInstance()
         ProjectedLabelRenderer.draw(
-            graphics, client.gameRenderer.mainCamera(), client.font, Vec3(spot.first + 0.5, PUZZLER_Y + 1.6, spot.second + 0.5),
+            graphics, client.gameRenderer.mainCamera(), client.font, Vec3(spot.first + 0.5, PUZZLER_Y + 0.5, spot.second + 0.5),
             "Puzzler", 0xFF55FF55.toInt(), 1.5f,
         )
     }

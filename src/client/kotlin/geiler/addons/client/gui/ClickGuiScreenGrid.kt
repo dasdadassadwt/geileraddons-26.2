@@ -54,6 +54,8 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleCategoryFilter
 import geiler.addons.client.module.ModuleKeybindManager
 import geiler.addons.client.module.ModuleManager
+import geiler.addons.client.module.ModuleRisk
+import geiler.addons.client.module.Risk
 import geiler.addons.client.module.impl.GeneralModule
 import geiler.addons.client.update.UpdateChecker
 import kotlin.math.ceil
@@ -288,7 +290,16 @@ internal fun ClickGuiScreen.renderCard(
     val textX = bounds.x + CARD_PADDING
     val textWidth = maxOf(1, cardTextRight(bounds, if (module.showsToggleControl()) toggle else null, favorite) - textX)
     val titleY = bounds.y + CARD_PADDING
-    fitLabel(graphics, font, module.name(), textX, titleY, textWidth, TEXT_PRIMARY, false)
+    val risk = module.risk()
+    val badgeWidth = if (risk == Risk.NONE) 0 else RiskBadge.WIDTH + 3
+    fitLabel(graphics, font, module.name(), textX, titleY, textWidth - badgeWidth, TEXT_PRIMARY, false)
+    if (risk != Risk.NONE) {
+        val badgeX = textX + textWidth - RiskBadge.WIDTH
+        RiskBadge.draw(graphics, badgeX, titleY, risk)
+        if (hoverable && RiskBadge.contains(badgeX, titleY, mouseX, mouseY)) {
+            tooltipWrapped(graphics, font, ModuleRisk.note(risk), mouseX, mouseY)
+        }
+    }
     val summary = if (searchQuery.isBlank()) module.description()
         else module.category().displayName() + " · " + module.description()
     val summaryLines = cardSummaryLines(font, module, summary, textWidth)

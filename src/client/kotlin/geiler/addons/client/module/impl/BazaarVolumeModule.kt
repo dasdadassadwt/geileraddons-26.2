@@ -83,12 +83,8 @@ class BazaarVolumeModule private constructor() : Module(
         val filler = slots[SIGN_SLOT].item
         if (!BazaarMenus.isFiller(BuiltInRegistries.ITEM.getKey(filler.item).toString(), SkyblockItems.realName(filler))) return null
         val product = slots[PRODUCT_SLOT].item
-        val fromData = SkyblockItems.readTag(product)?.let { SkyblockItemIds.apiId(it) }.orEmpty()
-        if (fromData.isNotEmpty() && fromData != "ENCHANTED_BOOK") return fromData
-        // Bazaar menu books and shards carry no item id; take it from the name.
-        val name = SkyblockItems.realName(product)
-        if (product.`is`(Items.ENCHANTED_BOOK)) return BazaarMenus.bookId(name).orEmpty()
-        return SkyblockItemIds.shardApiId(name, shards()).orEmpty()
+        val fromData = SkyblockItems.readTag(product)?.let { SkyblockItemIds.apiId(it) }
+        return BazaarMenus.resolveProductId(fromData, product.`is`(Items.ENCHANTED_BOOK), SkyblockItems.realName(product), shards()).orEmpty()
     }
 
     /** Shard table, fetched off the client thread the first time a page without an id opens; parsed once. */

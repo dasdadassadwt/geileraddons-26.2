@@ -158,13 +158,7 @@ object DungeonProfitRules {
     }
 
     @JvmStatic
-    fun shouldShow(
-        enabled: Boolean,
-        inDungeon: Boolean,
-        onDungeonHub: Boolean,
-        nearCroesus: Boolean,
-        inChestMenu: Boolean,
-    ): Boolean = enabled && (inDungeon || (onDungeonHub && nearCroesus) || inChestMenu)
+    fun shouldShow(enabled: Boolean, inChestMenu: Boolean): Boolean = enabled && inChestMenu
 
     @JvmStatic
     fun isChestScreenTitle(title: String?): Boolean =

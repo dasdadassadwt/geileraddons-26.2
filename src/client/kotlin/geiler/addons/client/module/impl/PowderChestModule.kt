@@ -187,7 +187,7 @@ class PowderChestModule private constructor(private val settings: Settings) : Mi
             if (settings.showTimer.value()) parts.add(PowderChestTracker.seconds(chest.remainingNanos(now)) + " left")
             if (settings.showAge.value()) parts.add("age " + PowderChestTracker.seconds(chest.ageNanos(now)))
             ProjectedLabelRenderer.draw(
-                graphics, camera, client.font, Vec3(chest.x + 0.5, chest.y + 1.4, chest.z + 0.5),
+                graphics, camera, client.font, Vec3(chest.x + 0.5, chest.y + 0.5, chest.z + 0.5),
                 parts.joinToString(" | "), chestColor(chest.remainingNanos(now)), 1.0f,
             )
         }

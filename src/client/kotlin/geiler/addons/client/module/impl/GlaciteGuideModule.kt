@@ -221,7 +221,7 @@ class GlaciteGuideModule private constructor(settings: Settings) : Module(
         val path = active.path ?: return
         val client = Minecraft.getInstance()
         ProjectedLabelRenderer.draw(
-            graphics, client.gameRenderer.mainCamera(), client.font, Vec3(goal.x + 0.5, goal.y + 2.0, goal.z + 0.5),
+            graphics, client.gameRenderer.mainCamera(), client.font, Vec3(goal.x + 0.5, goal.y + 0.5, goal.z + 0.5),
             "${goal.name ?: "Goal"} §e${Math.round(path.length)}m", routeColor(), 1.5f,
         )
     }

@@ -312,8 +312,7 @@ object DungeonLividHighlight {
         }
         val timerLabel = odin.lividWorldTimerLabel()
         if (timerLabel != null) {
-            val targetCenter = shown.center
-            odin.setLividHudLabel(Vec3(targetCenter.x, shown.maxY + 0.25, targetCenter.z), timerLabel)
+            odin.setLividHudLabel(shown.center, timerLabel)
         }
         GeilerAddonsRenderTypes.endBatches(buffers)
         odin.recordLividRenderDiagnostic(

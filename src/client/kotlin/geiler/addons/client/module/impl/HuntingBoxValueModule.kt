@@ -1,45 +1,75 @@
 package geiler.addons.client.module.impl
 
-import geiler.addons.client.access.AbstractContainerScreenAccess
+import geiler.addons.client.hud.PanelStyle
+import geiler.addons.client.hunting.AttributeShards
 import geiler.addons.client.hunting.HuntingBoxValueRules
+import geiler.addons.client.hunting.HuntingMenuPages
+import geiler.addons.client.hunting.MenuSidePanel
+import geiler.addons.client.hunting.ShardIcons
 import geiler.addons.client.hunting.ShardPriceFeed
-import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
+import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.utility.CoinFormat
 import geiler.addons.client.utility.SkyblockItems
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents
+import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 
 /**
- * Hunting Box value: a panel beside the Hunting Box listing every shard on the open page with its owned count and
- * bazaar value (sell side, after tax), most valuable first, and the page total.
+ * Hunting Box value: a scrollable panel beside the Hunting Box listing shards across visited pages
+ * (or the open page) with their skull, owned count and bazaar value (sell side, after tax), in the profit tracker
+ * look with cycling Price and Pages links.
  */
 class HuntingBoxValueModule private constructor() : Module(
     "Hunting Box Value",
-    "Lists the shards on the open Hunting Box page with their bazaar value and the page total.",
+    "Lists Hunting Box shards across visited pages with rarity colors, scrolling, and bazaar value.",
     Category.HUNTING,
     false,
-    offersSetting,
+    *spec.settings.toTypedArray(),
 ) {
+    private val offersSetting = spec.toggle("offers")
+    private val iconsSetting = spec.toggle("icons")
+    private val scopeSetting = spec.choice("scope")
     private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 200L, 300)
+    private val pages = HuntingMenuPages<HuntingBoxValueRules.Entry> { it.shardId }
+    private val panel = MenuSidePanel()
     private var bazaarIds: Map<String, String> = emptyMap() // shard id (U69) -> bazaar id
+    private var rarities: Map<String, String> = emptyMap() // shard id (U69) -> rarity
     private var boxOpen = false
     private var rows: List<HuntingBoxValueRules.Row> = emptyList()
+    private var panelRows: List<PanelStyle.Row> = emptyList()
     private var opens = 0
 
     override fun onEnable() {
         boxOpen = false
         rows = emptyList()
-        diagnostics.enable("offers=${offersSetting.value()}")
+        panelRows = emptyList()
+        pages.clear()
+        panel.resetScroll()
+        panel.hide()
+        diagnostics.enable("offers=${offersSetting.value()} scope=${scopeSetting.value()}")
     }
 
     override fun onDisable() {
         boxOpen = false
         rows = emptyList()
+        panelRows = emptyList()
+        pages.clear()
+        panel.resetScroll()
+        panel.hide()
         diagnostics.disable()
+    }
+
+    override fun onWorldChanged() {
+        boxOpen = false
+        rows = emptyList()
+        panelRows = emptyList()
+        pages.clear()
+        panel.resetScroll()
+        panel.hide()
     }
 
     fun tick() {
@@ -49,62 +79,127 @@ class HuntingBoxValueModule private constructor() : Module(
         val open = screen != null && HuntingBoxValueRules.isBox(screen.title.string)
         if (open != boxOpen) {
             boxOpen = open
-            if (open) opens++
+            if (open) opens++ else panel.hide()
             diagnostics.event("BOX ${if (open) "OPENED" else "CLOSED"} opens=$opens")
         }
-        if (open && geiler.addons.client.utility.SkyblockItems.inSkyblock()) {
+        if (open && SkyblockItems.inSkyblock()) {
             if (bazaarIds.isEmpty()) loadIds()
             val grew = bazaarIds.isNotEmpty() && ShardPriceFeed.extraWanted(bazaarIds.values)
             ShardPriceFeed.tick(System.currentTimeMillis(), true, grew)
         }
-        rows = if (open) buildRows(screen) else emptyList()
+        if (open && screen != null) {
+            pages.update(screen.title.string, readPageEntries(screen))
+            rebuildRows()
+        } else {
+            rows = emptyList()
+            panelRows = emptyList()
+        }
         diagnostics.statusOnChange {
-            "boxOpen=$boxOpen opens=$opens rows=${rows.size} priced=${rows.count { it.each > 0.0 }} " +
+            "boxOpen=$boxOpen opens=$opens scope=${scopeSetting.value()} pages=${pages.visitedCount()}/${pages.knownTotal} " +
+                "rows=${rows.size} priced=${rows.count { it.each > 0.0 }} " +
                 "total=${CoinFormat.coins(HuntingBoxValueRules.total(rows))} ids=${bazaarIds.size} " +
                 "prices=${ShardPriceFeed.status(System.currentTimeMillis())}"
         }
     }
 
     private fun loadIds() {
-        val cat = geiler.addons.client.hunting.AttributeShards.catalog() ?: return
+        val cat = AttributeShards.catalog() ?: return
         bazaarIds = cat.bazaarByShardId
+        rarities = cat.byShardId.mapValues { (_, entry) -> entry.rarity }
         diagnostics.event("IDS shards=${bazaarIds.size}")
     }
 
-    private fun buildRows(screen: AbstractContainerScreen<*>): List<HuntingBoxValueRules.Row> {
-        val prices = ShardPriceFeed.prices()
-        val offers = offersSetting.value()
-        val list = ArrayList<HuntingBoxValueRules.Row>()
+    private fun readPageEntries(screen: AbstractContainerScreen<*>): List<HuntingBoxValueRules.Entry> {
+        val list = ArrayList<HuntingBoxValueRules.Entry>()
         // The chest part only (the player inventory follows it); Hypixel's menu is six rows.
         for (slot in screen.menu.slots.take(54)) {
             if (slot.item.isEmpty) continue
             val entry = HuntingBoxValueRules.read(slot.item.hoverName.string, SkyblockItems.loreLines(slot.item)) ?: continue
-            list.add(HuntingBoxValueRules.Row(entry, HuntingBoxValueRules.each(bazaarIds[entry.shardId]?.let { prices[it] }, offers)))
+            list.add(entry)
         }
-        return HuntingBoxValueRules.sorted(list)
+        return list
     }
 
-    fun render(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor) {
-        if (!isEnabled() || !boxOpen || rows.isEmpty()) return
-        val access = screen as AbstractContainerScreenAccess
-        val font = Minecraft.getInstance().font
-        val text = ArrayList<String>()
-        text += "§eHunting Box Value"
-        for (row in rows) {
-            val value = if (row.each > 0.0) "§6${CoinFormat.coins(row.total)}" else "§8no price"
-            text += "§f${row.entry.name} §7x${row.entry.owned} $value"
+    private fun rebuildRows() {
+        val prices = ShardPriceFeed.prices()
+        val offers = offersSetting.value()
+        val entries = if (scopeSetting.value() == SCOPE_ALL) pages.allItems() else pages.currentItems()
+        val list = entries.map { entry ->
+            HuntingBoxValueRules.Row(entry, HuntingBoxValueRules.each(bazaarIds[entry.shardId]?.let { prices[it] }, offers))
         }
-        text += if (ShardPriceFeed.hasPrices()) "§eTotal: §6${CoinFormat.coins(HuntingBoxValueRules.total(rows))}" else "§7Loading shard prices..."
-        text += "§8This page only, ${if (offersSetting.value()) "sell offer" else "instant sell"}, after tax"
-        val width = text.maxOf { font.width(it) } + 8
-        val x = (access.`geileraddons$getLeftPos`() - width - 4).coerceAtLeast(2)
-        val y = access.`geileraddons$getTopPos`()
-        graphics.fill(x, y, x + width, y + text.size * 10 + 6, 0xC0101018.toInt())
-        text.forEachIndexed { i, line -> graphics.text(font, line, x + 4, y + 4 + i * 10, 0xFFFFFFFF.toInt(), true) }
+        rows = HuntingBoxValueRules.sorted(list)
+        panelRows = rows.map { row ->
+            val display = HuntingBoxValueRules.display(row)
+            val entry = row.entry
+            PanelStyle.Row(
+                amount = display.amount,
+                name = entry.name,
+                argb = MenuSidePanel.rarityArgb(rarities[entry.shardId] ?: entry.rarity),
+                value = display.value,
+                icon = if (iconsSetting.value()) ShardIcons.icon(bazaarIds[entry.shardId] ?: entry.shardId, entry.name) else null,
+            )
+        }
+    }
+
+    fun render(screen: AbstractContainerScreen<*>, graphics: GuiGraphicsExtractor, mouseX: Int, mouseY: Int) {
+        if (!isEnabled() || !boxOpen || rows.isEmpty()) {
+            panel.hide()
+            return
+        }
+        val allPages = scopeSetting.value() == SCOPE_ALL
+        val offers = offersSetting.value()
+        val footer = ArrayList<String>(2)
+        footer += if (ShardPriceFeed.hasPrices()) "Total: §6${CoinFormat.coins(HuntingBoxValueRules.total(rows))}" else "§7Loading shard prices..."
+        val pageNote = when {
+            !allPages -> "This page only"
+            pages.knownTotal > 1 && !pages.hasAllPages() -> "Pages ${pages.visitedCount()}/${pages.knownTotal} (open other pages)"
+            pages.knownTotal > 1 -> "All ${pages.knownTotal} pages"
+            else -> "Page 1"
+        }
+        footer += "§7$pageNote, after tax"
+
+        val pagesValue = if (allPages && pages.knownTotal > 1) "$SCOPE_ALL (${pages.visitedCount()}/${pages.knownTotal})" else scopeSetting.value()
+        val links = listOf(
+            PanelStyle.Link("Price: ", if (offers) PRICE_OFFER else PRICE_INSTANT, ACTION_PRICE, "Click for ${if (offers) PRICE_INSTANT else PRICE_OFFER}"),
+            PanelStyle.Link("Pages: ", pagesValue, ACTION_PAGES, "Click for ${if (allPages) SCOPE_THIS else SCOPE_ALL}"),
+        )
+        panel.render(screen, graphics, mouseX, mouseY, "Hunting Box Value", panelRows, footer, links)
+    }
+
+    fun onMouseClick(mouseX: Double, mouseY: Double, button: Int): Boolean {
+        if (!isEnabled() || !boxOpen) return false
+        return panel.onMouseClick(mouseX, mouseY, button) { action ->
+            when (action) {
+                ACTION_PRICE -> {
+                    offersSetting.setValue(!offersSetting.value())
+                    rebuildRows()
+                    true
+                }
+                ACTION_PAGES -> {
+                    scopeSetting.setValue(if (scopeSetting.value() == SCOPE_ALL) SCOPE_THIS else SCOPE_ALL)
+                    panel.resetScroll()
+                    rebuildRows()
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    fun onMouseScroll(mouseX: Double, mouseY: Double, vertical: Double): Boolean {
+        if (!isEnabled() || !boxOpen) return false
+        return panel.onMouseScroll(mouseX, mouseY, vertical)
     }
 
     companion object {
-        private val offersSetting = BooleanSetting("Sell Offer Prices", false)
+        private const val SCOPE_ALL = "All Pages"
+        private const val SCOPE_THIS = "This Page"
+        private const val PRICE_INSTANT = "Instant Sell"
+        private const val PRICE_OFFER = "Sell Offer"
+        private const val ACTION_PRICE = "price"
+        private const val ACTION_PAGES = "pages"
+
+        private val spec = ModuleSettingsSpec.of("Hunting Box Value")
 
         @JvmField
         val INSTANCE = HuntingBoxValueModule()
@@ -112,7 +207,15 @@ class HuntingBoxValueModule private constructor() : Module(
         init {
             ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
                 if (screen is AbstractContainerScreen<*>) {
-                    ScreenEvents.afterForeground(screen).register { _, graphics, _, _, _ -> INSTANCE.render(screen, graphics) }
+                    ScreenEvents.afterForeground(screen).register { _, graphics, mouseX, mouseY, _ ->
+                        INSTANCE.render(screen, graphics, mouseX, mouseY)
+                    }
+                    ScreenMouseEvents.allowMouseClick(screen).register { _, event ->
+                        !INSTANCE.onMouseClick(event.x(), event.y(), event.button())
+                    }
+                    ScreenMouseEvents.allowMouseScroll(screen).register { _, x, y, _, vertical ->
+                        !INSTANCE.onMouseScroll(x, y, vertical)
+                    }
                 }
             }
         }

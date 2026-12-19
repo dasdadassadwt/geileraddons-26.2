@@ -100,7 +100,7 @@ object MacroFlowRules {
 
     /**
      * DATA-1: when either side is a number the other side is read as a number too, so the text "10" is
-     * greater than the number 9 and the text "5" equals the number 5. Two texts still compare as text.
+     * greater than the number 9 and the text "5" equals the number 5. Two texts that both read as plain numbers compare as numbers; other texts compare as text.
      */
     @JvmStatic
     fun compareValues(left: Any?, right: Any?): Int {
@@ -111,8 +111,33 @@ object MacroFlowRules {
             val r = if (right is Number) right.toDouble() else parsePlainNumber(right?.toString())
             if (l != null && r != null) return java.lang.Double.compare(l, r)
         }
+        // Two texts that both read as plain numbers compare as numbers, so a typed "10" is greater than a typed "9".
+        val leftNumber = parsePlainNumber(left?.toString())
+        val rightNumber = parsePlainNumber(right?.toString())
+        if (leftNumber != null && rightNumber != null) return java.lang.Double.compare(leftNumber, rightNumber)
         return java.lang.String.valueOf(left).compareTo(java.lang.String.valueOf(right))
     }
+
+    private val FIRST_NUMBER = Regex("""(-?\d[\d,]*(?:\.\d+)?)\s*([kKmMbB]?)""")
+
+    /** The first number in a line of text: thousands commas are dropped and a k, m or b suffix scales it ("1.2M" is 1200000). */
+    @JvmStatic
+    fun parseFirstNumber(text: String?): Double? {
+        val match = FIRST_NUMBER.find(text ?: return null) ?: return null
+        val base = match.groupValues[1].replace(",", "").toDoubleOrNull() ?: return null
+        val scale = when (match.groupValues[2].lowercase(java.util.Locale.ROOT)) {
+            "k" -> 1_000.0
+            "m" -> 1_000_000.0
+            "b" -> 1_000_000_000.0
+            else -> 1.0
+        }
+        return (base * scale).takeIf { it.isFinite() }
+    }
+
+    /** A number as it is shown in chat or a title: a whole number has no ".0". */
+    @JvmStatic
+    fun formatNumber(value: Double): String =
+        if (!value.isFinite()) value.toString() else java.math.BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
 
     @JvmStatic
     fun missingItemEndsUntil(clickItemStep: Boolean, stopConditionTrue: Boolean): Boolean =

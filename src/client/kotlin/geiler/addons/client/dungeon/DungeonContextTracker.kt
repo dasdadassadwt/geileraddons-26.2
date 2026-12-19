@@ -87,7 +87,7 @@ object DungeonContextTracker {
             if (!wasInDungeon) clearPhase = shouldBeginClearPhase(clearEspClosedForRun)
             lastDungeonSignal = now
             // A sidebar without a dungeon signal can hold text that only looks like a floor.
-            if (signal.inDungeon && signal.floor != null) detectedFloor = signal.floor
+            if (signal.inDungeon) detectedFloor = lockedFloor(detectedFloor, signal.floor)
         } else if (inDungeon && DungeonContextLifecycleRules.shouldExitOnSidebarLoss(
                 mobEspBossPhase,
                 bossLevel === currentLevel,
@@ -445,6 +445,13 @@ object DungeonContextTracker {
         lastSidebarText = text.toString()
         return readSidebarText(lastSidebarText)
     }
+
+    /**
+     * The floor never changes inside one run: in M7 boss the sidebar loses its Master Mode text and reads as F7, which
+     * used to reset the run splits. [current] is cleared when the dungeon context ends.
+     */
+    @JvmStatic
+    fun lockedFloor(current: DungeonFloor?, seen: DungeonFloor?): DungeonFloor? = current ?: seen
 
     @JvmStatic
     fun readSidebarText(plain: String?): DungeonContextTracker.Signal {

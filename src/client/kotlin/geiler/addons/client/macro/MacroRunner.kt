@@ -9,7 +9,16 @@ import geiler.addons.client.gui.InventoryButtonPickerScreen
 import geiler.addons.client.gui.InventoryButtonTextScreen
 import geiler.addons.client.gui.ScratchMacroEditorScreen
 import geiler.addons.client.hud.MacroTitleOverlay
+import geiler.addons.client.entity.ClientEntitySnapshot
+import geiler.addons.client.macros.killer.MobIds
+import geiler.addons.client.macros.killer.MobNames
+import geiler.addons.client.macros.navigation.TeleportEngine
 import geiler.addons.client.macros.rotation.LookControl
+import geiler.addons.client.scoreboard.ScoreboardSnapshotCapture
+import geiler.addons.client.utility.SkyblockItems
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.resources.Identifier
+import net.minecraft.world.entity.Entity
 import geiler.addons.client.location.HypixelModApi
 import geiler.addons.client.location.Island
 import geiler.addons.client.module.Category
@@ -42,6 +51,7 @@ import net.minecraft.world.level.Level
 import net.minecraft.world.phys.Vec3
 import java.util.ArrayDeque
 import java.util.ArrayList
+import org.lwjgl.glfw.GLFW
 import java.util.Deque
 import java.util.HashMap
 import java.util.HashSet
@@ -57,6 +67,11 @@ object MacroRunner {
     internal const val MAX_RUNTIME_DIAGNOSTICS_PER_BUCKET = 16
     internal const val DIAGNOSTIC_BUCKET_NANOS = 50_000_000L
     internal val RANDOM = SplittableRandom()
+    /** Shortest gap between two chat lines sent by macros, so a loop of Send message blocks cannot flood the server. */
+    internal const val CHAT_MIN_GAP_NANOS = 250_000_000L
+    /** A World Switch to the island you are on waits this long after a sent command, in case it started a transfer. */
+    internal const val WORLD_SWITCH_GRACE_NANOS = 2_000_000_000L
+    internal var lastMacroChatNanos = 0L
     internal var lastChat = ""
     internal var chatSequence = 0L
     internal var lastChatSequence = 0L
@@ -81,6 +96,8 @@ object MacroRunner {
     internal var lastStatusTick = Long.MIN_VALUE
     internal const val MAX_ACTIVE_RUNS = 64
     internal const val MAX_CALL_DEPTH = 16
+    /** The base reach of an Etherwarp item, for the landing trim line of the shared teleport engine. */
+    internal const val ETHERWARP_BASE_REACH = 61.0
     /** A Set View step ends once the view is this close (degrees) to the wanted angles. */
     internal const val VIEW_AIMED_DEGREES = 0.5
     /** One shared control: a LookControl registers with the frame pump for the life of the game. */
@@ -136,6 +153,37 @@ object MacroRunner {
             }
         }
         return started
+    }
+
+    /** Ends every running macro stack and releases what they held. Returns how many were running. */
+    @JvmStatic
+    fun stopAll(reason: String): Int {
+        val runs = java.util.List.copyOf(activeRuns)
+        for (run in runs) finishRun(run, reason, false)
+        return runs.size
+    }
+
+    /** Whether any stack of [macro] is running now (the editor stops it when its blocks are edited). */
+    @JvmStatic
+    fun isMacroRunning(macro: MacroDefinition?): Boolean = macro != null && activeRuns.any { it.macro === macro }
+
+    /** The local variables of the innermost running frame of this event stack, for the editor's live view. */
+    @JvmStatic
+    fun liveVariables(scriptId: String?): Map<String, Any?> {
+        if (scriptId == null) return emptyMap()
+        for (run in activeRuns) if (run.isExecutingScript(scriptId)) return run.liveVariables()
+        return emptyMap()
+    }
+
+    /** Lets every dry run that is stepping block by block run its next block. */
+    @JvmStatic
+    fun stepDryRuns(): Int {
+        var released = 0
+        for (run in activeRuns) if (run.dryRun && run.stepMode) {
+            run.releaseStep()
+            released++
+        }
+        return released
     }
 
     /** Supplies held macro keys to vanilla input polling while a workflow owns the hold. */
@@ -225,6 +273,8 @@ object MacroRunner {
             chatTriggerStarts.clear()
         }
         for (run in java.util.List.copyOf(activeRuns)) {
+            // Another run's Stop block may have ended this one earlier in the same pass.
+            if (!activeRuns.contains(run)) continue
             val disabledMacroId = run.disabledMacroId()
             if (disabledMacroId != null) {
                 finishRun(run, "macro $disabledMacroId disabled", false)
@@ -409,6 +459,18 @@ object MacroRunner {
         private var viewUntilNanos = 0L
         private var viewYaw = 0.0f
         private var viewPitch = 0.0f
+        /** A creature the Look at mob step keeps following until it is aimed at or the step gives up. */
+        private var viewEntity: Entity? = null
+        /** A fixed point the Look at block step keeps aiming at. */
+        private var viewPoint: Vec3? = null
+        private val teleportEngine by lazy { TeleportEngine { log(macro, it) } }
+        /** Etherwarp step state: 0 idle, 1 turning and crouching, 2 clicked and waiting for the landing. */
+        private var etherwarpStage = 0
+        private var etherwarpTarget: Vec3? = null
+        private var etherwarpSneakTicks = 0
+        private var etherwarpDeadlineNanos = 0L
+        private var etherwarpSneakKey: InputConstants.Key? = null
+        private val waitStartNanos: MutableMap<MacroStep, Long> = IdentityHashMap()
         private var pausedAtUnknown: MacroStep.Unknown? = null
         private var pausedFrame: Frame? = null
         private var pausedReason = ""
@@ -429,10 +491,37 @@ object MacroRunner {
 
         private var crossedWorld = false
 
+        /** The run that started this one through a parallel split; ending that run (not finishing it) ends this one too. */
+        var parentRun: Run? = null
+        /** Branches this run started in parallel and is waiting for. */
+        private val forkChildren = ArrayList<Run>()
+        /** Dry run: blocks that touch the game are only reported; variables, waits and branching still run. */
+        var dryRun = false
+        var stepMode = false
+        private var stepRelease = false
+        private var stepAnnounced: MacroStep? = null
+        /** A timed Wait stays the highlighted block while its delay runs. */
+        private var activeWaitStep: MacroStep? = null
+        private var activeWaitScriptId: String? = null
+        /** When this run last sent chat or a command; a World Switch right after it waits for the transfer to start. */
+        private var lastSendNanos = 0L
+
         fun crossedWorld(): Boolean = crossedWorld
 
+        /** Parallel branches start with a copy of the variables their parent had at the split. */
+        fun seedVariables(source: Map<String, Any?>) {
+            frames.peek()?.variables?.putAll(source)
+        }
+
+        fun releaseStep() { stepRelease = true }
+
+        /** A snapshot of the variables of the stack that is running now (the innermost frame). */
+        fun liveVariables(): Map<String, Any?> = frames.peek()?.variables?.let { LinkedHashMap(it) } ?: emptyMap()
+
         fun markLevelChanged() {
+            val hadInputBlock = inputBlockUntilNanos > 0 || indefiniteInputBlock
             releaseAllInputs()
+            if (hadInputBlock) message(Minecraft.getInstance(), "Macro '" + macro.name() + "': the world change released its Block player input.")
             crossedWorld = true
             levelChanged = true
             levelChangedNanos = System.nanoTime()
@@ -446,7 +535,8 @@ object MacroRunner {
 
         fun isWaiting(): Boolean {
             val now = System.nanoTime()
-            return isPaused() || blockedReason != null || now < nextActionNanos || heldKeyState.isScheduled() || heldMouseInput != null
+            return isPaused() || blockedReason != null || now < nextActionNanos || heldKeyState.isScheduled() || heldMouseInput != null ||
+                etherwarpStage != 0
         }
 
         fun isPaused(): Boolean = pausedAtUnknown != null
@@ -480,6 +570,11 @@ object MacroRunner {
 
         fun activeStepFor(scriptId: String): MacroStep? {
             if (isPaused()) return pausedAtUnknown
+            val waiting = activeWaitStep
+            if (waiting != null) {
+                if (System.nanoTime() >= nextActionNanos) activeWaitStep = null
+                else if (scriptId == activeWaitScriptId) return waiting
+            }
             for (frame in frames) {
                 if (scriptId != frame.eventScriptId) continue
                 if (frame.pendingCall != null) return frame.pendingCall
@@ -606,12 +701,29 @@ object MacroRunner {
             if (minecraft.level == null || minecraft.player == null) return
             val now = System.nanoTime()
             if (inputBlockUntilNanos > 0 && now >= inputBlockUntilNanos) releaseInputBlock()
+            if (etherwarpStage != 0) {
+                tickEtherwarp(minecraft, now)
+                return
+            }
+            if (forkChildren.isNotEmpty()) {
+                forkChildren.removeAll { !activeRuns.contains(it) }
+                if (forkChildren.isNotEmpty()) {
+                    waitIndefinitely(minecraft, "parallel branches")
+                    return
+                }
+                clearBlocked()
+                nextActionNanos = now
+            }
             if (viewUntilNanos > 0) {
                 val player = minecraft.player
                 if (player != null && viewOwner === this && now < viewUntilNanos &&
                     viewLook.residualDegrees(player) > VIEW_AIMED_DEGREES
                 ) {
-                    viewLook.lookAlong(viewYaw, viewPitch, false)
+                    val tracked = viewEntity
+                    val point = viewPoint
+                    if (tracked != null && tracked.isAlive) viewLook.lookAtEntity(tracked, 0.5, 0.0, 0.0, false)
+                    else if (point != null) viewLook.lookAtWarpPoint(point)
+                    else viewLook.lookAlong(viewYaw, viewPitch, false)
                     return
                 }
                 releaseView()
@@ -651,9 +763,13 @@ object MacroRunner {
                     pauseForUnknownStep(minecraft, step, cursor.frame)
                     return
                 }
-                if (step is MacroStep.Comment) {
+                if (step is MacroStep.Comment || step.disabled()) {
                     cursor.frame.index++
                     clearBlocked()
+                    continue
+                }
+                if (step is MacroStep.Break || step is MacroStep.Continue || step is MacroStep.Return) {
+                    if (!jump(step, cursor.frame)) return
                     continue
                 }
                 if (step is MacroStep.WaitUntil) {
@@ -676,9 +792,33 @@ object MacroRunner {
                         return
                     }
                     if (result == ConditionResult.FALSE) {
+                        if (step.timeoutMillis() > 0) {
+                            val started = waitStartNanos.getOrPut(step) { now }
+                            if (now - started >= step.timeoutMillis() * 1_000_000L) {
+                                waitStartNanos.remove(step)
+                                waitChatSequenceFloors.remove(step)
+                                if (step.continueOnTimeout()) {
+                                    log(macro, "WAIT timed out after ${step.timeoutMillis()} ms; continuing")
+                                    cursor.frame.index++
+                                    clearBlocked()
+                                    continue
+                                }
+                                if (recoverFromError(minecraft, "Wait block #${cursor.frame.index + 1} timed out", now)) return
+                                message(minecraft, "Macro '" + macro.name() + "' stopped: a Wait block (#${cursor.frame.index + 1}) timed out after " +
+                                    "${step.timeoutMillis()} ms.")
+                                abort("wait timed out")
+                                return
+                            }
+                        }
                         waitIndefinitely(minecraft, "Wait condition")
                         return
                     }
+                }
+                if (step is MacroStep.WorldSwitch && dryRun) {
+                    message(minecraft, "[dry run] would switch world to ${step.target().label()}")
+                    cursor.frame.index++
+                    clearBlocked()
+                    continue
                 }
                 if (step is MacroStep.WorldSwitch && worldSwitchFrame == null) {
                     if (!delayReady(step, now)) return
@@ -689,6 +829,11 @@ object MacroRunner {
                             return
                         }
                         MacroFlowRules.WorldSwitchStart.COMPLETE -> {
+                            // A command or chat line sent a moment ago may have started a transfer that has not landed yet.
+                            if (now - lastSendNanos < WORLD_SWITCH_GRACE_NANOS) {
+                                nextActionNanos = now + 100_000_000L
+                                return
+                            }
                             log(macro, "WORLD_SWITCH already on target=${step.target().label()}")
                             cursor.frame.index++
                             clearBlocked()
@@ -700,7 +845,8 @@ object MacroRunner {
                     worldSwitchTarget = step.target()
                 }
                 if (step !is MacroStep.WorldSwitch && step !is MacroStep.RepeatUntil &&
-                    !(step is MacroStep.Repeat && step.mode() == MacroStep.Repeat.Mode.UNTIL) && !delayReady(step, now)) return
+                    !(step is MacroStep.Repeat && step.mode() == MacroStep.Repeat.Mode.UNTIL) &&
+                    !(skipsZeroDelay(step)) && !delayReady(step, now)) return
                 if (step is MacroStep.IfElse) {
                     val result = condition(step.condition(), minecraft, chatStartSequence, cursor.frame.variables)
                     if (result == ConditionResult.UNKNOWN) {
@@ -715,6 +861,11 @@ object MacroRunner {
                     if (selected.isNotEmpty()) frames.push(Frame(selected, 0, 1, false, null, cursor.frame))
                     continue
                 }
+                if (step is MacroStep.RandomSplit) {
+                    cursor.frame.index++
+                    pickRandomSplit(step, cursor.frame, minecraft)
+                    continue
+                }
                 if (step is MacroStep.Switch) {
                     val current = if (step.targetsGlobal()) MacrosModule.INSTANCE.globalVariables().value(step.globalVariableId())
                         else cursor.frame.variables[step.name()]
@@ -722,7 +873,7 @@ object MacroRunner {
                     var selectedIndex = -1
                     for (caseIndex in step.cases().indices) {
                         val branch = step.cases()[caseIndex]
-                        if (!switchCaseMatches(current, branch.value())) continue
+                        if (!switchCaseMatches(current, expandVariables(branch.value(), cursor.frame.variables))) continue
                         selected = branch
                         selectedIndex = caseIndex
                         break
@@ -777,6 +928,7 @@ object MacroRunner {
                 if (step is MacroStep.Wait && step.mode() == MacroStep.Wait.Mode.CONDITION) {
                     cursor.frame.index++
                     waitChatSequenceFloors.remove(step)
+                    waitStartNanos.remove(step)
                     clearBlocked()
                     return
                 }
@@ -792,21 +944,44 @@ object MacroRunner {
                     return
                 }
 
+                if (dryRun && stepMode) {
+                    if (!stepRelease) {
+                        if (stepAnnounced !== step) {
+                            stepAnnounced = step
+                            message(minecraft, "[dry run] next block: ${step.type()} · press Step Dry Run in the Macros settings")
+                        }
+                        return
+                    }
+                    stepRelease = false
+                    stepAnnounced = null
+                }
+                if (step is MacroStep.Chat && now - lastMacroChatNanos < CHAT_MIN_GAP_NANOS) {
+                    nextActionNanos = lastMacroChatNanos + CHAT_MIN_GAP_NANOS
+                    return
+                }
                 log(macro, "STEP type=${step.type()}")
                 if (!execute(step, minecraft, now, cursor.frame.variables)) {
                     if (step is MacroStep.InventoryClick && step.target() == MacroStep.InventoryClick.Target.ITEM &&
                         finishRepeatUntilWhenItemIsMissing(minecraft)
                     ) continue
                     if (step is MacroStep.Key) {
+                        if (recoverFromError(minecraft, "could not apply key '" + keyDisplayName(step.key()) + "'", now)) return
                         message(minecraft, "Macro '" + macro.name() + "' stopped: could not apply key '" + keyDisplayName(step.key()) + "'.")
                         abort("could not apply key " + keyDisplayName(step.key()))
                         return
                     }
-                    blocked(minecraft, "step ${step.type()}")
+                    blocked(minecraft, "step ${step.type()} (block #${cursor.frame.index + 1} of its stack)")
                     return
                 }
                 cursor.frame.index++
                 clearBlocked()
+                if (step is MacroStep.Wait && step.mode() != MacroStep.Wait.Mode.CONDITION) {
+                    activeWaitStep = step
+                    activeWaitScriptId = cursor.frame.eventScriptId
+                }
+                if (dryRun && (step is MacroStep.UpdateVariable || step is MacroStep.ReadValue)) {
+                    message(minecraft, "[dry run] variables: " + cursor.frame.variables.entries.joinToString(", ") { it.key + "=" + formatVariableValue(it.value) })
+                }
                 if (step is MacroStep.StopRun) {
                     finishRun(this, "stopped by Stop Run block", true)
                     return
@@ -891,6 +1066,10 @@ object MacroRunner {
         }
 
         private fun execute(step: MacroStep, minecraft: Minecraft, now: Long, variables: MutableMap<String, Any?>): Boolean {
+            if (dryRun && !isDrySafe(step)) {
+                message(minecraft, "[dry run] would run: ${step.type()}")
+                return true
+            }
             if (step is MacroStep.Command) {
                 val player = minecraft.player ?: return false
                 if (JavaStringSemantics.isBlank(step.command())) {
@@ -904,16 +1083,25 @@ object MacroRunner {
                     return true
                 }
                 player.connection.sendCommand(command)
+                lastSendNanos = now
                 log(macro, "COMMAND submitted length=${command.length}")
                 return true
             }
+            if (step is MacroStep.TypeText) return executeTypeText(step, minecraft, variables)
             if (step is MacroStep.Chat) {
                 val player = minecraft.player ?: return false
                 if (JavaStringSemantics.isBlank(step.message())) {
                     log(macro, "SKIP step=chat reason=empty")
                     return true
                 }
-                val value = expandVariables(step.message(), variables)
+                var missing: String? = null
+                val value = expandVariables(step.message(), variables) { if (missing == null) missing = it }
+                if (missing != null) {
+                    // A mistyped ${name} is never sent to the server as literal text.
+                    log(macro, "SKIP step=chat reason=unresolved_variable name=$missing")
+                    if (notices.add("unresolved-$missing")) message(minecraft, "A Send message block was skipped: variable '$missing' has no value.")
+                    return true
+                }
                 if (JavaStringSemantics.isBlank(value)) {
                     log(macro, "SKIP step=chat reason=empty_after_variables")
                     return true
@@ -929,23 +1117,35 @@ object MacroRunner {
                     rememberSentChat(value)
                     log(macro, "CHAT submitted length=${value.length}")
                 }
+                lastMacroChatNanos = now
+                lastSendNanos = now
                 return true
             }
             if (step is MacroStep.Title) {
-                MacroTitleOverlay.show(step)
+                MacroTitleOverlay.show(step, expandVariables(step.text(), variables))
                 return true
             }
             if (step is MacroStep.Sound) {
-                val soundId = step.soundId()
+                val soundId = expandVariables(step.soundId(), variables)
                 if (ModuleSounds.outcome(soundId) != ModuleSounds.PLAYED) {
-                    message(minecraft, "Macro '" + macro.name() + "' stopped: sound ID is invalid or unavailable.")
+                    // A cosmetic block must not kill the macro: say so once and carry on.
                     log(macro, "SOUND rejected idLength=${soundId.length}")
-                    abort("invalid or unavailable sound ID")
-                    return false
+                    if (notices.add("bad-sound")) message(minecraft, "A Play sound block was skipped: the sound ID is invalid or unavailable.")
+                    return true
                 }
                 log(macro, "SOUND submitted id=${soundId.trim()}")
                 return true
             }
+            if (step is MacroStep.Log) {
+                message(minecraft, expandVariables(step.text(), variables))
+                return true
+            }
+            if (step is MacroStep.ReadValue) return executeReadValue(step, minecraft, variables)
+            if (step is MacroStep.LookAtMob) return executeLookAtMob(step, minecraft, now, variables)
+            if (step is MacroStep.Etherwarp) return startEtherwarp(step, minecraft, now)
+            if (step is MacroStep.LookAtBlock) return executeLookAtBlock(step, minecraft, now)
+            if (step is MacroStep.HotbarItem) return executeHotbarItem(step, minecraft, variables)
+            if (step is MacroStep.RunControl) return executeRunControl(step, minecraft)
             if (step is MacroStep.Wait) {
                 if (step.mode() == MacroStep.Wait.Mode.CONDITION) return true
                 nextActionNanos = now + delay(step.minMillis(), step.maxMillis()) * 1_000_000L
@@ -984,6 +1184,13 @@ object MacroRunner {
             }
             if (step is MacroStep.UpdateVariable) {
                 val globals = MacrosModule.INSTANCE.globalVariables()
+                if (step.operation() == MacroStep.UpdateVariable.Operation.RANDOM) {
+                    if (step.targetsGlobal() && globals.definition(step.globalVariableId()) == null) return false
+                    val random = randomBetween(step.amount(), step.amountMax())
+                    if (step.targetsGlobal()) return globals.setValue(step.globalVariableId(), random)
+                    variables[step.name()] = random
+                    return true
+                }
                 if (step.operation() == MacroStep.UpdateVariable.Operation.SET) {
                     val value = resolveValue(step.value(), variables, globals, minecraft)
                     // DATA-3: a deleted global makes the step fail (5 s retry, then a visible stop) instead of doing nothing.
@@ -998,9 +1205,17 @@ object MacroRunner {
                     current == null || JavaStringSemantics.isBlank(current.toString()) -> 0.0
                     else -> MacroFlowRules.parsePlainNumber(current.toString()) ?: return false
                 }
-                val delta = if (step.operation() == MacroStep.UpdateVariable.Operation.ADD) step.amount() else -step.amount()
-                if (step.targetsGlobal()) return globals.setValue(step.globalVariableId(), number + delta)
-                variables[step.name()] = number + delta
+                val amount = step.amount()
+                val updated = when (step.operation()) {
+                    MacroStep.UpdateVariable.Operation.ADD -> number + amount
+                    MacroStep.UpdateVariable.Operation.SUBTRACT -> number - amount
+                    MacroStep.UpdateVariable.Operation.MULTIPLY -> number * amount
+                    MacroStep.UpdateVariable.Operation.DIVIDE -> if (amount == 0.0) return false else number / amount
+                    MacroStep.UpdateVariable.Operation.MODULO -> if (amount == 0.0) return false else number % amount
+                    else -> return false
+                }
+                if (step.targetsGlobal()) return globals.setValue(step.globalVariableId(), updated)
+                variables[step.name()] = updated
                 return true
             }
             if (step is MacroStep.InventoryClick) {
@@ -1008,9 +1223,12 @@ object MacroRunner {
                 val slot = if (step.target() == MacroStep.InventoryClick.Target.SLOT) {
                     findSlot(screen, step.slotId())
                 } else {
-                    findItem(minecraft, step.name(), step.contains(), step.scope(), step.occurrence())
+                    findItem(minecraft, expandVariables(step.name(), variables), step.contains(), step.scope(), step.occurrence())
                 }
-                return slot != null && dispatchClick(screen, slot, step.button(), step.shift())
+                if (slot == null) return false
+                if (step.action() != MacroStep.InventoryClick.Action.CLICK) return containerAction(screen, slot, step)
+                val first = dispatchClick(screen, slot, step.button(), step.shift(), false)
+                return if (first && step.doubleClick()) dispatchClick(screen, slot, step.button(), step.shift(), true) else first
             }
             if (step is MacroStep.CloseScreen) {
                 if (minecraft.gui.screen() == null) return true
@@ -1019,6 +1237,425 @@ object MacroRunner {
                 return true
             }
             return false
+        }
+
+        /** Structural blocks with no pre-delay set cost no tick: they only choose what runs next. */
+        private fun skipsZeroDelay(step: MacroStep): Boolean = step.delayMax() == 0 &&
+            (step is MacroStep.IfElse || step is MacroStep.Switch || step is MacroStep.RandomSplit ||
+                step is MacroStep.Repeat || step is MacroStep.FunctionCall || step is MacroStep.MacroCall)
+
+        /** Break, Continue and Return unwind the frame stack; false means the run has ended. */
+        private fun jump(step: MacroStep, from: Frame): Boolean {
+            from.index++
+            clearBlocked()
+            pendingDelayStep = null
+            if (step is MacroStep.Return) {
+                var boundary: Frame? = null
+                for (frame in frames) if (frame.returnCaller != null) { boundary = frame; break }
+                if (boundary == null) {
+                    finishRun(this, "stopped by Return block", true)
+                    return false
+                }
+                while (frames.peek() !== boundary) popFrame(false)
+                popFrame(true)
+                return true
+            }
+            var loop: Frame? = null
+            for (frame in frames) {
+                if (frame.repeatFrame || frame.repeatUntil != null) { loop = frame; break }
+                if (frame.returnCaller != null) break
+            }
+            if (loop == null) {
+                log(macro, "SKIP step=${step.type()} reason=not_inside_repeat")
+                return true
+            }
+            while (frames.peek() !== loop) popFrame(false)
+            if (step is MacroStep.Break) popFrame(false) else loop.index = loop.steps.size
+            return true
+        }
+
+        private fun pickRandomSplit(step: MacroStep.RandomSplit, frame: Frame, minecraft: Minecraft) {
+            val branches = step.branches()
+            fun eligible(branch: MacroStep.RandomBranch): Boolean {
+                val gate = branch.condition() ?: return true
+                return condition(gate, minecraft, chatStartSequence, frame.variables) == ConditionResult.TRUE
+            }
+            if (step.mode() == MacroStep.RandomSplit.Mode.TRY_ON_ERROR) {
+                val body = branches.getOrNull(0)?.steps() ?: return
+                if (body.isEmpty()) return
+                val bodyFrame = Frame(body, 0, 1, false, null, frame)
+                bodyFrame.errorSteps = branches.getOrNull(1)?.steps()
+                bodyFrame.errorVariable = step.storeIndex()
+                frames.push(bodyFrame)
+                return
+            }
+            if (step.mode() == MacroStep.RandomSplit.Mode.PARALLEL) {
+                val started = ArrayList<Run>()
+                for (branch in branches) {
+                    if (!eligible(branch) || branch.steps().isEmpty()) continue
+                    if (activeRuns.size >= MAX_ACTIVE_RUNS) {
+                        message(minecraft, "Macro runner is at its 64-stack safety limit; a parallel branch was skipped.")
+                        break
+                    }
+                    val lane = MacroScript(MacroScript.Trigger.ON_CALL)
+                    lane.steps().addAll(branch.steps())
+                    val child = Run(macro, lane)
+                    child.parentRun = this
+                    child.dryRun = dryRun
+                    child.seedVariables(frame.variables)
+                    activeRuns.add(child)
+                    started.add(child)
+                }
+                log(macro, "PARALLEL started=${started.size} wait=${step.waitForAll()}")
+                if (step.waitForAll()) forkChildren.addAll(started)
+                return
+            }
+            if (step.mode() == MacroStep.RandomSplit.Mode.SHUFFLE_ALL) {
+                val order = branches.filter { eligible(it) && it.steps().isNotEmpty() }.toMutableList()
+                for (i in order.size - 1 downTo 1) java.util.Collections.swap(order, i, RANDOM.nextInt(i + 1))
+                log(macro, "RANDOM_SPLIT shuffle parts=${order.size}")
+                for (branch in order.asReversed()) frames.push(Frame(branch.steps(), 0, 1, false, null, frame))
+                return
+            }
+            val weights = DoubleArray(branches.size)
+            var total = 0.0
+            for (i in branches.indices) {
+                val branch = branches[i]
+                if (!eligible(branch)) continue
+                val fromVariable = if (branch.weightVariable().isEmpty()) null else frame.variables[branch.weightVariable()]
+                val weight = when (fromVariable) {
+                    null -> branch.weight()
+                    is Number -> fromVariable.toDouble()
+                    else -> MacroFlowRules.parsePlainNumber(fromVariable.toString()) ?: branch.weight()
+                }
+                weights[i] = maxOf(0.0, weight)
+                total += weights[i]
+            }
+            if (total <= 0.0) {
+                log(macro, "RANDOM_SPLIT pick none (no eligible branch with weight)")
+                return
+            }
+            var roll = RANDOM.nextDouble() * total
+            var picked = -1
+            for (i in weights.indices) {
+                if (weights[i] <= 0.0) continue
+                picked = i
+                roll -= weights[i]
+                if (roll < 0.0) break
+            }
+            log(macro, "RANDOM_SPLIT pick branch=${picked + 1} of ${branches.size}")
+            if (step.storeIndex().isNotEmpty()) frame.variables[step.storeIndex()] = (picked + 1).toDouble()
+            val steps = branches[picked].steps()
+            if (steps.isNotEmpty()) frames.push(Frame(steps, 0, 1, false, null, frame))
+        }
+
+        /** Blocks a dry run may really perform: they only touch variables, the clock or your own screen. */
+        private fun isDrySafe(step: MacroStep): Boolean = step is MacroStep.UpdateVariable || step is MacroStep.ReadValue ||
+            step is MacroStep.Log || step is MacroStep.Wait || step is MacroStep.Title || step is MacroStep.Sound ||
+            step is MacroStep.Comment || step is MacroStep.StopRun
+
+        /**
+         * A failing block inside a Try / on error body ends that body and runs its error stack instead of stopping the
+         * macro. False when no body is open, so the caller stops the run as before.
+         */
+        private fun recoverFromError(minecraft: Minecraft, reason: String, now: Long): Boolean {
+            var target: Frame? = null
+            for (frame in frames) if (frame.errorSteps != null) { target = frame; break }
+            if (target == null) return false
+            val handler = target.errorSteps ?: return false
+            val variable = target.errorVariable
+            releaseAllInputs()
+            while (frames.peek() !== target) popFrame(false)
+            popFrame(false)
+            val parent = frames.peek() ?: return false
+            if (variable.isNotEmpty()) parent.variables[variable] = reason
+            log(macro, "TRY recovered from error: $reason")
+            if (handler.isNotEmpty()) frames.push(Frame(handler, 0, 1, false, null, parent))
+            pendingDelayStep = null
+            clearBlocked()
+            nextActionNanos = now
+            return true
+        }
+
+        private fun executeTypeText(step: MacroStep.TypeText, minecraft: Minecraft, variables: MutableMap<String, Any?>): Boolean {
+            val screen = minecraft.gui.screen() ?: return false
+            if (step.clearFirst()) {
+                screen.keyPressed(KeyEvent(GLFW.GLFW_KEY_A, 0, InputConstants.MOD_CONTROL))
+                for (i in 0 until 40) screen.keyPressed(KeyEvent(InputConstants.KEY_BACKSPACE, 0, 0))
+            }
+            val text = expandVariables(step.text(), variables)
+            text.codePoints().forEach { screen.charTyped(net.minecraft.client.input.CharacterEvent(it)) }
+            if (step.pressEnter()) screen.keyPressed(KeyEvent(InputConstants.KEY_RETURN, 0, 0))
+            log(macro, "TYPE_TEXT length=${text.length}")
+            return true
+        }
+
+        /** Drop and hotbar-swap go straight to the container, like the vanilla Q and number keys do on a hovered slot. */
+        private fun containerAction(screen: AbstractContainerScreen<*>, slot: Slot, step: MacroStep.InventoryClick): Boolean {
+            val access = screen as AbstractContainerScreenAccess
+            when (step.action()) {
+                MacroStep.InventoryClick.Action.DROP_ONE ->
+                    access.`geileraddons$invokeSlotClicked`(slot, slot.index, 0, net.minecraft.world.inventory.ContainerInput.THROW)
+                MacroStep.InventoryClick.Action.DROP_STACK ->
+                    access.`geileraddons$invokeSlotClicked`(slot, slot.index, 1, net.minecraft.world.inventory.ContainerInput.THROW)
+                MacroStep.InventoryClick.Action.SWAP_HOTBAR ->
+                    access.`geileraddons$invokeSlotClicked`(slot, slot.index, step.hotbarSlot() - 1, net.minecraft.world.inventory.ContainerInput.SWAP)
+                MacroStep.InventoryClick.Action.CLICK -> return false
+            }
+            return true
+        }
+
+        private fun randomBetween(first: Double, second: Double): Double {
+            val low = minOf(first, second)
+            val high = maxOf(first, second)
+            if (low == Math.floor(low) && high == Math.floor(high)) {
+                return low + RANDOM.nextLong((high - low).toLong() + 1L)
+            }
+            return low + RANDOM.nextDouble() * (high - low)
+        }
+
+        private fun executeReadValue(step: MacroStep.ReadValue, minecraft: Minecraft, variables: MutableMap<String, Any?>): Boolean {
+            val player = minecraft.player ?: return false
+            val globals = MacrosModule.INSTANCE.globalVariables()
+            if (step.targetsGlobal() && globals.definition(step.globalVariableId()) == null) return false
+            fun slotStack(): ItemStack? = findSlot(minecraft.gui.screen(), step.slotId())?.item
+            val value: Any? = when (step.source()) {
+                MacroStep.ReadValue.Source.LAST_CHAT_LINE -> lastChat
+                MacroStep.ReadValue.Source.LAST_CHAT_NUMBER -> MacroFlowRules.parseFirstNumber(lastChat) ?: 0.0
+                MacroStep.ReadValue.Source.HELD_ITEM_NAME -> player.mainHandItem.let { if (it.isEmpty) "" else SkyblockItems.realName(it) }
+                MacroStep.ReadValue.Source.HELD_ITEM_COUNT -> player.mainHandItem.count.toDouble()
+                // A slot that is not there yet (a menu still loading) retries for 5 seconds instead of reading nothing.
+                MacroStep.ReadValue.Source.SLOT_ITEM_NAME -> (slotStack() ?: return false).let { if (it.isEmpty) "" else SkyblockItems.realName(it) }
+                MacroStep.ReadValue.Source.SLOT_ITEM_COUNT -> (slotStack() ?: return false).count.toDouble()
+                MacroStep.ReadValue.Source.SLOT_LORE_NUMBER ->
+                    MacroFlowRules.parseFirstNumber((slotStack() ?: return false).let { SkyblockItems.loreLines(it).joinToString("\n") }) ?: 0.0
+                MacroStep.ReadValue.Source.SIDEBAR_TEXT -> ScoreboardSnapshotCapture.sidebarText(minecraft.level?.scoreboard, true)
+                MacroStep.ReadValue.Source.SIDEBAR_LINE -> sidebarLine(minecraft, step.slotId())
+                MacroStep.ReadValue.Source.SIDEBAR_LINE_NUMBER -> MacroFlowRules.parseFirstNumber(sidebarLine(minecraft, step.slotId())) ?: 0.0
+                MacroStep.ReadValue.Source.PLAYER_X -> player.x
+                MacroStep.ReadValue.Source.PLAYER_Y -> player.y
+                MacroStep.ReadValue.Source.PLAYER_Z -> player.z
+                MacroStep.ReadValue.Source.PLAYER_HEALTH -> player.health.toDouble()
+                MacroStep.ReadValue.Source.PLAYER_YAW -> net.minecraft.util.Mth.wrapDegrees(player.yRot).toDouble()
+                MacroStep.ReadValue.Source.PLAYER_PITCH -> player.xRot.toDouble()
+                MacroStep.ReadValue.Source.CHAT_CAPTURE -> chatCapture(step, minecraft)
+                MacroStep.ReadValue.Source.UNIX_SECONDS -> (System.currentTimeMillis() / 1000L).toDouble()
+                MacroStep.ReadValue.Source.RUN_SECONDS -> (System.nanoTime() - startedNanos) / 1_000_000_000.0
+            }
+            if (step.targetsGlobal()) return globals.setValue(step.globalVariableId(), value)
+            variables[step.name()] = value
+            return true
+        }
+
+        /** Group [MacroStep.ReadValue.slotId] of the pattern's first match in the newest chat line; blank when there is none. */
+        private fun chatCapture(step: MacroStep.ReadValue, minecraft: Minecraft): String {
+            val regex = try {
+                java.util.regex.Pattern.compile(step.pattern(), java.util.regex.Pattern.CASE_INSENSITIVE)
+            } catch (_: java.util.regex.PatternSyntaxException) {
+                if (notices.add("bad-regex")) message(minecraft, "A Read into variable block has an invalid pattern and read nothing.")
+                return ""
+            }
+            val matcher = regex.matcher(lastChat)
+            if (!matcher.find()) return ""
+            return if (step.slotId() <= matcher.groupCount()) matcher.group(step.slotId()) ?: "" else ""
+        }
+
+        /** Line [number] (1-based, the title is line 0) of the sidebar as plain text, or "" when there is none. */
+        private fun sidebarLine(minecraft: Minecraft, number: Int): String {
+            val rows = ScoreboardSnapshotCapture.sidebarRows(minecraft.level?.scoreboard)
+            return if (number < 0 || number >= rows.size) "" else ChatText.plain(rows[number])
+        }
+
+        private fun executeLookAtMob(step: MacroStep.LookAtMob, minecraft: Minecraft, now: Long,
+            variables: MutableMap<String, Any?>): Boolean {
+            val level = minecraft.level ?: return false
+            val player = minecraft.player ?: return false
+            val target = nearestMob(step, level, player)
+            if (target == null) {
+                // WAIT_THEN_STOP rides the normal 5 second retry; SKIP just moves on.
+                if (step.onMissing() == MacroStep.LookAtMob.OnMissing.WAIT_THEN_STOP) return false
+                log(macro, "LOOK_AT_MOB none found; skipped")
+                return true
+            }
+            if (step.storeName().isNotEmpty()) variables[step.storeName()] = MobIds.label(target)
+            viewEntity = target
+            viewUntilNanos = now + step.maxMillis() * 1_000_000L
+            viewOwner = this
+            viewLook.lookAtEntity(target, 0.5, 0.0, 0.0, false)
+            log(macro, "LOOK_AT_MOB type=${BuiltInRegistries.ENTITY_TYPE.getKey(target.type)} maxMs=${step.maxMillis()}")
+            return true
+        }
+
+        private fun nearestMob(step: MacroStep.LookAtMob, level: net.minecraft.client.multiplayer.ClientLevel,
+            player: net.minecraft.client.player.LocalPlayer): Entity? {
+            val name = MobNames.normalize(step.mobName())
+            val wantedType = step.entityType().trim().let { if (it.isEmpty()) null else Identifier.tryParse(MobIds.normalize(it)) }
+            val rangeSquared = step.range() * step.range()
+            var best: Entity? = null
+            var bestDistance = rangeSquared
+            for (entity in ClientEntitySnapshot.nearby(level, player, step.range())) {
+                if (entity === player || !MobNames.isCreature(entity)) continue
+                if (wantedType != null && BuiltInRegistries.ENTITY_TYPE.getKey(entity.type) != wantedType) continue
+                if (name.isNotEmpty() && !MobNames.matches(level, entity, name)) continue
+                val distance = player.distanceToSqr(entity)
+                if (distance <= bestDistance) {
+                    bestDistance = distance
+                    best = entity
+                }
+            }
+            return best
+        }
+
+        private fun startEtherwarp(step: MacroStep.Etherwarp, minecraft: Minecraft, now: Long): Boolean {
+            val player = minecraft.player ?: return false
+            if (minecraft.gui.screen() != null) {
+                if (notices.add("etherwarp-screen")) message(minecraft, "Etherwarp runs only in the world; close the current screen first.")
+                return true
+            }
+            val key = parseKey(minecraft.options.keyShift.saveString())
+            if (key == InputConstants.UNKNOWN) return false
+            val target = Vec3(step.x() + 0.5, step.y() + 0.5, step.z() + 0.5)
+            etherwarpTarget = target
+            etherwarpSneakKey = key
+            etherwarpSneakTicks = teleportEngine.startingSneakTicks(player)
+            etherwarpDeadlineNanos = now + step.maxMillis() * 1_000_000L
+            etherwarpStage = 1
+            viewOwner = this
+            acquireHeldKey(this, key)
+            log(macro, "ETHERWARP start x=${step.x()} y=${step.y()} z=${step.z()} maxMs=${step.maxMillis()}")
+            return true
+        }
+
+        private fun tickEtherwarp(minecraft: Minecraft, now: Long) {
+            val player = minecraft.player
+            val target = etherwarpTarget
+            if (player == null || target == null) {
+                cancelEtherwarp()
+                return
+            }
+            if (now > etherwarpDeadlineNanos) {
+                message(minecraft, "Macro '" + macro.name() + "' stopped: Etherwarp did not land in time (hold an Etherwarp item).")
+                cancelEtherwarp()
+                abort("etherwarp timed out")
+                return
+            }
+            if (etherwarpStage == 1) {
+                etherwarpSneakTicks++
+                viewLook.lookAtWarpPoint(target)
+                if (!teleportEngine.crouchReady(etherwarpSneakTicks, player)) return
+                if (viewLook.residualDegrees(player) > VIEW_AIMED_DEGREES) return
+                teleportEngine.fire(minecraft, player, player.eyePosition.distanceTo(target),
+                    Vec3(Math.floor(target.x) + 0.5, Math.floor(target.y) + 1.0, Math.floor(target.z) + 0.5), true)
+                etherwarpStage = 2
+                return
+            }
+            when (teleportEngine.awaitLanding(minecraft, player, ETHERWARP_BASE_REACH)) {
+                TeleportEngine.Landing.FLYING -> Unit
+                TeleportEngine.Landing.LANDED -> {
+                    log(macro, "ETHERWARP landed")
+                    cancelEtherwarp()
+                    nextActionNanos = now
+                }
+                TeleportEngine.Landing.TIMED_OUT -> {
+                    message(minecraft, "Macro '" + macro.name() + "' stopped: Etherwarp click did not move the player (hold an Etherwarp item).")
+                    cancelEtherwarp()
+                    abort("etherwarp did not land")
+                }
+            }
+        }
+
+        private fun cancelEtherwarp() {
+            if (etherwarpStage == 0) return
+            etherwarpStage = 0
+            etherwarpTarget = null
+            etherwarpSneakKey?.let { MacroRunner.releaseHeldKey(this, it) }
+            etherwarpSneakKey = null
+            if (viewOwner === this) {
+                viewLook.release()
+                viewOwner = null
+            }
+        }
+
+        private fun executeLookAtBlock(step: MacroStep.LookAtBlock, minecraft: Minecraft, now: Long): Boolean {
+            val player = minecraft.player ?: return false
+            val point = Vec3(step.x() + 0.5, step.y() + 0.5, step.z() + 0.5)
+            viewPoint = point
+            viewEntity = null
+            viewUntilNanos = now + step.maxMillis() * 1_000_000L
+            viewOwner = this
+            viewLook.lookAtWarpPoint(point)
+            log(macro, "LOOK_AT_BLOCK x=${step.x()} y=${step.y()} z=${step.z()} maxMs=${step.maxMillis()} from=${player.blockPosition().toShortString()}")
+            return true
+        }
+
+        private fun executeHotbarItem(step: MacroStep.HotbarItem, minecraft: Minecraft, variables: MutableMap<String, Any?>): Boolean {
+            val player = minecraft.player ?: return false
+            if (!MacroRuntimeRules.canSelectHotbar(minecraft.gui.screen() is AbstractContainerScreen<*>)) {
+                if (notices.add("hotbar-screen")) message(minecraft, "Hotbar selection skipped while an inventory or container is open.")
+                return true
+            }
+            val wanted = ChatText.stripForMatch(expandVariables(step.name(), variables)).lowercase(Locale.ROOT).trim()
+            if (wanted.isEmpty()) return true
+            for (slot in 0 until 9) {
+                val stack = player.inventory.getItem(slot)
+                if (stack.isEmpty) continue
+                if (ChatText.stripForMatch(SkyblockItems.realName(stack)).lowercase(Locale.ROOT).contains(wanted)) {
+                    player.inventory.setSelectedSlot(slot)
+                    return true
+                }
+            }
+            // A required item retries for 5 seconds (it may still be loading) and then stops the run.
+            if (step.required()) return false
+            log(macro, "HOTBAR_ITEM none matched; skipped")
+            return true
+        }
+
+        private fun executeRunControl(step: MacroStep.RunControl, minecraft: Minecraft): Boolean {
+            when (step.action()) {
+                MacroStep.RunControl.Action.START_MACRO -> {
+                    val target = MacrosModule.INSTANCE.macro(step.macroId())
+                    if (target == null || !target.enabled() || !target.allowsIsland(HypixelModApi.currentIsland())) {
+                        message(minecraft, "Macro '" + macro.name() + "' stopped: the macro to start is missing, disabled or not allowed here.")
+                        abort("start macro target unavailable")
+                        return false
+                    }
+                    var script: MacroScript? = null
+                    for (candidate in target.scripts()) if (candidate.trigger() == MacroScript.Trigger.ON_CALL && candidate.steps().isNotEmpty()) {
+                        script = candidate
+                        break
+                    }
+                    MacroRunner.start(target, script ?: target.primaryKeyScript())
+                }
+                MacroStep.RunControl.Action.STOP_MACRO -> {
+                    val id = step.macroId()
+                    for (run in java.util.List.copyOf(activeRuns)) {
+                        if (run !== this && run.macro.id() == id) finishRun(run, "stopped by '" + macro.name() + "'", false)
+                    }
+                    if (macro.id() == id) {
+                        abort("stopped itself")
+                        return false
+                    }
+                }
+                MacroStep.RunControl.Action.STOP_ALL_MACROS -> {
+                    for (run in java.util.List.copyOf(activeRuns)) if (run !== this) finishRun(run, "stopped by '" + macro.name() + "'", false)
+                    abort("stop all macros")
+                    return false
+                }
+                MacroStep.RunControl.Action.ENABLE_MODULE, MacroStep.RunControl.Action.DISABLE_MODULE,
+                MacroStep.RunControl.Action.TOGGLE_MODULE -> {
+                    val module = ModuleManager.modules().firstOrNull { it.name().equals(step.moduleName(), ignoreCase = true) }
+                    if (module == null || module === MacrosModule.INSTANCE) {
+                        if (notices.add("module-" + step.moduleName())) message(minecraft, "A module block was skipped: no switchable module named '" + step.moduleName() + "'.")
+                        return true
+                    }
+                    module.setEnabled(when (step.action()) {
+                        MacroStep.RunControl.Action.ENABLE_MODULE -> true
+                        MacroStep.RunControl.Action.DISABLE_MODULE -> false
+                        else -> !module.isEnabled()
+                    })
+                }
+            }
+            return true
         }
 
         private fun pressKey(step: MacroStep.Key, minecraft: Minecraft, now: Long): Boolean {
@@ -1119,13 +1756,13 @@ object MacroRunner {
             else -> 0
         }
 
-        private fun dispatchClick(screen: AbstractContainerScreen<*>, slot: Slot, button: Int, shift: Boolean): Boolean {
+        private fun dispatchClick(screen: AbstractContainerScreen<*>, slot: Slot, button: Int, shift: Boolean, doubleClick: Boolean): Boolean {
             val access = screen as AbstractContainerScreenAccess
             val left = access.`geileraddons$getLeftPos`()
             val top = access.`geileraddons$getTopPos`()
             val modifiers = if (shift) InputConstants.MOD_SHIFT else 0
             val event = MouseButtonEvent(left.toDouble() + slot.x + 8.0, top.toDouble() + slot.y + 8.0, MouseButtonInfo(button, modifiers))
-            val accepted = screen.mouseClicked(event, false)
+            val accepted = screen.mouseClicked(event, doubleClick)
             screen.mouseReleased(event)
             return accepted
         }
@@ -1138,6 +1775,7 @@ object MacroRunner {
                 log(macro, "RETRY start timeoutMs=${FAILURE_TIMEOUT_NANOS / 1_000_000L} reason=$reason")
             }
             if (now - blockedSinceNanos < FAILURE_TIMEOUT_NANOS) return false
+            if (recoverFromError(minecraft, reason, now)) return true
             message(minecraft, "Macro '" + macro.name() + "' stopped after 5 seconds: $reason.")
             abort(reason)
             return true
@@ -1254,9 +1892,12 @@ object MacroRunner {
                 viewOwner = null
             }
             viewUntilNanos = 0
+            viewEntity = null
+            viewPoint = null
         }
 
         fun releaseAllInputs() {
+            cancelEtherwarp()
             releaseHeldKey()
             releaseHeldMouse()
             releaseInputBlock()
@@ -1300,6 +1941,9 @@ object MacroRunner {
         val returnCaller: Frame?,
     ) {
         var pendingCall: MacroStep? = null
+        /** Set on the body frame of a Try / on error split: the stack to run instead when a block in the body fails. */
+        var errorSteps: List<MacroStep>? = null
+        var errorVariable: String = ""
 
         constructor(steps: List<MacroStep>, index: Int, repeatsRemaining: Int, repeatFrame: Boolean) :
             this(steps, index, repeatsRemaining, repeatFrame, null, HashMap(), java.util.Set.of<String>(), java.util.Set.of<Int>(), 0, null, null)

@@ -239,10 +239,10 @@ public final class PestTrackerModuleChecks {
 	private static void checkSettingsAndGroups() {
 		PestTrackerModule module = PestTrackerModule.INSTANCE;
 		check(names(module.booleanSettings()).equals(List.of(
-				"Separate Pests", "Show Pest Fortune Timer", "Pest Fortune End Alert", "Filter HUD by Held Tool", "Farming Tools",
-				"Pest Vacuum", "Pest Lasso", "Finnegan Perk"))
+				"Item Icons", "Separate Pests", "Show Pest Fortune Timer", "Pest Fortune End Alert", "Filter HUD by Held Tool",
+				"Farming Tools", "Pest Vacuum", "Pest Lasso", "Finnegan Perk"))
 				&& module.booleanSettings().stream().map(BooleanSetting::rawValue).toList().equals(List.of(
-					false, true, true, true, true, true, false, false)),
+					true, false, true, true, true, true, true, false, false)),
 			"boolean setting IDs, order, and fresh-install defaults remain stable");
 
 		List<NumberSetting> numbers = module.numberSettings();
@@ -258,7 +258,7 @@ public final class PestTrackerModuleChecks {
 		List<SettingGroup> groups = module.groups();
 		check(groups.stream().map(SettingGroup::name).toList().equals(List.of("Tracker", "Rates", "HUD Filter", "Pest Fortune"))
 				&& names(groups.get(0).settings()).equals(List.of(
-					"Price", "View", "Item Rows", "Pause After (s)", "Hide After Idle (s)", "Separate Pests"))
+					"Price", "View", "Item Rows", "Pause After (s)", "Hide After Idle (s)", "Item Icons", "Separate Pests"))
 				&& names(groups.get(1).settings()).equals(List.of("Reset Session Stats"))
 				&& names(groups.get(2).settings()).equals(List.of("Filter HUD by Held Tool", "Farming Tools", "Pest Vacuum", "Pest Lasso"))
 				&& names(groups.get(3).settings()).equals(List.of("Show Pest Fortune Timer", "Pest Fortune End Alert", "Finnegan Perk")),

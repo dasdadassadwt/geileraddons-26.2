@@ -19,6 +19,7 @@ public final class RotatorChecks {
 		checkTurnsDiffer();
 		checkReaction();
 		checkLevelStaysLevel();
+		checkNonLevelHoldVerticalWander();
 		checkOvershoot();
 		checkSteady();
 		checkPursuit();
@@ -169,6 +170,27 @@ public final class RotatorChecks {
 		RotationConfig.Settings s = new RotationConfig.Settings();
 		Run run = simulate(s, RotationConfig.Activity.COMBAT, 40, -30, 3, 60, 3.0);
 		check(Math.abs(run.pitch + 30) < 0.5, "a target 30 degrees up is reached in pitch");
+	}
+
+	/** Holding aim on a non-level target (skulls, mobs, ledges) keeps subtle 2D vertical micro-wander instead of freezing 0px. */
+	private static void checkNonLevelHoldVerticalWander() {
+		RotationConfig.Settings s = new RotationConfig.Settings();
+		s.aimWanderMin = 0.15;
+		s.aimWander = 0.25;
+		Rotator rotator = new Rotator(new Random(42));
+		double yaw = 20.0;
+		double pitch = -15.0;
+		double minPitch = pitch;
+		double maxPitch = pitch;
+		for (int i = 0; i < 180; i++) {
+			double[] step = rotator.step(s, RotationConfig.Activity.GENERAL, yaw, pitch, 20.0, -15.0, 3.0, 1.0 / 60.0);
+			yaw += step[0];
+			pitch += step[1];
+			minPitch = Math.min(minPitch, pitch);
+			maxPitch = Math.max(maxPitch, pitch);
+		}
+		check(maxPitch - minPitch > 0.01, "non-level hold keeps nonzero vertical micro-wander (span=" + (maxPitch - minPitch) + ")");
+		check(Math.abs(pitch + 15.0) < 1.0, "non-level hold stays cleanly on target (" + pitch + ")");
 	}
 
 	private static void checkOvershoot() {

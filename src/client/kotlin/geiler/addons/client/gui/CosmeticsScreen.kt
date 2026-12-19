@@ -185,6 +185,15 @@ class CosmeticsScreen(private val parent: Screen?) : Screen(Component.literal("C
             wardrobeView = !wardrobeView
             module.note("UI WARDROBE open=$wardrobeView")
         })
+        val clear = Rect(wardrobe.right + 6, back.y, font.width("Clear") + 10, 14)
+        GuiTheme.roundedRect(graphics, clear.x, clear.y, clear.w, clear.h, 4,
+            if (clear.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.BUTTON_HOVER else GuiTheme.CARD_BG)
+        graphics.text(font, "Clear", clear.x + 5, clear.y + 3, GuiTheme.TEXT_PRIMARY, false)
+        targets.add(clear to {
+            val worn = CosmeticSlot.entries.filter { module.worn(it) != null }
+            for (slot in worn) changeWorn(slot) { module.takeOff(slot) }
+            module.note("UI CLEAR_ALL slots=${worn.size}")
+        })
 
         drawPreview(graphics, previewBox(panel), mouseX, mouseY)
         val content = contentBox(panel)

@@ -53,10 +53,11 @@ public final class GeneralUtilityTimerChecks {
 			"Chat Triggers In Text Screens", "Check for Updates", "Auto Update", "Island Detection API",
 			"Show Availability Notices", "Supply Command Messages", "Show Timer HUD", "Completion Alert", "Chat Alert",
 			"Title Alert", "Sound Alert", "Custom Window Icon", "Friends Autofill", "Enter Confirms Signs",
-			"Pet Candy Number", "Skill Level Number", "Call Autofill",
+			"Pet Candy Number", "Skill Level Number", "Call Autofill", "BZ & AH Autofill",
 			"Share Cosmetics", "Share Player Names", "Share Player Size", "Share Mod User Icon", "Share Shitter List",
 			"Show Cosmetics", "Show Player Names", "Show Player Size", "Mod User Icon", "Show Shitter List"), "boolean setting IDs");
 		check(module.friendsAutofill().value(), "Friends Autofill is on by default in General settings");
+		check(!module.marketAutofill().value(), "BZ & AH Autofill is off by default in General settings");
 		check(!module.modUserIcon().value() && !module.shareToggles().any() && !module.showToggles().any(),
 			"every sync switch is off by default in General settings");
 		java.util.Map<String, Boolean> toggles = new java.util.HashMap<>();
@@ -78,7 +79,7 @@ public final class GeneralUtilityTimerChecks {
 		TextSetting completionText = module.timerCompletionText();
 		check(TimerCompletionPresentation.DEFAULT_MESSAGE.equals(completionText.value())
 			&& completionText.maxLength() == 128, "completion text keeps its default and 128-character limit");
-		assertNames(module.numberSettings(), List.of("Title Duration (ticks)"), "number setting IDs");
+		assertNames(module.numberSettings(), List.of("Title Duration (ticks)", "Sync Interval (min)"), "number setting IDs");
 		NumberSetting titleDuration = module.timerTitleDurationTicks();
 		check(titleDuration.min() == 1f && titleDuration.max() == 600f
 			&& titleDuration.value() == TimerCompletionPresentation.DEFAULT_TITLE_DURATION_TICKS

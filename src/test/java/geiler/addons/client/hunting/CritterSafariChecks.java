@@ -25,6 +25,7 @@ public final class CritterSafariChecks {
 		checkMarkerRules();
 		checkPriceParsing();
 		checkReportsAndModules();
+		checkStats();
 		System.out.println("Critter Safari checks passed");
 	}
 
@@ -86,6 +87,18 @@ public final class CritterSafariChecks {
 		eq(false, geiler.addons.client.module.impl.CritterSafari.worldSwapped(true, true, null, worldB), "the first world seen is not a swap");
 		eq(false, geiler.addons.client.module.impl.CritterSafari.worldSwapped(true, false, worldA, worldB), "no run to restart");
 		eq(false, geiler.addons.client.module.impl.CritterSafari.worldSwapped(false, true, worldA, worldB), "outside the Safari the grace period decides");
+
+		// Instance change detection: bound world or server swap triggers reset; transient null world does not clear bound state.
+		eq(true, geiler.addons.client.module.impl.CritterSafari.instanceChanged(true, true, worldA, worldB, "mini1", "mini1"), "world swap restarts run");
+		eq(true, geiler.addons.client.module.impl.CritterSafari.instanceChanged(true, true, worldA, worldA, "mini1", "mini2"), "server swap restarts run");
+		eq(false, geiler.addons.client.module.impl.CritterSafari.instanceChanged(true, true, worldA, worldA, "mini1", "mini1"), "same world and server keeps run");
+		eq(false, geiler.addons.client.module.impl.CritterSafari.instanceChanged(true, true, worldA, null, "mini1", ""), "transient null world does not trigger swap");
+		eq(false, geiler.addons.client.module.impl.CritterSafari.instanceChanged(false, true, worldA, worldB, "mini1", "mini2"), "outside Safari does not trigger instance swap");
+
+		// View mode toggles between Session and Total.
+		eq(SafariStats.SESSION, tracker.viewMode(), "default view is Session");
+		eq(SafariStats.TOTAL, tracker.cycleView(), "cycleView switches to Total");
+		eq(SafariStats.SESSION, tracker.cycleView(), "cycleView switches back to Session");
 
 		// Nearby counts: line of sight only, unless Count Through Walls is on.
 		eq(true, geiler.addons.client.module.impl.CritterSafari.countsNearby(true, false), "seen critter counts");
@@ -287,6 +300,57 @@ public final class CritterSafariChecks {
 		eq(false, MarkerRules.isMound(0.70, 0.50, 40.0, false, false), "falling fish is off-centre");
 		eq(false, MarkerRules.isMound(0.70, 0.50, 40.0, true, true), "occupied box is a mob");
 		eq(false, MarkerRules.isMound(2.0, 2.0, 40.0, true, false), "too big");
+	}
+
+	private static void checkStats() {
+		SafariStats stats = new SafariStats();
+		stats.onRunStart(1_000L);
+		stats.tick(true, 1_000L);
+		stats.tick(true, 5_000L); // +4s
+		eq(4_000L, stats.getSession().getActiveMs(), "session time counts on Safari island");
+		eq(4_000L, stats.getTotal().getActiveMs(), "total time counts on Safari island");
+
+		// 60s timeout when no shards are gained.
+		eq(true, stats.isActive(true, 60_999L), "active just under 60s from entry");
+		eq(false, stats.isActive(true, 61_000L), "inactive at 60s with no shards gained");
+		eq(true, stats.isTimedOut(true, 61_000L), "timed out flag set after 60s without shards");
+
+		// Gaining a shard resumes active time and increments runs/catches/shards in both Session and Total.
+		stats.record(CritterChatParser.parse("CAPTURE! You caught a Foxtrot and gained 2x Foxtrot Shard!"), 70_000L);
+		eq(true, stats.isActive(true, 70_000L), "shard gain resumes active time");
+		eq(1L, stats.getSession().getRuns(), "first catch counts the run");
+		eq(1L, stats.getTotal().getRuns(), "total runs incremented");
+		eq(2L, stats.getSession().getShards().get("SHARD_FOXTROT"), "session foxtrot shards");
+		eq(2L, stats.getTotal().getShards().get("SHARD_FOXTROT"), "total foxtrot shards");
+		stats.tick(true, 70_000L);
+		stats.tick(true, 74_000L); // +4s -> 8s total
+		eq(8_000L, stats.getSession().getActiveMs(), "active time resumes after shard gain");
+
+		// Leaving Safari pauses immediately.
+		stats.tick(false, 75_000L);
+		eq(false, stats.isActive(false, 75_000L), "leaving Safari pauses active time");
+		stats.tick(false, 79_000L);
+		eq(8_000L, stats.getSession().getActiveMs(), "no time added outside Safari");
+
+		// Second run does not reset Session or Total, and increments runs once it gets a catch.
+		stats.onRunStart(80_000L);
+		stats.record(CritterChatParser.parse("LOOT SHARE! You received 3x Foxtrot Shard from Alice catching a Foxtrot!"), 81_000L);
+		eq(2L, stats.getSession().getRuns(), "second run counted");
+		eq(5L, stats.getSession().getShards().get("SHARD_FOXTROT"), "shards accumulate across runs");
+
+		// Value calculation uses bazaar tax.
+		Map<String, ShardPrice> prices = Map.of("SHARD_FOXTROT", new ShardPrice(100.0, 200.0));
+		close(493.75, stats.value(SafariStats.SESSION, prices, false), "session instant value");
+		close(987.5, stats.value(SafariStats.TOTAL, prices, true), "total offer value");
+
+		// Resetting Session clears Session but preserves Total.
+		stats.resetSession(82_000L);
+		eq(0L, stats.getSession().getRuns(), "session runs cleared");
+		eq(0L, stats.getSession().getActiveMs(), "session time cleared");
+		eq(true, stats.getSession().getShards().isEmpty(), "session shards cleared");
+		eq(2L, stats.getTotal().getRuns(), "total runs preserved");
+		eq(5L, stats.getTotal().getShards().get("SHARD_FOXTROT"), "total shards preserved");
+		eq(8_000L, stats.getTotal().getActiveMs(), "total time preserved");
 	}
 
 	private static void eq(Object expected, Object actual, String what) {

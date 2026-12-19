@@ -157,9 +157,16 @@ class Rotator @JvmOverloads constructor(private val random: RandomGenerator? = n
         turnSeconds += dt
         if (steady) overshooting = false
 
-        // How much pitch this target needs: none while it is within a degree of level with the view.
+        // How much pitch this target needs: turn-bend pitch stays level on level targets, while hold micro-wander
+        // keeps a natural 2D vertical floor on any non-level target (skulls, mobs, floors) to avoid 0px statue locks.
         val need = clamp01((abs(pitchError) - PITCH_NEED_FREE) / PITCH_NEED_FULL)
         val pitchWeight = need * settings.verticalMovement
+        val nonLevelTarget = abs(pitch) > 0.05 || abs(wantPitch) > 0.05 || abs(pitchError) > PITCH_NEED_FREE
+        val wanderPitchWeight = if (nonLevelTarget && settings.verticalMovement > 0.0) {
+            max(pitchWeight, HOLD_PITCH_WANDER_FLOOR * settings.verticalMovement)
+        } else {
+            pitchWeight
+        }
 
         if (delayLeft > 0.0) {
             delayLeft -= dt
@@ -173,7 +180,7 @@ class Rotator @JvmOverloads constructor(private val random: RandomGenerator? = n
         // The point the view heads for: the target, past it while an overshoot lasts, with the aim wandering around it.
         val wanderSize = if (activity.precise) 0.0 else turnWander * k
         wanderYaw = ou(wanderYaw, dt, WANDER_SECONDS, wanderSize, random)
-        wanderPitch = ou(wanderPitch, dt, WANDER_SECONDS, wanderSize * pitchWeight, random)
+        wanderPitch = ou(wanderPitch, dt, WANDER_SECONDS, wanderSize * wanderPitchWeight, random)
         var goalYaw = yawError + wanderYaw
         var goalPitch = pitchError + wanderPitch
         if (overshooting) {
@@ -436,6 +443,8 @@ class Rotator @JvmOverloads constructor(private val random: RandomGenerator? = n
         /** Pitch counts as needed from this many degrees, fully from this many more. */
         private const val PITCH_NEED_FREE = 1.0
         private const val PITCH_NEED_FULL = 7.0
+        /** Non-level targets keep subtle 2D vertical micro-wander during hold so the camera never statue-locks. */
+        private const val HOLD_PITCH_WANDER_FLOOR = 0.45
 
         private const val NOISE_SECONDS = 0.2
         private const val NOISE_SIZE = 0.1

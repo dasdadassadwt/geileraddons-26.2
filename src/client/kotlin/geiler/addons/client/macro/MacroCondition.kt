@@ -25,9 +25,15 @@ sealed interface MacroCondition {
         )
     }
 
-    data class Slot(private val slotIdValue: Int, private val mustExistValue: Boolean) : MacroCondition {
+    data class Slot @JvmOverloads constructor(
+        private val slotIdValue: Int,
+        private val mustExistValue: Boolean,
+        private val requireItemValue: Boolean = false,
+    ) : MacroCondition {
         fun slotId(): Int = slotIdValue
         fun mustExist(): Boolean = mustExistValue
+        /** When true the slot must also hold an item, so a menu that is still loading reads as "not there yet". */
+        fun requireItem(): Boolean = requireItemValue
 
         override fun toString(): String = macroRecordString("Slot", "slotId" to slotId(), "mustExist" to mustExist())
     }
@@ -53,6 +59,7 @@ sealed interface MacroCondition {
         }
     }
 
+    @ConsistentCopyVisibility
     data class Item private constructor(
         private val nameValue: String?,
         private val mustExistValue: Boolean,
@@ -81,6 +88,7 @@ sealed interface MacroCondition {
     }
 
     /** Compares a live count from carried inventory slots against a numeric threshold. */
+    @ConsistentCopyVisibility
     data class InventoryCount private constructor(
         private val skyBlockItemIdValue: String,
         private val vanillaItemIdValue: String,
@@ -125,6 +133,7 @@ sealed interface MacroCondition {
         override fun toString(): String = macroRecordString("World", "mustBeInWorld" to mustBeInWorld())
     }
 
+    @ConsistentCopyVisibility
     data class Variable private constructor(
         private val nameValue: String,
         private val operatorValue: Operator,
@@ -132,7 +141,7 @@ sealed interface MacroCondition {
         private val globalVariableIdValue: String?,
         @Suppress("unused") private val normalizedMarker: Unit,
     ) : MacroCondition {
-        enum class Operator { EQUALS, NOT_EQUALS, GREATER_THAN, GREATER_OR_EQUAL, LESS_THAN, LESS_OR_EQUAL }
+        enum class Operator { EQUALS, NOT_EQUALS, GREATER_THAN, GREATER_OR_EQUAL, LESS_THAN, LESS_OR_EQUAL, CONTAINS, STARTS_WITH }
 
         constructor(name: String?, operator: Operator?, value: MacroValue?) : this(name, operator, value, null)
 
@@ -156,6 +165,7 @@ sealed interface MacroCondition {
         )
     }
 
+    @ConsistentCopyVisibility
     data class Hypixel private constructor(
         private val fieldValue: Field,
         private val operatorValue: Operator,
@@ -198,6 +208,7 @@ sealed interface MacroCondition {
      * Facts about the local player: where the view points, which block the player is in, and which block is where.
      * [argument] is the angle tolerance (YAW, PITCH) or the `x y z` position (BLOCK_AT).
      */
+    @ConsistentCopyVisibility
     data class Player private constructor(
         private val fieldValue: Field,
         private val operatorValue: Hypixel.Operator,
@@ -226,6 +237,7 @@ sealed interface MacroCondition {
         )
     }
 
+    @ConsistentCopyVisibility
     data class All private constructor(
         private val childrenValue: List<MacroCondition>,
         @Suppress("unused") private val normalizedMarker: Unit,
@@ -237,6 +249,7 @@ sealed interface MacroCondition {
         override fun toString(): String = macroRecordString("All", "children" to children())
     }
 
+    @ConsistentCopyVisibility
     data class Any private constructor(
         private val childrenValue: List<MacroCondition>,
         @Suppress("unused") private val normalizedMarker: Unit,

@@ -259,6 +259,7 @@ object MacroTransfer {
         if (steps == null || depth > MAX_DEPTH) return
         for (step in steps) when (step) {
             is MacroStep.MacroCall -> step.setMacroId(macroIds[step.macroId()] ?: -1)
+            is MacroStep.RunControl -> step.setMacroId(macroIds[step.macroId()] ?: -1)
             is MacroStep.FunctionCall -> step.setFunctionId(functionIds[step.functionId()] ?: "")
             is MacroStep.IfElse -> {
                 remapReferences(step.thenSteps(), macroIds, functionIds, depth + 1)
@@ -266,6 +267,8 @@ object MacroTransfer {
             }
             is MacroStep.Repeat -> remapReferences(step.steps(), macroIds, functionIds, depth + 1)
             is MacroStep.RepeatUntil -> remapReferences(step.steps(), macroIds, functionIds, depth + 1)
+            is MacroStep.RandomSplit ->
+                for (branch in step.branches()) remapReferences(branch.steps(), macroIds, functionIds, depth + 1)
             is MacroStep.Switch -> {
                 for (branch in step.cases()) remapReferences(branch.steps(), macroIds, functionIds, depth + 1)
                 remapReferences(step.defaultSteps(), macroIds, functionIds, depth + 1)
@@ -348,6 +351,7 @@ object MacroTransfer {
         return if (value.length <= max) value else value.substring(0, max)
     }
 
+    @ConsistentCopyVisibility
     data class ImportResult private constructor(
         private val macrosValue: List<MacroDefinition>,
         private val functionsValue: List<MacroFunction>,

@@ -54,7 +54,15 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
         val bottom get() = y + h
     }
 
-    private val targets = ArrayList<Pair<Rect, () -> Unit>>()
+    private val targets = ArrayList<Pair<Rect, (Boolean) -> Unit>>()
+
+    private fun addTarget(rect: Rect, action: () -> Unit) {
+        targets.add(rect to { _ -> action() })
+    }
+
+    private fun addDoubleTarget(rect: Rect, action: (Boolean) -> Unit) {
+        targets.add(rect to action)
+    }
 
     /** The open picker's box and how many of the leading [targets] are its own; everything else sits behind it. */
     private var pickerBox: Rect? = null
@@ -128,7 +136,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
         graphics.text(font, "Add shard", box.x + 8, box.y + 7, GuiTheme.TEXT_PRIMARY, false)
         val close = Rect(box.right - 18, box.y + 4, 14, 14)
         graphics.text(font, "✕", close.x + 3, close.y + 3, if (close.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.TEXT_PRIMARY else GuiTheme.TEXT_SECONDARY, false)
-        targets.add(0, close to { closePicker() })
+        targets.add(0, close to { _ -> closePicker() })
         addSearch.setX(box.x + 8)
         addSearch.setY(box.y + 20)
         addSearch.setWidth(box.w - 16)
@@ -148,7 +156,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
             graphics.fill(r.x, r.y, r.right, r.bottom, if (hover) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG)
             graphics.rarityItem(icon(choice.first, choice.second), r.x + 2, r.y + 1)
             graphics.text(font, GuiTheme.fit(font, choice.second, r.w - 26), r.x + 22, r.y + 6, GuiTheme.TEXT_PRIMARY, false)
-            targets.add(0, r to { module.addMethod(choice.first, choice.second); click() })
+            targets.add(0, r to { _ -> module.addMethod(choice.first, choice.second); click() })
         }
         pickerTargets = targets.size - before
     }
@@ -181,7 +189,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
         val back = Rect(panel.x + 10, panel.y + 8, 18 + font.width("Hunting Methods"), 14)
         graphics.text(font, "‹  Hunting Methods", back.x, back.y + 3,
             if (back.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.TEXT_PRIMARY else GuiTheme.TEXT_SECONDARY, false)
-        targets.add(back to { onClose() })
+        addTarget(back) { onClose() }
         val status = "Prices: " + module.priceStatus(System.currentTimeMillis())
         graphics.text(font, status, panel.right - 10 - font.width(status), back.y + 3, GuiTheme.TEXT_MUTED, false)
 
@@ -225,7 +233,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
             graphics.text(font, hint, box.x, panel.bottom - 9, GuiTheme.TEXT_WARN, false)
         } else if (module.methodList().size >= 2) {
             val hint = if (selected.isNotEmpty()) "${selected.size} selected: click Group to hunt them together"
-            else "Click shard names to select shards hunted together, then Group. Right click a group to ungroup."
+            else "Click group to collapse, double-click to rename, right click to ungroup. Click Fortune to edit."
             graphics.text(font, GuiTheme.fit(font, hint, box.w), box.x, panel.bottom - 9, GuiTheme.TEXT_MUTED, false)
         }
         if (adding) drawPicker(graphics, panel, mouseX, mouseY)
@@ -242,27 +250,27 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
             GuiTheme.roundedRect(graphics, chip.x, chip.y, chip.w, chip.h, 4,
                 if (selected) GuiTheme.SLIDER_FILL else if (chip.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG)
             graphics.text(font, choice, chip.x + 6, chip.y + 3, if (selected) GuiTheme.TEXT_ON_ACCENT else GuiTheme.TEXT_PRIMARY, false)
-            targets.add(chip to { price.setValue(choice); module.note("UI PRICE $choice"); click() })
+            addTarget(chip) { price.setValue(choice); module.note("UI PRICE $choice"); click() }
             x = chip.right + 6
         }
-        val add = Rect(panel.right - 10 - font.width("Reload file") - 12 - 6 - font.width("+ Add shard") - 12, panel.y + 29, font.width("+ Add shard") + 12, 14)
+        val reload = Rect(panel.right - 10 - font.width("Reload file") - 12, panel.y + 29, font.width("Reload file") + 12, 14)
+        GuiTheme.roundedRect(graphics, reload.x, reload.y, reload.w, reload.h, 4,
+            if (reload.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG)
+        graphics.text(font, "Reload file", reload.x + 6, reload.y + 3, GuiTheme.TEXT_PRIMARY, false)
+        addTarget(reload) { module.reloadMethods(); click() }
+        val add = Rect(reload.x - 6 - font.width("+ Add shard") - 12, panel.y + 29, font.width("+ Add shard") + 12, 14)
         GuiTheme.roundedRect(graphics, add.x, add.y, add.w, add.h, 4,
             if (add.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.BUTTON_HOVER else GuiTheme.BUTTON_BG)
         graphics.text(font, "+ Add shard", add.x + 6, add.y + 3, GuiTheme.TEXT_PRIMARY, false)
-        targets.add(add to { openPicker(); click() })
+        addTarget(add) { openPicker(); click() }
         if (selected.size >= 2) {
             val label = "Group (${selected.size})"
             val group = Rect(add.x - 6 - font.width(label) - 12, panel.y + 29, font.width(label) + 12, 14)
             GuiTheme.roundedRect(graphics, group.x, group.y, group.w, group.h, 4,
                 if (group.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.BUTTON_HOVER else GuiTheme.SLIDER_FILL)
             graphics.text(font, label, group.x + 6, group.y + 3, GuiTheme.TEXT_ON_ACCENT, false)
-            targets.add(group to { module.groupMethods(selected.toList()); selected.clear(); click() })
+            addTarget(group) { module.groupMethods(selected.toList()); selected.clear(); click() }
         }
-        val reload = Rect(panel.right - 10 - font.width("Reload file") - 12, panel.y + 29, font.width("Reload file") + 12, 14)
-        GuiTheme.roundedRect(graphics, reload.x, reload.y, reload.w, reload.h, 4,
-            if (reload.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG)
-        graphics.text(font, "Reload file", reload.x + 6, reload.y + 3, GuiTheme.TEXT_PRIMARY, false)
-        targets.add(reload to { module.reloadMethods(); click() })
         val note = "After 1.25% bazaar tax. Averages: prices this client saw."
         graphics.text(font, GuiTheme.fit(font, note, panel.w - 20), panel.x + 10, panel.y + 52, GuiTheme.TEXT_MUTED, false)
     }
@@ -287,13 +295,13 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
             val text = GuiTheme.fit(font, label, cell.w - 4)
             val tx = if (column == Column.SHARD) cell.x + 22 else cell.right - 4 - font.width(text)
             graphics.text(font, text, tx, cell.y + 2, color, false)
-            targets.add(cell to {
+            addTarget(cell) {
                 if (sortColumn == column) descending = !descending else {
                     sortColumn = column
                     descending = column != Column.SHARD
                 }
                 click()
-            })
+            }
         }
         graphics.fill(box.x, box.y + 12, box.right, box.y + 13, GuiTheme.BORDER)
     }
@@ -303,7 +311,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
                         mouseX: Int, mouseY: Int, hovered: Boolean): Boolean {
         val m = row.method
         var editorHere = false
-        val best = row.ranked && row.lostPerHour <= 0.0
+        val best = row.isBest
         for ((column, r) in columns(body)) {
             val cell = Rect(r.x, y, r.w, ROW_H)
             when (column) {
@@ -315,7 +323,8 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
                     val first = members?.firstOrNull()
                     graphics.rarityItem(if (first != null) icon(first.shardId, first.name) else icon(m.shardId, m.name), cell.x + 2 + indent, y + 1)
                     val rank = if (row.inGroup == null && row.ranked && sortColumn == Column.PER_HOUR && descending) "${unitRank(index)}. " else ""
-                    val label = if (row.group != null) "§l${m.name}" else m.name
+                    val caret = row.group?.let { if (it.collapsed) "▸ " else "▾ " } ?: ""
+                    val label = if (row.group != null) "§l$caret${m.name}" else m.name
                     if (editing == (m.shardId to Column.SHARD)) {
                         editor.setX(cell.x + 22 + indent)
                         editor.setY(y + 3)
@@ -324,50 +333,116 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
                     } else graphics.text(font, GuiTheme.fit(font, rank + label, cell.w - 26 - indent), cell.x + 22 + indent, y + 6,
                         if (best) GuiTheme.SLIDER_FILL else GuiTheme.TEXT_PRIMARY, false)
                     if (hovered && cell.contains(mouseX.toDouble(), mouseY.toDouble())) {
-                        val lines = if (row.group != null) listOf(Component.literal(m.name), Component.literal("§7Group of ${members?.size ?: 0} shards"),
-                            Component.literal("§7Coins/h is the sum of its members."), Component.literal("§8Click to rename, right click to ungroup"))
-                        else listOf(Component.literal(m.name), Component.literal("§7${m.mob} — ${m.location}"),
-                            Component.literal("§8${m.shardId}"), Component.literal("§8Click to select for a group"))
+                        val lines = if (row.group != null) listOf(
+                            Component.literal(m.name),
+                            Component.literal("§7Group of ${members?.size ?: 0} shards" + if (row.group.collapsed) " (collapsed)" else ""),
+                            Component.literal("§7Coins/h is the sum of its members."),
+                            Component.literal("§8Click to collapse · Double-click to rename · Right click to ungroup"),
+                        ) else listOf(
+                            Component.literal(m.name),
+                            Component.literal("§7${m.mob} — ${m.location}"),
+                            Component.literal("§8${m.shardId}"),
+                            Component.literal("§8Click to select for a group"),
+                        )
                         graphics.setTooltipForNextFrame(font, lines, java.util.Optional.empty(), mouseX, mouseY)
                     }
-                    if (y + ROW_H > body.y && y < body.bottom) targets.add(rowRect(cell.x, cell.w, y, body) to {
-                        if (row.group != null) startEdit(m, Column.SHARD)
-                        else {
+                    if (y + ROW_H > body.y && y < body.bottom) addDoubleTarget(rowRect(cell.x, cell.w, y, body)) { doubleClick ->
+                        val g = row.group
+                        if (g != null) {
+                            if (doubleClick) {
+                                // First click already toggled collapse; toggle it back so rename leaves state unchanged.
+                                module.toggleGroupCollapsed(g.id)
+                                startEdit(m, Column.SHARD)
+                            } else {
+                                module.toggleGroupCollapsed(g.id)
+                                click()
+                            }
+                        } else {
                             if (!selected.remove(m.shardId)) selected.add(m.shardId)
                             click()
                         }
-                    })
+                    }
                 }
+                Column.FORTUNE -> editorHere = fortuneCell(graphics, body, cell, y, row, mouseX, mouseY, hovered) || editorHere
                 Column.SHARDS_PER_KILL -> if (row.group != null) {
-                    graphics.text(font, "—", cell.right - 4 - font.width("—"), y + 6, GuiTheme.TEXT_MUTED, false)
+                    val text = if (row.effectiveShardsPerKill.isNaN()) "—" else number(row.effectiveShardsPerKill)
+                    graphics.text(font, text, cell.right - 4 - font.width(text), y + 6, GuiTheme.TEXT_MUTED, false)
+                    if (hovered && cell.contains(mouseX.toDouble(), mouseY.toDouble()) && !row.effectiveShardsPerKill.isNaN()) {
+                        graphics.setTooltipForNextFrame(font, listOf(
+                            Component.literal("Weighted avg shards/kill"),
+                            Component.literal("§7Includes Hunter Fortune per member"),
+                        ), java.util.Optional.empty(), mouseX, mouseY)
+                    }
                 } else editorHere = rateCell(graphics, body, cell, y, row, column, mouseX, mouseY, hovered) || editorHere
                 Column.KILLS -> editorHere = rateCell(graphics, body, cell, y, row, column, mouseX, mouseY, hovered) || editorHere
                 else -> {
                     val value = when (column) {
                         Column.PER_HOUR -> row.perHour
-                        Column.LOST -> row.lostPerHour
                         Column.OFFER -> row.sellOffer
                         Column.INSTA -> row.instantSell
                         Column.AVG3 -> row.avg3
                         else -> row.avg7
                     }
-                    val text = when {
-                        value.isNaN() -> "—"
-                        column == Column.LOST && value <= 0.0 -> "best"
-                        column == Column.LOST -> "-" + CoinFormat.coins(value)
-                        else -> CoinFormat.coins(value)
-                    }
+                    val text = if (value.isNaN()) "—" else CoinFormat.coins(value)
                     val color = when {
                         value.isNaN() -> GuiTheme.TEXT_MUTED
                         column == Column.PER_HOUR -> GuiTheme.SLIDER_FILL
-                        column == Column.LOST -> if (value <= 0.0) GuiTheme.SLIDER_FILL else GuiTheme.TEXT_WARN
                         else -> GuiTheme.TEXT_SECONDARY
                     }
                     graphics.text(font, text, cell.right - 4 - font.width(text), y + 6, color, false)
+                    if (hovered && cell.contains(mouseX.toDouble(), mouseY.toDouble()) && row.group != null && column != Column.PER_HOUR && !value.isNaN()) {
+                        graphics.setTooltipForNextFrame(font, listOf(
+                            Component.literal("${column.label}: ${CoinFormat.coins(value)}/h"),
+                            Component.literal("§7Total Coins/h at each member's ${column.label} price"),
+                        ), java.util.Optional.empty(), mouseX, mouseY)
+                    }
                 }
             }
         }
         return editorHere
+    }
+
+    /**
+     * Fortune cell: shows the row's own value (white) or inherited/range value (muted `~`); click to edit.
+     */
+    private fun fortuneCell(graphics: GuiGraphicsExtractor, body: Rect, cell: Rect, y: Int, row: HuntingMethods.Row,
+                            mouseX: Int, mouseY: Int, hovered: Boolean): Boolean {
+        val m = row.method
+        if (editing == (m.shardId to Column.FORTUNE)) {
+            editor.setX(cell.x + 2)
+            editor.setY(y + 3)
+            editor.setWidth(cell.w - 4)
+            return true
+        }
+        val g = row.group
+        val cellHovered = hovered && cell.contains(mouseX.toDouble(), mouseY.toDouble())
+        if (cellHovered) GuiTheme.roundedRect(graphics, cell.x + 2, y + 2, cell.w - 4, ROW_H - 5, 3, GuiTheme.BUTTON_BG)
+
+        val text = when {
+            g != null && !row.fortuneOwn && Math.abs(row.fortuneMax - row.fortuneMin) >= 0.01 ->
+                "${number(row.fortuneMin)}–${number(row.fortuneMax)}"
+            row.fortuneOwn -> number(row.fortune)
+            else -> "~" + number(row.fortune)
+        }
+        val color = if (row.fortuneOwn) GuiTheme.TEXT_PRIMARY else GuiTheme.TEXT_MUTED
+        graphics.text(font, text, cell.right - 4 - font.width(text), y + 6, color, false)
+
+        if (cellHovered) {
+            val lines = ArrayList<Component>()
+            lines.add(Component.literal("Hunting Fortune: §f$text"))
+            if (g != null) {
+                lines.add(Component.literal("§7Editing applies to all shards in this group"))
+            } else if (!row.fortuneOwn) {
+                lines.add(Component.literal("§7Inherited from ${if (row.inGroup != null) "group / top box" else "top box"}"))
+            }
+            lines.add(Component.literal("§8Click to edit (empty = default)"))
+            graphics.setTooltipForNextFrame(font, lines, java.util.Optional.empty(), mouseX, mouseY)
+        }
+
+        if (y >= body.y && y + ROW_H <= body.bottom + ROW_H) {
+            addTarget(rowRect(cell.x, cell.w, y, body)) { startEdit(m, Column.FORTUNE) }
+        }
+        return false
     }
 
     /** A Kills/h or Shards/kill cell, or the editor when it is open there; true when the editor sits here. */
@@ -381,7 +456,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
             return true
         }
         // A member without its own rate shows its share of the group total (~), muted; clicking sets its own.
-        val own = if (column == Column.KILLS) (if (row.split) null else m.killsPerHour) else m.shardsPerKill
+        val own = if (column == Column.KILLS) (if (row.split) null else m.killsPerHour) else row.effectiveShardsPerKill
         val share = m.killsPerHour
         val text = own?.let { number(it) } ?: if (row.split && share != null) "~" + number(Math.round(share * 10) / 10.0) else "set"
         val cellHovered = hovered && cell.contains(mouseX.toDouble(), mouseY.toDouble())
@@ -394,7 +469,14 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
         graphics.text(font, text, cell.right - 4 - font.width(text), y + 6, color, false)
         if (cellHovered && row.group != null && column == Column.KILLS) graphics.setTooltipForNextFrame(font, listOf(Component.literal("Total kills/h of the group"),
             Component.literal("§7Members without their own rate share it evenly.")), java.util.Optional.empty(), mouseX, mouseY)
-        if (y >= body.y && y + ROW_H <= body.bottom + ROW_H) targets.add(rowRect(cell.x, cell.w, y, body) to { startEdit(m, column, row.split) })
+        if (cellHovered && row.group == null && column == Column.SHARDS_PER_KILL) {
+            val mult = 1.0 + row.fortune / 100.0
+            graphics.setTooltipForNextFrame(font, listOf(
+                Component.literal("Base ${number(m.shardsPerKill)} × ${number(mult)} (${number(row.fortune)} ☘)"),
+                Component.literal("§8Click to edit base shards/kill"),
+            ), java.util.Optional.empty(), mouseX, mouseY)
+        }
+        if (y >= body.y && y + ROW_H <= body.bottom + ROW_H) addTarget(rowRect(cell.x, cell.w, y, body)) { startEdit(m, column, row.split) }
         return false
     }
 
@@ -414,7 +496,11 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
         if (editing != null) commitEdit()
         editing = m.shardId to column
         editor.setMaxLength(if (column == Column.SHARD) HuntingMethodsModule.MAX_GROUP_NAME else 9)
-        val value = if (column == Column.KILLS) (if (split) null else m.killsPerHour) else m.shardsPerKill
+        val value = when (column) {
+            Column.KILLS -> if (split) null else m.killsPerHour
+            Column.FORTUNE -> m.fortune
+            else -> m.shardsPerKill
+        }
         editor.setValue(if (column == Column.SHARD) m.name else value?.let { number(it) } ?: "")
         editor.visible = true
         setFocused(editor)
@@ -428,22 +514,28 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
         editor.visible = false
         if (shardId.startsWith(HuntingMethods.GROUP_PREFIX)) {
             val id = shardId.removePrefix(HuntingMethods.GROUP_PREFIX)
-            if (column == Column.SHARD) {
-                module.renameGroup(id, editor.value)
-                setFocused(search)
-                return
+            val existing = module.groupList().firstOrNull { it.id == id }
+            when (column) {
+                Column.SHARD -> module.renameGroup(id, editor.value)
+                Column.FORTUNE -> {
+                    val typed = editor.value.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 && it <= MAX_FORTUNE }
+                    if (typed != existing?.fortune) module.setGroupFortune(id, typed)
+                }
+                else -> {
+                    val total = editor.value.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 && it <= MAX_RATE }
+                    if (total != existing?.killsPerHour) module.setGroupRate(id, total)
+                }
             }
-            val total = editor.value.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 && it <= MAX_RATE }
-            if (total != module.groupList().firstOrNull { it.id == id }?.killsPerHour) module.setGroupRate(id, total)
             setFocused(search)
             return
         }
         val m = module.methodList().firstOrNull { it.shardId == shardId } ?: return
-        val typed = editor.value.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 && it <= MAX_RATE }
-        if (column == Column.KILLS) {
-            if (typed != m.killsPerHour) module.setRates(shardId, typed, m.shardsPerKill)
-        } else if (typed != null && typed > 0.0 && typed != m.shardsPerKill) {
-            module.setRates(shardId, m.killsPerHour, typed)
+        val maxVal = if (column == Column.FORTUNE) MAX_FORTUNE else MAX_RATE
+        val typed = editor.value.trim().toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 && it <= maxVal }
+        when (column) {
+            Column.KILLS -> if (typed != m.killsPerHour) module.setRates(shardId, typed, m.shardsPerKill)
+            Column.FORTUNE -> if (typed != m.fortune) module.setFortune(shardId, typed)
+            else -> if (typed != null && typed > 0.0 && typed != m.shardsPerKill) module.setRates(shardId, m.killsPerHour, typed)
         }
         setFocused(search)
     }
@@ -455,7 +547,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
             if (event.button() == 0) {
                 if (pickerBox?.contains(event.x(), event.y()) == false) { closePicker(); return true }
                 if (addSearch.isMouseOver(event.x(), event.y())) return super.mouseClicked(event, doubleClick)
-                targets.take(pickerTargets).firstOrNull { it.first.contains(event.x(), event.y()) }?.let { it.second(); return true }
+                targets.take(pickerTargets).firstOrNull { it.first.contains(event.x(), event.y()) }?.let { it.second(doubleClick); return true }
             }
             return true
         }
@@ -473,7 +565,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
             for ((rect, action) in targets) {
                 if (rect.contains(event.x(), event.y())) {
                     if (editing != null) commitEdit()
-                    action()
+                    action(doubleClick)
                     return true
                 }
             }
@@ -535,6 +627,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
 
         const val ROW_H = 20
         const val MAX_RATE = 1_000_000.0
+        const val MAX_FORTUNE = 1_000.0
     }
 }
 

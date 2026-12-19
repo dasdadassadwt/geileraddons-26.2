@@ -11,8 +11,9 @@ import geiler.addons.client.utility.Sha256
 import java.util.Locale
 
 /**
- * Pure rules for the unified sync list (one read at game start, one write at game close): parsing the shared list,
- * what each toggle lets through, the upload body, and when an upload is due. No Minecraft state in here.
+ * Pure rules for the unified sync list (initial read when enabled, periodic read/write timer, and clean-exit flush):
+ * parsing the shared list, what each toggle lets through, the upload body, when an upload is due, and timer jitter.
+ * No Minecraft state in here.
  *
  * The profile shape, shared with `tools/shitter-worker/worker.js`:
  * `{prefix?: 1, alias?, color?: "#RRGGBB", gradient?: [...], anim?: speed, size?: [x,y,z], cos?: {slot: {...}}}`.
@@ -25,9 +26,19 @@ object SyncRules {
     const val MIN_SIZE = 0.1f
     const val MAX_SIZE = 4.0f
     const val MAX_COSMETICS_CHARS = 2000
+    const val MIN_INTERVAL_MINUTES = 3
+    const val DEFAULT_INTERVAL_MINUTES = 3
+    const val MAX_INTERVAL_MINUTES = 60
+    const val JITTER_MAX_SECONDS = 15L
 
     /** Largest body the mod accepts, after gzip. About 2,500 users fit in 4 MiB; this leaves room to grow. */
     const val MAX_BODY_BYTES = 16 * 1024 * 1024
+
+    enum class TickAction {
+        SKIP,
+        READ_ONLY,
+        WRITE_AND_READ,
+    }
 
     private val HEX_COLOR = Regex("^#[0-9A-Fa-f]{6}$")
 
@@ -57,6 +68,22 @@ object SyncRules {
             cosmetics || other.cosmetics, names || other.names, size || other.size,
             prefix || other.prefix, shitter || other.shitter,
         )
+
+        override fun equals(other: Any?): Boolean = other is Toggles &&
+            cosmetics == other.cosmetics &&
+            names == other.names &&
+            size == other.size &&
+            prefix == other.prefix &&
+            shitter == other.shitter
+
+        override fun hashCode(): Int {
+            var h = if (cosmetics) 1 else 0
+            h = 31 * h + if (names) 1 else 0
+            h = 31 * h + if (size) 1 else 0
+            h = 31 * h + if (prefix) 1 else 0
+            h = 31 * h + if (shitter) 1 else 0
+            return h
+        }
     }
 
     /** Saved in `sync-state.json`: [pending] is set before an upload starts and cleared only when it succeeds. */
@@ -305,9 +332,33 @@ object SyncRules {
     fun needsUpload(toggles: Toggles, state: UploadState, hash: String): Boolean =
         toggles.any() && (state.pending || state.lastHash != hash)
 
-    /** A close write is due for a clear request even when nothing is shared any more. */
+    /** A write is due for a clear request even when nothing is shared any more. */
     @JvmStatic
     fun needsClear(state: UploadState): Boolean = state.clear
+
+    /** Clamps the user-configured sync interval to the allowed minimum (3 min) and maximum (60 min). */
+    @JvmStatic
+    fun clampIntervalMinutes(minutes: Int): Int = minutes.coerceIn(MIN_INTERVAL_MINUTES, MAX_INTERVAL_MINUTES)
+
+    /**
+     * Next periodic sync delay in milliseconds: [intervalMinutes] (clamped to 3..60) plus ±[JITTER_MAX_SECONDS] jitter.
+     * [jitterUnitSigned] is a random value in [-1.0, 1.0].
+     */
+    @JvmStatic
+    fun nextDelayMillis(intervalMinutes: Int, jitterUnitSigned: Double): Long {
+        val baseMs = clampIntervalMinutes(intervalMinutes) * 60_000L
+        val clampedJitter = if (jitterUnitSigned.isFinite()) jitterUnitSigned.coerceIn(-1.0, 1.0) else 0.0
+        return baseMs + Math.round(clampedJitter * JITTER_MAX_SECONDS * 1_000L)
+    }
+
+    /** What a periodic sync tick should do given the current toggles, persisted upload state, and current payload hash. */
+    @JvmStatic
+    fun tickAction(show: Toggles, share: Toggles, state: UploadState, payloadHash: String?): TickAction = when {
+        needsClear(state) -> TickAction.WRITE_AND_READ
+        payloadHash != null && needsUpload(share, state, payloadHash) -> TickAction.WRITE_AND_READ
+        show.any() || share.any() -> TickAction.READ_ONLY
+        else -> TickAction.SKIP
+    }
 
     private fun validAlias(alias: String): Boolean =
         alias.isNotBlank() && alias.length <= MAX_ALIAS_CHARS && alias.none { Character.isISOControl(it) || it == '§' }

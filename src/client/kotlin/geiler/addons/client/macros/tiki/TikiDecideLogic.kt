@@ -6,8 +6,26 @@ import kotlin.math.floor
 /** Pure rules for the hunt decide step: nearby-first target, teleport off-route threshold, chat echo filter. */
 object TikiDecideLogic {
     const val NEARBY_MAX_DIST = 8.0
-    const val OFF_ROUTE_ERR = 2.5
+    const val OFF_ROUTE_ERR = 3.0
+    const val OFF_ROUTE_AOTV_ERR = 4.0
     const val CHAT_MIN_GAP_MS = 150L
+    const val HARD_BACKOFF_MS = 1_500L
+
+    /**
+     * Picks active loaded candidates for hunting without immediately rebounding onto a spot that just backed off
+     * (`< 1.5 s`) when any other live or explore target exists in the lobby.
+     */
+    @JvmStatic
+    fun <T> selectActiveLoadedTargets(
+        freshLoaded: List<T>,
+        loadedNotHardBackedOff: List<T>,
+        allLoaded: List<T>,
+        hasAlternativeTarget: Boolean,
+    ): List<T> {
+        if (freshLoaded.isNotEmpty()) return freshLoaded
+        if (loadedNotHardBackedOff.isNotEmpty()) return loadedNotHardBackedOff
+        return if (hasAlternativeTarget) emptyList() else allLoaded
+    }
 
     private val ECHO_KEEP = listOf(
         "hunt", "preplan ready", "commit target", "commit end", "commit retry", "trained_pair", "explore", "approach-live",
@@ -29,14 +47,14 @@ object TikiDecideLogic {
     @JvmStatic
     fun pickNearbyTarget(distances: List<Double>): Int = pickNearbyTarget(distances, NEARBY_MAX_DIST, emptySet())
 
-    /** A teleport that landed more than 2.5 m from its prediction is off the planned route. */
+    /** A teleport that landed more than [OFF_ROUTE_ERR] (3.0 m) from its prediction is off the planned route. */
     @JvmStatic
     fun tpOffRoute(errMeters: Double): Boolean = errMeters > OFF_ROUTE_ERR
 
     /**
      * Off-route by the click ray from (fx,fy,fz) through the predicted landing (px,py,pz): the real landing (ax,ay,az)
-     * is off route when it is more than 2.5 m to the side of that ray, or stopped more than 2.5 m short of the
-     * prediction. Flying further along the ray (the server passed something the client trace stopped on) is on route.
+     * is off route when it is more than [OFF_ROUTE_AOTV_ERR] (4.0 m) to the side of that ray, or stopped more than
+     * [OFF_ROUTE_AOTV_ERR] short of the prediction. Flying further along the ray stays on route.
      */
     @JvmStatic
     fun tpOffRay(fx: Double, fy: Double, fz: Double, px: Double, py: Double, pz: Double, ax: Double, ay: Double, az: Double): Boolean {
@@ -56,7 +74,7 @@ object TikiDecideLogic {
         val sy = ry - along * uy
         val sz = rz - along * uz
         val side = Math.sqrt(sx * sx + sy * sy + sz * sz)
-        return side > OFF_ROUTE_ERR || along < len - OFF_ROUTE_ERR
+        return side > OFF_ROUTE_AOTV_ERR || along < len - OFF_ROUTE_AOTV_ERR
     }
 
     /** Decisions go to chat at most once per 150 ms; status and per-tick noise never do. */
@@ -251,6 +269,10 @@ class TikiPlanJobs<T>(private val tierCount: Int) {
 
     fun drop(key: Long) {
         jobs.remove(key)
+    }
+
+    fun clear() {
+        jobs.clear()
     }
 
     companion object {

@@ -355,7 +355,7 @@ class BlockEspModule private constructor(
                         graphics,
                         camera,
                         minecraft.font,
-                        cluster.center()!!.add(0.0, LABEL_HEIGHT, 0.0),
+                        cluster.center()!!,
                         text,
                         color,
                         scale,
@@ -368,7 +368,7 @@ class BlockEspModule private constructor(
                         graphics,
                         camera,
                         minecraft.font,
-                        Vec3(block.x + 0.5, block.y + 0.5 + LABEL_HEIGHT, block.z + 0.5),
+                        Vec3(block.x + 0.5, block.y + 0.5, block.z + 0.5),
                         text,
                         color,
                         scale,
@@ -490,7 +490,6 @@ class BlockEspModule private constructor(
         private const val OUTLINE_WIDTH = 1.3f
         private const val TRACER_WIDTH = 1.4f
         private const val TRACER_START_DISTANCE = 0.5
-        private const val LABEL_HEIGHT = 0.45
         private const val DIAGNOSTIC_MIN_INTERVAL_TICKS = 20L
         private const val DIAGNOSTIC_HEARTBEAT_TICKS = 100L
         private const val MAX_DIAGNOSTIC_ENTRY_SAMPLES = 8

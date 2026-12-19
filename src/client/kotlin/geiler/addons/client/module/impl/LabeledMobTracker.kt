@@ -250,11 +250,12 @@ class LabeledMobTracker<T : Any>(
         if (sightings.isEmpty() || mc.level == null || mc.player == null || mc.gui.hud.isHidden()) return 0
         val camera = mc.gameRenderer.mainCamera()
         var drawn = 0
-        for (s in sightings) {
+        val eye = camera.position()
+        // Far to near, so where labels overlap the closer one is drawn on top.
+        for (s in sightings.sortedByDescending { it.body.position().distanceToSqr(eye) }) {
             if (s.body.isRemoved || !s.body.isAlive) continue
             val box = ProjectedLabelRenderer.entityBox(s.body)
-            val world = Vec3(box.center.x, box.maxY + 0.4, box.center.z)
-            if (ProjectedLabelRenderer.draw(graphics, camera, mc.font, world, text(s), color(s.tag), 1.0f)) drawn++
+            if (ProjectedLabelRenderer.draw(graphics, camera, mc.font, box.center, text(s), color(s.tag), 1.0f)) drawn++
         }
         return drawn
     }

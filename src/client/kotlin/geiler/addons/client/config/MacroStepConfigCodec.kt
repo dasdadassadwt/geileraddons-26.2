@@ -56,6 +56,7 @@ object MacroStepConfigCodec {
             result.addProperty("editorX", step.editorX())
             result.addProperty("editorY", step.editorY())
         }
+        if (step.disabled()) result.addProperty("disabled", true)
         when (step) {
             is MacroStep.Command -> result.addProperty("command", step.command())
             is MacroStep.Chat -> result.addProperty("message", step.message())
@@ -78,7 +79,69 @@ object MacroStepConfigCodec {
                 result.addProperty("mode", step.mode().name)
                 if (step.mode() == MacroStep.Wait.Mode.CONDITION) {
                     result.add("condition", writeCondition(step.condition(), depth + 1))
+                    if (step.timeoutMillis() > 0) {
+                        result.addProperty("timeoutMillis", step.timeoutMillis())
+                        result.addProperty("continueOnTimeout", step.continueOnTimeout())
+                    }
                 }
+            }
+            is MacroStep.Log -> result.addProperty("text", step.text())
+            is MacroStep.ReadValue -> {
+                result.addProperty("source", step.source().name)
+                result.addProperty("slotId", step.slotId())
+                result.addProperty("name", step.name())
+                if (step.globalVariableId() != null) result.addProperty("globalVariableId", step.globalVariableId())
+                if (step.pattern().isNotEmpty()) result.addProperty("pattern", step.pattern())
+            }
+            is MacroStep.LookAtMob -> {
+                result.addProperty("mobName", step.mobName())
+                result.addProperty("entityType", step.entityType())
+                result.addProperty("range", step.range())
+                result.addProperty("maxMillis", step.maxMillis())
+                result.addProperty("storeName", step.storeName())
+                result.addProperty("onMissing", step.onMissing().name)
+            }
+            is MacroStep.TypeText -> {
+                result.addProperty("text", step.text())
+                result.addProperty("clearFirst", step.clearFirst())
+                result.addProperty("pressEnter", step.pressEnter())
+            }
+            is MacroStep.RunControl -> {
+                result.addProperty("action", step.action().name)
+                result.addProperty("macroId", step.macroId())
+                result.addProperty("moduleName", step.moduleName())
+            }
+            is MacroStep.HotbarItem -> {
+                result.addProperty("name", step.name())
+                result.addProperty("required", step.required())
+            }
+            is MacroStep.LookAtBlock -> {
+                result.addProperty("x", step.x())
+                result.addProperty("y", step.y())
+                result.addProperty("z", step.z())
+                result.addProperty("maxMillis", step.maxMillis())
+            }
+            is MacroStep.Etherwarp -> {
+                result.addProperty("x", step.x())
+                result.addProperty("y", step.y())
+                result.addProperty("z", step.z())
+                result.addProperty("maxMillis", step.maxMillis())
+            }
+            is MacroStep.RandomSplit -> {
+                result.addProperty("mode", step.mode().name)
+                result.addProperty("storeIndex", step.storeIndex())
+                if (!step.waitForAll()) result.addProperty("waitForAll", false)
+                val branches = JsonArray()
+                for (branch in step.branches()) {
+                    if (branches.size() >= 16) break
+                    val item = JsonObject()
+                    item.addProperty("weight", branch.weight())
+                    item.addProperty("weightVariable", branch.weightVariable())
+                    if (branch.condition() != null) item.add("condition", writeCondition(branch.condition(), depth + 1))
+                    item.add("steps", writeSteps(branch.steps(), depth + 1))
+                    branches.add(item)
+                }
+                result.add("branches", branches)
             }
             is MacroStep.Comment -> result.addProperty("text", step.text())
             is MacroStep.Scroll -> {
@@ -94,11 +157,17 @@ object MacroStepConfigCodec {
                 result.addProperty("occurrence", step.occurrence())
                 result.addProperty("button", step.button())
                 result.addProperty("shift", step.shift())
+                if (step.doubleClick()) result.addProperty("doubleClick", true)
+                if (step.action() != MacroStep.InventoryClick.Action.CLICK) {
+                    result.addProperty("action", step.action().name)
+                    result.addProperty("hotbarSlot", step.hotbarSlot())
+                }
             }
             is MacroStep.UpdateVariable -> {
                 result.addProperty("operation", step.operation().name)
                 result.addProperty("name", step.name())
                 result.addProperty("amount", step.amount())
+                result.addProperty("amountMax", step.amountMax())
                 if (step.globalVariableId() != null) result.addProperty("globalVariableId", step.globalVariableId())
                 result.add("value", writeValue(step.value()))
             }
@@ -196,6 +265,7 @@ object MacroStepConfigCodec {
                 result.addProperty("type", "slot")
                 result.addProperty("slotId", condition.slotId())
                 result.addProperty("mustExist", condition.mustExist())
+                if (condition.requireItem()) result.addProperty("requireItem", true)
             }
             is MacroCondition.Item -> {
                 result.addProperty("type", "item")
@@ -281,10 +351,61 @@ object MacroStepConfigCodec {
                 if ("CONDITION".equals(string(objectValue, "mode", "DURATION"), ignoreCase = true)) {
                     wait.setMode(MacroStep.Wait.Mode.CONDITION)
                     wait.setCondition(readCondition(objectValue.get("condition"), depth + 1))
+                    wait.setTimeoutMillis(integer(objectValue, "timeoutMillis", 0))
+                    wait.setContinueOnTimeout(bool(objectValue, "continueOnTimeout", false))
                 }
                 wait
             }
             "comment" -> MacroStep.Comment(string(objectValue, "text", "Comment"))
+            "log" -> MacroStep.Log().apply { setText(string(objectValue, "text", "")) }
+            "break" -> MacroStep.Break()
+            "continue" -> MacroStep.Continue()
+            "return" -> MacroStep.Return()
+            "read_value" -> MacroStep.ReadValue().apply {
+                setSource(enumValue(MacroStep.ReadValue.Source::class.java, string(objectValue, "source", ""),
+                    MacroStep.ReadValue.Source.LAST_CHAT_LINE))
+                setSlotId(integer(objectValue, "slotId", 0))
+                setName(string(objectValue, "name", "value"))
+                setGlobalVariableId(string(objectValue, "globalVariableId", null))
+                setPattern(string(objectValue, "pattern", ""))
+            }
+            "look_at_mob" -> MacroStep.LookAtMob().apply {
+                setMobName(string(objectValue, "mobName", ""))
+                setEntityType(string(objectValue, "entityType", ""))
+                setRange(decimal(objectValue, "range", 16.0))
+                setMaxMillis(integer(objectValue, "maxMillis", 1_000))
+                setStoreName(string(objectValue, "storeName", ""))
+                setOnMissing(enumValue(MacroStep.LookAtMob.OnMissing::class.java, string(objectValue, "onMissing", ""),
+                    MacroStep.LookAtMob.OnMissing.SKIP))
+            }
+            "type_text" -> MacroStep.TypeText().apply {
+                setText(string(objectValue, "text", ""))
+                setClearFirst(bool(objectValue, "clearFirst", true))
+                setPressEnter(bool(objectValue, "pressEnter", false))
+            }
+            "run_control" -> MacroStep.RunControl().apply {
+                setAction(enumValue(MacroStep.RunControl.Action::class.java, string(objectValue, "action", ""),
+                    MacroStep.RunControl.Action.START_MACRO))
+                setMacroId(integer(objectValue, "macroId", -1))
+                setModuleName(string(objectValue, "moduleName", ""))
+            }
+            "hotbar_item" -> MacroStep.HotbarItem().apply {
+                setName(string(objectValue, "name", ""))
+                setRequired(bool(objectValue, "required", true))
+            }
+            "look_at_block" -> MacroStep.LookAtBlock().apply {
+                setX(integer(objectValue, "x", 0))
+                setY(integer(objectValue, "y", 64))
+                setZ(integer(objectValue, "z", 0))
+                setMaxMillis(integer(objectValue, "maxMillis", 1_000))
+            }
+            "etherwarp" -> MacroStep.Etherwarp().apply {
+                setX(integer(objectValue, "x", 0))
+                setY(integer(objectValue, "y", 64))
+                setZ(integer(objectValue, "z", 0))
+                setMaxMillis(integer(objectValue, "maxMillis", 4_000))
+            }
+            "random_split" -> readRandomSplit(objectValue, depth + 1)
             "stop_run" -> MacroStep.StopRun()
             "scroll" -> readScroll(objectValue)
             "inventory_click" -> readInventoryClick(objectValue)
@@ -325,6 +446,7 @@ object MacroStepConfigCodec {
             else -> MacroStep.Unknown(objectValue)
         }
         result.setDelay(integer(objectValue, "delayMin", 0), integer(objectValue, "delayMax", 0))
+        result.setDisabled(bool(objectValue, "disabled", false))
         if (result is MacroStep.Base) {
             result.setEditorPosition(decimal(objectValue, "editorX", 0.0f), decimal(objectValue, "editorY", 0.0f))
         }
@@ -473,6 +595,29 @@ object MacroStepConfigCodec {
         return result
     }
 
+    private fun readRandomSplit(objectValue: JsonObject, depth: Int): MacroStep.RandomSplit {
+        val result = MacroStep.RandomSplit()
+        result.setMode(enumValue(MacroStep.RandomSplit.Mode::class.java, string(objectValue, "mode", ""),
+            MacroStep.RandomSplit.Mode.PICK_ONE))
+        result.setStoreIndex(string(objectValue, "storeIndex", ""))
+        result.setWaitForAll(bool(objectValue, "waitForAll", true))
+        result.branches().clear()
+        val branches = array(objectValue, "branches")
+        if (branches != null) for (entry in branches) {
+            if (result.branches().size >= 16) break
+            if (entry == null || !entry.isJsonObject) continue
+            val item = entry.asJsonObject
+            val branch = MacroStep.RandomBranch()
+            branch.setWeight(decimal(item, "weight", 1.0))
+            branch.setWeightVariable(string(item, "weightVariable", ""))
+            if (item.has("condition")) branch.setCondition(readCondition(item.get("condition"), depth))
+            addSteps(branch.steps(), array(item, "steps"), depth)
+            result.branches().add(branch)
+        }
+        if (result.branches().isEmpty()) result.addBranch()
+        return result
+    }
+
     private fun readScroll(objectValue: JsonObject): MacroStep.Scroll {
         val direction = try {
             MacroStep.Scroll.Direction.valueOf(string(objectValue, "direction", "DOWN") ?: "")
@@ -497,6 +642,10 @@ object MacroStepConfigCodec {
             setOccurrence(integer(objectValue, "occurrence", 0))
             setButton(integer(objectValue, "button", 0))
             setShift(bool(objectValue, "shift", false))
+            setDoubleClick(bool(objectValue, "doubleClick", false))
+            setAction(enumValue(MacroStep.InventoryClick.Action::class.java, string(objectValue, "action", ""),
+                MacroStep.InventoryClick.Action.CLICK))
+            setHotbarSlot(integer(objectValue, "hotbarSlot", 1))
         }
     }
 
@@ -511,6 +660,7 @@ object MacroStepConfigCodec {
             setName(string(objectValue, "name", "value"))
             setGlobalVariableId(string(objectValue, "globalVariableId", null))
             setAmount(decimal(objectValue, "amount", 1.0))
+            setAmountMax(decimal(objectValue, "amountMax", 10.0))
             setValue(readValue(objectValue.get("value")))
         }
     }
@@ -539,7 +689,8 @@ object MacroStepConfigCodec {
             "always" -> MacroCondition.Always(bool(objectValue, "expected", true))
             "screen" -> MacroCondition.Screen(string(objectValue, "title", ""),
                 bool(objectValue, "mustBeOpen", true), bool(objectValue, "contains", false))
-            "slot" -> MacroCondition.Slot(integer(objectValue, "slotId", 0), bool(objectValue, "mustExist", true))
+            "slot" -> MacroCondition.Slot(integer(objectValue, "slotId", 0), bool(objectValue, "mustExist", true),
+                bool(objectValue, "requireItem", false))
             "item" -> MacroCondition.Item(string(objectValue, "name", ""), bool(objectValue, "mustExist", true),
                 bool(objectValue, "contains", false), readItemScope(objectValue, false))
             "inventory_count" -> MacroCondition.InventoryCount(

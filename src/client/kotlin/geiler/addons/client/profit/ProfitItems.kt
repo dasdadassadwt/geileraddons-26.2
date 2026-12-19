@@ -2,6 +2,7 @@ package geiler.addons.client.profit
 
 import geiler.addons.client.hunting.AttributeShards
 import geiler.addons.client.hunting.HuntingProfitRules
+import geiler.addons.client.hunting.ShardIcons
 import geiler.addons.client.hunting.ShardPriceFeed
 import geiler.addons.client.hunting.ShardValue
 import geiler.addons.client.inventory.SkyblockRarity
@@ -11,6 +12,8 @@ import geiler.addons.client.pricing.SkyblockItemIds
 import geiler.addons.client.tree.ChatText
 import net.minecraft.ChatFormatting
 import net.minecraft.network.chat.TextColor
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
 import java.util.Locale
 
 /** Item ids, names, rarity colors and unit prices for the profit trackers. Ids are NEU ids; client thread only. */
@@ -81,6 +84,19 @@ object ProfitItems {
     }
 
     class Display(val name: String, val argb: Int)
+
+    private val COINS_ICON: ItemStack by lazy { ItemStack(Items.GOLD_NUGGET) }
+
+    /** The item's icon for a panel row, or null while the item list is still loading or the id is unknown. */
+    fun icon(id: String): ItemStack? {
+        if (id.endsWith(ProfitRules.LOOTSHARE_SUFFIX)) return icon(id.removeSuffix(ProfitRules.LOOTSHARE_SUFFIX))
+        if (id == ProfitRules.COINS) return COINS_ICON
+        val compiled = ItemListRepository.compiled ?: return null
+        val shard = shardBazaarId(id)
+        if (shard != null) return ShardIcons.icon(shard, display(id).name)
+        val entry = compiled.byId[id] ?: return null
+        return compiled.stacks.get(entry).takeIf { !it.isEmpty }
+    }
 
     fun display(id: String): Display {
         if (id.endsWith(ProfitRules.LOOTSHARE_SUFFIX)) {

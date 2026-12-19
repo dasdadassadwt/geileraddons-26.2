@@ -46,8 +46,20 @@ object ShardValue {
         var total = 0.0
         for ((critter, count) in shards) {
             val price = prices[critter.bazaarId()] ?: continue
-            val each = if (offers) price.sellOffer else price.instantSell
+            val each = price.each(offers)
             if (each > 0.0 && count > 0) total += each * count * (1.0 - TAX)
+        }
+        return total
+    }
+
+    /** Coins for bazaar-id keyed [shards] (used by Session/Total stats). */
+    @JvmStatic
+    fun valueById(shards: Map<String, Long>, prices: Map<String, ShardPrice>, offers: Boolean): Double {
+        var total = 0.0
+        for ((id, count) in shards) {
+            val price = prices[id] ?: continue
+            val each = price.each(offers)
+            if (each > 0.0 && count > 0L) total += each * count * (1.0 - TAX)
         }
         return total
     }

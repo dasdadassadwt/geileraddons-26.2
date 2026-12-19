@@ -254,8 +254,10 @@ object ModConfig {
         )
         val migratedLegacyPresentation = ModConfigMigrations.migrateLegacyPlayerPresentation(data.toggles)
         val migratedSoundHider = ModConfigMigrations.migrateSoundHiderBuiltIns(data.enabled, data.toggles) or
+            ModConfigMigrations.migrateSpinWheelToGambling(data.enabled, data.toggles) or
             ModConfigMigrations.migrateQuitToDesktopButton(data.toggles) or
-            ModConfigMigrations.migratePestFinderBuiltIns(data.enabled, data.toggles, data.choices, data.numbers)
+            ModConfigMigrations.migratePestFinderBuiltIns(data.enabled, data.toggles, data.choices, data.numbers) or
+            ModConfigMigrations.migrateAttributeMenuList(data.toggles, data.choices)
         val migratedHideonwallEsp = ModConfigMigrations.migrateLegacyHideonwallEsp(data.enabled, data.toggles, data.colors)
         val migratedSecretSettings = ModConfigMigrations.migrateSecretSettingNames(
             data.toggles, data.colors, data.numbers, data.texts,

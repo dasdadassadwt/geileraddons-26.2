@@ -18,17 +18,24 @@ internal fun MacroRunner.handleHotkey(
         !MacrosModule.INSTANCE.isActive()) return false
     if (isTextOrEditorScreen(minecraft.gui.screen())) return false
     val matches = ArrayList<MacroScriptOwner>()
+    var stopped = false
     for (macro in MacrosModule.INSTANCE.macros()) {
         if (!macro.enabled() || !contextAllowed(macro.triggerContext(), minecraft.gui.screen()) ||
             !macro.allowsIsland(HypixelModApi.currentIsland())) continue
         for (script in macro.scripts()) {
             val hotkeyed = script.trigger() == MacroScript.Trigger.KEY_PRESS || script.trigger() == MacroScript.Trigger.CHAT
-            if (hotkeyed && scriptMatches(script) && !isScriptRunning(script.id())) {
-                matches.add(MacroScriptOwner(macro, script))
+            if (!hotkeyed || !scriptMatches(script)) continue
+            if (!isScriptRunning(script.id())) matches.add(MacroScriptOwner(macro, script))
+            else if (script.trigger() == MacroScript.Trigger.KEY_PRESS && MacrosModule.INSTANCE.stopOnRepress()) {
+                // The same hotkey pressed while its stack runs ends that stack (opt-in setting).
+                for (run in java.util.List.copyOf(activeRuns)) if (run.isExecutingScript(script.id())) {
+                    finishRun(run, "hotkey pressed again", false)
+                    stopped = true
+                }
             }
         }
     }
-    if (matches.isEmpty()) return false
+    if (matches.isEmpty()) return stopped
     for (module in ModuleManager.modules()) if (module.showsKeybindControl() && moduleMatches(module)) {
         message(minecraft, "Macro hotkey conflicts with module '" + module.name() + "'; nothing started.")
         return true

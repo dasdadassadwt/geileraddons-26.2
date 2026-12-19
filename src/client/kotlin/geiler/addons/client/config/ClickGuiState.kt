@@ -237,7 +237,8 @@ object ClickGuiState {
     /** New nodes that hold other nodes start open so their bag is visible and droppable. */
     @JvmStatic
     fun expandNewMacroNode(step: MacroStep?): MacroStep? {
-        if (step is MacroStep.IfElse || step is MacroStep.Repeat || step is MacroStep.RepeatUntil || step is MacroStep.Switch) {
+        if (step is MacroStep.IfElse || step is MacroStep.Repeat || step is MacroStep.RepeatUntil || step is MacroStep.Switch ||
+            step is MacroStep.RandomSplit) {
             expandedMacroNodes.add(step)
         }
         return step
