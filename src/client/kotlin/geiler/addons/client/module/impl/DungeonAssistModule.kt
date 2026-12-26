@@ -491,7 +491,10 @@ class DungeonAssistModule private constructor() : Module(
             for (closed in splitTracker.drainNewlyFinished()) {
                 if (splitsOn) {
                     val update = DungeonSplitPersonalBestStore.record(floor, closed, nowMs)
-                    if ("COMPLETE" == closed.id) totalUpdate = update
+                    if ("COMPLETE" == closed.id) {
+                        totalUpdate = update
+                        DungeonRunSplitsModule.INSTANCE.recordRunEnd(plain)
+                    }
                 }
                 if ("COMPLETE" == closed.id && DungeonProfitModule.INSTANCE.isEnabled()) {
                     DungeonProfitModule.INSTANCE.onRunCompleted(floor, closed.elapsedNanos / 1_000_000L, nowMs)

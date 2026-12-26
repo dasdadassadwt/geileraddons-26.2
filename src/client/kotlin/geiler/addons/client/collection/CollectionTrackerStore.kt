@@ -3,6 +3,7 @@ package geiler.addons.client.collection
 import geiler.addons.client.collections.FolderTree
 import geiler.addons.client.utility.ClientJsonFile
 import geiler.addons.client.location.Island
+import geiler.addons.client.profit.ProfitRules
 import geiler.addons.client.utility.ModPaths
 import java.nio.file.Path
 
@@ -17,13 +18,16 @@ object CollectionTrackerStore {
         @JvmField var items: MutableList<String> = ArrayList()
         @JvmField var islandFilter: Boolean = false
         @JvmField var islands: MutableList<String> = ArrayList()
-        @JvmField var priceMode: String? = CollectionTracker.PriceMode.INSTANT_SELL.label
-        @JvmField var showTotals: Boolean = false
-        @JvmField var showRates: Boolean = true
-        @JvmField var showProfit: Boolean = true
-        @JvmField var showItemValues: Boolean = false
+        @JvmField var priceMode: String? = ProfitRules.INSTA_SELL
+        @JvmField var view: String? = null
+        /** Only read: files from before [view]. */
+        @JvmField var showTotals: Boolean? = null
+        @JvmField var rows: Float = 8f
+        @JvmField var pauseSeconds: Float = 60f
+        /** Hide After Idle; the name is from the old Idle Hide setting. */
         @JvmField var idleSeconds: Float = 120f
-        @JvmField var background: Boolean = true
+        @JvmField var icons: Boolean = true
+        @JvmField var hidden: MutableList<String> = ArrayList()
         @JvmField var totalCounts: MutableMap<String, Long> = LinkedHashMap()
         @JvmField var totalActiveMs: Long = 0L
     }
@@ -44,15 +48,16 @@ object CollectionTrackerStore {
             items = ArrayList(tracker.items)
             islandFilter = tracker.islandFilter.value()
             islands = tracker.selectedIslands().map { it.name }.toMutableList()
-            priceMode = tracker.priceMode.value()
-            showTotals = tracker.showTotals.value()
-            showRates = tracker.showRates.value()
-            showProfit = tracker.showProfit.value()
-            showItemValues = tracker.showItemValues.value()
-            idleSeconds = tracker.idleSeconds.value()
-            background = tracker.background.value()
-            totalCounts = LinkedHashMap(tracker.stats.totals())
-            totalActiveMs = tracker.stats.totalActiveMs
+            priceMode = tracker.common.price.value()
+            view = tracker.common.view.value()
+            rows = tracker.common.rows.value()
+            pauseSeconds = tracker.common.pause.value()
+            idleSeconds = tracker.common.hide.value()
+            icons = tracker.common.icons.value()
+            hidden = ArrayList(tracker.ledger.total.hidden)
+            val bucket = tracker.ledger.total.buckets[CollectionTracker.BUCKET]
+            totalCounts = LinkedHashMap(bucket?.items.orEmpty())
+            totalActiveMs = bucket?.activeMs ?: 0L
         })
     }
 
@@ -63,14 +68,18 @@ object CollectionTrackerStore {
         saved.items?.forEach { if ((it as String?)?.isNotBlank() == true && it !in t.items && t.items.size < MAX_ITEMS) t.items.add(it) }
         t.islandFilter.setValue(saved.islandFilter)
         saved.islands?.forEach { name -> Island.values().firstOrNull { it.name == name }?.let { t.islands[it]?.setValue(true) } }
-        t.priceMode.setValue(saved.priceMode ?: CollectionTracker.PriceMode.INSTANT_SELL.label)
-        t.showTotals.setValue(saved.showTotals)
-        t.showRates.setValue(saved.showRates)
-        t.showProfit.setValue(saved.showProfit)
-        t.showItemValues.setValue(saved.showItemValues)
-        t.idleSeconds.setValue(saved.idleSeconds)
-        t.background.setValue(saved.background)
-        t.stats.restoreTotal(saved.totalCounts, saved.totalActiveMs)
+        // The old Lowest BIN and Bazaar-else-BIN modes become Insta Sell, which falls back to lowest BIN itself.
+        t.common.price.setValue(saved.priceMode?.takeIf { it in ProfitRules.PRICE_MODES } ?: ProfitRules.INSTA_SELL)
+        val view = saved.view ?: if (saved.showTotals == true) ProfitRules.TOTAL else ProfitRules.SESSION
+        t.common.view.setValue(view.takeIf { it in ProfitRules.VIEWS } ?: ProfitRules.SESSION)
+        t.common.rows.setValue(saved.rows)
+        t.common.pause.setValue(saved.pauseSeconds)
+        t.common.hide.setValue(saved.idleSeconds)
+        t.common.icons.setValue(saved.icons)
+        saved.hidden?.forEach { if ((it as String?) != null) t.ledger.total.hidden.add(it) }
+        val bucket = t.ledger.total.bucket(CollectionTracker.BUCKET, "")
+        saved.totalCounts?.forEach { (id, n) -> if ((n as Long?) != null && n > 0) bucket.items[id] = n }
+        bucket.activeMs = maxOf(0L, saved.totalActiveMs)
     }
 
     @JvmStatic

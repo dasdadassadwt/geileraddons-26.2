@@ -13,24 +13,24 @@ public final class DungeonRunSplitsServerTickChecks {
 		DungeonRunSplitsModule module = DungeonRunSplitsModule.INSTANCE;
 		boolean oldShowSplits = DungeonRunSplitsModule.showSplits.value();
 		boolean oldShowCurrent = DungeonRunSplitsModule.showCurrentSplit.value();
-		String oldSecondDisplay = DungeonRunSplitsModule.secondTimeDisplay.value();
+		boolean[] oldColumns = savedColumns();
 		try {
 			DungeonRunSplitsModule.showSplits.setValue(true);
 			DungeonRunSplitsModule.showCurrentSplit.setValue(true);
 			module.publishSplitRows(DungeonFloor.F7, List.of(new DungeonSplitTracker.Split(
 				"BLOOD", "Blood", 1_200_000_000L, 200L, 50L, 20L, true)));
 
-			DungeonRunSplitsModule.secondTimeDisplay.setValue("CLIENT_TICK_ESTIMATE");
+			setColumns(true, false, false);
 			var serverTickRow = module.buildRows(false).getFirst();
 			require(serverTickRow.label().equals("Blood") && serverTickRow.primaryValue().equals("1.20s")
-				&& serverTickRow.secondaryValue().equals("1.00s")
-				&& DungeonRunSplitsModule.secondTimeDisplay.displayValue().equals("Srv Ticks"),
+				&& serverTickRow.extras().size() == 1 && serverTickRow.extras().getFirst().text().equals("[1.00s]"),
 				"20 accepted server ticks estimate one second independently of 200 client ticks and 50 ping events");
 
-			DungeonRunSplitsModule.secondTimeDisplay.setValue("TIME_LOST");
+			setColumns(false, false, true);
 			var timeLostRow = module.buildRows(false).getFirst();
-			require(timeLostRow.primaryValue().equals("1.20s") && timeLostRow.secondaryValue().equals("+0.20s")
-				&& timeLostRow.secondaryColor() == 0xFFFF5555,
+			require(timeLostRow.primaryValue().equals("1.20s") && timeLostRow.extras().getFirst().text().equals("+0.20s")
+				&& timeLostRow.extras().getFirst().textColor() == 0xFFFF5555
+				&& timeLostRow.extras().getFirst().bracketColor() == null,
 				"Time Lost compares wall-clock duration against the accepted server-tick estimate");
 			require(DungeonRunSplitsModule.timeLostNanos(1_249_000_000L, 20L) == 200_000_000L
 				&& DungeonRunSplitsModule.timeLostNanos(900_000_000L, 20L) == 0L
@@ -42,7 +42,7 @@ public final class DungeonRunSplitsServerTickChecks {
 			module.clearSnapshots();
 			DungeonRunSplitsModule.showSplits.setValue(oldShowSplits);
 			DungeonRunSplitsModule.showCurrentSplit.setValue(oldShowCurrent);
-			DungeonRunSplitsModule.secondTimeDisplay.setValue(oldSecondDisplay);
+			setColumns(oldColumns);
 		}
 	}
 
@@ -51,4 +51,14 @@ public final class DungeonRunSplitsServerTickChecks {
 	private static void require(boolean condition, String message) {
 		if (!condition) throw new AssertionError(message);
 	}
-}
+
+	private static boolean[] savedColumns() {
+		return new boolean[] {DungeonRunSplitsModule.showServerTicks.value(), DungeonRunSplitsModule.showLocalPb.value(),
+			DungeonRunSplitsModule.showTimeLost.value()};
+	}
+
+	private static void setColumns(boolean... on) {
+		DungeonRunSplitsModule.showServerTicks.setValue(on[0]);
+		DungeonRunSplitsModule.showLocalPb.setValue(on[1]);
+		DungeonRunSplitsModule.showTimeLost.setValue(on[2]);
+	}}

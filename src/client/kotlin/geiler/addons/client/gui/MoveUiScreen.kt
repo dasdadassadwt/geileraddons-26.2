@@ -18,7 +18,7 @@ import java.util.LinkedHashMap
 open class MoveUiScreen(private val parent: Screen?) : Screen(Component.literal("Move Elements")) {
     private var dragging: HudElement? = null
     /** The selector row: [ALL], [CURRENT], then the categories. */
-    private var selected = ALL
+    private var selected = CURRENT
     /** What was on the HUD when the editor opened, so the Current tab does not change while you drag. */
     private val currentIds: Set<String> by lazy { HudManager.showingIds() }
     private var categoryPopupOpen = false

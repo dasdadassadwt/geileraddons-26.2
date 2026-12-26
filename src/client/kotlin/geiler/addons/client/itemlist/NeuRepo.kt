@@ -28,7 +28,7 @@ import geiler.addons.client.utility.AtomicFiles
  * larger than the 1 MB limit of [geiler.addons.client.utility.ClientJsonFile], so it is written here directly.
  */
 object NeuRepo {
-    const val VERSION = 2
+    const val VERSION = 3
     const val MAX_ITEMS = 60_000
     private const val MAX_ZIP_BYTES = 200L * 1024 * 1024
     private const val MAX_ENTRY_BYTES = 1 shl 20
@@ -38,7 +38,11 @@ object NeuRepo {
     private val COMMIT_PATH: Path by lazy { PATH.resolveSibling("neu-item-list.commit") }
     private val SHA = Regex("[0-9a-f]{40}")
 
-    class Repo(val entries: List<Entry>, val recipes: List<ItemRecipe>)
+    /** [petLore] is each pet's lore before the level 100 numbers went in and [petNums] is `constants/petnums.json`, for other levels. */
+    class Repo(
+        val entries: List<Entry>, val recipes: List<ItemRecipe>,
+        val petLore: Map<String, List<String>> = emptyMap(), val petNums: JsonObject = JsonObject(),
+    )
 
     /** The saved repository, how old it is and the commit it was built from (null when unknown). */
     class Loaded(val repo: Repo, val ageMillis: Long, val commit: String?)
@@ -73,8 +77,10 @@ object NeuRepo {
         }
         // The zip order is not fixed, so pet numbers are applied once everything is read.
         val nums = petNums?.let { ItemListData.parsePetNums(it) }
-        if (!nums.isNullOrEmpty()) entries.replaceAll { ItemListData.withPetStats(it, nums) }
-        return Repo(entries, recipes)
+        if (nums.isNullOrEmpty()) return Repo(entries, recipes)
+        val petLore = entries.filter { it.category == ItemListData.CAT_PET }.associate { it.id to it.lore }
+        entries.replaceAll { ItemListData.withPetStats(it, nums) }
+        return Repo(entries, recipes, petLore, JsonParser.parseString(petNums).asJsonObject)
     }
 
     /** A commit id from [text], or null when it is not one. */
@@ -130,6 +136,8 @@ object NeuRepo {
             recipes.add(o)
         }
         root.add("recipes", recipes)
+        root.add("petLore", JsonObject().also { o -> repo.petLore.forEach { (id, lore) -> o.add(id, JsonArray().also { a -> lore.forEach(a::add) }) } })
+        root.add("petNums", repo.petNums)
         return root
     }
 
@@ -160,7 +168,8 @@ object NeuRepo {
                 o.getAsJsonObject("x")?.entrySet()?.associate { it.key to it.value.asString } ?: emptyMap(),
             )
         }
-        return Repo(entries, list)
+        val petLore = root.getAsJsonObject("petLore")?.entrySet()?.associate { (id, lore) -> id to lore.asJsonArray.map { it.asString } } ?: emptyMap()
+        return Repo(entries, list, petLore, root.getAsJsonObject("petNums") ?: JsonObject())
     }
 
     private fun readIngredients(array: JsonArray): List<Ingredient> =

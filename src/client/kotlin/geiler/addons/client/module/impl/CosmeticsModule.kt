@@ -6,6 +6,7 @@ import geiler.addons.client.cosmetics.CosmeticPiece
 import geiler.addons.client.cosmetics.CosmeticProfileCodec
 import geiler.addons.client.cosmetics.CosmeticSlot
 import geiler.addons.client.cosmetics.CosmeticStyle
+import geiler.addons.client.cosmetics.CosmeticWearers
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.ChoiceSetting
@@ -18,7 +19,6 @@ import geiler.addons.client.presentation.PlayerPresentationProfileStore
 import geiler.addons.client.presentation.PlayerPresentationProfiles
 import geiler.addons.client.utility.ClientThread
 import net.minecraft.client.Minecraft
-import net.minecraft.world.entity.player.Player
 import java.util.Locale
 
 /**
@@ -133,7 +133,7 @@ class CosmeticsModule private constructor(private val settings: Settings) :
 
     /** For the torso and armor mixin: the body shape of the player with this entity id, or null. */
     fun bodyShape(entityId: Int): BodyShape? {
-        val player = Minecraft.getInstance().level?.getEntity(entityId) as? Player ?: return null
+        val player = CosmeticWearers.player(entityId) ?: return null
         return loadoutFor(player.gameProfile.name).body()
     }
 

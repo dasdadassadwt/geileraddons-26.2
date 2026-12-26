@@ -14,6 +14,8 @@ import geiler.addons.client.enchanting.SequenceStep
 import geiler.addons.client.enchanting.SolverView
 import geiler.addons.client.enchanting.SuperpairsBoard
 import geiler.addons.client.enchanting.SuperpairsCardLook
+import geiler.addons.client.enchanting.SuperpairsCards
+import geiler.addons.client.enchanting.SuperpairsLabels
 import geiler.addons.client.enchanting.SuperpairsClickQueue
 import geiler.addons.client.access.AbstractContainerScreenAccess
 import geiler.addons.client.enchanting.UltrasequencerSequenceExecutor
@@ -21,13 +23,18 @@ import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
+import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
 import geiler.addons.client.module.TextSetting
+import geiler.addons.client.profit.ProfitItems
+import geiler.addons.client.profit.ProfitRules
 import geiler.addons.client.tree.ChatText
+import geiler.addons.client.utility.CoinFormat
+import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.utility.JavaStringSemantics
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
@@ -75,6 +82,8 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
     private val superpairs = settings.superpairs
     private val hideTextAboveBoard = settings.hideTextAboveBoard
     private val showSuperpairsClicksRemaining = settings.showSuperpairsClicksRemaining
+    private val priceSource = settings.priceSource
+    private val seenCards = HashSet<String>()
     private val queueSuperpairsClicks = settings.queueSuperpairsClicks
     private val queueClickRetryDelay = settings.queueClickRetryDelay
     private val superpairsQueue = SuperpairsClickQueue()
@@ -112,7 +121,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
     init {
         group(
             SettingGroup("Experiments", settings.chronomatron, settings.ultrasequencer, settings.superpairs),
-            SettingGroup("Display", settings.hideTextAboveBoard, settings.showSuperpairsClicksRemaining),
+            SettingGroup("Display", settings.hideTextAboveBoard, settings.showSuperpairsClicksRemaining, settings.priceSource),
             SettingGroup("Preview", settings.chronomatronFutureClicks, settings.ultrasequencerFutureClicks),
             SettingGroup(
                 "Protection", settings.preventMisclicks, settings.serumsConsumed,
@@ -504,21 +513,81 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
                 slotLayout.y + max(0, (slotLayout.size - font.lineHeight) / 2), labelColor,
             )
         }
+        val card = cardOf(boardSlot)
+        val named = card != null && !JavaStringSemantics.isBlank(boardSlot.name) && slotLayout.size >= 34
         if (!JavaStringSemantics.isBlank(boardSlot.name) && slotLayout.size >= 34) {
             val labelWidth = max(1, slotLayout.size - 4)
-            val label = geiler.addons.client.enchanting.SuperpairsLabels.shorten(boardSlot.name) { font.width(it) <= labelWidth }
-            graphics.centeredText(
-                font, label, slotLayout.x + slotLayout.size / 2,
-                slotLayout.y + slotLayout.size - font.lineHeight, labelColor,
-            )
+            val centerX = slotLayout.x + slotLayout.size / 2
+            if (card == null) {
+                val label = SuperpairsLabels.shorten(boardSlot.name) { font.width(it) <= labelWidth }
+                graphics.centeredText(font, label, centerX, slotLayout.y + slotLayout.size - font.lineHeight, labelColor)
+            } else {
+                // Sellable card: name above the icon, price where the single label used to be.
+                graphics.centeredText(font, tileLabel(card, font, labelWidth), centerX, slotLayout.y + 1, labelColor)
+                priceText(card)?.let {
+                    graphics.centeredText(font, it, centerX, slotLayout.y + slotLayout.size - font.lineHeight, labelColor)
+                }
+            }
         }
         if (look == SuperpairsCardLook.COLLECTED) {
             val marker = "✓"
-            graphics.text(
-                font, marker, slotLayout.x + slotLayout.size - font.width(marker) - 3,
-                slotLayout.y + 3, labelColor,
+            val markerX = slotLayout.x + slotLayout.size - font.width(marker) - 3
+            // The top-right corner belongs to the name on a sellable card, so the mark sits beside the icon.
+            val markerY = if (named) slotLayout.y + (slotLayout.size - font.lineHeight) / 2 else slotLayout.y + 3
+            graphics.text(font, marker, markerX, markerY, labelColor)
+        }
+    }
+
+    private fun cardOf(boardSlot: BoardSlot): Card? {
+        if (boardSlot.cardResolved) return boardSlot.card
+        boardSlot.cardResolved = true
+        val stack = boardSlot.renderStack
+        if (stack.isEmpty || !SuperpairsCards.sellable(boardSlot.name)) return null
+        val lore = SkyblockItems.loreLines(stack)
+        val enchant = SuperpairsCards.enchant(boardSlot.name, lore)
+        val guardian = if ("Guardian" in boardSlot.name) guardianId(stack.getHoverName()) else null
+        val card = Card(boardSlot.name, enchant, guardian)
+        boardSlot.card = card
+        card.id = cardId(card)
+        val key = boardSlot.name + "|" + lore.joinToString("|")
+        if (seenCards.size < MAX_SEEN_CARDS && seenCards.add(key)) {
+            val label = enchant?.let { SuperpairsCards.label(it.name, it.level) { true } } ?: boardSlot.name
+            writeDiagnostic(
+                "CARD name=${boardSlot.name};label=$label;id=${card.id};" +
+                    "lore=" + lore.take(8).joinToString("|") { it.take(48) },
             )
         }
+        return card
+    }
+
+    private fun cardId(card: Card): String? {
+        card.guardian?.let { return it }
+        // Menu lookup first: it knows books whose id differs from their name (Drain is SYPHON, Turbo-Cacti is TURBO_CACTUS).
+        card.enchant?.let { return PriceDisplayModule.INSTANCE.menuApiId(it.line) ?: ProfitItems.id(it.line) }
+        // Every book in the item list is called Enchanted Book, so an unread one would get some other book's price.
+        return if (card.name.trim().equals("Enchanted Book", ignoreCase = true)) null else ProfitItems.id(card.name)
+    }
+
+    private fun tileLabel(card: Card, font: Font, width: Int): String {
+        if (card.tileWidth != width) {
+            card.tileWidth = width
+            val fits = { text: String -> font.width(text) <= width }
+            card.tileLabel = card.enchant?.let { SuperpairsCards.label(it.name, it.level, fits) }
+                ?: SuperpairsLabels.shorten(card.name, fits)
+        }
+        return card.tileLabel
+    }
+
+    // Prices often arrive after the card is shown, so an unknown price is asked again every second and a known one refreshed every few.
+    private fun priceText(card: Card): String? {
+        val mode = if (priceSource.value() == "Insta-Sell") ProfitRules.INSTA_SELL else ProfitRules.SELL_OFFER
+        val now = System.nanoTime()
+        if (mode == card.priceMode && now < card.nextLookup) return card.priceText
+        card.priceMode = mode
+        card.nextLookup = now + if (card.priceText == null) 1_000_000_000L else 5_000_000_000L
+        val id = card.id ?: cardId(card).also { card.id = it }
+        card.priceText = id?.let { ProfitItems.price(it, mode) }?.takeIf { it > 0.0 }?.let(CoinFormat::shortCoins)
+        return card.priceText
     }
 
     /**
@@ -661,6 +730,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         diagnosticClicksThisTick = 0
         suppressedDiagnosticClicks = 0L
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.ENCHANTING, name(), true)
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.SUPERPAIRS, true)
     }
 
     protected override fun onDisable() {
@@ -674,6 +744,8 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         superpairsQueue.clear()
         ExperimentController.INSTANCE.onOwnerDisabled()
         GeilerAddonsLog.setModuleDiagnosticsEnabled(Category.ENCHANTING, name(), false)
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.SUPERPAIRS, false)
+        seenCards.clear()
     }
 
     private fun reportDiagnosticStatus() {
@@ -1519,7 +1591,21 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         }
     }
 
-    data class BoardSlot(val slot: Slot, val renderStack: ItemStack, val name: String)
+    data class BoardSlot(val slot: Slot, val renderStack: ItemStack, val name: String) {
+        // Filled once, on first draw; kept out of the constructor so slot equality ignores them.
+        internal var card: Card? = null
+        internal var cardResolved = false
+    }
+
+    /** A card that sells: its enchant (books), and the memoized tile caption and price text. */
+    internal class Card(val name: String, val enchant: SuperpairsCards.Enchant?, val guardian: String?) {
+        var id: String? = null
+        var priceText: String? = null
+        var priceMode = ""
+        var nextLookup = 0L
+        var tileWidth = -1
+        var tileLabel = ""
+    }
 
     private data class SlotVisual(
         val boardSlot: BoardSlot,
@@ -1554,6 +1640,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         val superpairs = BooleanSetting("Superpairs", true)
         val hideTextAboveBoard = BooleanSetting("Hide Text Above Board", false)
         val showSuperpairsClicksRemaining = BooleanSetting("Show Superpairs Clicks Remaining", true)
+        val priceSource = ChoiceSetting("Price Source", "Sell Offer", "Sell Offer", "Insta-Sell")
         val chronomatronFutureClicks = NumberSetting("Chronomatron Future Clicks", 0f, 3f, 3f, true)
         val ultrasequencerFutureClicks = NumberSetting("Ultrasequencer Future Clicks", 0f, 3f, 3f, true)
         val preventMisclicks = BooleanSetting("Prevent Misclicks", true)
@@ -1583,7 +1670,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
             chronomatronFutureClicks, ultrasequencerFutureClicks, preventMisclicks, serumsConsumed,
             queueSuperpairsClicks, queueClickRetryDelay, size, roundness, slotGap, completeSounds, maxClickAlert, completeSound, completeSoundPitch,
             completeSoundVolume, panelColor, textColor, currentColor, nextColor, nextNextColor,
-            nextNextNextColor, discoveredColor, unknownColor,
+            nextNextNextColor, discoveredColor, unknownColor, priceSource,
         )
     }
 
@@ -1606,6 +1693,7 @@ class ExperimentSolverModule private constructor(private val settings: Settings)
         private const val MAX_DIAGNOSTIC_BUTTON = 15
         private const val SUPERPAIRS_CLICK_FEEDBACK_NANOS = 280_000_000L
         private const val STATUS_SLOT = 49
+        private const val MAX_SEEN_CARDS = 64
         private val CLICKS_REMAINING_PATTERN = Pattern.compile(
             "(?i)(?:(\\d+)\\s*(?:clicks?|tries?|attempts?)\\s*(?:left|remaining)" +
                 "|(?:clicks?|tries?|attempts?)\\s*(?:left|remaining)\\s*[:\\-]?\\s*(\\d+)" +

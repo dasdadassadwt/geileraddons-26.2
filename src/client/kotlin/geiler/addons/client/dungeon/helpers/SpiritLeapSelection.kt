@@ -65,11 +65,10 @@ class SpiritLeapSelection private constructor() {
                 val binding = classKeys.orEmpty().entries.firstOrNull { entry ->
                     normalizeKey(key) == normalizeKey(entry.value)
                 }
-                if (binding == null) null else cards.firstOrNull { card ->
-                    val member = card?.member()
-                    member != null && !member.empty() &&
-                        normalizeClass(member.dungeonClass()) == normalizeClass(binding.key)
-                }?.member()
+                if (binding == null) null else cards.mapNotNull { it?.member() }
+                    .filter { !it.empty() && !it.dead() &&
+                        normalizeClass(it.dungeonClass()) == normalizeClass(binding.key) }
+                    .minByOrNull { normalize(it.name()) }
             }
             return targetForMember(selected, menuHeads)
         }

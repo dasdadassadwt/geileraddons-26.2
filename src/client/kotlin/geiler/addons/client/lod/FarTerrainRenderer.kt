@@ -99,6 +99,8 @@ object FarTerrainRenderer {
     @Volatile var farthest = 0.0
     @Volatile var passMicros = 0L
     @Volatile var chunksWaiting = 0
+    /** Handed-off chunks whose vanilla terrain stopped drawing and went back to far terrain; counted per session. */
+    @Volatile var handbacks = 0
     /** Chunks vanilla shows that keep their far terrain until the handoff hold ends. */
     @Volatile var chunksHeld = 0
     /** Frames where the far plane and fog end moved more than [FOG_JUMP_BLOCKS]; the module logs each new one. */
@@ -250,7 +252,6 @@ object FarTerrainRenderer {
         val camera = context.levelState().cameraRenderState
         val frustum = camera.cullFrustum
         val cam = camera.pos
-        val maxChunks = IslandLodModule.INSTANCE.maxDistanceChunks()
         var culled = 0
         var far = 0.0
         var any = false
@@ -258,11 +259,6 @@ object FarTerrainRenderer {
             val dx = maxOf(region.box.minX - cam.x, 0.0, cam.x - region.box.maxX)
             val dz = maxOf(region.box.minZ - cam.z, 0.0, cam.z - region.box.maxZ)
             region.distance = dx * dx + dz * dz
-            if (!FarTerrainRules.withinRange(region.distance, maxChunks)) {
-                region.handoff.fill(0L)
-                culled++
-                continue
-            }
             any = true
             val farX = maxOf(Math.abs(region.box.minX - cam.x), Math.abs(region.box.maxX - cam.x))
             val farZ = maxOf(Math.abs(region.box.minZ - cam.z), Math.abs(region.box.maxZ - cam.z))
@@ -359,7 +355,9 @@ object FarTerrainRenderer {
                     shown = FarTerrainRules.chunkShown(drawn, fading)
                     if (!shown) waiting++
                 }
-                val state = FarTerrainRules.handoff(region.handoff[slot], inRange, shown, now)
+                val before = region.handoff[slot]
+                val state = FarTerrainRules.handoff(before, inRange, shown, now)
+                if (before < 0L && state == 0L && inRange) handbacks++
                 region.handoff[slot] = state
                 val handedOff = FarTerrainRules.handedOff(state)
                 if (shown && !handedOff) held++
@@ -470,7 +468,7 @@ object FarTerrainRenderer {
         return sum
     }
 
-    /** Vanilla's fog with the render-distance term pushed out to the island edge, and air haze stretched to it. */
+    /** Vanilla's fog with the render-distance term pushed out to the island edge, and air haze stretched to it; or the Custom Fog band. */
     private fun writeFog(
         encoder: com.mojang.blaze3d.systems.CommandEncoder,
         data: net.minecraft.client.renderer.fog.FogData,
@@ -482,11 +480,14 @@ object FarTerrainRenderer {
         ).also { fogBuffer = it }
         // Extended Fog off: vanilla fog unchanged, so far terrain past the render distance fades into it.
         val wanted = if (IslandLodModule.INSTANCE.extendedFog()) (farthest + EDGE_MARGIN).toFloat() else 0f
-        val range = FarTerrainRules.renderDistanceFog(data.renderDistanceStart, data.renderDistanceEnd, wanted)
+        val module = IslandLodModule.INSTANCE
+        // Custom Fog: the player's band in blocks replaces the render-distance fog and the air haze of the far pass.
+        val custom = if (module.customFog()) FarTerrainRules.customFog(module.fogStart(), module.fogEnd()) else null
+        val range = custom ?: FarTerrainRules.renderDistanceFog(data.renderDistanceStart, data.renderDistanceEnd, wanted)
         val player = client.player
         val inAir = client.gameRenderer.mainCamera().getFluidInCamera().let { it == FogType.ATMOSPHERIC || it == FogType.NONE } &&
             player != null && !player.hasEffect(MobEffects.BLINDNESS) && !player.hasEffect(MobEffects.DARKNESS)
-        val env = if (inAir) FarTerrainRules.atmosphericFog(data.environmentalStart, data.environmentalEnd, wanted)
+        val env = if (inAir) custom ?: FarTerrainRules.atmosphericFog(data.environmentalStart, data.environmentalEnd, wanted)
         else floatArrayOf(data.environmentalStart, data.environmentalEnd)
         MemoryStack.stackPush().use { stack ->
             encoder.writeToBuffer(

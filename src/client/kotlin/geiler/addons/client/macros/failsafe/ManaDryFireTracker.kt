@@ -30,6 +30,11 @@ class ManaDryFireTracker {
 
     fun lastMaxMana(): Int = lastMaxMana
 
+    fun fresh(nowMs: Long): ManaReading? =
+        if (isFresh(nowMs)) ManaReading(lastMana, lastMaxMana) else null
+
+    private fun isFresh(nowMs: Long): Boolean = lastMana >= 0 && lastManaMs > 0L && nowMs - lastManaMs <= ACTIONBAR_STALE_MS
+
     fun reset() {
         recentRefusals.clear()
         lastMana = -1
@@ -77,7 +82,7 @@ class ManaDryFireTracker {
             return null
         }
 
-        val freshActionBar = lastMana >= 0 && lastManaMs > 0L && nowMs - lastManaMs <= ACTIONBAR_STALE_MS
+        val freshActionBar = isFresh(nowMs)
         if (pausedSinceMs == 0L) {
             if (usingManaAbility && freshActionBar && lastMana < config.manaPauseBelow) {
                 pausedSinceMs = nowMs

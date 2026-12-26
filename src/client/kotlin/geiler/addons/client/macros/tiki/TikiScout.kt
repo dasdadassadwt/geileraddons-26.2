@@ -7,10 +7,11 @@ import kotlin.math.hypot
 
 /**
  * The tour over spots nobody has looked at yet: one group at a time, kept until it has been seen, so the macro never turns
- * round between two candidates.
+ * round between two candidates. It goes to the side of the island with the most of them first.
  */
 class TikiScout {
-    data class Goal(val x: Double, val y: Double, val z: Double, val spots: List<IntArray>)
+    /** [side] is how many of the spots lie on that side of the island. */
+    data class Goal(val x: Double, val y: Double, val z: Double, val spots: List<IntArray>, val side: Int)
 
     private var goal: Goal? = null
     private var failedLegs = 0
@@ -68,10 +69,11 @@ class TikiScout {
             members.sumOf { it[1].toDouble() } / members.size,
             members.sumOf { it[2] + 0.5 } / members.size,
             members,
+            spots.count { hypot((it[0] - seed[0]).toDouble(), (it[2] - seed[2]).toDouble()) <= SIDE_RADIUS },
         )
     }
 
-    /** Near is good, many spots are good, turning back is bad. */
+    /** A side with many spots is good, near is good, turning back is bad. */
     private fun score(candidate: Goal, px: Double, pz: Double): Double {
         val dist = hypot(candidate.x - px, candidate.z - pz)
         var turn = 0.0
@@ -80,14 +82,15 @@ class TikiScout {
             if (diff > PI) diff = 2 * PI - diff
             turn = diff / PI * TURN_BACK_BLOCKS
         }
-        return dist + turn - candidate.spots.size * SPOT_WORTH_BLOCKS
+        return dist + turn - candidate.side * SPOT_WORTH_BLOCKS
     }
 
     private fun key(spot: IntArray): Long = (spot[0].toLong() shl 32) or (spot[2].toLong() and 0xFFFFFFFFL)
 
     private companion object {
         const val GROUP_RADIUS = 24.0
-        const val SPOT_WORTH_BLOCKS = 6.0
+        const val SIDE_RADIUS = 70.0
+        const val SPOT_WORTH_BLOCKS = 15.0
         const val TURN_BACK_BLOCKS = 40.0
         const val MAX_FAILED_LEGS = 2
     }

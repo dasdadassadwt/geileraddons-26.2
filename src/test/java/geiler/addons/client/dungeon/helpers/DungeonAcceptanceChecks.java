@@ -159,6 +159,26 @@ public final class DungeonAcceptanceChecks {
 			List.of(new SpiritLeapSelection.MenuHead(11, "ArcherOne", true)));
 		require(classTarget.isPresent() && classTarget.orElseThrow().containerSlot() == 11,
 			"a configured class key resolves its online class target in the open menu");
+		// Two of a class: the menu lists them in any order, so layout and class keys go A-Z.
+		var zed = new SpiritLeapRoster.Member("Zed", "Berserk", 80, true);
+		var amy = new SpiritLeapRoster.Member("amy", "Berserk", 80, true);
+		var twins = SpiritLeapRoster.odinCards(List.of(zed, amy));
+		require(twins.equals(SpiritLeapRoster.odinCards(List.of(amy, zed)))
+			&& twins.get(1).member().name().equals("amy"),
+			"same-class teammates keep their corners whatever order the menu lists them");
+		List<SpiritLeapSelection.MenuHead> twinHeads = List.of(
+			new SpiritLeapSelection.MenuHead(11, "Zed", true), new SpiritLeapSelection.MenuHead(12, "amy", true));
+		var zedFirst = List.of(new SpiritLeapRoster.Card(0, zed), new SpiritLeapRoster.Card(1, amy));
+		var twinTarget = SpiritLeapSelection.targetForKey(true, "Spirit Leap", "b",
+			SpiritLeapSelection.KeyMode.CLASS, Map.of(), Map.of("Berserk", "b"), zedFirst, twinHeads);
+		require(twinTarget.orElseThrow().playerName().equals("amy"),
+			"a class key picks the alphabetically first teammate of that class");
+		var deadFirst = List.of(new SpiritLeapRoster.Card(0, zed), new SpiritLeapRoster.Card(1,
+			new SpiritLeapRoster.Member("amy", "Berserk", 0, true, true)));
+		var aliveTarget = SpiritLeapSelection.targetForKey(true, "Spirit Leap", "b",
+			SpiritLeapSelection.KeyMode.CLASS, Map.of(), Map.of("Berserk", "b"), deadFirst, twinHeads);
+		require(aliveTarget.orElseThrow().playerName().equals("Zed"),
+			"a class key skips a dead teammate for a living one of the same class");
 		List<SpiritLeapRoster.Card> sparseCards = SpiritLeapRoster.odinCards(List.of(
 			new SpiritLeapRoster.Member("ArcherOne", "Archer", 80, true)));
 		var populatedMousePress = SpiritLeapSelection.mouseAction(0, true, "Spirit Leap", 0, sparseCards,

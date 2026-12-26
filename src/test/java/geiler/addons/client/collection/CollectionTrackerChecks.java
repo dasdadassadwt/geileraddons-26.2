@@ -2,13 +2,12 @@ package geiler.addons.client.collection;
 
 import geiler.addons.client.collections.FolderTree;
 import geiler.addons.client.location.Island;
-import geiler.addons.client.pricing.BazaarProduct;
 import java.util.List;
 import java.util.Map;
 import geiler.addons.client.utility.CoinFormat;
 import geiler.addons.client.utility.DurationText;
 
-/** Offline checks for the Collection Tracker: sack parsing, inventory gains, rates, pricing and persistence. */
+/** Offline checks for the Collection Tracker: sack parsing, inventory gains, the ledger and persistence. */
 public final class CollectionTrackerChecks {
 	private CollectionTrackerChecks() { }
 
@@ -17,9 +16,9 @@ public final class CollectionTrackerChecks {
 	public static void run() {
 		checkSackParsing();
 		checkInventoryGains();
-		checkStats();
-		checkPricing();
+		checkLedger();
 		checkTrackerAndStore();
+		checkOldFile();
 	}
 
 	private static void checkSackParsing() {
@@ -56,38 +55,25 @@ public final class CollectionTrackerChecks {
 		require(gains.observe(Map.of("WHEAT", 130L), 1_400L).equals(Map.of("WHEAT", 2L)), "counting resumes from the post-container baseline");
 	}
 
-	private static void checkStats() {
-		CollectionStats stats = new CollectionStats();
-		stats.tick(true, 1_000L);
-		for (long t = 2_000L; t <= 121_000L; t += 1_000L) stats.tick(true, t);
-		stats.record("WHEAT", 600L);
-		require(stats.getSessionActiveMs() == 120_000L, "active time adds the ticked wall-clock time");
-		Double rate = stats.perHour("WHEAT", false);
-		require(rate != null && Math.abs(rate - 18_000.0) < 1e-6, "600 items in two minutes is 18,000 per hour");
-		stats.tick(false, 200_000L);
-		stats.tick(true, 300_000L);
-		require(stats.getSessionActiveMs() == 120_000L, "inactive spans and long gaps add nothing");
-		require(CollectionStats.perHour(10.0, 59_999L) == null, "no rate before a minute of active time");
-		stats.resetSession();
-		require(stats.count("WHEAT", false) == 0L && stats.count("WHEAT", true) == 600L, "a session reset keeps totals");
-		stats.restoreTotal(Map.of("WHEAT", 5L, "BAD", -1L), 7L);
-		require(stats.count("WHEAT", true) == 5L && stats.count("BAD", true) == 0L && stats.getTotalActiveMs() == 7L,
-			"restored totals drop negative counts");
-	}
-
-	private static void checkPricing() {
-		Map<String, BazaarProduct> bazaar = Map.of("WHEAT", new BazaarProduct("WHEAT", 7.0, 5.0));
-		Map<String, Double> bins = Map.of("HEARTHSTONE", 1_000.0);
-		require(CollectionPricing.quote("WHEAT", CollectionTracker.PriceMode.INSTANT_SELL, bazaar, bins).getPrice() == 5.0,
-			"instant sell is the top buy order");
-		require(CollectionPricing.quote("WHEAT", CollectionTracker.PriceMode.SELL_OFFER, bazaar, bins).getPrice() == 7.0,
-			"sell offer is the lowest sell order");
-		require(CollectionPricing.quote("HEARTHSTONE", CollectionTracker.PriceMode.AUTO, bazaar, bins).getPrice() == 1_000.0,
-			"auto falls back to lowest BIN off the Bazaar");
-		require(CollectionPricing.quote("NOPE", CollectionTracker.PriceMode.AUTO, bazaar, bins).getPrice() == null,
-			"unknown items have no price rather than zero");
-		require(CollectionPricing.quote("WHEAT", CollectionTracker.PriceMode.INSTANT_SELL, null, null).getPrice() == null,
-			"missing data is not presented as a price");
+	private static void checkLedger() {
+		CollectionTracker tracker = new CollectionTracker(1, "Wheat");
+		tracker.getItems().add("WHEAT");
+		require(!tracker.shown(Island.HUB, 1_000L), "like the profit trackers, no panel before the first gain");
+		require(tracker.record("WHEAT", 600L, 1_000L, false) && tracker.record("WHEAT", 1L, 31_000L, false), "gains are recorded");
+		require(tracker.bucket("Session").getItems().get("WHEAT") == 601L && tracker.bucket("Total").getItems().get("WHEAT") == 601L,
+			"a gain goes to the session and the total");
+		require(tracker.activeMs("Session", 31_000L) == 30_000L, "active time is the gap between gains");
+		require(tracker.shown(Island.HUB, 150_999L) && !tracker.shown(Island.HUB, 151_000L), "the panel hides after the idle time");
+		require(!tracker.shown(Island.NONE, 31_000L), "no panel off SkyBlock");
+		tracker.getLedger().pause(32_000L);
+		require(tracker.shown(Island.HUB, 900_000L), "a paused panel stays");
+		tracker.getLedger().resetSession();
+		require(tracker.bucket("Session").getItems().isEmpty() && tracker.bucket("Total").getItems().get("WHEAT") == 601L,
+			"a session reset keeps totals");
+		tracker.getItems().clear();
+		require(tracker.bucket("Total").getItems().isEmpty(), "an unticked item has no row");
+		tracker.getItems().add("WHEAT");
+		require(tracker.bucket("Total").getItems().get("WHEAT") == 601L, "and its count comes back when ticked again");
 		require("1.5k".equals(CoinFormat.coins(1_500)) && "3.40M".equals(CoinFormat.coins(3_400_000)), "coin text is short");
 		require("1h 05m".equals(DurationText.padded(3_900_000L)) && "45s".equals(DurationText.padded(45_000L)),
 			"durations read naturally");
@@ -101,32 +87,41 @@ public final class CollectionTrackerChecks {
 		tracker.getIslands().get(Island.CRIMSON_ISLE).setValue(true);
 		require(tracker.allowedOn(Island.CRIMSON_ISLE) && !tracker.allowedOn(Island.HUB) && !tracker.allowedOn(Island.NONE),
 			"the filter allows only ticked islands and never an unknown one");
-		require(!tracker.active(Island.CRIMSON_ISLE, 10_000L), "a tracker with no gain yet is not active");
-		require(tracker.shown(Island.CRIMSON_ISLE) && !tracker.shown(Island.HUB) && !tracker.shown(Island.NONE),
-			"the panel shows on allowed SkyBlock islands before the first gain");
-		require(!new CollectionTracker(4, "Empty").shown(Island.HUB), "a tracker without items has no panel");
-		tracker.setLastGainMs(10_000L);
-		require(tracker.active(Island.CRIMSON_ISLE, 129_999L) && !tracker.active(Island.CRIMSON_ISLE, 130_000L),
-			"a tracker stays active for its idle window after the last gain");
-		require(!tracker.active(Island.HUB, 11_000L), "a tracker is inactive off its islands");
-		tracker.getPriceMode().setValue("Lowest BIN");
-		tracker.getStats().record("HEARTHSTONE", 4L);
+		tracker.getCommon().getPrice().setValue("NPC");
+		tracker.getCommon().getView().setValue("Total");
+		tracker.record("HEARTHSTONE", 4L, 1_000L, false);
+		tracker.getLedger().toggleHidden("HEARTHSTONE");
 
 		FolderTree folders = new FolderTree();
 		FolderTree.Folder folder = folders.create("Nether", null);
 		tracker.setFolderId(folder.id());
-		CollectionTrackerStore.Saved saved = CollectionTrackerStore.toSaved(List.of(tracker), folders);
-		String json = CollectionTrackerStore.json(saved);
-		CollectionTrackerStore.Saved reread = geiler.addons.client.utility.ClientJsonFile.GSON.fromJson(json, CollectionTrackerStore.Saved.class);
+		String json = CollectionTrackerStore.json(CollectionTrackerStore.toSaved(List.of(tracker), folders));
+		CollectionTrackerStore.Saved reread = parse(json);
 		CollectionTracker back = CollectionTrackerStore.fromSaved(reread.trackers.get(0));
 		require(back.getId() == 3 && "Crimson".equals(back.getName().value()) && folder.id().equals(back.getFolderId()),
 			"name and folder survive a save");
 		require(back.getItems().equals(List.of("HEARTHSTONE")) && back.getIslandFilter().value()
-			&& back.getIslands().get(Island.CRIMSON_ISLE).value() && back.priceMode() == CollectionTracker.PriceMode.LOWEST_BIN,
-			"items, islands and price mode survive a save");
-		require(back.getStats().count("HEARTHSTONE", true) == 4L && back.getStats().count("HEARTHSTONE", false) == 0L,
-			"totals persist and the session starts empty");
+			&& back.getIslands().get(Island.CRIMSON_ISLE).value(), "items and islands survive a save");
+		require("NPC".equals(back.getCommon().getPrice().value()) && "Total".equals(back.getCommon().getView().value()),
+			"price and view survive a save");
+		require(back.bucket("Total").getItems().get("HEARTHSTONE") == 4L && back.bucket("Session").getItems().isEmpty()
+			&& back.getLedger().getTotal().getHidden().contains("HEARTHSTONE"), "totals and hidden rows persist, the session starts empty");
 		require(reread.folders.size() == 1 && "Nether".equals(reread.folders.get(0).name()), "folders persist");
+	}
+
+	private static void checkOldFile() {
+		CollectionTracker old = CollectionTrackerStore.fromSaved(parse("{\"trackers\":[{\"id\":1,\"items\":[\"WHEAT\"],"
+			+ "\"priceMode\":\"Lowest BIN\",\"showTotals\":true,\"idleSeconds\":300.0,"
+			+ "\"totalCounts\":{\"WHEAT\":5,\"BAD\":-1},\"totalActiveMs\":7}]}").trackers.get(0));
+		require("Insta Sell".equals(old.getCommon().getPrice().value()) && "Total".equals(old.getCommon().getView().value())
+			&& old.getCommon().getHide().intValue() == 300, "old price mode, Show Totals and Idle Hide carry over");
+		require(old.bucket("Total").getItems().get("WHEAT") == 5L && old.bucket("Total").getActiveMs() == 7L
+			&& !old.getLedger().getTotal().getBuckets().get("items").getItems().containsKey("BAD"),
+			"old totals carry over without negative counts");
+	}
+
+	private static CollectionTrackerStore.Saved parse(String json) {
+		return geiler.addons.client.utility.ClientJsonFile.GSON.fromJson(json, CollectionTrackerStore.Saved.class);
 	}
 
 	private static void require(boolean condition, String message) {

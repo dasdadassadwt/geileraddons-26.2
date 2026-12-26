@@ -30,8 +30,11 @@ object MacroFailsafeHub {
         /** Invoked synchronously on packet arrival BEFORE the next render frame so LookControl never autocorrects. */
         fun onFailsafeFreeze(reason: String) {}
 
-        /** Optional destination/ray anchor for expected AOTV/Etherwarp teleports (null = unconditional warp/hop). */
-        fun expectedMoveAnchor(nowMs: Long): ExpectedMove? = null
+        /**
+         * Optional destination/ray anchor for the expected AOTV/Etherwarp teleport that landed at [after]
+         * (null = unconditional warp/hop).
+         */
+        fun expectedMoveAnchor(nowMs: Long, before: Vec3, after: Vec3): ExpectedMove? = null
 
         /** True while incoming server velocity is expected (active combat, recent combat exit, or warp). */
         fun isExpectingVelocity(nowMs: Long): Boolean = isExpectingServerMove(nowMs)
@@ -102,9 +105,12 @@ object MacroFailsafeHub {
         lookBeforeArmed = false
     }
 
-    fun isPendingHold(): Boolean = tracker.isPendingHold(Util.getMillis()) || mana.isPaused()
+    /** Out of mana holds the macro on the ground only: letting go of everything in mid-air is a fall. */
+    fun isPendingHold(): Boolean = tracker.isPendingHold(Util.getMillis()) ||
+        (mana.isPaused() && Minecraft.getInstance().player?.onGround() != false)
 
-    fun isManaPaused(): Boolean = mana.isPaused()
+    /** The mana last shown on the action bar, or null when that is too old. */
+    fun freshMana(): ManaDryFireTracker.ManaReading? = mana.fresh(Util.getMillis())
 
     /** Called from ClientPacketListenerMixin.handleMovePlayer BEFORE vanilla mutates player position/rotation. */
     @JvmStatic
@@ -126,8 +132,8 @@ object MacroFailsafeHub {
         val now = Util.getMillis()
         val cfg = FailsafeConfig.current()
         val expected = listener.isExpectingServerMove(now)
-        val anchor = if (expected) listener.expectedMoveAnchor(now) else null
         val after = player.position()
+        val anchor = if (expected) listener.expectedMoveAnchor(now, before, after) else null
 
         val tpEvent = tracker.onServerTeleport(
             now,

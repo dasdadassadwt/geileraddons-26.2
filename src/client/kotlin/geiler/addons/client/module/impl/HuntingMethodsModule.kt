@@ -6,7 +6,6 @@ import geiler.addons.client.hunting.HuntingMethods
 import geiler.addons.client.hunting.ShardPriceFeed
 import geiler.addons.client.hunting.ShardPriceHistory
 import geiler.addons.client.module.Category
-import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.NumberSetting
@@ -24,7 +23,6 @@ import java.nio.file.Path
  */
 class HuntingMethodsModule private constructor(
     private val fortune: NumberSetting,
-    private val priceMode: ChoiceSetting,
     show: ModuleAction,
     reload: ModuleAction,
 ) : Module(
@@ -32,7 +30,7 @@ class HuntingMethodsModule private constructor(
     "Ranks huntable shards by coins per hour from your kill rates and Hunting Fortune. Open it with /ga hunt or the shard button.",
     Category.HUNTING,
     false,
-    fortune, priceMode, show, reload,
+    fortune, show, reload,
 ) {
     private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 200L, 400)
     private var methods: List<HuntingMethods.Method>? = null
@@ -42,11 +40,11 @@ class HuntingMethodsModule private constructor(
     private var shows = 0
 
     init {
-        group(SettingGroup("Ranking", fortune, priceMode, show, reload))
+        group(SettingGroup("Ranking", fortune, show, reload))
     }
 
     override fun onEnable() {
-        diagnostics.enable("fortune=${fortune.value()} price=${priceMode.value()}")
+        diagnostics.enable("fortune=${fortune.value()}")
     }
 
     override fun onDisable() {
@@ -69,7 +67,7 @@ class HuntingMethodsModule private constructor(
         }
         diagnostics.status {
             "methods=${methods().size} rated=${methods().count { (it.killsPerHour ?: 0.0) > 0.0 }} prices=${ShardPriceFeed.status(now)} " +
-                "historyShards=${history().shards.size} fortune=${fortune.value()} price=${priceMode.value()} shows=$shows suppressedEvents=$it"
+                "historyShards=${history().shards.size} fortune=${fortune.value()} shows=$shows suppressedEvents=$it"
         }
     }
 
@@ -79,7 +77,7 @@ class HuntingMethodsModule private constructor(
         ShardPriceFeed.extraWanted(methods().map { it.shardId })
         if (!ShardPriceFeed.hasPrices()) ShardPriceFeed.tick(System.currentTimeMillis(), true, force = true)
         shows++
-        diagnostics.event("OPEN fortune=${this.fortune.value()} price=${priceMode.value()} methods=${methods().size}")
+        diagnostics.event("OPEN fortune=${this.fortune.value()} methods=${methods().size}")
         val mc = Minecraft.getInstance()
         mc.execute { mc.gui.setScreen(HuntingMethodsScreen(mc.gui.screen())) }
     }
@@ -109,13 +107,11 @@ class HuntingMethodsModule private constructor(
     }
 
     fun fortuneSetting(): NumberSetting = fortune
-    fun priceSetting(): ChoiceSetting = priceMode
-    fun offers(): Boolean = priceMode.value() == "Sell Offer"
     fun methodList(): List<HuntingMethods.Method> = methods()
     fun groupList(): List<HuntingMethods.Group> = methods().let { groups }
 
-    /** 3-day or 7-day average of the price column in use; NaN without data. */
-    fun average(shardId: String, days: Int): Double = history().average(shardId, days, System.currentTimeMillis(), offers())
+    /** 3-day or 7-day average of the sell-offer price; NaN without data. */
+    fun average(shardId: String, days: Int): Double = history().average(shardId, days, System.currentTimeMillis(), true)
 
     /** Saves new rates for one shard from the screen; null clears the kill rate. */
     fun setRates(shardId: String, killsPerHour: Double?, shardsPerKill: Double) {
@@ -327,7 +323,6 @@ class HuntingMethodsModule private constructor(
         @JvmField
         val INSTANCE: HuntingMethodsModule = HuntingMethodsModule(
             NumberSetting("Hunting Fortune", 0f, 1000f, 0f, true),
-            ChoiceSetting("Price", "Sell Offer", "Sell Offer", "Insta-Sell"),
             ModuleAction("Open Hunting Methods", "Open the ranking screen (same as /ga hunt or the shard button in the top bar).", Runnable { INSTANCE.openScreen(null) }),
             ModuleAction("Reload Data File", "Read hunting-methods.json again after editing it.", Runnable { INSTANCE.reloadMethods() }),
         )

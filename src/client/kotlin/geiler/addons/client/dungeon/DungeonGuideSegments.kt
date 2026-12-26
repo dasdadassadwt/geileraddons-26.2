@@ -128,6 +128,10 @@ class DungeonGuideSegments private constructor() {
             return id
         }
 
+        /** The score screen that follows every finished run; [line] is already lower-cased and trimmed. */
+        @JvmStatic
+        fun isRunEndLine(line: String): Boolean = line == "> extra stats <" || line.startsWith("team score:")
+
         /** Returns the milestone reached by a chat line, if the line is specific to this floor. */
         @JvmStatic
         fun fromChat(floor: DungeonFloor?, message: String?): Event? {
@@ -147,6 +151,7 @@ class DungeonGuideSegments private constructor() {
             if ((line.startsWith("☠ defeated ") || line.startsWith("defeated ")) && defeatBoss(floor, line)) {
                 return Event("COMPLETE", "Boss defeat chat")
             }
+            if (isRunEndLine(line)) return Event("COMPLETE", "Run end chat")
             return when (floor.number()) {
                 1 -> if (line.contains("bonzo:") && line.contains("oh i'm dead")) {
                     Event("BONZO", "Bonzo death dialogue")

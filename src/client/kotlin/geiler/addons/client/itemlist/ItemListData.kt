@@ -148,8 +148,11 @@ object ItemListData {
         return Entry(e.id, e.name, e.lore, e.mcId, e.damage, e.nbt, e.rarity, e.type, category, e.wikiUrl)
     }
 
-    /** A pet's level 100 numbers: perk numbers (`{0}`, `{1}`...) and stat values (`{STRENGTH}`...). */
-    class PetNums(val other: List<Double>, val stats: Map<String, Double>)
+    /** A pet's numbers at one level: perk numbers (`{0}`, `{1}`...) and stat values (`{STRENGTH}`...). */
+    class PetNums(val other: List<Double>, val stats: Map<String, Double>) {
+        /** The number for a lore placeholder: `0`, `1`... or a stat name. */
+        fun value(key: String): Double? = key.toIntOrNull()?.let { other.getOrNull(it) } ?: stats[key]
+    }
 
     /** `constants/petnums.json` reduced to the level 100 entry of each pet and rarity, keyed `PET:RARITY`. */
     @JvmStatic
@@ -165,13 +168,47 @@ object ItemListData {
             if (!rarities.isJsonObject) continue
             for ((rarity, levels) in rarities.asJsonObject.entrySet()) {
                 val top = levels.takeIf { it.isJsonObject }?.asJsonObject?.get(PET_LEVEL)?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
-                val other = top.get("otherNums")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { number(it) } ?: emptyList()
-                val stats = LinkedHashMap<String, Double>()
-                top.get("statNums")?.takeIf { it.isJsonObject }?.asJsonObject?.entrySet()?.forEach { (k, v) -> number(v)?.let { stats[k] = it } }
-                result["$pet:$rarity"] = PetNums(other, stats)
+                result["$pet:$rarity"] = petNums(top)
             }
         }
         return result
+    }
+
+    private fun petNums(level: JsonObject): PetNums {
+        val other = level.get("otherNums")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { number(it) } ?: emptyList()
+        val stats = LinkedHashMap<String, Double>()
+        level.get("statNums")?.takeIf { it.isJsonObject }?.asJsonObject?.entrySet()?.forEach { (k, v) -> number(v)?.let { stats[k] = it } }
+        return PetNums(other, stats)
+    }
+
+    /** A pet's repository lore with its placeholders, and its numbers at both ends of the 100 levels that start at level [from]. */
+    class PetText(private val lore: List<String>, private val low: PetNums, private val high: PetNums, private val from: Int) {
+        /** The lore with the numbers of [level]. */
+        fun lore(level: Int): List<String> {
+            val step = (level - from + 1).coerceIn(1, 100)
+            return lore.map { line ->
+                fillPlaceholders(line) { key ->
+                    val top = high.value(key)
+                    val bottom = low.value(key) ?: top
+                    if (top == null || bottom == null) null
+                    else if (step == 100) formatNumber(top)
+                    // The game cuts numbers between the ends to one decimal; the small step hides binary rounding (2.9999).
+                    else formatNumber(Math.floor((bottom + (top - bottom) * (step - 1) / 99) * 10 + 1e-6) / 10)
+                }
+            }
+        }
+    }
+
+    /** [PetText] per pet id (`ENDERMAN;4`) from the unfilled [lore] and `constants/petnums.json`; pets without numbers keep their plain lore. */
+    @JvmStatic
+    fun petTexts(lore: Map<String, List<String>>, petNums: JsonObject): Map<String, PetText> = lore.mapValues { (id, lines) ->
+        val rarity = rarityAndType(lines.lastOrNull()?.let { plain(it) } ?: "").first
+        val levels = petNums.get(id.substringBefore(';'))?.takeIf { it.isJsonObject }?.asJsonObject
+            ?.get(rarity)?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject()
+        fun at(level: String) = petNums(levels.get(level)?.takeIf { it.isJsonObject }?.asJsonObject ?: JsonObject())
+        // "101:200:1": the numbers stay at the level 1 values until level 101 and grow up to level 200.
+        val from = levels.str("stats_levelling_curve")?.substringBefore(':')?.toIntOrNull() ?: 1
+        PetText(lines, at("1"), at(PET_LEVEL), from)
     }
 
     private const val PET_LEVEL = "100"
@@ -179,6 +216,10 @@ object ItemListData {
 
     private fun number(element: JsonElement): Double? =
         element.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
+
+    /** [line] with each `{KEY}` replaced by [text]; a key without text stays as written. */
+    private fun fillPlaceholders(line: String, text: (String) -> String?): String =
+        PLACEHOLDER.replace(line) { match -> text(match.groupValues[1]) ?: match.value }
 
     private fun formatNumber(value: Double): String =
         java.math.BigDecimal(value).setScale(2, java.math.RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
@@ -191,13 +232,7 @@ object ItemListData {
     fun withPetStats(entry: Entry, nums: Map<String, PetNums>): Entry {
         if (entry.category != CAT_PET) return entry
         val pet = nums["${entry.id.substringBefore(';')}:${entry.rarity}"] ?: return entry
-        val lore = entry.lore.map { line ->
-            PLACEHOLDER.replace(line) { match ->
-                val key = match.groupValues[1]
-                val value = key.toIntOrNull()?.let { pet.other.getOrNull(it) } ?: pet.stats[key]
-                if (value == null) match.value else formatNumber(value)
-            }
-        }
+        val lore = entry.lore.map { line -> fillPlaceholders(line) { key -> pet.value(key)?.let(::formatNumber) } }
         return Entry(entry.id, entry.name, lore, entry.mcId, entry.damage, entry.nbt, entry.rarity, entry.type, entry.category, entry.wikiUrl)
     }
 

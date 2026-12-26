@@ -32,6 +32,13 @@ object TikiTargetRules {
         return TIMER_HOLOGRAM.matches(plain)
     }
 
+    /** The game refused to place or move the Black Hole; the cooldown line does not always name the item. */
+    @JvmStatic
+    fun isBlackHoleRefusal(plainLine: String?): Boolean {
+        val lower = plainLine?.lowercase(Locale.ROOT) ?: return false
+        return lower.contains("can't move your black hole") || lower.contains("on cooldown")
+    }
+
     /** Whether a hotbar stack is a Huntaxe (by real display name or SkyBlock item id). */
     @JvmStatic
     fun isHuntaxeItem(realName: String?, skyBlockId: String?): Boolean {

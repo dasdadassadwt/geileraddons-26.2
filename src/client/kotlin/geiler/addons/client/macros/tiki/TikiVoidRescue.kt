@@ -111,6 +111,7 @@ class TikiVoidRescue(private val log: (String) -> Unit) {
     private var ewFloor: BlockPos? = null
     private var ewAim: Vec3? = null
     private var ewSneakTicks = 0
+    private var nextLedgeSearchMs = 0L
 
     fun isActive(): Boolean = active
 
@@ -124,14 +125,13 @@ class TikiVoidRescue(private val log: (String) -> Unit) {
         return v
     }
 
+    /** The last click is kept: its teleport may still be on the way, and it runs out by time. */
     fun clear() {
         active = false
         ridgeClimbMode = false
         climbCompleted = false
         justFinishedClimb = false
         startedMs = 0L
-        lastClickMs = 0L
-        lastExpectedMove = null
         clicks = 0
         ewFloor = null
         ewAim = null
@@ -208,7 +208,6 @@ class TikiVoidRescue(private val log: (String) -> Unit) {
             active = true
             startedMs = nowMs
             clicks = 0
-            lastClickMs = 0L
             ewFloor = null
             ewAim = null
             ewSneakTicks = 0
@@ -233,11 +232,15 @@ class TikiVoidRescue(private val log: (String) -> Unit) {
 
         // Path A: fast visible Etherwarp onto any safe solid ledge within reach (preferring near target/center).
         if (params.canEther && clicks == 0) {
-            if (ewFloor == null || ewAim == null) {
-                pickRescueLedge(level, player, region, livePos, targetHint, params.etherReach)?.let { (f, a) ->
-                    ewFloor = f
-                    ewAim = a
+            // The search is the costly part of a fall; after a miss the next one waits a tick or two.
+            if ((ewFloor == null || ewAim == null) && nowMs >= nextLedgeSearchMs) {
+                val ledge = pickRescueLedge(level, player, region, livePos, targetHint, params.etherReach)
+                if (ledge != null) {
+                    ewFloor = ledge.first
+                    ewAim = ledge.second
                     ewSneakTicks = 0
+                } else {
+                    nextLedgeSearchMs = nowMs + 90L
                 }
             }
             val floor = ewFloor
@@ -325,7 +328,6 @@ class TikiVoidRescue(private val log: (String) -> Unit) {
         ridgeClimbMode = true
         startedMs = nowMs
         clicks = 0
-        lastClickMs = 0L
         ewFloor = null
         ewAim = null
         ewSneakTicks = 0

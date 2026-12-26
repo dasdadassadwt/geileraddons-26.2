@@ -32,7 +32,7 @@ public final class HuntingMethodsChecks {
 		require(near(resolved.get(0).getKillsPerHour(), 60.0) && near(resolved.get(2).getKillsPerHour(), 60.0),
 			"unset members split what the group total leaves after the set members");
 		require(near(resolved.get(1).getKillsPerHour(), 60.0), "a member's own rate wins");
-		List<HuntingMethods.Row> rows = HuntingMethods.table(methods, prices, 0.0, true, (id, days) -> 100.0, groups);
+		List<HuntingMethods.Row> rows = HuntingMethods.table(methods, prices, 0.0, (id, days) -> 100.0, groups);
 		HuntingMethods.Row header = rows.stream().filter(r -> r.getGroup() != null).findFirst().orElseThrow();
 		double taxed = 1.0 - ShardValue.TAX;
 		require(near(header.getPerHour(), 60 * (10 + 20 + 30) * taxed), "a group earns the sum of its members");
@@ -50,14 +50,14 @@ public final class HuntingMethodsChecks {
 			"a search hit in a member shows the whole group");
 
 		List<HuntingMethods.Group> collapsed = List.of(new HuntingMethods.Group("tiki", "Tikis", 180.0, null, true));
-		List<HuntingMethods.Row> collapsedRows = HuntingMethods.table(methods, prices, 0.0, true, (id, days) -> Double.NaN, collapsed);
+		List<HuntingMethods.Row> collapsedRows = HuntingMethods.table(methods, prices, 0.0, (id, days) -> Double.NaN, collapsed);
 		List<HuntingMethods.Row> collapsedView = HuntingMethods.view(collapsedRows, "", HuntingMethods.Column.PER_HOUR, true);
 		require(collapsedView.size() == 2 && collapsedView.get(0).getGroup() != null,
 			"collapsed groups show only their header row");
 		require(HuntingMethods.view(collapsedRows, "sneaky", HuntingMethods.Column.SHARD, false).size() == 1,
 			"a search hit inside a collapsed group still shows its header");
 
-		List<HuntingMethods.Row> noTotal = HuntingMethods.table(methods, prices, 0.0, true, (id, days) -> Double.NaN,
+		List<HuntingMethods.Row> noTotal = HuntingMethods.table(methods, prices, 0.0, (id, days) -> Double.NaN,
 			List.of(new HuntingMethods.Group("tiki", "Tikis", null)));
 		require(noTotal.stream().filter(r -> "CHEEKY".equals(r.getMethod().getShardId())).noneMatch(HuntingMethods.Row::getRanked),
 			"without a group total, unset members stay unranked");
@@ -76,7 +76,7 @@ public final class HuntingMethodsChecks {
 			"OWN", new ShardPrice(100.0, 100.0),
 			"INHERIT", new ShardPrice(100.0, 100.0),
 			"GLOBAL", new ShardPrice(100.0, 100.0));
-		List<HuntingMethods.Row> rows = HuntingMethods.table(methods, prices, 200.0, true, (id, days) -> Double.NaN, groups);
+		List<HuntingMethods.Row> rows = HuntingMethods.table(methods, prices, 200.0, (id, days) -> Double.NaN, groups);
 		HuntingMethods.Row own = rows.stream().filter(r -> r.getMethod().getShardId().equals("OWN")).findFirst().orElseThrow();
 		HuntingMethods.Row inherit = rows.stream().filter(r -> r.getMethod().getShardId().equals("INHERIT")).findFirst().orElseThrow();
 		HuntingMethods.Row global = rows.stream().filter(r -> r.getMethod().getShardId().equals("GLOBAL")).findFirst().orElseThrow();
@@ -134,8 +134,14 @@ public final class HuntingMethodsChecks {
 			new HuntingMethods.Method("SHARD_B", "Beta Shard", "Beta", "Cavern", 50.0, 1.0),
 			new HuntingMethods.Method("SHARD_C", "Gamma Shard", "Gamma", "Cavern", null, 1.0));
 		Map<String, ShardPrice> prices = Map.of("SHARD_A", new ShardPrice(90.0, 100.0), "SHARD_B", new ShardPrice(380.0, 400.0));
-		List<HuntingMethods.Row> rows = HuntingMethods.table(methods, prices, 0.0, true, (id, days) -> Double.NaN);
+		List<HuntingMethods.Row> rows = HuntingMethods.table(methods, prices, 0.0, (id, days) -> Double.NaN);
 		require(rows.size() == 3 && !rows.get(2).getRanked(), "the table keeps unranked shards");
+		HuntingMethods.Row alpha = rows.stream().filter(r -> r.getMethod().getShardId().equals("SHARD_A")).findFirst().orElseThrow();
+		require(near(alpha.getPerHour(), 100 * 100.0 * (1.0 - ShardValue.TAX)) && near(alpha.getPerHourInsta(), 100 * 90.0 * (1.0 - ShardValue.TAX)),
+			"Coins/h is given at the sell-offer price and again at the instant-sell price");
+		require(Double.isNaN(rows.get(2).getPerHourInsta()), "no rate or price leaves Insta/h unknown");
+		require(HuntingMethods.view(rows, "", HuntingMethods.Column.INSTA_PER_HOUR, true).get(0).getMethod().getShardId().equals("SHARD_B"),
+			"rows sort by Insta/h");
 		List<HuntingMethods.Row> best = HuntingMethods.view(rows, "", HuntingMethods.Column.PER_HOUR, true);
 		require(best.get(0).getMethod().getShardId().equals("SHARD_B") && best.get(2).getMethod().getShardId().equals("SHARD_C"),
 			"sorting by coins per hour puts the best first and unknown values last");

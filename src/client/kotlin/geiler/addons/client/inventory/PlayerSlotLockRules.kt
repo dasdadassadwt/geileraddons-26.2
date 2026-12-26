@@ -60,6 +60,10 @@ object PlayerSlotLockRules {
     fun blocksWorldDrop(selectedHotbarIndex: Int, settings: PlayerInventoryControlsData?, lockHotbar: Boolean): Boolean =
         selectedHotbarIndex in 0..8 && (lockHotbar || settings?.isLocked(selectedHotbarIndex) == true)
 
+    /** The Storage Overlay does not show locks, so it must not enforce them; they apply again once it closes. */
+    @JvmStatic
+    fun locksApply(overlayOwnsScreen: Boolean): Boolean = !overlayOwnsScreen
+
     /** In a started dungeon run the drop key triggers class abilities and the server drops nothing. */
     @JvmStatic
     fun dropProtectionApplies(dungeonRunStarted: Boolean): Boolean = !dungeonRunStarted

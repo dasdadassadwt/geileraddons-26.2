@@ -8,6 +8,14 @@ public final class EquipmentInInventoryChecks {
 	public static void run() {
 		check(EquipmentRules.isMenu("Stats & Equipment") && EquipmentRules.isMenu("Your Equipment and Stats"), "both titles");
 		check(!EquipmentRules.isMenu("(1/2) Equipment Sets") && !EquipmentRules.isMenu("Equipment"), "other menus");
+		check(EquipmentRules.isMenu("(1/2) Loadouts") && EquipmentRules.isMenu("Loadouts"), "the Loadouts menu shows the worn items");
+		check(EquipmentRules.isSetsMenu("(1/2) Equipment Sets") && !EquipmentRules.isSetsMenu("(1/2) Armor Sets")
+			&& !EquipmentRules.isSetsMenu("Stats & Equipment"), "only equipment sets are read by column");
+		for (int i = 0; i < 4; i++) {
+			check(EquipmentRules.setSlot(36, i) == i * 9 && EquipmentRules.setSlot(44, i) == 8 + i * 9, "set column slot " + i);
+		}
+		check(Integer.valueOf(36).equals(ContainerKeybindRules.equippedWardrobeSlot(
+			java.util.List.of(new kotlin.Pair<>(36, "Slot 10: Equipped")))), "sets on page two have two-digit names");
 		int[] menu = {10, 19, 28, 37};
 		for (int i = 0; i < 4; i++) check(EquipmentRules.menuSlot(i) == menu[i], "menu slot " + i);
 

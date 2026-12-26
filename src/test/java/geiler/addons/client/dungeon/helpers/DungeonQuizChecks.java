@@ -36,6 +36,14 @@ public final class DungeonQuizChecks {
 		require(DungeonQuizRules.resolveBossStatus("What is the status of an unknown boss?") == null,
 			"unknown boss status remains unanswered");
 
+		Map.of("How many total Fairy Souls are there?", "295 Fairy Souls",
+			"How many Fairy Souls are there in The Hub?", "81 Fairy Souls",
+			"How many Fairy Souls are there in Deep Caverns?", "22 Fairy Souls",
+			"How many Fairy Souls are there in Golemforge?", "15 Fairy Souls",
+			"How many unique minions are there?", "69 Minions").forEach((question, answer) ->
+				require(List.of(answer).equals(DungeonQuizRules.acceptedAnswers(question, 0L)),
+					"current count answer: " + question));
+
 		Map<String, String> oneFact = Map.of("What is the status of Scarf?", "Apprentice Necromancer");
 		require("Apprentice Necromancer".equals(DungeonQuizRules.resolveExactAnswer(
 			"§eWHAT IS THE STATUS OF SCARF?", oneFact)),

@@ -12,6 +12,7 @@ import geiler.addons.client.macros.tiki.TikiLobbyHopperRules
 import geiler.addons.client.macros.tiki.TikiMacro
 import geiler.addons.client.macros.tiki.TikiPuzzleExecutor
 import geiler.addons.client.macros.tiki.TikiRouteStore
+import geiler.addons.client.macros.tiki.TikiSessionBreaks
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.ChoiceSetting
@@ -44,19 +45,22 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
     private var totalRunMillis: Long = 0L
     private var lastCountedMs: Long = 0L
     private var lastChatEchoMs: Long = 0L
+    private var statsUnsaved = false
+    private var lastStatsSaveMs: Long = 0L
 
     init {
         group(
             SettingGroup("Route", c.routeName, c.paintArea, c.ungrabMouse, c.allowCameraModules),
             SettingGroup("Items", c.autoDetectItems, c.huntaxeSlot, c.blackHoleSlot, c.teleportSlot, c.emptySlot),
             SettingGroup("Travel", c.instantReach, c.etherReach, c.spamGap, c.curveAimTolerance, c.etherGapTicks, c.varyEtherPad),
-            SettingGroup("Puzzle", c.rightClickMode, c.puzzleSpam, c.hypixelRule),
+            SettingGroup("Puzzle", c.rightClickMode, c.hypixelRule),
             SettingGroup("Combat", c.deployBlackHoleOnWake, c.maxDamageTwoTap, c.deployHpPercent, c.fastSwap, c.leftCps, c.cpsRandomness),
             SettingGroup(
                 "Exploration & Contention",
                 c.exploreUnloaded, c.respawnRecheckSec, c.playerAvoidRadius, c.playerContestCooldownSec, c.contentionHopCount, c.contentionWindowSec,
             ),
             SettingGroup("Lobby Hop", c.lobbyHopEnabled, c.hopMinTikis, c.hopIsland, c.hopCustomCommand, c.hopWait),
+            SettingGroup("Breaks & Session", c.takeBreaks, c.breakEvery, c.breakLength, c.sessionLimit),
             SettingGroup("Display", c.showOverlay, c.simpleRouteGraph, c.showHud, c.showBackground, c.debugInChat),
         )
 
@@ -70,7 +74,7 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
         TikiMacro.onTikiCaptured = { shards ->
             totalHunted++
             totalShards += shards
-            MacroWorkspaceConfig.save()
+            statsUnsaved = true
         }
         TikiMacro.bindSettings(object : TikiMacro.Settings {
             override fun routeName(): String = c.routeName.value().trim().ifEmpty { TikiRouteStore.DEFAULT_ROUTE }
@@ -92,8 +96,6 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
             override fun rightClickMode(): TikiPuzzleExecutor.RightClickMode =
                 runCatching { TikiPuzzleExecutor.RightClickMode.valueOf(c.rightClickMode.value()) }
                     .getOrDefault(TikiPuzzleExecutor.RightClickMode.BLACK_HOLE)
-            override fun puzzleSpamMinMs(): Int = c.puzzleSpam.low().toInt()
-            override fun puzzleSpamMaxMs(): Int = c.puzzleSpam.high().toInt()
             override fun hypixelRule(): Boolean = c.hypixelRule.rawValue()
             override fun deployBlackHoleOnWake(): Boolean = c.deployBlackHoleOnWake.rawValue()
             override fun maxDamageTwoTap(): Boolean = c.maxDamageTwoTap.rawValue()
@@ -116,6 +118,12 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
             override fun hopCustomCommand(): String = c.hopCustomCommand.value()
             override fun hopWaitMinMs(): Int = c.hopWait.low().toInt()
             override fun hopWaitMaxMs(): Int = c.hopWait.high().toInt()
+            override fun breaks(): TikiSessionBreaks.Plan = TikiSessionBreaks.Plan(
+                c.takeBreaks.rawValue(),
+                c.breakEvery.low().toDouble(), c.breakEvery.high().toDouble(),
+                c.breakLength.low().toDouble(), c.breakLength.high().toDouble(),
+            )
+            override fun sessionLimitMinutes(): Int = c.sessionLimit.value().toInt()
             override fun showOverlay(): Boolean = c.showOverlay.rawValue()
             override fun showHud(): Boolean = c.showHud.rawValue()
             override fun simpleRouteGraph(): Boolean = c.simpleRouteGraph.rawValue()
@@ -167,7 +175,15 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
 
     override fun onDisable() {
         TikiMacro.stop("by user")
+        saveStats()
         diagnostics.disable()
+    }
+
+    private fun saveStats() {
+        if (!statsUnsaved) return
+        statsUnsaved = false
+        lastStatsSaveMs = net.minecraft.util.Util.getMillis()
+        MacroWorkspaceConfig.save()
     }
 
     override fun isActive(): Boolean = TikiMacro.isRunning()
@@ -186,6 +202,8 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
             totalRunMillis += (now - lastCountedMs).coerceAtMost(2_000L)
         }
         lastCountedMs = now
+        // The whole workspace file is written, so not for every catch.
+        if (now - lastStatsSaveMs >= 60_000L) saveStats()
         diagnostics.status { suppressed ->
             "running=true state='${TikiMacro.hudLine() ?: "idle"}' lobby='${TikiMacro.lobbySummary()}' " +
                 "hunted=${TikiMacro.sessionHunted()} shards=${TikiMacro.sessionShards()} hops=${TikiMacro.sessionLobbyHops()} suppressed=$suppressed"
@@ -313,7 +331,6 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
             TikiPuzzleExecutor.RightClickMode.entries.associate { it.name to it.label },
             *TikiPuzzleExecutor.RightClickMode.entries.map { it.name }.toTypedArray(),
         )
-        val puzzleSpam = RangeSetting("Skull click interval (ms)", "Skull click min (ms)", "Skull click max (ms)", 60.0f, 450.0f, 105.0f, 185.0f, true)
         val hypixelRule = BooleanSetting("Wiki puzzle rule (override)", false)
 
         val deployBlackHoleOnWake = BooleanSetting("Deploy Black Hole on wake", true)
@@ -341,6 +358,11 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
         val hopCustomCommand = TextSetting("Custom warp command", "", 48)
         val hopWait = RangeSetting("Warp pause (ms)", "Warp pause min (ms)", "Warp pause max (ms)", 4000.0f, 10000.0f, 4000.0f, 4600.0f, true)
 
+        val takeBreaks = BooleanSetting("Take breaks", false)
+        val breakEvery = RangeSetting("Break every (min)", "Break every min (min)", "Break every max (min)", 5.0f, 180.0f, 25.0f, 45.0f, true)
+        val breakLength = RangeSetting("Break length (min)", "Break length min (min)", "Break length max (min)", 1.0f, 30.0f, 2.0f, 6.0f, true)
+        val sessionLimit = NumberSetting("Session limit (min, 0 = off)", 0.0f, 720.0f, 0.0f, true)
+
         val showOverlay = BooleanSetting("World route overlay", true)
         val showHud = BooleanSetting("Stats card", true)
         val showBackground = BooleanSetting("Card background", true)
@@ -351,10 +373,11 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
             routeName, paintArea, ungrabMouse, allowCameraModules,
             autoDetectItems, huntaxeSlot, blackHoleSlot, teleportSlot, emptySlot,
             instantReach, etherReach, spamGap, curveAimTolerance, etherGapTicks, varyEtherPad,
-            rightClickMode, puzzleSpam, hypixelRule,
+            rightClickMode, hypixelRule,
             deployBlackHoleOnWake, maxDamageTwoTap, deployHpPercent, fastSwap, leftCps, cpsRandomness,
             exploreUnloaded, respawnRecheckSec, playerAvoidRadius, playerContestCooldownSec, contentionHopCount, contentionWindowSec,
             lobbyHopEnabled, hopMinTikis, hopIsland, hopCustomCommand, hopWait,
+            takeBreaks, breakEvery, breakLength, sessionLimit,
             showOverlay, simpleRouteGraph, showHud, showBackground, debugInChat,
         )
     }
@@ -372,10 +395,15 @@ class TikiMacroModule private constructor(private val c: Carrier) : Module(
             "Debug in chat" to "Echoes the macro's decisions (hunt, explore, commit, recover, back-off, off-route) to chat, at most one line per 150 ms. Status and per-tick lines stay in the log only.",
             "Vary Etherwarp pads" to "When an Etherwarp landing lies on a painted etherpad region, pick a varied visible landing block on each pass.",
             "Skull right-click mode" to "Black Hole (recommended) solves both left and right clicks holding Pocket Black Hole with no sneaking, auto-deploying it on right-clicks; Huntaxe (Sneak) holds Shift; Huntaxe (Block Only) cancels only the Huntaxe menu; Empty Hand uses a safe slot.",
-            "Deploy Black Hole on wake" to "Places the Pocket Black Hole onto a clear solid floor block the moment the final puzzle click wakes the Tiki, then swaps to Huntaxe to finish it.",
+            "Deploy Black Hole on wake" to "Throws the Pocket Black Hole beside the Tiki the moment the final puzzle click is made, then swaps to Huntaxe to finish it.",
             "Max Damage (2-tap)" to "For max-damage Huntaxes (50% cap) when 'Deploy Black Hole on wake' is off: hits once, fast-swaps to floor Black Hole, swaps back and finishes on the 2nd hit.",
             "Explore unloaded Tikis" to "Separates hunting known live Tikis from exploring unloaded map zones; yields to Hunt mode as soon as chunks load a live Tiki.",
             "Hop at or below Tikis" to "Once the lobby has been explored and this many or fewer live Tikis remain, warp out and back with /warp torrhus.",
+            "Warp pause (ms)" to "Pause between warping out and /warp torrhus. About one hop in eight waits 1.5 to 8 seconds longer.",
+            "Take breaks" to "Stands still for a while now and then, only on the ground and between two Tikis. Off by default.",
+            "Break every (min)" to "Hunting time between two breaks, drawn anew from this range each time.",
+            "Break length (min)" to "How long one break lasts, drawn anew from this range each time.",
+            "Session limit (min, 0 = off)" to "Stops the macro after this many minutes, once the Tiki it is on is finished.",
             "Intermediate island" to "Island warped to before returning via /warp torrhus (default /hub).",
         )
 

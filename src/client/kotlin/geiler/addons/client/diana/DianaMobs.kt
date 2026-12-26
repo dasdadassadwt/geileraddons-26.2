@@ -50,17 +50,25 @@ object DianaMobs {
         "Gaia Construct", "Minotaur", "Minos Champion", "Minos Hunter", "Cretan Bull", "Harpy", "Stranded Nymph",
     )
 
-    /** The Diana mob a plain name tag belongs to (canonical name), or null. The tag must carry health or King's hits. */
+    /** The Diana mob a plain name tag belongs to (canonical name), or null. Common ones need health on the tag. */
     @JvmStatic
     fun classify(plain: String, common: Collection<String>): String? {
         val hits = KING_HITS.containsMatchIn(plain.trimStart { !it.isLetterOrDigit() })
-        if ('❤' !in plain && !hits) return null
         if (hits) return RareMob.KING_MINOS.title
         val text = plain.replace(LEVEL, "").trimStart { !it.isLetter() }.replaceFirst(PREFIXES, "")
+        // A rare title alone is enough: its health can sit elsewhere. Common mobs need the heart.
         for (mob in RARES) if (text.startsWith(mob.title)) return mob.title
+        if ('❤' !in plain) return null
         for (name in LYNX_NAMES) if (name in text) return LYNX
         for (name in common) if (text.startsWith(name)) return name
         return null
+    }
+
+    /** The mob a "You dug out …!" line names, null for coins, items and burrows. */
+    @JvmStatic
+    fun mobFromDigLine(plain: String, common: Collection<String>): String? {
+        val name = DUG_OUT.find(plain.trim())?.groupValues?.get(1) ?: return null
+        return name.takeIf { it == LYNX || rareOf(it) != null || it in common }
     }
 
     /** The star Hypixel puts in the name tag once an Extremely Real Shuriken hit the mob. */
@@ -138,7 +146,7 @@ object DianaMobs {
     private var common: Set<String> = FALLBACK_COMMON
 
     /** Common mob names from the repo's Diana list (rare ones and the lynx pair left out), or the built-in list. */
-    private fun commonNames(): Set<String> {
+    internal fun commonNames(): Set<String> {
         val json = DropLists.get("events/Diana") ?: return common
         if (json !== commonJson) {
             commonJson = json
@@ -148,7 +156,14 @@ object DianaMobs {
         return common
     }
 
-    val tracker = LabeledMobTracker(npcBodies = true) { name -> classify(ChatText.plain(name.string), commonNames()) }
+    /** The last name tag that held a rare title yet was not read as one, for diagnostics. */
+    var lastMissedRare = ""
+        private set
+
+    val tracker = LabeledMobTracker(npcBodies = true, labelRadius = 5.0) { name ->
+        val plain = ChatText.plain(name.string)
+        classify(plain, commonNames()).also { if (it == null && RARES.any { mob -> mob.title in plain }) lastMissedRare = plain }
+    }
 
     /** Bodies of mobs you dug out, by uuid, with when they were last seen. */
     private val own = HashMap<UUID, Long>()
@@ -204,8 +219,8 @@ object DianaMobs {
     fun onChat(plain: String) {
         if (!DianaCore.inHub() || !needed()) return
         val player = Minecraft.getInstance().player ?: return
-        val dug = DUG_OUT.find(plain.trim())?.groupValues?.get(1)
-        val name = dug?.let { mobName(it) } ?: CocoonRules.cocoonedMob(plain)?.let { mobName(it) } ?: return
+        val dug = mobFromDigLine(plain, commonNames())
+        val name = dug ?: CocoonRules.cocoonedMob(plain)?.let { mobName(it) } ?: return
         digs.onDug(name, player.x, player.z, System.currentTimeMillis(), cocoon = dug == null)
     }
 

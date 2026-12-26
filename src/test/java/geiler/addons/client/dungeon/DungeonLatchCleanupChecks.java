@@ -78,14 +78,10 @@ public final class DungeonLatchCleanupChecks {
 	}
 
 	private static void checkWitherBossLatchThrottle() {
-		check(DungeonBossEspModule.WITHER_FALLBACK_INTERVAL_TICKS == 10,
-			"Wither fallback scan interval remains 10 ticks");
+		check(DungeonBossEspModule.WITHER_SCAN_INTERVAL_TICKS == 5, "Wither scan interval is 5 ticks");
 		for (int tick = 0; tick < 25; tick++) {
-			check(!DungeonBossEspModule.shouldRunWitherFallbackScan(true, tick),
-				"live latched Wither skips ClientEntitySnapshot.nearby on tick " + tick);
-			boolean expected = tick % 10 == 0;
-			check(DungeonBossEspModule.shouldRunWitherFallbackScan(false, tick) == expected,
-				"unlatched Wither fallback scan throttles to every 10 ticks (tick=" + tick + ")");
+			check(DungeonBossEspModule.shouldScanWithers(tick) == (tick % 5 == 0),
+				"Wither scan throttles to every 5 ticks (tick=" + tick + ")");
 		}
 	}
 

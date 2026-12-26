@@ -16,21 +16,25 @@ import java.util.Locale
 import geiler.addons.client.net.BoundedHttpBodyReader
 
 /**
- * Garden and Museum for the Profile Viewer, from the SkyBlockPV backend (it proxies those Hypixel endpoints without a
+ * Garden, Museum and online status for the Profile Viewer, from the SkyBlockPV backend (it proxies those Hypixel endpoints without a
  * key; the profile proxy does not serve them). Sign-in works like joining a server: the client tells Mojang's session
  * server it joined a random server id (`joinServer`, the access token goes to Mojang only), then the backend's
  * `/authenticate` gets only the player name and that id and asks Mojang. The returned backend token lives in memory
- * only. Nothing is sent before a Garden or Museum tab asks for data, and only `/garden/<id>` and `/museum/<id>`
- * are requested.
+ * only. Nothing is sent while the Garden and Museum setting is off, and only `/garden/<id>`, `/museum/<id>` and
+ * `/status/<player uuid>` are requested.
  */
 object PvBackend {
     private const val BASE = "https://skyblock-pv.thatgravyboat.tech"
     private const val TOKEN_LIFE_MS = 23L * 3_600_000L
     private const val MAX_BYTES = 8 * 1024 * 1024
     private const val MAX_CACHED = 32
-    private val PATH = Regex("/(garden|museum)/[0-9a-f]{32}")
+    /** Online status goes stale; an open viewer asks again after this long. Profile data is kept for the session. */
+    private const val STATUS_LIFE_MS = 60_000L
+    private val PATH = Regex("/(garden|museum)/[0-9a-f]{32}|/status/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
-    class Result(val data: JsonObject?, val error: String?)
+    class Result(val data: JsonObject?, val error: String?) {
+        internal val at = System.currentTimeMillis()
+    }
 
     private val client: HttpClient by lazy { HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build() }
     private val worker = Executors.newSingleThreadExecutor { Thread(it, "geileraddons-pv-backend").also { t -> t.isDaemon = true } }
@@ -54,9 +58,15 @@ object PvBackend {
     fun allowedPath(path: String): Boolean = PATH.matches(path)
 
     /** Cached result for `/garden/<profile>` or `/museum/<profile>`, or null while it loads (the first call starts it). */
-    fun get(kind: String, profileId: String): Result? {
-        val path = "/$kind/${compact(profileId)}"
-        cache[path]?.let { return it }
+    fun get(kind: String, profileId: String): Result? = request(kind, "/$kind/${compact(profileId)}", Long.MAX_VALUE)
+
+    /** Hypixel's online status of a player, at most a minute old once refreshed; null while the first answer loads. */
+    fun status(player: UUID): Result? = request("status", "/status/$player", STATUS_LIFE_MS)
+
+    /** The cached result; one older than [lifeMs] is still returned while a new one loads. */
+    private fun request(kind: String, path: String, lifeMs: Long): Result? {
+        val cached = cache[path]
+        if (cached != null && System.currentTimeMillis() - cached.at < lifeMs) return cached
         if (!allowedPath(path)) return Result(null, "bad profile id")
         if (pending.add(path)) worker.execute {
             val result = try {
@@ -69,7 +79,7 @@ object PvBackend {
             pending.remove(path)
             log("BACKEND kind=$kind ok=${result.data != null} error=${result.error ?: "-"}")
         }
-        return null
+        return cached
     }
 
     /** Forgets a failed result so the next view retries. */

@@ -28,8 +28,8 @@ import java.util.UUID
 
 /**
  * Four equipment slots inside the inventory, where the offhand slot was; the offhand moves one slot right. Hypixel
- * only sends equipment inside its own menu, so the items are remembered from the last time that menu was open. A
- * click runs `/stats`.
+ * only sends equipment inside its menus (Stats & Equipment, Loadouts, Equipment Sets), so the items are remembered
+ * from the last time one of them was open. A click runs `/stats`.
  */
 class EquipmentInInventoryModule private constructor() : Module(
     "Equipment In Inventory",
@@ -89,7 +89,10 @@ class EquipmentInInventoryModule private constructor() : Module(
         ScreenEvents.AFTER_INIT.register { _, screen, _, _ ->
             if (screen is ContainerScreen && EquipmentRules.isMenu(screen.title.string)) {
                 // The slots fill after the screen opens and change when you swap an item, so read them while it is up.
-                ScreenEvents.afterTick(screen).register { capture(screen) }
+                ScreenEvents.afterTick(screen).register { capture(screen, "menu", EquipmentRules::menuSlot) }
+            } else if (screen is ContainerScreen && EquipmentRules.isSetsMenu(screen.title.string)) {
+                var sawEquipped = false
+                ScreenEvents.afterTick(screen).register { sawEquipped = captureSet(screen, sawEquipped) }
             } else if (screen is InventoryScreen) {
                 ScreenMouseEvents.allowMouseClick(screen).register { _, event ->
                     !handleClick(screen, event.x(), event.y(), event.button())
@@ -122,12 +125,29 @@ class EquipmentInInventoryModule private constructor() : Module(
         return items
     }
 
-    private fun capture(screen: ContainerScreen) {
-        if (!isEnabled() || !SkyblockItems.inSkyblock()) return
-        val player = Minecraft.getInstance().player ?: return
+    /**
+     * Reads the equipped set's column. The set may be on another page, so "none equipped" only means unequipped when
+     * this page showed it before ([sawEquipped]). Returns the new [sawEquipped].
+     */
+    private fun captureSet(screen: ContainerScreen, sawEquipped: Boolean): Boolean {
         val slots = screen.menu.slots
-        if (slots.size <= EquipmentRules.menuSlot(EquipmentRules.SLOTS - 1)) return
-        val raw = List(EquipmentRules.SLOTS) { slots[EquipmentRules.menuSlot(it)].item }
+        if (slots.size <= EquipmentRules.SET_BUTTONS.last) return sawEquipped
+        val buttons = EquipmentRules.SET_BUTTONS.map { it to slots[it].item }
+        val equipped = ContainerKeybindRules.equippedWardrobeSlot(buttons.map { it.first to it.second.hoverName.string })
+        if (equipped != null) {
+            capture(screen, "set") { EquipmentRules.setSlot(equipped, it) }
+            return true
+        }
+        if (sawEquipped && buttons.none { it.second.isEmpty }) {
+            remember(List(EquipmentRules.SLOTS) { ItemStack.EMPTY }, "unequip")
+        }
+        return sawEquipped
+    }
+
+    private fun capture(screen: ContainerScreen, source: String, slotOf: (Int) -> Int) {
+        val slots = screen.menu.slots
+        if (slots.size <= slotOf(EquipmentRules.SLOTS - 1)) return
+        val raw = List(EquipmentRules.SLOTS) { slots[slotOf(it)].item }
         // An empty slot shows a glass pane; four truly empty slots mean the menu has not filled yet.
         if (raw.all { it.isEmpty }) return
         val read = raw.map { stack ->
@@ -137,6 +157,12 @@ class EquipmentInInventoryModule private constructor() : Module(
                 stack.copyWithCount(1)
             }
         }
+        remember(read, source)
+    }
+
+    private fun remember(read: List<ItemStack>, source: String) {
+        if (!isEnabled() || !SkyblockItems.inSkyblock()) return
+        val player = Minecraft.getInstance().player ?: return
         val before = current()
         if (before != null && before.indices.all { ItemStack.matches(before[it], read[it]) }) return
         val key = currentKey()
@@ -146,7 +172,7 @@ class EquipmentInInventoryModule private constructor() : Module(
         itemsKey = key
         EquipmentStore.save(player.uuid, file)
         captures++
-        diagnostics.event("CAPTURE filled=${read.count { !it.isEmpty }} profileKnown=${profileId != null}")
+        diagnostics.event("CAPTURE source=$source filled=${read.count { !it.isEmpty }} profileKnown=${profileId != null}")
     }
 
     private fun visible(): Boolean = isEnabled() && SkyblockItems.inSkyblock()

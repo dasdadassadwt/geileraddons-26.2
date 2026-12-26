@@ -32,6 +32,17 @@ object FarTerrainRules {
     }
 
     /**
+     * The player's Custom Fog band `[start, end]` in blocks: start 0..4095, end at least one block past it and at most
+     * 4096. A non-finite setting gives 0..256 rather than NaN fog.
+     */
+    @JvmStatic
+    fun customFog(start: Float, end: Float): FloatArray {
+        if (!start.isFinite() || !end.isFinite()) return floatArrayOf(0f, 256f)
+        val safeStart = start.coerceIn(0f, 4095f)
+        return floatArrayOf(safeStart, end.coerceIn(safeStart + 1f, 4096f))
+    }
+
+    /**
      * Air haze `[start, end]` (vanilla's atmospheric environmental fog, 0..1024 in clear weather) stretched with its
      * shape kept so it ends at [wantedEnd] instead of fully fogging farther terrain. Only for air: water, lava,
      * blindness and darkness keep vanilla's environmental fog.
@@ -71,34 +82,37 @@ object FarTerrainRules {
 
     /** How long vanilla must show a chunk without a break before its far terrain hides. */
     const val HANDOFF_HOLD_MS = 1000L
-    /** [handoff] state of a chunk whose far terrain is hidden until it leaves the render distance or unloads. */
+    /** [handoff] state of a chunk whose far terrain is hidden while vanilla keeps drawing it. */
     const val HANDED_OFF = -1L
+    /** How long vanilla must stop drawing a handed-off chunk before its far terrain comes back. */
+    const val HANDBACK_DELAY_MS = 500L
 
     /**
-     * Per-chunk handoff from far terrain to vanilla. [since] is 0 (vanilla not showing), the time vanilla started
-     * showing it ([shownNow] from [chunkShown]), or [HANDED_OFF]. A chunk's sections compile over several frames when
-     * you move fast, so one shown frame must not hide the far terrain (gap); once handed off it stays hidden, so
-     * recompiles and fades do not flip it back and forth (flicker). Out of range or unloaded resets it at once.
+     * Per-chunk handoff between far terrain and vanilla. [since] is 0 (vanilla not showing), the time vanilla started
+     * showing it ([shownNow] from [chunkShown]), [HANDED_OFF], or `-2 - lostAt` once a handed-off chunk stopped
+     * drawing at `lostAt`. A chunk's sections compile over several frames when you move fast, so one shown frame must
+     * not hide the far terrain (gap), and a brief recompile or fade must not bring it back (flicker): a handed-off
+     * chunk returns to far terrain only after vanilla has not drawn it for [HANDBACK_DELAY_MS], so a chunk vanilla
+     * never finishes does not stay empty. Out of range or unloaded resets it at once.
      */
     @JvmStatic
     fun handoff(since: Long, inRange: Boolean, shownNow: Boolean, now: Long): Long = when {
         !inRange -> 0L
-        since == HANDED_OFF -> HANDED_OFF
+        since < 0L -> when {
+            shownNow -> HANDED_OFF
+            since == HANDED_OFF -> -2L - now
+            now - (-2L - since) >= HANDBACK_DELAY_MS -> 0L
+            else -> since
+        }
         !shownNow -> 0L
         since == 0L -> now
         now - since >= HANDOFF_HOLD_MS -> HANDED_OFF
         else -> since
     }
 
+    /** True while vanilla owns the chunk, including the short wait before far terrain returns. */
     @JvmStatic
-    fun handedOff(state: Long): Boolean = state == HANDED_OFF
-
-    /** Max Distance setting: a region is drawn when its squared horizontal distance is within [maxChunks] chunks. */
-    @JvmStatic
-    fun withinRange(distanceSq: Double, maxChunks: Int): Boolean {
-        val blocks = maxChunks * 16.0
-        return distanceSq <= blocks * blocks
-    }
+    fun handedOff(state: Long): Boolean = state < 0L
 
     /**
      * Whether vanilla covers a chunk's far terrain, from its compiled non-empty sections ([drawn]) and how many of

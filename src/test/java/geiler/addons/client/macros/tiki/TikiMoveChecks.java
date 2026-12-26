@@ -16,6 +16,7 @@ public final class TikiMoveChecks {
 		checkBlockedHopAims();
 		checkScoutTour();
 		checkScoutCommitment();
+		checkScoutGoesToTheUnloadedSide();
 		checkRecoveryLadder();
 		checkNeverSeen();
 		checkEtherwarpStyle();
@@ -266,8 +267,26 @@ public final class TikiMoveChecks {
 			unseen.removeIf(s -> Math.hypot(s[0] + 0.5 - px, s[2] + 0.5 - pz) <= 32.0);
 		}
 		require(unseen.isEmpty(), "the tour sees every spot, left " + unseen.size());
-		require(length < 800.0, "the tour is not a ping-pong, length " + Math.round(length));
+		require(length < 1_000.0, "the tour is not a ping-pong, length " + Math.round(length));
 		require(scout.goal(x, z, unseen) == null, "nothing unseen: no goal");
+	}
+
+	/** From the spawn side with the west loaded, the 18 spots left in the east win over two stragglers close by. */
+	private static void checkScoutGoesToTheUnloadedSide() {
+		List<int[]> unseen = spots();
+		unseen.removeIf(s -> Math.hypot(s[0] + 720.0, s[2] - 141.0) <= 48.0);
+		TikiScout.Goal goal = new TikiScout().goal(-729.0, 185.0, unseen);
+		require(goal.getX() > -650.0 && goal.getSide() >= 10, "flies to the big unloaded side, went to " + goal.getX());
+
+		TikiLobbyState lobby = new TikiLobbyState();
+		lobby.reset(List.of(new int[] {1, 1, 1}, new int[] {2, 2, 2}, new int[] {3, 3, 3}, new int[] {4, 4, 4}));
+		lobby.observe(1, 1, 1, false, 20_000L);
+		lobby.observe(2, 2, 2, false, 25_000L);
+		lobby.observe(3, 3, 3, false, 60_000L);
+		lobby.observe(4, 4, 4, false, 5_000L);
+		List<int[]> back = lobby.longestUnwatched((x, y, z) -> x == 4);
+		require(back.size() == 2 && back.get(0)[0] == 1 && back.get(1)[0] == 2, "the unloaded side seen longest ago, not a loaded spot");
+		require(lobby.longestUnwatched((x, y, z) -> true).isEmpty(), "everything loaded: nowhere to go");
 	}
 
 	private static void checkScoutCommitment() {

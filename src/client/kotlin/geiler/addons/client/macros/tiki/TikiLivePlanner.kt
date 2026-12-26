@@ -438,7 +438,7 @@ object TikiLivePlanner {
         val allowPairShortCircuit = !hasDirectEw1 && dist > 55.0
         var pairWins: LivePlan? = null
         tier(TikiPlanTiers.PAIR, hasGraph) {
-            planTrainedPair(level, player, region, graph!!, fromPos, tikiCoord, goalFloors, params, dist)?.also { pair ->
+            planTrainedPair(level, player, region, graph!!, fromPos, tikiCoord, goalFloors, params, dist, deadlineNanos)?.also { pair ->
                 if (allowPairShortCircuit && TikiMoveRules.pairShortCircuits(pair.option.costSeconds, dist, params.instantReach)) {
                     pairWins = pair
                 }
@@ -1291,6 +1291,7 @@ object TikiLivePlanner {
 
     /** Why [validateRecordedRoute] last said no (client thread only; read right after a null result). */
     private var lastRecordedReject = ""
+    private const val OUT_OF_TIME = "out_of_time"
 
     private fun rejectRecorded(reason: String): LivePlan? {
         lastRecordedReject = reason
@@ -1318,6 +1319,7 @@ object TikiLivePlanner {
         maxEdges: Int?,
         labelPrefix: String,
         key: String = labelPrefix,
+        deadlineNanos: Long = TikiRouteRepairLogic.NO_DEADLINE,
     ): LivePlan? {
         val now = Util.getMillis()
         val spawnOrigin = entry.kind == TikiTransitGraph.NodeKind.SPAWN
@@ -1414,6 +1416,8 @@ object TikiLivePlanner {
         // Recordings are guidance: re-trace every hop with player-width margin on current terrain and bend blocked hops.
         // When joining mid-corridor (dropped > 0) with empty entryEdges, trace hop 0 from live fromPos and never blind-trust.
         if (params.canInstant && edgesIn.any { it.kind == TikiTransitGraph.EdgeKind.AOTV_CHAIN }) {
+            // Tracing every hop is the costly part; without time left the next slice starts with this route.
+            if (TikiRouteRepairLogic.expired(deadlineNanos)) return rejectRecorded(OUT_OF_TIME)
             val repaired = TikiRouteRepair.repairEdges(
                 level, player, region, graph, if (entryEdges.isEmpty()) fromPos else null, edgesIn, params.instantReach,
                 allowTrustFirstHop = dropped == 0,
@@ -1468,6 +1472,7 @@ object TikiLivePlanner {
         goalFloors: List<BlockPos>,
         params: TikiCurveRunner.TravelParams,
         totalDist: Double,
+        deadlineNanos: Long,
     ): LivePlan? {
         val destNode = graph.nodeForTiki(tikiCoord.x, tikiCoord.y, tikiCoord.z) ?: return null
         if (!TikiLivePlannerLogic.isArrivalNearTiki(destNode.x, destNode.y, destNode.z, tikiCoord.x, tikiCoord.y, tikiCoord.z)) return null
@@ -1479,12 +1484,18 @@ object TikiLivePlanner {
         val now = Util.getMillis()
         val routeName = graph.name
         if (TikiPairRoutes.isRejected(routeName, key, now)) return null
-        val route = TikiPairRoutes.lookup(routeName, graph, key, origin.id, destNode.id) ?: return null
+        val route = TikiPairRoutes.lookup(routeName, graph, key, origin.id, destNode.id)
+        if (route == null) {
+            // Remembered, so the graph is not searched for it again on every plan.
+            TikiPairRoutes.reject(routeName, key, now)
+            return null
+        }
         val plan = validateRecordedRoute(
             level, player, region, graph, fromPos, origin, route, destNode, tikiCoord, goalFloors, params,
-            totalDist, null, "trained_pair", key,
+            totalDist, null, "trained_pair", key, deadlineNanos,
         )
         if (plan == null) {
+            if (lastRecordedReject == OUT_OF_TIME) return null
             TikiPairRoutes.reject(routeName, key, now, lastRecordedReject)
             TikiMacro.diagnostics("trained_pair_rejected key=$key reason=$lastRecordedReject retryInMs=${TikiPairRoutesLogic.rejectMs(lastRecordedReject)}")
             return null
@@ -1528,9 +1539,10 @@ object TikiLivePlanner {
                 continue
             }
             val route = graph.shortestPath(entry.id, destNode.id) ?: continue
+            if (TikiPairRoutesLogic.unusableReason(graph, route.edges, entry.id, destNode.id) != null) continue
             val plan = validateRecordedRoute(
                 level, player, region, graph, fromPos, entry, route, destNode, tikiCoord, goalFloors, params,
-                totalDist, maxCorridorEdges, "corridor",
+                totalDist, maxCorridorEdges, "corridor", deadlineNanos = deadlineNanos,
             ) ?: continue
             val total = plan.option.costSeconds
             if (total < bestTotalCost) {

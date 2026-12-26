@@ -111,6 +111,7 @@ import geiler.addons.client.module.impl.HideSpamModule
 import geiler.addons.client.module.impl.HidePlayersModule
 import geiler.addons.client.module.impl.AnimationFixModule
 import geiler.addons.client.module.impl.DisconnectFixModule
+import geiler.addons.client.module.impl.DontPlaceSkullsModule
 import geiler.addons.client.module.impl.DoubleUseFixModule
 import geiler.addons.client.module.impl.GyroWandModule
 import geiler.addons.client.module.impl.ItemCooldownsModule
@@ -762,6 +763,7 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("ScreenshotCopyModule") { geiler.addons.client.module.impl.ScreenshotCopyModule.INSTANCE.tick() }
             guarded("AttributeMenuHelperModule") { geiler.addons.client.module.impl.AttributeMenuHelperModule.INSTANCE.tick() }
             guarded("HuntingBoxValueModule") { geiler.addons.client.module.impl.HuntingBoxValueModule.INSTANCE.tick() }
+            guarded("CurrencyValueModule") { geiler.addons.client.module.impl.CurrencyValueModule.INSTANCE.tick() }
             guarded("AccessoryHelperModule") { geiler.addons.client.module.impl.AccessoryHelperModule.INSTANCE.tick() }
             guarded("ContainerValueModule") { geiler.addons.client.module.impl.ContainerValueModule.INSTANCE.tick() }
             guarded("BazaarModule") { geiler.addons.client.module.impl.BazaarModule.INSTANCE.tick() }
@@ -784,6 +786,7 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("AnimationFixModule") { AnimationFixModule.INSTANCE.tick() }
             guarded("DoubleUseFixModule") { DoubleUseFixModule.INSTANCE.tick() }
             guarded("DisconnectFixModule") { DisconnectFixModule.INSTANCE.tick() }
+            guarded("DontPlaceSkullsModule") { DontPlaceSkullsModule.INSTANCE.tick() }
             guarded("ItemCooldownsModule") { ItemCooldownsModule.INSTANCE.tick() }
             guarded("GyroWandModule") { GyroWandModule.INSTANCE.tick() }
             guarded("MimicAnnouncerModule") { MimicAnnouncerModule.INSTANCE.tick() }
@@ -1233,6 +1236,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(geiler.addons.client.module.impl.ScreenshotCopyModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.AttributeMenuHelperModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.HuntingBoxValueModule.INSTANCE)
+            registerModule(geiler.addons.client.module.impl.CurrencyValueModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.AccessoryHelperModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.ContainerValueModule.INSTANCE)
             registerModule(geiler.addons.client.module.impl.HuntingProfitTrackerModule.INSTANCE)
@@ -1296,6 +1300,7 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(AnimationFixModule.INSTANCE)
             registerModule(DoubleUseFixModule.INSTANCE)
             registerModule(DisconnectFixModule.INSTANCE)
+            registerModule(DontPlaceSkullsModule.INSTANCE)
             registerModule(ItemCooldownsModule.INSTANCE)
             registerModule(GyroWandModule.INSTANCE)
             registerModule(MimicAnnouncerModule.INSTANCE)

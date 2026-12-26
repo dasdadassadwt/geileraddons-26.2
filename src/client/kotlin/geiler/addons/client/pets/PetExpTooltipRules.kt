@@ -13,11 +13,15 @@ import java.util.Locale
 object PetExpTooltipRules {
     const val LEVEL_100_COMMON = 5_624_785
     const val LEVEL_100_LEGENDARY = 25_353_230
-    const val LEVEL_200_LEGENDARY = 210_255_385
+    const val LEVEL_200_LEGENDARY = 214_023_230
 
     // shortcut: the level 200 pets are listed by hand; SkyHanni reads max levels from its repo, add new ones here.
     private val LEVEL_200 = setOf("GOLDEN_DRAGON", "JADE_DRAGON", "ROSE_DRAGON")
     private val BELOW_LEGENDARY = setOf("COMMON", "UNCOMMON", "RARE", "EPIC")
+
+    /** Dragons that start as an egg level up to 200. */
+    @JvmStatic
+    fun reaches200(type: String): Boolean = type in LEVEL_200
 
     class Pet(val type: String, val tier: String, val exp: Double)
 
@@ -44,7 +48,7 @@ object PetExpTooltipRules {
     /** The three lines to insert, or empty once the pet is at its last level. */
     @JvmStatic
     fun lines(pet: Pet, itemName: String, dragonEgg: Boolean): List<String> {
-        val level200 = pet.type in LEVEL_200 && (!dragonEgg || pet.exp >= LEVEL_100_LEGENDARY)
+        val level200 = reaches200(pet.type) && (!dragonEgg || pet.exp >= LEVEL_100_LEGENDARY)
         val maxLevel = if (level200) 200 else 100
         val maxXp = when {
             level200 -> LEVEL_200_LEGENDARY

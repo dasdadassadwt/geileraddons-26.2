@@ -118,7 +118,7 @@ public final class ExperimentSolverModuleChecks {
 			"the settings panel keeps its seven groups in order");
 		check(groupNames(module.groups().get(0)).equals(List.of("Chronomatron", "Ultrasequencer", "Superpairs"))
 			&& groupNames(module.groups().get(1)).equals(List.of("Hide Text Above Board",
-				"Show Superpairs Clicks Remaining"))
+				"Show Superpairs Clicks Remaining", "Price Source"))
 			&& groupNames(module.groups().get(2)).equals(List.of("Chronomatron Future Clicks",
 				"Ultrasequencer Future Clicks"))
 			&& groupNames(module.groups().get(3)).equals(List.of("Prevent Misclicks", "Serums Consumed",

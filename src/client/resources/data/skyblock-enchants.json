@@ -70,6 +70,13 @@
    "max": 5,
    "kind": "NORMAL"
   },
+  "butcher": {
+   "id": "butcher",
+   "name": "Butcher",
+   "good": 5,
+   "max": 7,
+   "kind": "NORMAL"
+  },
   "caster": {
    "id": "caster",
    "name": "Caster",
@@ -763,13 +770,6 @@
    "max": 5,
    "kind": "NORMAL"
   },
-  "smelting touch": {
-   "id": "smelting_touch",
-   "name": "Smelting Touch",
-   "good": 1,
-   "max": 1,
-   "kind": "NORMAL"
-  },
   "smite": {
    "id": "smite",
    "name": "Smite",
@@ -1082,6 +1082,7 @@
  "pools": {
   "SWORD": [
    "bane_of_arthropods",
+   "butcher",
    "champion",
    "cleave",
    "critical",
@@ -1098,8 +1099,7 @@
    "knockback",
    "lethality",
    "life_steal",
-   "looting",
-   "luck",
+   "looting_new",
    "magmarizer",
    "mana_steal",
    "prosecute",
@@ -1127,13 +1127,13 @@
   ],
   "BOW": [
    "aiming",
-   "chance",
    "cubism",
    "divine_gift",
    "dragon_hunter",
    "flame",
    "impaling",
    "infinite_quiver",
+   "looting_new",
    "overload",
    "piercing",
    "power",
@@ -1157,6 +1157,7 @@
    "absorb",
    "efficiency",
    "karma",
+   "looting_new",
    "petalfall",
    "silk_touch",
    "ultimate_first_impression",
@@ -1168,10 +1169,10 @@
    "experience",
    "fortune",
    "lapidary",
+   "looting_new",
    "paleontologist",
    "pristine",
    "silk_touch",
-   "smelting_touch",
    "ultimate_flowstate"
   ],
   "DRILL": [
@@ -1180,10 +1181,10 @@
    "experience",
    "fortune",
    "lapidary",
+   "looting_new",
    "paleontologist",
    "pristine",
    "silk_touch",
-   "smelting_touch",
    "ultimate_flowstate"
   ],
   "FISHING ROD": [
@@ -1195,7 +1196,7 @@
    "expertise",
    "frail",
    "impaling",
-   "looting",
+   "looting_new",
    "luck_of_the_sea",
    "lure",
    "magmarizer",
@@ -1212,6 +1213,7 @@
    "angler",
    "bane_of_arthropods",
    "blessing",
+   "butcher",
    "caster",
    "champion",
    "cleave",
@@ -1231,8 +1233,7 @@
    "knockback",
    "lethality",
    "life_steal",
-   "looting",
-   "luck",
+   "looting_new",
    "luck_of_the_sea",
    "lure",
    "magmarizer",
@@ -1401,6 +1402,7 @@
   ],
   "LONGSWORD": [
    "bane_of_arthropods",
+   "butcher",
    "champion",
    "cleave",
    "critical",
@@ -1417,8 +1419,7 @@
    "knockback",
    "lethality",
    "life_steal",
-   "looting",
-   "luck",
+   "looting_new",
    "magmarizer",
    "mana_steal",
    "prosecute",
@@ -1446,6 +1447,7 @@
   ],
   "GAUNTLET": [
    "bane_of_arthropods",
+   "butcher",
    "champion",
    "cleave",
    "compact",
@@ -1466,8 +1468,7 @@
    "lapidary",
    "lethality",
    "life_steal",
-   "looting",
-   "luck",
+   "looting_new",
    "magmarizer",
    "mana_steal",
    "paleontologist",
@@ -1476,7 +1477,6 @@
    "scavenger",
    "sharpness",
    "silk_touch",
-   "smelting_touch",
    "smite",
    "smoldering",
    "syphon",
@@ -1574,8 +1574,7 @@
  "exclusive": [
   [
    "fortune",
-   "silk_touch",
-   "smelting_touch"
+   "silk_touch"
   ],
   [
    "ultimate_bank",
@@ -1698,11 +1697,7 @@
    "ultimate_one_for_all"
   ],
   [
-   "looting",
-   "ultimate_one_for_all"
-  ],
-  [
-   "luck",
+   "looting_new",
    "ultimate_one_for_all"
   ],
   [
@@ -1789,6 +1784,272 @@
   [
    "big_brain",
    "small_brain"
+  ],
+  [
+   "butcher",
+   "ultimate_one_for_all"
   ]
- ]
+ ],
+ "upgradeItems": {
+  "venomous": {
+   "7": {
+    "id": "FATEFUL_STINGER",
+    "item": "Fateful Stinger"
+   }
+  },
+  "critical": {
+   "7": {
+    "id": "POINTY_EYE",
+    "item": "Pointy Eye"
+   }
+  },
+  "butcher": {
+   "7": {
+    "id": "NATURE_SPIRIT",
+    "item": "Nature Spirit"
+   }
+  },
+  "smite": {
+   "7": {
+    "id": "SEVERED_HAND",
+    "item": "Severed Hand"
+   }
+  },
+  "ender_slayer": {
+   "7": {
+    "id": "ENDSTONE_IDOL",
+    "item": "End Stone Idol"
+   }
+  },
+  "bane_of_arthropods": {
+   "7": {
+    "id": "ENSNARED_SNAIL",
+    "item": "Ensnared Snail"
+   }
+  },
+  "luck_of_the_sea": {
+   "7": {
+    "id": "GOLD_BOTTLE_CAP",
+    "item": "Gold Bottle Cap"
+   }
+  },
+  "frail": {
+   "7": {
+    "id": "SEVERED_PINCER",
+    "item": "Severed Pincer"
+   }
+  },
+  "spiked_hook": {
+   "7": {
+    "id": "OCTOPUS_TENDRIL",
+    "item": "Octopus Tendril"
+   }
+  },
+  "piscary": {
+   "7": {
+    "id": "TROUBLED_BUBBLE",
+    "item": "Troubled Bubble"
+   }
+  },
+  "charm": {
+   "6": {
+    "id": "CHAIN_END_TIMES",
+    "item": "Chain of the End Times"
+   }
+  },
+  "scuba": {
+   "6": {
+    "id": "VIBRANT_CORAL",
+    "item": "Vibrant Coral"
+   }
+  },
+  "forest_pledge": {
+   "6": {
+    "id": "WATER_HYACINTH",
+    "item": "Water Hyacinth"
+   }
+  },
+  "stealth": {
+   "6": {
+    "id": "DISTANT_ECHO",
+    "item": "Distant Echo"
+   }
+  },
+  "karma": {
+   "6": {
+    "id": "FORESTS_FAVOR",
+    "item": "Forest's Favor"
+   }
+  },
+  "scavenger": {
+   "6": {
+    "id": "GOLDEN_BOUNTY",
+    "item": "Golden Bounty"
+   }
+  },
+  "pesterminator": {
+   "6": {
+    "id": "PESTHUNTING_GUIDE",
+    "item": "A Beginner's Guide to Pesthunting"
+   }
+  },
+  "thorns": {
+   "4": {
+    "id": "PRICKLY_CREEPER",
+    "item": "Prickly Creeper"
+   }
+  },
+  "efficiency": {
+   "6": {
+    "id": "SIL_EX",
+    "item": "Silex"
+   },
+   "7": {
+    "id": "SIL_EX",
+    "item": "Silex"
+   },
+   "8": {
+    "id": "SIL_EX",
+    "item": "Silex"
+   },
+   "9": {
+    "id": "SIL_EX",
+    "item": "Silex"
+   },
+   "10": {
+    "id": "SIL_EX",
+    "item": "Silex"
+   }
+  },
+  "turbo_cactus": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  },
+  "turbo_cane": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  },
+  "turbo_carrot": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  },
+  "turbo_coco": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  },
+  "turbo_melon": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  },
+  "turbo_moonflower": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  },
+  "turbo_mushrooms": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  },
+  "turbo_potato": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  },
+  "turbo_pumpkin": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  },
+  "turbo_rose": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  },
+  "turbo_sunflower": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  },
+  "turbo_warts": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  },
+  "turbo_wheat": {
+   "6": {
+    "id": "TURBO_GOURD",
+    "item": "Turbo Gourd"
+   },
+   "7": {
+    "id": "ENCHANTED_TURBO_GOURD",
+    "item": "Enchanted Turbo Gourd"
+   }
+  }
+ }
 }

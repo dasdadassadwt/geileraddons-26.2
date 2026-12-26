@@ -18,7 +18,7 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
  * and reset below the footer, and rows can be scrolled, hidden (click) or removed (Ctrl+click). Its position is a
  * fraction of the whole screen, so it does not move as it grows until it meets an edge.
  */
-class ProfitHud(private val module: ProfitTrackerModule, private val hudId: String) : HudElement {
+class ProfitHud(private val module: ProfitPanelSource, private val hudId: String) : HudElement {
     class Panel(val title: String, val rows: List<PanelStyle.Row>, val offset: Int, val others: String, val footer: List<String>)
 
     private class Hit(val x0: Int, val y0: Int, val x1: Int, val y1: Int, val action: String, val tooltip: String = "")
@@ -31,11 +31,13 @@ class ProfitHud(private val module: ProfitTrackerModule, private val hudId: Stri
 
     override fun id(): String = hudId
 
-    override fun displayName(): String = module.name()
+    override fun displayName(): String = module.hudName()
 
-    override fun module(): Module = module
+    override fun module(): Module = module.hudModule()
 
-    override fun hudIslands(): Set<Island> = module.islands()
+    override fun editorListed(): Boolean = module.editorListed()
+
+    override fun hudIslands(): Set<Island> = module.hudIslands()
 
     override fun drawsOverScreens(): Boolean = true
 

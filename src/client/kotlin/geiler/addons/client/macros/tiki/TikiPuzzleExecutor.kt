@@ -6,16 +6,17 @@ import geiler.addons.client.macros.input.SimulatedMouse
 import geiler.addons.client.macros.input.WalkInput
 import geiler.addons.client.macros.rotation.LookControl
 import geiler.addons.client.macros.sim.EtherwarpMath
+import geiler.addons.client.performance.PingTracker
 import geiler.addons.client.tiki.TikiPlanTracker
 import geiler.addons.client.tiki.TikiSolver
 import geiler.addons.client.tiki.TikiStacks
-import geiler.addons.client.tiki.TikiTargetRules
+
 import net.minecraft.client.Minecraft
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
 import net.minecraft.core.BlockPos
 import net.minecraft.util.Util
-import net.minecraft.world.entity.decoration.ArmorStand
+
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.Vec3
@@ -31,10 +32,13 @@ import kotlin.math.min
  * - Left-clicks (`+N`) use the Huntaxe slot without sneaking.
  * - Right-clicks (`-N`) obey [RightClickMode]: either holding Shift with the Huntaxe (preventing the Huntaxe menu)
  *   or switching to an empty/safe non-ability slot.
- * - Spams clicks at a calibrated humanized interval while watching live block state updates so clicks stop the instant
- *   a run finishes or the Tiki wakes up.
+ * - Clicks at the pace the server accepts ([skullClickGapMs]) while watching live block state updates so clicks stop the
+ *   instant a run finishes or the Tiki wakes up.
  */
-class TikiPuzzleExecutor(private val log: (String) -> Unit) {
+class TikiPuzzleExecutor(
+    private val ownBlackHole: TikiOwnBlackHole,
+    private val log: (String) -> Unit,
+) {
     enum class RightClickMode(val label: String) {
         BLACK_HOLE("Black Hole"),
         HUNTAXE_SNEAK("Huntaxe (Sneak)"),
@@ -44,6 +48,9 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
 
     enum class Status {
         SOLVING,
+
+        /** Every click that solves the skulls is sent; the server has not shown the result yet. */
+        PREDICTED,
         AWAKENED,
         MISSING,
         OBSTRUCTED,
@@ -51,12 +58,12 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         ANOMALY,
     }
 
+    enum class WakeCheck { PENDING, CONFIRMED, MISPREDICTED }
+
     data class Params(
         val rightClickMode: RightClickMode,
         val huntaxeSlot: Int,
         val safeEmptySlot: Int,
-        val spamIntervalMinMs: Int,
-        val spamIntervalMaxMs: Int,
         val switchMinMs: Int,
         val switchMaxMs: Int,
         val rule: TikiSolver.Rule,
@@ -64,12 +71,16 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
     )
 
     private val tracker = TikiPlanTracker()
+    private val predictor = TikiClickPredictor()
     private var targetBase: BlockPos? = null
     private var startedMs = 0L
     private var lastProgressMs = 0L
     private var lastClickMs = 0L
-    private var nextClickGapMs = 135L
-    private var puzzleTempoBias = 0.5
+    private var nextClickGapMs = 0L
+
+    /** Where the crosshair rests on the head being clicked; the fight keeps it there until the Tiki has spawned. */
+    var aimPoint: Vec3? = null
+        private set
     private var sneakTicks = 0
     private val sneakLatch = SneakLatch()
     private var sneakSeeded = false
@@ -80,7 +91,6 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
     private var aimOffset = Vec3.ZERO
     private var aimDriftTarget = Vec3.ZERO
     private var nextDriftRedrawMs = 0L
-    private var skullClickStreak = 0
     private var arrivalNudgeTicks = 0
     private var blackHolePreDeployedMs = 0L
     private var lastAimIndex = -1
@@ -109,15 +119,43 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
     fun shouldCancelItemUseNow(nowMs: Long = Util.getMillis()): Boolean =
         isClickLatchActive(nowMs, cancelItemUseUntilMs)
 
-    /** True if a Black Hole was pre-deployed during right-click solving or is already active within 6 m of [coord]. */
-    fun wasBlackHolePreDeployed(level: ClientLevel, coord: BlockPos, nowMs: Long = Util.getMillis()): Boolean {
-        if (blackHolePreDeployedMs > 0L && nowMs - blackHolePreDeployedMs <= PRE_DEPLOY_VALID_MS) return true
-        val box = AABB(coord).inflate(6.0)
-        for (e in level.getEntitiesOfClass(ArmorStand::class.java, box)) {
-            if (e.customName != null && TikiTargetRules.isBlackHoleHologram(e.customName!!.string)) return true
+    /** True if our own Black Hole was thrown at [coord] while solving (or in the fight a mispredicted wake cut short). */
+    fun wasBlackHolePreDeployed(coord: BlockPos, nowMs: Long = Util.getMillis()): Boolean =
+        blackHolePreDeployedMs > 0L && nowMs - blackHolePreDeployedMs <= PRE_DEPLOY_VALID_MS &&
+            ownBlackHole.isNear(coord.x + 0.5, coord.y + 1.5, coord.z + 0.5, nowMs)
+
+    /** Whether the server has shown the wake that [Status.PREDICTED] announced. */
+    fun checkWake(level: ClientLevel, nowMs: Long): WakeCheck {
+        val base = targetBase ?: return WakeCheck.CONFIRMED
+        if (awakenedSignal) return WakeCheck.CONFIRMED
+        val positions = (0 until TikiStacks.STACK_HEIGHT).map { base.above(it) }
+        if (positions.none { TikiStacks.isSkull(level, it) }) return WakeCheck.CONFIRMED
+        val read = IntArray(TikiStacks.STACK_HEIGHT) { TikiStacks.readRotation(level, positions[it]) }
+        val confirmMs = confirmWindowMs()
+        if (read.any { it < 0 }) {
+            return if (nowMs - lastClickMs > confirmMs) WakeCheck.MISPREDICTED else WakeCheck.PENDING
         }
-        return false
+        if (TikiSolver.isSolved(read)) return WakeCheck.CONFIRMED
+        return when (predictor.observe(read, nowMs, confirmMs)) {
+            TikiClickPredictor.Result.LOST, TikiClickPredictor.Result.DIVERGED -> WakeCheck.MISPREDICTED
+            else -> WakeCheck.PENDING
+        }
     }
+
+    /** Back to the skulls after a predicted wake did not come; the click counters go on so a dead skull is still found. */
+    fun resume(blackHoleThrown: Boolean, nowMs: Long) {
+        tracker.clear()
+        predictor.clear()
+        if (blackHoleThrown) blackHolePreDeployedMs = nowMs
+        lastProgressMs = nowMs
+        lastAimIndex = -1
+        sneakTicks = 0
+        sneakLatch.reset()
+        obstructedTicks = 0
+    }
+
+    private fun confirmWindowMs(): Long =
+        TikiClickPredictor.confirmWindowMs(PingTracker.medianMs(System.nanoTime()))
 
     fun lastAnomalyDetail(): String = lastAnomalyDetail
 
@@ -126,15 +164,18 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         return "Solving (${base.x},${base.y},${base.z})"
     }
 
+    private var leftHeld = false
+
     fun start(coord: BlockPos) {
         tracker.clear()
+        predictor.clear()
         targetBase = coord.above().immutable()
         val now = Util.getMillis()
         startedMs = now
         lastProgressMs = now
         lastClickMs = 0L
-        nextClickGapMs = 120L
-        puzzleTempoBias = ThreadLocalRandom.current().nextDouble()
+        nextClickGapMs = 0L
+        aimPoint = null
         sneakTicks = 0
         sneakLatch.reset()
         sneakSeeded = false
@@ -145,7 +186,6 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         aimOffset = Vec3.ZERO
         aimDriftTarget = Vec3.ZERO
         nextDriftRedrawMs = 0L
-        skullClickStreak = 0
         arrivalNudgeTicks = 0
         blackHolePreDeployedMs = 0L
         lastAimIndex = -1
@@ -165,8 +205,16 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         log("puzzle start base=${targetBase!!.x},${targetBase!!.y},${targetBase!!.z}")
     }
 
+    /** Lets go of the skull click of the last tick; call first thing every tick, and when the macro stops. */
+    fun releaseClick(client: Minecraft) {
+        if (!leftHeld) return
+        leftHeld = false
+        SimulatedMouse.release(client, SimulatedMouse.Button.LEFT)
+    }
+
     fun clear() {
         tracker.clear()
+        predictor.clear()
         targetBase = null
         awakenedSignal = false
         clicksSinceLastStateChange = 0
@@ -246,7 +294,9 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         }
         if (skullsPresent == 0) {
             input.sneak(false)
-            return if (now - startedMs < 400L && lastClickMs == 0L) Status.MISSING else Status.AWAKENED
+            if (skullsGoneMeansAwake(lastClickMs, now)) return Status.AWAKENED
+            log("puzzle skulls gone without an own click -> MISSING")
+            return Status.MISSING
         }
 
         val prev = lastRotSnapshot
@@ -258,8 +308,19 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         lastRotSnapshot = read.copyOf()
 
         val currentPlan: TikiSolver.Plan? = when (hiddenCount) {
-            0 -> tracker.update(read, params.rule).firstOrNull()
-            1 -> TikiSolver.solveWithHidden(read, hiddenIdx)
+            0 -> {
+                val waiting = predictor.pending
+                val seen = predictor.observe(read, now, confirmWindowMs())
+                if (seen == TikiClickPredictor.Result.LOST || seen == TikiClickPredictor.Result.DIVERGED) {
+                    log("puzzle mispredict $seen pending=$waiting read=${read.joinToString(",")}")
+                    tracker.clear()
+                }
+                tracker.update(predictor.predicted() ?: read, params.rule).firstOrNull()
+            }
+            1 -> {
+                predictor.clear()
+                TikiSolver.solveWithHidden(read, hiddenIdx)
+            }
             else -> null
         }
 
@@ -273,6 +334,10 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
                 }
                 return Status.SOLVING
             }
+            if (predictor.pending > 0) {
+                log("puzzle last click sent, wake predicted pending=${predictor.pending}")
+                return Status.PREDICTED
+            }
             return Status.MISSING
         }
 
@@ -282,21 +347,7 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         val rnd = ThreadLocalRandom.current()
         val switchedHead = lastAimIndex != currentPlan.index
         if (switchedHead) {
-            if (lastAimIndex >= 0) {
-                nextClickGapMs = max(
-                    nextClickGapMs,
-                    nextHumanClickGapMs(
-                        max(50, params.spamIntervalMinMs),
-                        max(max(50, params.spamIntervalMinMs), params.spamIntervalMaxMs),
-                        puzzleTempoBias,
-                        0,
-                        true,
-                        rnd.nextDouble(),
-                    ),
-                )
-            }
             lastAimIndex = currentPlan.index
-            skullClickStreak = 0
             obstructedTicks = 0
             repositionTarget = null
             val anchor = pickCalmSkullAnchor(box.xsize, box.ysize, box.zsize, rnd.nextDouble(), rnd.nextDouble(), rnd.nextDouble())
@@ -349,6 +400,7 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
             return Status.FAILED
         }
 
+        this.aimPoint = aimPoint
         // Hold calm steady aim on skulls so Rotation Engine never stacks extra wander on top of our slow micro-drift.
         look.lookAtExact(aimPoint, steady = true)
         items.want(player, wantSlot, params.switchMinMs, params.switchMaxMs)
@@ -533,10 +585,12 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
             }
             if (usingBlackHole && wantSlot == params.blackHoleSlot) {
                 blackHolePreDeployedMs = now
+                ownBlackHole.thrown(player.x, player.eyeY, player.z, now)
             }
         }
         SimulatedMouse.press(client, button)
-        SimulatedMouse.release(client, button)
+        // The server sees when a left click on a block ends, so that button stays down for a tick like a real one.
+        if (isRightClick) SimulatedMouse.release(client, button) else leftHeld = true
 
         // Subtle optional downward finger settle (<= 0.012 blocks) on <= 25% of clicks, strictly clamped inside ±0.22 * boxSize.
         if (rnd.nextDouble() < SKULL_CLICK_RECOIL_CHANCE) {
@@ -550,7 +604,7 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         }
 
         lastClickMs = now
-        skullClickStreak++
+        predictor.clicked(currentPlan.index, currentPlan.direction, params.rule, now)
         clicksSinceLastStateChange++
         val fs = FailsafeConfig.current()
         if (fs.enabled && fs.tikiPuzzleSanityGuard &&
@@ -566,14 +620,7 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
             log("puzzle ANOMALY $lastAnomalyDetail")
             return Status.ANOMALY
         }
-        nextClickGapMs = nextHumanClickGapMs(
-            max(50, params.spamIntervalMinMs),
-            max(max(50, params.spamIntervalMinMs), params.spamIntervalMaxMs),
-            puzzleTempoBias,
-            skullClickStreak,
-            false,
-            rnd.nextDouble(),
-        )
+        nextClickGapMs = skullClickGapMs(rnd.nextDouble())
         if (currentPlan.clicks == TikiSolver.UNKNOWN_CLICKS && ++hiddenClicks > 12) {
             log("puzzle hidden skull exceeded 12 clicks")
             return Status.FAILED
@@ -634,12 +681,22 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         private const val STAND_NEAR = 1.5
         private const val STAND_FAR = 3.65
         private const val GROUND_FRICTION = 0.546
-        private const val MAX_SOLVE_MS = 10_000L
-        private const val STALL_TIMEOUT_MS = 4_500L
+        private const val MAX_SOLVE_MS = 15_000L
+
+        /** Longer than [DEFAULT_UNRESPONSIVE_CLICKS] clicks take, so a dead skull is reported as one. */
+        private const val STALL_TIMEOUT_MS = 7_000L
         private const val OBSTRUCTED_TRIGGER_TICKS = 5
         private const val REPOSITION_TIMEOUT_MS = 2_000L
         private const val MAX_REPOSITION_ATTEMPTS = 2
         private const val PRE_DEPLOY_VALID_MS = 12_000L
+        const val OWN_WAKE_MS = 3_000L
+
+        /**
+         * The server ignores a skull click sent too soon after the last one it took. In the 2026-12-22 run (202 clicks) every
+         * gap up to 447 ms was ignored and every one from 547 ms on counted.
+         */
+        const val SKULL_CLICK_GAP_MS = 550L
+        const val SKULL_CLICK_JITTER_MS = 30L
         const val CLICK_LATCH_MS = 75L
         const val SKULL_ANCHOR_SPAN = 0.20
         const val SKULL_MAX_OFFSET_SPAN = 0.24
@@ -652,6 +709,11 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         const val SKULL_STEADY_DEG = 4.0
         const val DEFAULT_UNRESPONSIVE_CLICKS = 10
         const val UNRESPONSIVE_MIN_ELAPSED_MS = 1_400L
+
+        /** Vanished skulls are our wake only shortly after an own click; otherwise another player took the Tiki. */
+        @JvmStatic
+        fun skullsGoneMeansAwake(lastClickMs: Long, nowMs: Long): Boolean =
+            lastClickMs > 0L && nowMs - lastClickMs <= OWN_WAKE_MS
 
         /** Pure WP-7A guard: flags a frozen/fake skull after consecutive dispatched clicks with zero state progression. */
         @JvmStatic
@@ -755,30 +817,9 @@ class TikiPuzzleExecutor(private val log: (String) -> Unit) {
         @JvmStatic
         fun isClickLatchActive(nowMs: Long, untilMs: Long): Boolean = untilMs > 0L && nowMs <= untilMs
 
-        /**
-         * Realistic human multi-click burst cadence: slightly snappier in the middle of a multi-click run on the same
-         * skull, with a subtle natural micro-pause when switching skulls.
-         */
+        /** Time to the next skull click; [r] in 0..1. */
         @JvmStatic
-        fun nextHumanClickGapMs(
-            minMs: Int,
-            maxMs: Int,
-            tempoBias: Double,
-            streakCount: Int,
-            switchedSkull: Boolean,
-            r: Double,
-        ): Long {
-            val base = TikiMoveRules.spamGapMs(minMs, maxMs, tempoBias, r)
-            val u = r.coerceIn(0.0, 1.0)
-            if (switchedSkull) {
-                return base + (45.0 + u * 55.0).toLong()
-            }
-            if (streakCount >= 2) {
-                val burstFactor = 0.84 + u * 0.12
-                return (base * burstFactor).toLong().coerceAtLeast(max(55, minMs - 15).toLong())
-            }
-            return base
-        }
+        fun skullClickGapMs(r: Double): Long = SKULL_CLICK_GAP_MS + (r.coerceIn(0.0, 1.0) * SKULL_CLICK_JITTER_MS).toLong()
 
         /**
          * Resolves `[hotbarSlot, wantSneak (0/1)]` for a puzzle click:

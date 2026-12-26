@@ -105,7 +105,7 @@ class DungeonGuidePhaseOutputState {
             "Mort map chat" -> "CLEAR"
             "Blood door chat" -> "BLOOD_OPEN"
             "Watcher completion chat" -> "BLOOD_CLEAR"
-            "Boss defeat chat" -> "COMPLETE"
+            "Boss defeat chat", "Run end chat" -> "COMPLETE"
             "Entrance Bonzo greeting" -> if (floor.number() == 0) "BONZO" else null
             "F1 Bonzo greeting" -> if (floor.number() == 1) "BONZO_SIKE" else null
             "Bonzo death dialogue" -> if (floor.number() == 1) "BONZO" else null

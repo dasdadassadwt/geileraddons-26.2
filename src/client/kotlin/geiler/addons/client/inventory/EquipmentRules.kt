@@ -15,11 +15,23 @@ object EquipmentRules {
     const val RECIPE_BUTTON_SHIFT = 10
     private val MENU_SLOTS = intArrayOf(10, 19, 28, 37)
     private val MENU_TITLES = setOf("Stats & Equipment", "Your Equipment and Stats")
+    private val LOADOUTS_TITLE = Regex("""^(?:\(\d+/\d+\) )?Loadouts$""")
+    private val SETS_TITLE = Regex("""^(?:\(\d+/\d+\) )?Equipment Sets$""")
+    /** The Equipment Sets row with one "Slot N: ..." button per set, below that set's four items. */
+    val SET_BUTTONS = 36..44
     private val PROFILE = Regex("""^Profile ID: ([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})$""")
     val NAMES = listOf("Necklace", "Cloak", "Belt", "Gloves")
 
+    /** Menus that show the worn equipment in [menuSlot]. */
     @JvmStatic
-    fun isMenu(title: String): Boolean = title.trim() in MENU_TITLES
+    fun isMenu(title: String): Boolean = title.trim().let { it in MENU_TITLES || LOADOUTS_TITLE.matches(it) }
+
+    @JvmStatic
+    fun isSetsMenu(title: String): Boolean = SETS_TITLE.matches(title.trim())
+
+    /** The slot of piece [index] in the set whose button is [button]. */
+    @JvmStatic
+    fun setSlot(button: Int, index: Int): Int = button - SET_BUTTONS.first + index * 9
 
     @JvmStatic
     fun menuSlot(index: Int): Int = MENU_SLOTS[index]

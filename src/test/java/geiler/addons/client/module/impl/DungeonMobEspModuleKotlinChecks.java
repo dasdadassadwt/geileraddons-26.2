@@ -74,13 +74,9 @@ public final class DungeonMobEspModuleKotlinChecks {
 			"the Kotlin rules helper keeps its public final Java class");
 		check(Modifier.isPrivate(DungeonSpecialMobRules.class.getDeclaredConstructor().getModifiers()),
 			"the Kotlin rules helper keeps a private utility constructor");
-		checkStaticMethod(DungeonSpecialMobRules.class, "isF7WitherBossName", boolean.class, String.class);
+		checkStaticMethod(DungeonSpecialMobRules.class, "isFullSizeWither", boolean.class, float.class);
 		checkStaticMethod(DungeonSpecialMobRules.class, "shouldScanF7WitherBoss", boolean.class,
 			boolean.class, boolean.class, boolean.class, boolean.class);
-		checkStaticMethod(DungeonSpecialMobRules.class, "isEarlyF7WitherBoss", boolean.class,
-			boolean.class, boolean.class, boolean.class);
-		checkStaticMethod(DungeonSpecialMobRules.class, "isF7WitherBoss", boolean.class,
-			boolean.class, boolean.class, String.class);
 
 		checkRecord(DungeonMobEspSupport.WorldPosition.class, "x", "y", "z");
 		check(!DungeonMobTargetMemory.Bounds.class.isRecord()
@@ -180,10 +176,6 @@ public final class DungeonMobEspModuleKotlinChecks {
 	}
 
 	private static void checkSpecialMobRules() {
-		check(DungeonSpecialMobRules.isF7WitherBossName("\u00A7cW\uE001ITHER")
-			&& !DungeonSpecialMobRules.isF7WitherBossName("Wither King")
-			&& !DungeonSpecialMobRules.isF7WitherBossName(null),
-			"Wither name normalization strips formatting and private-use characters while retaining exact identity");
 		check(DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, true)
 			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, false)
 			&& DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, true)
@@ -200,17 +192,8 @@ public final class DungeonMobEspModuleKotlinChecks {
 				}
 			}
 		}
-		check(DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, true)
-			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(true, false, true)
-			&& DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, true)
-			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, false),
-			"early Wither entity detection remains phase-gated and includes Master Mode");
-		check(DungeonSpecialMobRules.isF7WitherBoss(true, true, "§cWither")
-			&& !DungeonSpecialMobRules.isF7WitherBoss(false, true, "Wither")
-			&& DungeonSpecialMobRules.isF7WitherBoss(true, true, "Wither")
-			&& !DungeonSpecialMobRules.isF7WitherBoss(true, false, "Wither")
-			&& !DungeonSpecialMobRules.isF7WitherBoss(true, true, null),
-			"named Wither bosses retain the F7 (regular or Master), entity-type, and exact-name gates");
+		check(DungeonSpecialMobRules.MIN_WITHER_WIDTH == 0.45f && DungeonSpecialMobRules.isFullSizeWither(0.45f)
+			&& !DungeonSpecialMobRules.isFullSizeWither(0.449f), "Wither size limit is half the normal 0.9 width");
 	}
 
 	private static void checkStaticMethod(Class<?> owner, String name, Class<?> returnType,

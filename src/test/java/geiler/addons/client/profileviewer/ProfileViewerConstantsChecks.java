@@ -20,6 +20,8 @@ final class ProfileViewerConstantsChecks {
 		garden();
 		museum();
 		backend();
+		status();
+		pets();
 	}
 
 	private static void bestiary() {
@@ -176,8 +178,47 @@ final class ProfileViewerConstantsChecks {
 		equal(Boolean.FALSE, PvBackend.allowedPath("/museum/01234567-89ab-cdef-0123-456789abcdef"), "ids are sent compact only");
 		equal(Boolean.TRUE, PvBackend.allowedPath("/museum/" + PvBackend.compact("01234567-89ab-cdef-0123-456789abcdef")), "compacted museum path");
 		equal(Boolean.FALSE, PvBackend.allowedPath("/garden/../authenticate"), "no traversal");
-		equal(Boolean.FALSE, PvBackend.allowedPath("/player/0123456789abcdef0123456789abcdef"), "only garden and museum");
+		equal(Boolean.FALSE, PvBackend.allowedPath("/player/0123456789abcdef0123456789abcdef"), "no other endpoint");
+		equal(Boolean.TRUE, PvBackend.allowedPath("/status/01234567-89ab-cdef-0123-456789abcdef"), "online status by player uuid");
+		equal(Boolean.FALSE, PvBackend.allowedPath("/status/../authenticate"), "no traversal from status");
 		equal("0123456789abcdef0123456789abcdef", PvBackend.compact("01234567-89ab-cdef-0123-456789abcdef"), "dashes dropped");
+	}
+
+	private static void status() {
+		PvStatus on = PvStatus.parse(obj("{\"success\":true,\"session\":{\"online\":true,\"gameType\":\"SKYBLOCK\",\"mode\":\"hub\"}}"));
+		equal(Boolean.TRUE, on.getOnline(), "online");
+		equal("SKYBLOCK", on.getGame(), "game");
+		equal(null, on.getMap(), "map is optional");
+		equal(Boolean.FALSE, PvStatus.parse(obj("{\"success\":true,\"session\":{\"online\":false}}")).getOnline(), "offline");
+		equal(null, PvStatus.parse(obj("{\"success\":false}")), "a failed answer is unknown, not offline");
+		equal(null, PvStatus.parse(obj("{\"success\":true}")), "no session is unknown");
+	}
+
+	private static PvProfile.Pet pet(String type, String tier, long exp, String held) {
+		return new PvProfile.Pet(type, tier, exp, false, held, null, null, 0);
+	}
+
+	private static void pets() {
+		equal(100, PvLevels.pet("LEGENDARY", 214_023_230L), "ordinary pets stop at 100");
+		equal(200, PvLevels.pet("LEGENDARY", 214_023_230L, "GOLDEN_DRAGON"), "a dragon reaches 200");
+		equal(199, PvLevels.pet("LEGENDARY", 214_023_229L, "GOLDEN_DRAGON"), "one XP short of 200");
+		equal(99, PvLevels.pet("LEGENDARY", 25_353_229L, "GOLDEN_DRAGON"), "one XP short of 100");
+		equal(330L, PvLevels.petLevel("LEGENDARY", 330L, "BAT").getInto(), "XP into the level");
+		equal(660L, PvLevels.petLevel("LEGENDARY", 330L, "BAT").getNeed(), "XP the level takes");
+
+		equal("BAT;4", PvPets.id(pet("BAT", "EPIC", 0L, "PET_ITEM_TIER_BOOST"), id -> true), "a Tier Boost lifts the rarity");
+		equal("BAT;3", PvPets.id(pet("BAT", "EPIC", 0L, "PET_ITEM_TIER_BOOST"), id -> false), "not to a rarity the pet does not have");
+		equal("BAT;3", PvPets.id(pet("BAT", "EPIC", 0L, null), id -> true), "no boost");
+
+		List<String> item = List.of("§8Consumed on use", "", "§aPet Items §7can boost pets in many", "§7any time!", "",
+			"§7Increases all pet stats by §a33.3%§7.", "", "§eRight-click on your summoned pet to", "§egive it this item!", "", "§5§lEPIC PET ITEM");
+		equal(List.of("§7Increases all pet stats by §a33.3%§7."), PvPets.heldItemEffect(item), "only what the item does");
+		equal(List.of(), PvPets.heldItemEffect(List.of("§7Something else")), "not a pet item");
+
+		List<String> plain = PvPets.tooltip(pet("BAT", "RARE", 0L, "PET_ITEM_X"), null);
+		equal("§7[Lvl 1] §9Bat", plain.get(0), "name without the item data");
+		equal(Boolean.TRUE, plain.stream().anyMatch(l -> l.contains("Held Item") && l.contains("X")), "held item without the item data");
+		equal(Boolean.TRUE, plain.stream().anyMatch(l -> l.contains("Progress to Level 2")), "progress");
 	}
 
 	private static JsonObject obj(String json) {

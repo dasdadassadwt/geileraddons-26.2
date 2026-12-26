@@ -1,15 +1,10 @@
 package geiler.addons.client.module.impl
 
-import geiler.addons.client.utility.CoinFormat
-import geiler.addons.client.utility.DurationText
-import geiler.addons.client.collection.CollectionPricing
 import geiler.addons.client.collection.CollectionTracker
 import geiler.addons.client.collection.CollectionTrackerStore
 import geiler.addons.client.collections.FolderTree
 import geiler.addons.client.gui.FolderManagerScreen
-import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.gui.ItemPickerScreen
-import geiler.addons.client.hud.HudElement
 import geiler.addons.client.hud.HudManager
 import geiler.addons.client.itemlist.ItemListRepository
 import geiler.addons.client.location.HypixelModApi
@@ -19,23 +14,24 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
+import geiler.addons.client.hunting.ShardPriceFeed
 import geiler.addons.client.profit.ItemGainFeed
+import geiler.addons.client.profit.ProfitHud
+import geiler.addons.client.profit.ProfitItems
+import geiler.addons.client.profit.ProfitPanelSource
+import geiler.addons.client.profit.ProfitRules
 import net.minecraft.client.Minecraft
-import net.minecraft.client.gui.Font
-import net.minecraft.client.gui.GuiGraphicsExtractor
 import java.util.Collections
-import java.util.Locale
 import java.util.function.BiConsumer
 import java.util.function.Supplier
 
 /**
  * Multi-instance collection tracker. Each tracker counts its items from the shared [ItemGainFeed]: the sack summary
- * rows and items appearing in the player's own inventory. Rates divide by active time; profit uses the downloaded Bazaar / lowest BIN
- * data and is always an estimate.
+ * rows and items appearing in the player's own inventory. Each one is a profit panel like the profit trackers'.
  */
 class CollectionTrackerModule private constructor(private val s: Settings) : Module(
     "Collection Tracker",
-    "Counts chosen items from sacks and your inventory: totals, items per hour, session time and estimated profit, per tracker.",
+    "Counts chosen items from sacks and your inventory, with session and total profit, one panel per tracker.",
     Category.MISCELLANEOUS,
     false,
     s.create, s.folders, s.resetSessions,
@@ -43,7 +39,7 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
     private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
     private val trackers = ArrayList<CollectionTracker>()
     private val folders = FolderTree()
-    private val huds = HashMap<Int, TrackerHud>()
+    private val huds = HashMap<Int, ProfitHud>()
     private var loaded = false
     private var nextId = 1
     private var lastSavedJson: String? = null
@@ -67,7 +63,7 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
 
     private fun add(tracker: CollectionTracker) {
         trackers.add(tracker)
-        val hud = huds.getOrPut(tracker.id) { TrackerHud(tracker.id) }
+        val hud = huds.getOrPut(tracker.id) { ProfitHud(Panel(tracker.id), "collection_tracker_${tracker.id}") }
         HudManager.register(hud, 0.02f, 0.3f)
     }
 
@@ -109,25 +105,22 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
     private fun trackerGroup(t: CollectionTracker): SettingGroup {
         val items = ModuleAction("Add Items (${t.items.size})", "Search the item list and tick the items this tracker counts.",
             Runnable { openPicker(t) })
-        val resetSession = ModuleAction("Reset Session", "Clear this tracker's session counts and time.", Runnable { t.stats.resetSession() })
-        val resetTotal = ModuleAction("Reset Totals", "Clear this tracker's all-time counts and time.", Runnable {
-            t.stats.resetTotal()
+        val resetSession = ModuleAction("Reset Session", "Clear this tracker's session counts and time.",
+            Runnable { t.ledger.resetAllSessions() })
+        val resetTotal = ModuleAction("Reset Totals", "Clear this tracker's all-time counts, time and hidden rows.", Runnable {
+            t.ledger.resetTotal()
             saveNow()
         })
         val delete = ModuleAction("Delete Tracker", "Remove this tracker and its totals.", Runnable { delete(t) })
-        val group = SettingGroup("${t.name.value()} (${t.items.size} items)", t.enabled, t.name, items, t.showTotals, t.showRates,
-            t.showProfit, t.showItemValues, t.priceMode, t.idleSeconds, t.background, resetSession, resetTotal, delete)
+        val group = SettingGroup("${t.name.value()} (${t.items.size} items)", t.enabled, t.name, items,
+            *t.common.all().toTypedArray(), resetSession, resetTotal, delete)
         val islands = SettingGroup("Islands", t.islandFilter, true, t.islands.values.toList<Setting>(), emptyList())
             .keyed("collection-islands:${t.id}")
         return group.containing(islands).keyed("collection-tracker:${t.id}")
     }
 
     override fun settingTooltip(setting: Setting): String? = when (setting.name()) {
-        "Price Mode" -> "Instant Sell: top Bazaar buy order. Sell Offer: lowest Bazaar sell order. Lowest BIN: cheapest auction. " +
-            "Bazaar, else BIN: instant sell, or lowest BIN for items not on the Bazaar. All values are estimates."
-        "Show Totals" -> "Off shows this session (since the game started or the last reset); on shows all-time totals."
         "Island Filter" -> "Only count and show on the ticked islands. Off: every island."
-        "Idle Hide" -> "Time and rates stop counting this long after the last tracked item arrived."
         else -> null
     }
 
@@ -152,7 +145,7 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
     }
 
     private fun resetAllSessions() {
-        trackers.forEach { it.stats.resetSession() }
+        trackers.forEach { it.ledger.resetAllSessions() }
     }
 
     override fun onEnable() {
@@ -164,7 +157,6 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
     private var lastWanted = false
 
     override fun onDisable() {
-        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.COLLECTION, false)
         saveIfChanged()
         lastWanted = false
         diagnostics.disable()
@@ -182,11 +174,15 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
         val now = System.currentTimeMillis()
         val island = HypixelModApi.currentIsland()
         lastWanted = trackers.any { it.enabled.value() && it.items.isNotEmpty() && it.allowedOn(island) }
-        for (tracker in trackers) tracker.stats.tick(tracker.active(island, now), now)
-        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.COLLECTION, trackers.any { it.enabled.value() && it.showProfit.value() })
+        for (tracker in trackers) {
+            tracker.ledger.pauseMs = tracker.common.pause.intValue() * 1000L
+            if (!tracker.shown(island, now)) continue
+            val shards = ProfitItems.wantsShardPrices(tracker.items)
+            if (shards.isNotEmpty()) ShardPriceFeed.tick(now, true, ShardPriceFeed.extraWanted(shards))
+        }
         if (tickCount % SAVE_CHECK_TICKS == 0L) saveIfChanged()
         diagnostics.statusOnChange(200L) {
-            "island=$island trackers=${trackers.size} active=${trackers.count { it.active(island, now) }} " +
+            "island=$island trackers=${trackers.size} shown=${trackers.count { it.shown(island, now) }} " +
                 "wanted=$lastWanted counted=$counted sackUnresolved=${ItemGainFeed.unresolved} " +
                 "itemList=${ItemListRepository.compiled != null}"
         }
@@ -196,16 +192,15 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
 
     override fun onGain(gain: ItemGainFeed.Gain) {
         if (gain.source != ItemGainFeed.Source.INVENTORY && gain.source != ItemGainFeed.Source.SACK) return
-        dispatch(gain.id, gain.amount, System.currentTimeMillis())
+        dispatch(gain.id, gain.amount, System.currentTimeMillis(), gain.source == ItemGainFeed.Source.SACK)
     }
 
-    private fun dispatch(id: String, amount: Long, now: Long) {
+    private fun dispatch(id: String, amount: Long, now: Long, sack: Boolean) {
         val island = HypixelModApi.currentIsland()
         for (tracker in trackers) {
             if (!tracker.enabled.value() || id !in tracker.items || !tracker.allowedOn(island)) continue
+            if (!tracker.record(id, amount, now, sack)) continue
             counted++
-            tracker.stats.record(id, amount)
-            tracker.lastGainMs = now
             diagnostics.event("GAIN tracker=${tracker.id} item=$id amount=$amount island=$island")
         }
     }
@@ -223,124 +218,30 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
     /** Called at game exit so the last totals reach disk. */
     fun persistNow() = saveIfChanged()
 
-    /** One tracker's HUD; hidden unless the tracker is active (allowed island, recent tracked gain). */
-    private inner class TrackerHud(private val trackerId: Int) : HudElement {
-        private var cacheMs = 0L
-        private var cache: List<Row> = emptyList()
-
-        private fun tracker(): CollectionTracker? = trackers.firstOrNull { it.id == trackerId }
-
-        override fun id(): String = "collection_tracker_$trackerId"
-        override fun displayName(): String = "Collection: ${tracker()?.name?.value() ?: trackerId}"
-        override fun module(): Module = this@CollectionTrackerModule
-        override fun editorListed(): Boolean = tracker() != null
-        override fun visible(): Boolean {
-            val t = tracker() ?: return false
-            return isEnabled() && t.shown(HypixelModApi.currentIsland())
-        }
-
-        override fun previewMode(): String = if (visible()) "live" else "sample"
-        override fun width(font: Font?): Int = widthOf(font!!, rows())
-        override fun height(font: Font?): Int = heightOf(rows())
-        override fun previewWidth(font: Font?): Int = widthOf(font!!, if (visible()) rows() else SAMPLE)
-        override fun previewHeight(font: Font?): Int = heightOf(if (visible()) rows() else SAMPLE)
-        override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) = draw(graphics, font, x, y, rows())
-        override fun renderPreview(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) =
-            draw(graphics, font, x, y, if (visible()) rows() else SAMPLE)
-
-        private fun rows(): List<Row> {
-            val now = System.currentTimeMillis()
-            if (now - cacheMs < 250L) return cache
-            cacheMs = now
-            cache = tracker()?.let { buildRows(it) } ?: emptyList()
-            return cache
-        }
-
-        private fun background(): Boolean = tracker()?.background?.value() ?: true
-
-        private fun widthOf(font: Font, rows: List<Row>): Int =
-            (rows.maxOfOrNull { font.width(it.text) + if (it.itemId != null) ICON + 2 else 0 } ?: 0) + 8
-
-        private fun heightOf(rows: List<Row>): Int = rows.size * ROW_H + 8
-
-        private fun draw(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int, rows: List<Row>) {
-            if (rows.isEmpty()) return
-            if (background()) GuiTheme.roundedRect(graphics, x, y, widthOf(font, rows), heightOf(rows), 3, GuiTheme.PANEL_TOP)
-            val compiled = ItemListRepository.compiled
-            var top = y + 4
-            for (row in rows) {
-                var left = x + 4
-                if (row.itemId != null) {
-                    val entry = compiled?.byId?.get(row.itemId)
-                    if (entry != null) {
-                        graphics.pose().pushMatrix()
-                        graphics.pose().translate(left.toFloat(), top.toFloat())
-                        graphics.pose().scale(ICON / 16f, ICON / 16f)
-                        graphics.rarityItem(compiled.stacks.get(entry), 0, 0)
-                        graphics.pose().popMatrix()
-                    }
-                    left += ICON + 2
-                }
-                graphics.text(font, row.text, left, top + 1, row.argb)
-                top += ROW_H
-            }
-        }
+    /** True while any tracker's panel shows, so prices are asked for. */
+    fun anyShown(nowMs: Long): Boolean {
+        val island = HypixelModApi.currentIsland()
+        return isEnabled() && trackers.any { it.shown(island, nowMs) }
     }
 
-    private class Row(val text: String, val argb: Int, val itemId: String? = null)
+    /** One tracker's panel; looked up by id, as a deleted tracker's HUD stays registered. */
+    private inner class Panel(private val trackerId: Int) : ProfitPanelSource {
+        /** Stands in once the tracker is deleted. */
+        private val gone = CollectionTracker(trackerId, "Tracker")
+        private fun tracker(): CollectionTracker = trackers.firstOrNull { it.id == trackerId } ?: gone
 
-    private fun buildRows(t: CollectionTracker): List<Row> {
-        val totals = t.showTotals.value()
-        val prices = PriceDisplayModule.INSTANCE.prices()
-        val mode = t.priceMode()
-        val compiled = ItemListRepository.compiled
-        val rows = ArrayList<Row>()
-        rows.add(Row("${t.name.value()} (${if (totals) "Total" else "Session"})", GuiTheme.TEXT_WARN))
-        var earnings = 0.0
-        var missing = 0
-        for (id in t.items) {
-            val count = t.stats.count(id, totals)
-            val name = compiled?.byId?.get(id)?.plainName ?: id
-            val text = StringBuilder("$name: ${"%,d".format(Locale.ROOT, count)}")
-            if (t.showRates.value()) t.stats.perHour(id, totals)?.let { text.append("  ${CoinFormat.coins(it)}/h") }
-            if (t.showProfit.value()) {
-                val quote = CollectionPricing.quote(id, mode, prices.bazaar, prices.lowestBin)
-                val unit = quote.price
-                if (unit == null) {
-                    missing++
-                    if (t.showItemValues.value()) text.append("  no price")
-                } else {
-                    earnings += unit * count
-                    if (t.showItemValues.value()) text.append("  @${CoinFormat.coins(unit)} = ${CoinFormat.coins(unit * count)}")
-                }
-            }
-            rows.add(Row(text.toString(), 0xFFFFFFFF.toInt(), id))
-        }
-        val activeMs = t.stats.activeMs(totals)
-        val paused = if (t.active(HypixelModApi.currentIsland(), System.currentTimeMillis())) "" else " (paused)"
-        rows.add(Row("Time: ${DurationText.padded(activeMs)}$paused", GuiTheme.TEXT_SECONDARY))
-        if (t.showProfit.value()) {
-            val age = when (mode) {
-                CollectionTracker.PriceMode.LOWEST_BIN -> PriceDisplayModule.INSTANCE.lowestBinAgeMillis()
-                else -> PriceDisplayModule.INSTANCE.bazaarAgeMillis()
-            }
-            val stale = age == null || age > CollectionPricing.STALE_MS
-            val color = if (stale) 0xFFAAAAAA.toInt() else 0xFF55FF55.toInt()
-            val suffix = when {
-                age == null -> " (no price data yet)"
-                stale -> " (stale prices)"
-                else -> " (est., ${mode.label})"
-            }
-            rows.add(Row("Earnings: ${CoinFormat.coins(earnings)}$suffix", color))
-            CollectionStatsRate.coinsPerHour(earnings, activeMs)?.let { rows.add(Row("≈ ${CoinFormat.coins(it)}/h", color)) }
-            if (missing > 0) rows.add(Row("$missing item(s) without a price", 0xFFAAAAAA.toInt()))
-        }
-        return rows
-    }
-
-    private object CollectionStatsRate {
-        fun coinsPerHour(coins: Double, activeMs: Long): Double? =
-            geiler.addons.client.collection.CollectionStats.perHour(coins, activeMs)
+        override val common get() = tracker().common
+        override val ledger get() = tracker().ledger
+        override val fallbackTitle: String get() = tracker().name.value()
+        override fun hudName(): String = "Collection: ${tracker().name.value()}"
+        override fun hudModule(): Module = this@CollectionTrackerModule
+        override fun editorListed(): Boolean = tracker() !== gone
+        override fun shown(nowMs: Long): Boolean = isEnabled() && tracker().shown(HypixelModApi.currentIsland(), nowMs)
+        override fun panelBucket(view: String): ProfitRules.Bucket = tracker().bucket(view)
+        override fun panelTitle(bucket: ProfitRules.Bucket): String = fallbackTitle
+        override fun panelActiveMs(view: String, bucket: ProfitRules.Bucket, nowMs: Long): Long = tracker().activeMs(view, nowMs)
+        override fun resetShownSession() = ledger.resetSession()
+        override fun panelEvent(event: String) = diagnostics.event("tracker=$trackerId $event")
     }
 
     private class Settings {
@@ -351,15 +252,6 @@ class CollectionTrackerModule private constructor(private val s: Settings) : Mod
 
     companion object {
         private const val SAVE_CHECK_TICKS = 100L
-        private const val ICON = 10
-        private const val ROW_H = 11
-        private val SAMPLE = listOf(
-            Row("Hearthstone Tracker (Session)", GuiTheme.TEXT_WARN),
-            Row("Enchanted Hay Bale: 1,284  2.6k/h  @1.3k = 1.67M", 0xFFFFFFFF.toInt()),
-            Row("Time: 29m 41s", 0xFFAAAAAA.toInt()),
-            Row("Earnings: 1.67M (est., Instant Sell)", 0xFF55FF55.toInt()),
-            Row("≈ 3.38M/h", 0xFF55FF55.toInt()),
-        )
 
         @JvmField
         val INSTANCE = CollectionTrackerModule(Settings())

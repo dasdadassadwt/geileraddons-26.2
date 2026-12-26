@@ -29,6 +29,10 @@ object TikiLobbyHopperRules {
         return intArrayOf(lo, hi)
     }
 
+    /** Extra pause on some hops: a person looks away now and then. [roll] and [size] are drawn from 0..1. */
+    @JvmStatic
+    fun pauseTailMs(roll: Double, size: Double): Long = if (roll < 0.12) (1_500.0 + size * 6_500.0).toLong() else 0L
+
     enum class IslandOption(val id: String, val label: String, val command: String) {
         HUB("HUB", "Hub (/hub)", "hub"),
         PRIVATE_ISLAND("PRIVATE_ISLAND", "Private Island (/warp home)", "warp home"),
@@ -126,6 +130,7 @@ class TikiLobbyHopper(private val log: (String) -> Unit) {
     private var phaseSinceMs = 0L
     private var waitUntilMs = 0L
     private var attempts = 0
+    private var refusals = 0
     private var reason = ""
 
     fun isActive(): Boolean = phase != Phase.IDLE
@@ -149,8 +154,27 @@ class TikiLobbyHopper(private val log: (String) -> Unit) {
         log("lobby hop start reason='$why' prevServer='$previousServerId'")
     }
 
+    /** A refused /warp is sent again after a short pause instead of after the whole warp timeout. */
+    fun onChatMessage(plain: String) {
+        if (phase != Phase.WAIT_LEAVE_TORRHUS && phase != Phase.WAIT_ARRIVE_TORRHUS) return
+        if (refusals >= MAX_REFUSALS || !TikiGuardRules.isWarpRefusal(plain)) return
+        refusals++
+        val now = Util.getMillis()
+        val delay = ThreadLocalRandom.current().nextLong(2_200L, 4_800L)
+        waitUntilMs = now + delay
+        phaseSinceMs = now
+        if (phase == Phase.WAIT_LEAVE_TORRHUS) {
+            attempts--
+            phase = Phase.SEND_ESCAPE
+        } else {
+            phase = Phase.SEND_TORRHUS
+        }
+        log("lobby hop warp refused #$refusals; again in ${delay}ms")
+    }
+
     fun clear() {
         phase = Phase.IDLE
+        refusals = 0
         levelBeforeWarp = null
         attempts = 0
     }
@@ -161,6 +185,7 @@ class TikiLobbyHopper(private val log: (String) -> Unit) {
 
         when (phase) {
             Phase.SEND_ESCAPE -> {
+                if (now < waitUntilMs) return Status.RUNNING
                 attempts++
                 if (attempts > params.maxAttempts.coerceAtLeast(1)) {
                     log("lobby hop exhausted attempts=${attempts - 1}")
@@ -178,8 +203,9 @@ class TikiLobbyHopper(private val log: (String) -> Unit) {
             Phase.WAIT_LEAVE_TORRHUS -> {
                 val left = !TorrhusPresence.isPresent() || (client.level != null && client.level !== levelBeforeWarp)
                 if (left && client.player != null) {
-                    val backoff = (attempts - 1) * 1_500L
-                    val delay = drawRange(params.waitBetweenMinMs, params.waitBetweenMaxMs) + backoff
+                    val backoff = (attempts - 1) * ThreadLocalRandom.current().nextLong(1_000L, 2_600L)
+                    val delay = drawRange(params.waitBetweenMinMs, params.waitBetweenMaxMs) + backoff +
+                        TikiLobbyHopperRules.pauseTailMs(ThreadLocalRandom.current().nextDouble(), ThreadLocalRandom.current().nextDouble())
                     waitUntilMs = now + delay
                     phase = Phase.WAIT_BETWEEN_WARPS
                     phaseSinceMs = now
@@ -199,6 +225,7 @@ class TikiLobbyHopper(private val log: (String) -> Unit) {
             }
 
             Phase.SEND_TORRHUS -> {
+                if (now < waitUntilMs) return Status.RUNNING
                 levelBeforeWarp = client.level
                 val cmd = "warp ${TikiLobbyHopperRules.TORRHUS_WARP_TARGET}"
                 PlayerAlerts.command(cmd)
@@ -209,7 +236,7 @@ class TikiLobbyHopper(private val log: (String) -> Unit) {
 
             Phase.WAIT_ARRIVE_TORRHUS -> {
                 if (TorrhusPresence.isPresent() && client.player != null && client.level != null) {
-                    waitUntilMs = now + SETTLE_MS
+                    waitUntilMs = now + ThreadLocalRandom.current().nextLong(SETTLE_MIN_MS, SETTLE_MAX_MS)
                     phase = Phase.SETTLE_CHUNKS
                     phaseSinceMs = now
                     log("lobby hop arrived at Torrhus; settling chunks")
@@ -223,6 +250,10 @@ class TikiLobbyHopper(private val log: (String) -> Unit) {
             Phase.SETTLE_CHUNKS -> {
                 if (now < waitUntilMs) return Status.RUNNING
                 val currentServerId = readServerId(client)
+                // The sidebar can load late; without an ID the old lobby would pass for a new one.
+                if (currentServerId.isBlank() && previousServerId.isNotBlank() && now - phaseSinceMs < SERVER_ID_WAIT_MS) {
+                    return Status.RUNNING
+                }
                 if (TikiLobbyHopperRules.isSameLobby(previousServerId, currentServerId)) {
                     log("lobby hop landed in same lobby '$currentServerId'; retrying with backoff")
                     phase = Phase.SEND_ESCAPE
@@ -255,6 +286,9 @@ class TikiLobbyHopper(private val log: (String) -> Unit) {
 
     companion object {
         private const val WARP_TIMEOUT_MS = 15_000L
-        private const val SETTLE_MS = 1_300L
+        private const val SETTLE_MIN_MS = 1_100L
+        private const val SETTLE_MAX_MS = 2_700L
+        private const val SERVER_ID_WAIT_MS = 6_000L
+        private const val MAX_REFUSALS = 8
     }
 }

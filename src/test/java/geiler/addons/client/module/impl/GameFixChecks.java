@@ -33,6 +33,15 @@ public final class GameFixChecks {
 			"Disconnect Fix has no settings and is off by default");
 		check(!AnimationFixModule.INSTANCE.active() && !DoubleUseFixModule.INSTANCE.shouldCancelItemUse()
 			&& !DoubleUseFixModule.INSTANCE.redirectBlockUse(), "disabled fixes do nothing");
+
+		check(GameFixRules.skipSkullPlacement(true, true, true, "BLACK_HOLE"), "a SkyBlock head is not placed");
+		check(!GameFixRules.skipSkullPlacement(false, true, true, "BLACK_HOLE")
+			&& !GameFixRules.skipSkullPlacement(true, false, true, "BLACK_HOLE")
+			&& !GameFixRules.skipSkullPlacement(true, true, false, "SUPERBOOM_TNT")
+			&& !GameFixRules.skipSkullPlacement(true, true, true, ""),
+			"off, away from SkyBlock, other blocks and vanilla heads place as usual");
+		check(!DontPlaceSkullsModule.INSTANCE.hasSettings() && !DontPlaceSkullsModule.INSTANCE.defaultEnabled(),
+			"Don't Place Skulls has no settings and is off by default");
 	}
 
 	private static void check(boolean condition, String message) {

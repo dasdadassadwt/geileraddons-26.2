@@ -56,6 +56,8 @@ class DianaMobHighlightModule private constructor(private val spec: ModuleSettin
     private val shown = ArrayList<LabeledMobTracker.Sighting<String>>()
     private val hidden = IntOpenHashSet()
     private val noShuriken = IntOpenHashSet()
+    private var loggedUnpaired = ""
+    private var loggedMissed = ""
 
     init {
         group(*spec.groups.toTypedArray())
@@ -104,6 +106,14 @@ class DianaMobHighlightModule private constructor(private val spec: ModuleSettin
             if (rare != null && wantsShuriken(rare) && !DianaMobs.hasShuriken(plainName(s.label))) noShuriken.add(s.body.id)
         }
         if (lynx.value()) for (id in DianaMobs.hittableCats()) EntityGlow.submit(id, lynxColor.opaqueArgb())
+        DianaMobs.tracker.lastUnpaired.let { if (it.isNotEmpty() && it != loggedUnpaired) {
+            loggedUnpaired = it
+            diagnostics.event("UNPAIRED $it")
+        } }
+        DianaMobs.lastMissedRare.let { if (it != loggedMissed) {
+            loggedMissed = it
+            diagnostics.event("RARE_NOT_CLASSIFIED $it")
+        } }
         diagnostics.status {
             "mobs=${DianaMobs.sightings().size} shown=${shown.size} hittable=${DianaMobs.hittableCats().size} " +
                 "noShuriken=${noShuriken.size} scan=${DianaMobs.tracker.lastScan} suppressedEvents=$it"

@@ -8,6 +8,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.network.syncher.EntityDataSerializers
 import net.minecraft.network.syncher.SynchedEntityData
 import net.minecraft.world.InteractionHand
+import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.phys.HitResult
 
@@ -175,5 +176,47 @@ class DisconnectFixModule private constructor() : Module(
     companion object {
         @JvmField
         val INSTANCE = DisconnectFixModule()
+    }
+}
+
+/** Keeps SkyBlock head items from being placed on the client; the server gets the same click as without it. */
+class DontPlaceSkullsModule private constructor() : Module(
+    "Don't Place Skulls",
+    "Right-clicking a SkyBlock head item no longer places it on your screen first.",
+    Category.MISCELLANEOUS,
+    false,
+) {
+    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
+    private var skipped = 0L
+
+    override fun onEnable() {
+        skipped = 0L
+        diagnostics.enable("")
+    }
+
+    override fun onDisable() {
+        diagnostics.event("DISABLE skipped=$skipped")
+        diagnostics.disable()
+    }
+
+    fun tick() {
+        if (!isEnabled()) return
+        diagnostics.advance()
+        diagnostics.status { "enabled=true skipped=$skipped suppressedEvents=$it" }
+    }
+
+    /** `BlockItem.place` on the client, right before the block is set. */
+    fun shouldSkipPlacement(stack: ItemStack): Boolean {
+        if (!isEnabled()) return false
+        val id = SkyblockItems.skyBlockId(stack)
+        if (!GameFixRules.skipSkullPlacement(true, SkyblockItems.inSkyblock(), stack.`is`(Items.PLAYER_HEAD), id)) return false
+        skipped++
+        diagnostics.event("skipPlace id=$id total=$skipped")
+        return true
+    }
+
+    companion object {
+        @JvmField
+        val INSTANCE = DontPlaceSkullsModule()
     }
 }

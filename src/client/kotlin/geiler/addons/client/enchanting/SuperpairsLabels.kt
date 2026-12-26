@@ -19,6 +19,9 @@ object SuperpairsLabels {
         "golden" to "Gold",
     )
 
+    @JvmStatic
+    fun isExpAmount(name: String): Boolean = EXP_AMOUNT.matches(name.trim())
+
     /** [fits] says whether a caption is narrow enough; the result is cut without an ellipsis if nothing shorter fits. */
     @JvmStatic
     fun shorten(name: String, fits: (String) -> Boolean): String {

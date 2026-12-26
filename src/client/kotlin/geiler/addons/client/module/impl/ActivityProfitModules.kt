@@ -737,7 +737,7 @@ object ExperimentProfitModule : ProfitTrackerModule(
                 } else if (reward.name.endsWith("Experience Bottle")) {
                     bottleReward = true
                 } else {
-                    val id = if (reward.name == "Guardian") guardian(lines[reward.line]) else ProfitItems.id(reward.name)
+                    val id = if (reward.name == "Guardian") guardianId(lines[reward.line]) else ProfitItems.id(reward.name)
                     if (id == null) {
                         unread++
                         diagnostics.event("UNRESOLVED name=${reward.name.take(48)}")
@@ -789,12 +789,6 @@ object ExperimentProfitModule : ProfitTrackerModule(
         ActivityRules.RENEW_BITS[charge.groupValues[1]]?.let { count(KEY, NAME, "bits", it) }
     }
 
-    private fun guardian(line: Component): String? {
-        val color = line.toFlatList().firstOrNull { "Guardian" in it.string }?.style?.color?.value ?: return null
-        val rarity = SkyblockRarity.entries.take(6).indexOfFirst { it.color(true) == color }
-        return if (rarity < 0) null else "GUARDIAN;$rarity"
-    }
-
     override fun footer(bucket: ProfitRules.Bucket, summary: ProfitRules.Summary, activeMs: Long, total: Boolean): List<String> {
         val out = ArrayList<String>()
         out.add("§7Experiments: ${rated(bucket.counter("experiments"), activeMs)}")
@@ -805,4 +799,11 @@ object ExperimentProfitModule : ProfitTrackerModule(
 
     override fun diagnosticState(): String =
         "queued=${queued != null} bottles=${bottles.size} unresolved=$unread island=${HypixelModApi.currentIsland()}"
+}
+
+/** The pet id of a Guardian named in [line], from the rarity color of its name; null for any other text. */
+fun guardianId(line: Component): String? {
+    val color = line.toFlatList().firstOrNull { "Guardian" in it.string }?.style?.color?.value ?: return null
+    val rarity = SkyblockRarity.entries.take(6).indexOfFirst { it.color(true) == color }
+    return if (rarity < 0) null else "GUARDIAN;$rarity"
 }

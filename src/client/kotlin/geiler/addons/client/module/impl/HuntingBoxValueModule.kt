@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.access.AbstractContainerScreenAccess
 import geiler.addons.client.hud.PanelStyle
 import geiler.addons.client.hunting.AttributeShards
 import geiler.addons.client.hunting.HuntingBoxValueRules
@@ -36,6 +37,9 @@ class HuntingBoxValueModule private constructor() : Module(
     private val diagnostics = moduleDiagnostics(Category.HUNTING, 8, 200L, 300)
     private val pages = HuntingMenuPages<HuntingBoxValueRules.Entry> { it.shardId }
     private val panel = MenuSidePanel()
+    private val hold = HuntingBoxValueRules.SlotHold()
+    private var lastTitle = ""
+    private var lastSlots: List<HuntingBoxValueRules.Entry?> = emptyList()
     private var bazaarIds: Map<String, String> = emptyMap() // shard id (U69) -> bazaar id
     private var rarities: Map<String, String> = emptyMap() // shard id (U69) -> rarity
     private var boxOpen = false
@@ -48,6 +52,8 @@ class HuntingBoxValueModule private constructor() : Module(
         rows = emptyList()
         panelRows = emptyList()
         pages.clear()
+        hold.clear()
+        lastTitle = ""
         panel.resetScroll()
         panel.hide()
         diagnostics.enable("offers=${offersSetting.value()} scope=${scopeSetting.value()}")
@@ -58,6 +64,8 @@ class HuntingBoxValueModule private constructor() : Module(
         rows = emptyList()
         panelRows = emptyList()
         pages.clear()
+        hold.clear()
+        lastTitle = ""
         panel.resetScroll()
         panel.hide()
         diagnostics.disable()
@@ -68,6 +76,8 @@ class HuntingBoxValueModule private constructor() : Module(
         rows = emptyList()
         panelRows = emptyList()
         pages.clear()
+        hold.clear()
+        lastTitle = ""
         panel.resetScroll()
         panel.hide()
     }
@@ -88,7 +98,12 @@ class HuntingBoxValueModule private constructor() : Module(
             ShardPriceFeed.tick(System.currentTimeMillis(), true, grew)
         }
         if (open && screen != null) {
-            pages.update(screen.title.string, readPageEntries(screen))
+            val title = screen.title.string
+            if (title != lastTitle) {
+                hold.clear()
+                lastTitle = title
+            }
+            pages.update(title, readPageEntries(screen))
             rebuildRows()
         } else {
             rows = emptyList()
@@ -110,14 +125,11 @@ class HuntingBoxValueModule private constructor() : Module(
     }
 
     private fun readPageEntries(screen: AbstractContainerScreen<*>): List<HuntingBoxValueRules.Entry> {
-        val list = ArrayList<HuntingBoxValueRules.Entry>()
         // The chest part only (the player inventory follows it); Hypixel's menu is six rows.
-        for (slot in screen.menu.slots.take(54)) {
-            if (slot.item.isEmpty) continue
-            val entry = HuntingBoxValueRules.read(slot.item.hoverName.string, SkyblockItems.loreLines(slot.item)) ?: continue
-            list.add(entry)
+        lastSlots = screen.menu.slots.take(54).map { slot ->
+            if (slot.item.isEmpty) null else HuntingBoxValueRules.read(slot.item.hoverName.string, SkyblockItems.loreLines(slot.item))
         }
-        return list
+        return hold.resolve(lastSlots, System.currentTimeMillis())
     }
 
     private fun rebuildRows() {
@@ -168,6 +180,7 @@ class HuntingBoxValueModule private constructor() : Module(
 
     fun onMouseClick(mouseX: Double, mouseY: Double, button: Int): Boolean {
         if (!isEnabled() || !boxOpen) return false
+        if (button == 1) holdClickedSlot(mouseX, mouseY)
         return panel.onMouseClick(mouseX, mouseY, button) { action ->
             when (action) {
                 ACTION_PRICE -> {
@@ -184,6 +197,18 @@ class HuntingBoxValueModule private constructor() : Module(
                 else -> false
             }
         }
+    }
+
+    /** A right click (or shift right click) extracts a shard: keep that slot's entry until the item shows again. */
+    private fun holdClickedSlot(mouseX: Double, mouseY: Double) {
+        val screen = Minecraft.getInstance().gui.screen() as? AbstractContainerScreen<*> ?: return
+        val access = screen as AbstractContainerScreenAccess
+        val x = mouseX - access.`geileraddons$getLeftPos`()
+        val y = mouseY - access.`geileraddons$getTopPos`()
+        val slot = screen.menu.slots.take(54).indexOfFirst { x >= it.x && x < it.x + 16 && y >= it.y && y < it.y + 16 }
+        if (slot < 0) return
+        hold.click(slot, lastSlots.getOrNull(slot), System.currentTimeMillis())
+        diagnostics.event("HOLD slot=$slot entry=${lastSlots.getOrNull(slot)?.shardId ?: "none"}")
     }
 
     fun onMouseScroll(mouseX: Double, mouseY: Double, vertical: Double): Boolean {

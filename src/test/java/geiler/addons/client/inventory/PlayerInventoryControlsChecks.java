@@ -191,6 +191,20 @@ public final class PlayerInventoryControlsChecks {
 		check(DungeonContextTracker.isRunStarted(), "Mort's map line starts the run");
 		DungeonContextTracker.tick(null);
 		check(!DungeonContextTracker.isRunStarted(), "leaving the world ends the run");
+		check(PlayerSlotLockRules.locksApply(false) && !PlayerSlotLockRules.locksApply(true),
+			"locks protect slots everywhere except the Storage Overlay, and apply again once it closes");
+		try {
+			String runtime = Files.readString(Path.of("src", "client", "kotlin", "geiler", "addons", "client", "inventory",
+				"PlayerInventoryControlsRuntime.kt"));
+			for (String entry : new String[] {"fun blocksSlotClick(", "fun blocksContainerInput(", "fun blocksMoveItemStackTo("}) {
+				int start = runtime.indexOf(entry);
+				int end = runtime.indexOf("\n    fun ", start + 1);
+				check(start >= 0 && runtime.substring(start, end < 0 ? runtime.length() : end).contains("locksApply()"),
+					entry + " skips lock checks while the Storage Overlay owns the screen");
+			}
+		} catch (IOException error) {
+			check(false, "runtime source readable: " + error);
+		}
 		check(PlayerSlotLockRules.allowsHotbarSelect(0) && PlayerSlotLockRules.allowsHotbarSelect(8),
 			"locked slots remain selectable and usable");
 		check(PlayerSlotLockRules.swapTargetInventorySlot(0) == 0
@@ -576,8 +590,6 @@ public final class PlayerInventoryControlsChecks {
 				"Java inventory-control singleton remains a public static final field");
 
 			checkAdapterMethod("settings", PlayerInventoryControlsData.class, false);
-			checkAdapterMethod("lockHoveredSlotKey", KeyMapping.class, true);
-			checkAdapterMethod("bindInventorySlotsKey", KeyMapping.class, true);
 			checkAdapterMethod("reloadFromDisk", boolean.class, false);
 			checkAdapterMethod("flush", boolean.class, false);
 			checkAdapterMethod("flushForProfileImport", boolean.class, false);
@@ -659,18 +671,21 @@ public final class PlayerInventoryControlsChecks {
 			&& module.linkColor(-1) == 0xffffffff && module.linkColor(9) == 0xffffffff
 			&& module.lockedSlotColor() == 0xffff5555,
 			"binding colors stay unique and fixed, with a fixed lock color and no custom color settings");
-		check(PlayerInventoryControls.lockHoveredSlotKey() == PlayerInventoryControls.bindInventorySlotsKey(),
-			"legacy Java key accessors resolve to the same lock-and-bind mapping");
 		check(module.actions().isEmpty()
 			&& module.groups().getFirst().settings().stream().anyMatch(setting ->
 				setting instanceof geiler.addons.client.module.TextSetting text
-					&& text.name().equals("Slot Gesture Key") && text.keybindCapture())
+					&& text.name().equals("Slot Gesture Key") && text.keybindCapture()
+					&& text.value().equals("key.keyboard.g") && module.textSettings().contains(text))
 			&& module.groups().stream().noneMatch(group -> group.name() != null
 				&& group.name().toLowerCase(java.util.Locale.ROOT).contains("profile")),
 			"Slot Locking exposes one gesture key and no Slot Profiles editor");
 	}
 
 	private static void checkSlotKeyGestureResolution() {
+		check("key.keyboard.h".equals(PlayerInventoryControlsModule.legacyGestureKey(List.of(
+				"fov:0.0", "key_key.geileraddons.bind_inventory_slots:key.keyboard.h")))
+				&& PlayerInventoryControlsModule.legacyGestureKey(List.of("fov:0.0")) == null,
+			"a slot key set in Minecraft's Controls is carried over");
 		check(PlayerInventorySlotGesture.allowedWhileBindingSuspended(PlayerInventorySlotGesture.Action.TOGGLE_LOCK)
 				&& !PlayerInventorySlotGesture.allowedWhileBindingSuspended(PlayerInventorySlotGesture.Action.BIND)
 				&& !PlayerInventorySlotGesture.allowedWhileBindingSuspended(PlayerInventorySlotGesture.Action.CLEAR_LINKS),
@@ -684,9 +699,9 @@ public final class PlayerInventoryControlsChecks {
 		var linkedTap = PlayerInventorySlotGesture.resolve(18, 18, 50_000_000L, true);
 		check(linkedTap.action() == PlayerInventorySlotGesture.Action.CLEAR_LINKS && linkedTap.inventorySlot() == 18,
 			"tapping the key on a bound slot removes its binding");
-		var moveTap = PlayerInventorySlotGesture.resolve(18, 0, 50_000_000L);
-		check(moveTap.action() == PlayerInventorySlotGesture.Action.NONE,
-			"a quick move across slots is not mistaken for a binding");
+		var movedTap = PlayerInventorySlotGesture.resolve(18, -1, 50_000_000L);
+		check(movedTap.action() == PlayerInventorySlotGesture.Action.TOGGLE_LOCK && movedTap.inventorySlot() == 18,
+			"a quick tap locks the slot it started on, even when the cursor already moved on");
 		var holdBind = PlayerInventorySlotGesture.resolve(18, 0,
 			PlayerInventorySlotGesture.TAP_LOCK_MAX_NANOS + 1);
 		check(holdBind.action() == PlayerInventorySlotGesture.Action.BIND
@@ -697,8 +712,12 @@ public final class PlayerInventoryControlsChecks {
 		check(reverseHoldBind.action() == PlayerInventorySlotGesture.Action.BIND
 			&& reverseHoldBind.inventorySlot() == 18 && reverseHoldBind.hotbarSlot() == 0,
 			"holding from a hotbar slot to an inventory slot resolves the same pair");
+		var holdLock = PlayerInventorySlotGesture.resolve(18, 18,
+			PlayerInventorySlotGesture.TAP_LOCK_MAX_NANOS + 1, false);
+		check(holdLock.action() == PlayerInventorySlotGesture.Action.TOGGLE_LOCK,
+			"a slow press on an unbound slot still toggles its lock");
 		var clear = PlayerInventorySlotGesture.resolve(18, 18,
-			PlayerInventorySlotGesture.TAP_LOCK_MAX_NANOS + 1);
+			PlayerInventorySlotGesture.TAP_LOCK_MAX_NANOS + 1, true);
 		check(clear.action() == PlayerInventorySlotGesture.Action.CLEAR_LINKS && clear.inventorySlot() == 18,
 			"holding on one linked slot clears that slot's links");
 		check(PlayerInventorySlotGesture.resolve(41, 41,

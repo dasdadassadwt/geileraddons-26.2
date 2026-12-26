@@ -103,7 +103,7 @@ class SpadeGuess {
                 best = intArrayOf(bx + dx, by + dy, bz + dz)
             }
         }
-        return best ?: intArrayOf(bx, by, bz)
+        return best
     }
 
     /** Cubic least-squares fit of each axis over the particle index, extrapolated past the trail by the pitch rule. */

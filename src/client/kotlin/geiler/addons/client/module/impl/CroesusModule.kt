@@ -47,6 +47,7 @@ class CroesusModule private constructor() : Module(
     private val includeKey = spec.toggle("includeKey")
     private val minimized = spec.toggle("minimized")
     private val includeEssence = spec.toggle("includeEssence")
+    private val showChestCount = spec.toggle("showChestCount")
     private val chestWarning = spec.slider("chestWarning")
     private val keyRule = spec.toggle("keyRule")
     private val priceSource = spec.choice("priceSource")
@@ -409,7 +410,8 @@ class CroesusModule private constructor() : Module(
         override fun displayName(): String = "Chest Count"
         override fun width(font: Font?): Int = font!!.width("Chests: 00")
         override fun height(font: Font?): Int = font!!.lineHeight
-        override fun visible(): Boolean = chestCountText() != null
+        override fun editorListed(): Boolean = showChestCount.value()
+        override fun visible(): Boolean = showChestCount.value() && chestCountText() != null
         override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
             graphics.text(font, Component.literal(chestCountText() ?: return), x, y, 0xFFFFFFFF.toInt())
         }

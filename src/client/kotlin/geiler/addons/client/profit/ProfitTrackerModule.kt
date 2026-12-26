@@ -11,7 +11,6 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.NumberSetting
 import geiler.addons.client.module.Setting
 import geiler.addons.client.utility.CoinFormat
-import geiler.addons.client.utility.DurationText
 import java.util.Locale
 
 /** The settings every profit tracker has; each module owns its own instances. */
@@ -37,15 +36,15 @@ abstract class ProfitTrackerModule(
     /** Names the saved total and the `/ga profit` argument. */
     val key: String,
     hudId: String,
-    val common: ProfitSettings,
+    override val common: ProfitSettings,
     extra: List<Setting> = emptyList(),
-) : Module(moduleName, description, category, false, *(common.all() + extra).toTypedArray()), ItemGainFeed.Consumer {
+) : Module(moduleName, description, category, false, *(common.all() + extra).toTypedArray()), ItemGainFeed.Consumer, ProfitPanelSource {
     protected val diagnostics = moduleDiagnostics(category, 12, 200L, 400)
     private val store = ProfitStore("profit-$key.json", ProfitRules.Data::class.java, ProfitRules::Data)
     private var loaded: ProfitRules.Ledger? = null
     private var lastImportTry = 0L
 
-    val ledger: ProfitRules.Ledger
+    override val ledger: ProfitRules.Ledger
         get() = loaded ?: ProfitRules.Ledger(store.load()).also { loaded = it }
 
     @JvmField
@@ -59,10 +58,9 @@ abstract class ProfitTrackerModule(
     override fun wantsGains(): Boolean = isEnabled() && onActivityIsland()
 
     /** The header before anything was counted. */
-    abstract val fallbackTitle: String
+    abstract override val fallbackTitle: String
 
-    /** Extra footer lines under the profit line (Minecraft color codes allowed). */
-    open fun footer(bucket: ProfitRules.Bucket, summary: ProfitRules.Summary, activeMs: Long, total: Boolean): List<String> = emptyList()
+    override fun footer(bucket: ProfitRules.Bucket, summary: ProfitRules.Summary, activeMs: Long, total: Boolean): List<String> = emptyList()
 
     /** A reason to show the panel although nothing was counted recently. */
     open fun wantsPanel(nowMs: Long): Boolean = false
@@ -82,36 +80,21 @@ abstract class ProfitTrackerModule(
 
     fun shownKey(): String? = ledger.current ?: fallbackBucket()
 
-    open fun shown(nowMs: Long): Boolean {
+    override fun shown(nowMs: Long): Boolean {
         if (!isEnabled()) return false
         if (wantsPanel(nowMs)) return true
         val clock = ledger.clock
         return ledger.current != null && (clock.paused || clock.idle(nowMs) < common.hide.intValue() * 1000L)
     }
 
-    /** Bucket displayed in the panel for [view]; subclasses may aggregate multiple buckets (e.g. floor filters). */
-    open fun panelBucket(view: String): ProfitRules.Bucket =
+    /** Subclasses may aggregate multiple buckets (e.g. floor filters). */
+    override fun panelBucket(view: String): ProfitRules.Bucket =
         shownKey()?.let { ledger.view(view).buckets[it] } ?: ProfitRules.Bucket()
 
-    /** Active duration in ms used for `/h` rates and the bottom time line. */
-    open fun panelActiveMs(view: String, bucket: ProfitRules.Bucket, nowMs: Long): Long {
+    override fun panelActiveMs(view: String, bucket: ProfitRules.Bucket, nowMs: Long): Long {
         val key = shownKey() ?: return 0L
         return ledger.activeMs(view, key, nowMs)
     }
-
-    /** Whether the Pause/Resume link is shown in Session view. */
-    open fun supportsPause(): Boolean = true
-
-    /** Removes an item id on Ctrl+click from the currently shown view. */
-    open fun removeItem(view: String, id: String) {
-        ledger.remove(view, id)
-    }
-
-    /** Optional extra clickable control rows shown when chat or a container screen is open. */
-    open fun extraControlRows(): List<PanelStyle.ControlRow> = emptyList()
-
-    /** Handles clicks on an option from [extraControlRows]; returns true if handled. */
-    open fun onExtraControlClick(action: String): Boolean = false
 
     override fun onEnable() {
         ledger.pauseMs = common.pause.intValue() * 1000L
@@ -195,7 +178,7 @@ abstract class ProfitTrackerModule(
         return 1
     }
 
-    open fun resetShownSession() {
+    override fun resetShownSession() {
         ledger.resetSession()
         diagnostics.event("RESET_SHOWN bucket=${ledger.current ?: "none"}")
     }
@@ -207,45 +190,13 @@ abstract class ProfitTrackerModule(
         return 1
     }
 
-    fun panelEvent(event: String) = diagnostics.event(event)
+    override fun panelEvent(event: String) = diagnostics.event(event)
 
-    /** What the panel draws now; [open]: chat or an inventory is open. */
-    fun panel(open: Boolean, offset: Int): ProfitHud.Panel {
-        val now = System.currentTimeMillis()
-        val view = common.view.value()
-        val bucket = panelBucket(view)
-        val mode = common.price.value()
-        val summary = ProfitRules.summarize(bucket, ledger.total.hidden) { ProfitItems.price(it, mode) }
-        val window = ProfitRules.window(summary.rows, common.rows.intValue(), open, offset)
-        val rows = window.rows.map { row ->
-            val display = ProfitItems.display(row.id)
-            PanelStyle.Row(
-                row.id, if (row.id == ProfitRules.COINS) "" else "${grouped(row.amount)}x", display.name, display.argb,
-                if (row.priced) CoinFormat.coins(row.value) else "?", row.hidden,
-                icon = if (common.icons.value()) ProfitItems.icon(row.id) else null, compactIcon = true,
-            )
-        }
-        val activeMs = panelActiveMs(view, bucket, now)
-        val others = when {
-            window.others > 0 -> "§7+${window.others} others: §6${CoinFormat.coins(window.othersValue)}"
-            open && summary.rows.size > window.rows.size -> "§7Scroll for more items"
-            else -> ""
-        }
-        val footer = ArrayList<String>()
-        val perHour = ProfitRules.perHour(summary.profit, activeMs)
-        footer.add(
-            (if (summary.profit >= 0) "§6" else "§c") + "Profit: ${CoinFormat.coins(summary.profit)}" +
-                if (perHour != 0.0) " §7(${CoinFormat.coins(perHour)}/h)" else "",
-        )
-        if (summary.costs > 0) footer.add("§7Costs: §c-${CoinFormat.coins(summary.costs)}")
-        footer.addAll(footer(bucket, summary, activeMs, view == ProfitRules.TOTAL))
-        footer.add(
-            "§7$view: ${DurationText.padded(activeMs, true)}" +
-                if (supportsPause() && ledger.clock.paused) " §c(Paused)" else "",
-        )
-        val title = bucket.name.ifEmpty { fallbackTitle }
-        return ProfitHud.Panel(title, rows, window.offset, others, footer)
-    }
+    override fun hudName(): String = name()
+
+    override fun hudModule(): Module = this
+
+    override fun hudIslands(): Set<Island> = islands()
 
     /** `12 (3.4/h)` for a footer counter. */
     protected fun rated(value: Double, activeMs: Long): String {

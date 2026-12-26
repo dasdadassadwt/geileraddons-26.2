@@ -24,6 +24,7 @@ class TikiLobbyState {
         var status: SpotStatus,
         var updatedMs: Long,
         var contestedUntilMs: Long = 0L,
+        var seenMs: Long = updatedMs,
     ) {
         fun coord(): IntArray = intArrayOf(x, y, z)
     }
@@ -57,6 +58,7 @@ class TikiLobbyState {
     fun observe(x: Int, y: Int, z: Int, live: Boolean, nowMs: Long) {
         val key = pack(x, y, z)
         val entry = entries.getOrPut(key) { Entry(x, y, z, SpotStatus.UNSEEN, nowMs) }
+        entry.seenMs = nowMs
         if (entry.status == SpotStatus.CONTESTED && nowMs < entry.contestedUntilMs) return
         if (entry.status == SpotStatus.WOKEN) {
             // Once the woken stack has despawned completely, the slot becomes plain EMPTY until a fresh stack spawns.
@@ -94,7 +96,7 @@ class TikiLobbyState {
     }
 
     /**
-     * Expires timed-out contests back to UNSEEN for recheck, and optionally ages old EMPTY/WOKEN spots past
+     * Expires timed-out contests and long unseen LIVE spots back to UNSEEN for recheck, and optionally ages old EMPTY/WOKEN spots past
      * [respawnRecheckMs] back to UNSEEN when > 0 so respawns can be scouted.
      */
     fun expire(nowMs: Long, respawnRecheckMs: Long) {
@@ -102,6 +104,10 @@ class TikiLobbyState {
             if (entry.status == SpotStatus.CONTESTED && nowMs >= entry.contestedUntilMs) {
                 entry.status = SpotStatus.UNSEEN
                 entry.contestedUntilMs = 0L
+                entry.updatedMs = nowMs
+            } else if (entry.status == SpotStatus.LIVE && nowMs - entry.seenMs >= LIVE_STALE_MS) {
+                // Out of render distance for this long: another player has likely taken it.
+                entry.status = SpotStatus.UNSEEN
                 entry.updatedMs = nowMs
             } else if (respawnRecheckMs > 0L &&
                 (entry.status == SpotStatus.EMPTY || entry.status == SpotStatus.WOKEN) &&
@@ -127,6 +133,16 @@ class TikiLobbyState {
     fun neverSeenSpots(): List<IntArray> =
         entries.values.filter { it.status == SpotStatus.UNSEEN && it.updatedMs == 0L }.map { it.coord() }
 
+    /**
+     * The spots out of sight that were seen longest ago, for when every spot has been seen once: a Tiki can only have come
+     * back unnoticed where nothing is loaded.
+     */
+    fun longestUnwatched(isLoaded: (Int, Int, Int) -> Boolean): List<IntArray> {
+        val away = entries.values.filter { it.status != SpotStatus.CONTESTED && !isLoaded(it.x, it.y, it.z) }
+        val oldest = away.minOfOrNull { it.seenMs } ?: return emptyList()
+        return away.filter { it.seenMs - oldest <= SAME_VISIT_MS }.map { it.coord() }
+    }
+
     fun emptyCount(): Int = entries.values.count { it.status == SpotStatus.EMPTY || it.status == SpotStatus.WOKEN }
 
     fun contestedCount(): Int = entries.values.count { it.status == SpotStatus.CONTESTED }
@@ -138,6 +154,11 @@ class TikiLobbyState {
     }
 
     companion object {
+        const val LIVE_STALE_MS = 120_000L
+
+        /** Spots last seen this close together were left behind on the same flight. */
+        const val SAME_VISIT_MS = 10_000L
+
         @JvmStatic
         fun pack(x: Int, y: Int, z: Int): Long =
             ((x.toLong() and 0x3FFFFFFL) shl 38) or ((z.toLong() and 0x3FFFFFFL) shl 12) or ((y + 2048).toLong() and 0xFFFL)

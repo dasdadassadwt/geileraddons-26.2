@@ -24,7 +24,8 @@ class IslandLodModule private constructor() : Module(
         "filled while you play. In development.",
     Category.VISUAL,
     false,
-    maxDistanceSetting, faceShadingSetting, cornerShadingSetting, fadeInSetting, extendedFogSetting, lodOnlySetting,
+    faceShadingSetting, cornerShadingSetting, fadeInSetting, extendedFogSetting, customFogSetting, fogStartSetting, fogEndSetting,
+    lodOnlySetting,
 ) {
     private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 200L, 1200)
     private val reach = ChunkReach()
@@ -38,16 +39,20 @@ class IslandLodModule private constructor() : Module(
     private var rendererFailureLogged = false
     private var lastSettings = ""
     private var loggedFogJumps = 0
+    private var loggedHandbacks = 0
 
     // Read on the render thread (renderer) and the worker (mesh options); values only.
-    fun maxDistanceChunks(): Int = maxDistanceSetting.intValue()
     fun fadeIn(): Boolean = fadeInSetting.value()
     fun extendedFog(): Boolean = extendedFogSetting.value()
+    fun customFog(): Boolean = customFogSetting.value()
+    fun fogStart(): Float = fogStartSetting.value()
+    fun fogEnd(): Float = fogEndSetting.value()
     fun lodOnly(): Boolean = lodOnlySetting.value()
 
     private fun settingsSummary(): String =
-        "maxDistance=${maxDistanceChunks()} faceShading=${faceShadingSetting.value()} cornerShading=${cornerShadingSetting.value()}" +
-            " fadeIn=${fadeIn()} extendedFog=${extendedFog()} lodOnly=${lodOnly()}"
+        "faceShading=${faceShadingSetting.value()} cornerShading=${cornerShadingSetting.value()}" +
+            " fadeIn=${fadeIn()} extendedFog=${extendedFog()} customFog=${customFog()} fog=${fogStart().toInt()}..${fogEnd().toInt()}" +
+            " lodOnly=${lodOnly()}"
 
     override fun onEnable() {
         resetVisit()
@@ -57,6 +62,7 @@ class IslandLodModule private constructor() : Module(
         lastSettings = settingsSummary()
         FarMesher.options = FarMesher.MeshOptions(faceShadingSetting.value(), cornerShadingSetting.value())
         loggedFogJumps = FarTerrainRenderer.fogJumps
+        loggedHandbacks = FarTerrainRenderer.handbacks
         diagnostics.enable("phase=3.2 store=${storeRoot()} $lastSettings")
     }
 
@@ -108,6 +114,11 @@ class IslandLodModule private constructor() : Module(
         if (jumps != loggedFogJumps) {
             loggedFogJumps = jumps
             diagnostics.event("FOG JUMP farthest=${FarTerrainRenderer.lastFogJump} total=$jumps")
+        }
+        val handbacks = FarTerrainRenderer.handbacks
+        if (handbacks != loggedHandbacks) {
+            loggedHandbacks = handbacks
+            diagnostics.event("HANDBACK total=$handbacks")
         }
         val renderFailure = FarTerrainRenderer.failure
         if (renderFailure != null && !rendererFailureLogged) {
@@ -210,7 +221,7 @@ class IslandLodModule private constructor() : Module(
     private fun renderSummary(): String {
         val s = IslandWorker.stats
         return "fps=${Minecraft.getInstance().fps} passUs=${FarTerrainRenderer.passMicros} chunksWaiting=${FarTerrainRenderer.chunksWaiting}" +
-            " chunksHeld=${FarTerrainRenderer.chunksHeld} fogJumps=${FarTerrainRenderer.fogJumps}" +
+            " chunksHeld=${FarTerrainRenderer.chunksHeld} handbacks=${FarTerrainRenderer.handbacks} fogJumps=${FarTerrainRenderer.fogJumps}" +
             " regionsMeshed=${s.regionsMeshed} dirtyRegions=${s.dirtyRegions} meshUs=${s.meshMicrosAvg}/${s.meshMicrosMax}" +
             " lastMeshQuads=${s.lastMeshQuads} meshFailures=${s.meshFailures} regionsResident=${FarTerrainRenderer.regionsResident}" +
             " regionsDrawn=${FarTerrainRenderer.regionsDrawn} regionsCulled=${FarTerrainRenderer.regionsCulled}" +
@@ -248,11 +259,13 @@ class IslandLodModule private constructor() : Module(
         /** 32 chunks covers every server view distance Hypixel uses and the largest island radius. */
         private const val SCAN_RADIUS = 32
 
-        private val maxDistanceSetting = NumberSetting("Max Distance", 8f, 64f, 64f, true)
-        private val faceShadingSetting = BooleanSetting("Face Shading", true)
+       private val faceShadingSetting = BooleanSetting("Face Shading", true)
         private val cornerShadingSetting = BooleanSetting("Corner Shading", true)
-        private val fadeInSetting = BooleanSetting("Fade In", true)
+        private val fadeInSetting = BooleanSetting("Fade In", false)
         private val extendedFogSetting = BooleanSetting("Extended Fog", true)
+        private val customFogSetting = BooleanSetting("Custom Fog", false)
+        private val fogStartSetting = NumberSetting("Fog Start", 0f, 2048f, 256f, true)
+        private val fogEndSetting = NumberSetting("Fog End", 16f, 4096f, 1024f, true)
         private val lodOnlySetting = BooleanSetting("Only Render LODs", false)
 
         @JvmField

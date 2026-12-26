@@ -59,6 +59,8 @@ public final class ViewModulesChecks {
 		check(!module.cancelsVanillaOutline(), "a disabled module never cancels the vanilla outline");
 		double[] box = BlockOverlayRules.box(1, 2, 3, 0.5, 1, 0.25);
 		check(box.length == 6 && box[0] == 1 && box[3] == 0.5 && box[5] == 0.25, "box keeps origin and size");
+		check(BlockOverlayRules.skullYaw(0) == 0f && BlockOverlayRules.skullYaw(2) == -45f
+			&& BlockOverlayRules.skullYaw(15) == -337.5f, "the box turns with a floor head like vanilla's skull renderer");
 	}
 
 	private static void check(boolean condition, String message) {

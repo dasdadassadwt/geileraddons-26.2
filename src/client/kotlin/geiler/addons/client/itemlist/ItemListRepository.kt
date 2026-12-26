@@ -37,6 +37,8 @@ object ItemListRepository {
         val source: String,
         val buildMillis: Long,
         val stacks: LegacyItemStacks.Store,
+        /** Pet lore for any level, by pet id. */
+        val pets: Map<String, ItemListData.PetText>,
     ) {
         /** Former skull items NEU lists as paper that got their head or stand-in item back, and the ones left as paper. */
         val fallbacks: Int = entries.count { ItemFallbacks.covers(it) }
@@ -145,6 +147,7 @@ object ItemListRepository {
         val stacks = LegacyItemStacks.Store(LegacyItemStacks.registries())
         return Compiled(
             entries, entries.associateBy { it.id }, index, search, ItemListData.craftTable(repo.recipes), source, System.currentTimeMillis() - started, stacks,
+            ItemListData.petTexts(repo.petLore, repo.petNums),
         )
     }
 

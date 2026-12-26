@@ -1,5 +1,6 @@
 package geiler.addons.client.macros.tiki
 
+import geiler.addons.client.dungeon.helpers.ServerTickClock
 import geiler.addons.client.macros.area.GateArea
 import geiler.addons.client.macros.area.PaintedArea
 import geiler.addons.client.macros.config.AreaKillerConfig
@@ -37,14 +38,15 @@ import kotlin.math.hypot
 
 /**
  * Executes the woken-Tiki Huntaxe + Pocket Black Hole capture sequence:
- * - Default (`deployBlackHoleOnWake = true`): immediately deploys the Pocket Black Hole onto a verified solid floor
- *   block the moment the last puzzle click wakes the Tiki, fast-swaps back to Huntaxe, locks onto the spawned Tiki,
+ * - Default (`deployBlackHoleOnWake = true`): throws the Pocket Black Hole into the clear air beside the Tiki
+ *   the moment the last puzzle click is made, fast-swaps back to Huntaxe, locks onto the spawned Tiki,
  *   and taps it down to 1 HP / <= 10% for instant suction.
  * - Optional (`deployBlackHoleOnWake = false`): waits for spawn -> weakens with Huntaxe -> deploys floor Black Hole
  *   -> swaps back -> finishes capture.
  */
 class TikiCombatExecutor(
     private val sharedConfig: AreaKillerConfig,
+    private val ownBlackHole: TikiOwnBlackHole,
     private val log: (String) -> Unit,
 ) {
     enum class Phase {
@@ -92,6 +94,25 @@ class TikiCombatExecutor(
         DoubleSupplier { cpsRand },
     )
 
+    /** The Black Hole is held, not clicked: the game repeats the use until the server takes one. */
+    private val rightHold = CpsClicker(
+        SimulatedMouse.Button.RIGHT,
+        DoubleSupplier { cpsMin },
+        DoubleSupplier { cpsMax },
+        DoubleSupplier { cpsRand },
+    )
+    private var holdSinceMs = 0L
+
+    /** When the last throw went out that has not been refused; restarts with every refusal while the button is down. */
+    private var throwSinceMs = 0L
+    private var refusedWhileHeld = false
+
+    /** When a hold ended without a Black Hole; the Huntaxe gets a turn before the next one. */
+    private var gaveUpMs = 0L
+
+    /** The head clicked last: the view stays there until the Tiki has spawned. */
+    private var wakeAim: Vec3? = null
+
     private var originCoord: BlockPos? = null
     private var phase = Phase.WAIT_SPAWN
     private var target: LivingEntity? = null
@@ -100,6 +121,11 @@ class TikiCombatExecutor(
     private var confirmedHits = 0
     private var lastHitMs = 0L
     private var blackHolePlacedMs = 0L
+
+    /** The game refused the last throw and our Black Hole is not at this Tiki. */
+    private var blackHoleRefused = false
+
+    fun hasPlacedBlackHole(): Boolean = blackHolePlacedMs > 0L
 
     /** The last fight ended because its Tiki despawned; its capture chat may still arrive a few seconds later. */
     private var endedByDespawn = false
@@ -112,7 +138,6 @@ class TikiCombatExecutor(
     private var missedHitTicks = 0
     private var captureChatSeen = false
     private var contestedChatSeen = false
-    private var blackHoleCooldownMs = 0L
     private var readyCaptureSinceMs = 0L
     private var followThroughMs = 0L
     private var backstepSign = 1.0f
@@ -124,6 +149,7 @@ class TikiCombatExecutor(
     private var lowestObservedHp = Double.NaN
     private var zeroDamageSwings = 0
     private var firstZeroDamageSwingMs = 0L
+    private var firstZeroDamageServerTick = 0L
     private var lastAnomalyKind = ""
     private var lastAnomalyDetail = ""
 
@@ -134,6 +160,12 @@ class TikiCombatExecutor(
     /** Synchronously releases held combat clicks on failsafe freeze. */
     fun releaseClicks(client: Minecraft) {
         leftClicker.release(client)
+        releaseHold(client)
+    }
+
+    private fun releaseHold(client: Minecraft) {
+        rightHold.release(client)
+        holdSinceMs = 0L
     }
 
     fun phaseLabel(): String {
@@ -157,8 +189,12 @@ class TikiCombatExecutor(
     fun isDeployingBlackHole(): Boolean = phase == Phase.DEPLOY_BLACK_HOLE
 
     @JvmOverloads
-    fun start(coord: BlockPos, deployOnWake: Boolean = true, preDeployedBh: Boolean = false) {
+    fun start(coord: BlockPos, deployOnWake: Boolean = true, preDeployedBh: Boolean = false, headAim: Vec3? = null) {
         originCoord = coord.immutable()
+        wakeAim = headAim
+        holdSinceMs = 0L
+        refusedWhileHeld = false
+        gaveUpMs = 0L
         wakeDeployMode = TikiTargetRules.isImmediateWakeBlackHole(deployOnWake)
         val now = Util.getMillis()
         phase = when {
@@ -172,6 +208,7 @@ class TikiCombatExecutor(
         confirmedHits = 0
         lastHitMs = 0L
         blackHolePlacedMs = if (preDeployedBh) now else 0L
+        blackHoleRefused = false
         endedByDespawn = false
         blackHoleRedeploys = 0
         bhAimPoint = null
@@ -179,7 +216,6 @@ class TikiCombatExecutor(
         missedHitTicks = 0
         captureChatSeen = false
         contestedChatSeen = false
-        blackHoleCooldownMs = 0L
         readyCaptureSinceMs = 0L
         followThroughMs = 0L
         backstepSign = if (ThreadLocalRandom.current().nextBoolean()) 1.0f else -1.0f
@@ -197,8 +233,9 @@ class TikiCombatExecutor(
     }
 
     fun clear(client: Minecraft? = null) {
-        if (client != null) leftClicker.release(client)
+        if (client != null) releaseClicks(client)
         originCoord = null
+        wakeAim = null
         target = null
         bhAimPoint = null
         missedHitTicks = 0
@@ -229,9 +266,48 @@ class TikiCombatExecutor(
         if (lower.contains("currently hunting this monster")) {
             contestedChatSeen = true
         }
-        if (lower.contains("can't move your black hole") || lower.contains("on cooldown")) {
-            blackHoleCooldownMs = Util.getMillis() + 1_200L
+    }
+
+    /** The game refused a throw; [stillHere] when an earlier throw already stands at this Tiki. */
+    fun onBlackHoleRefused(stillHere: Boolean) {
+        if (originCoord == null) return
+        if (holdSinceMs > 0L) {
+            refusedWhileHeld = true
+            return
         }
+        if (stillHere || blackHolePlacedMs == 0L) return
+        blackHolePlacedMs = 0L
+        blackHoleRefused = true
+        log("combat Black Hole refused -> rethrow phase=$phase")
+    }
+
+    /** Our Black Hole stands at this Tiki, as far as can be known: thrown, not refused, and its hologram not missing. */
+    private fun ownBlackHoleOut(level: ClientLevel, coord: BlockPos, now: Long): Boolean {
+        if (blackHolePlacedMs == 0L) return false
+        if (hasBlackHoleNearCoord(level, coord)) {
+            ownBlackHole.hologramKnown = true
+            return true
+        }
+        return !ownBlackHole.hologramKnown || now - blackHolePlacedMs <= HOLOGRAM_WAIT_MS
+    }
+
+    /** Throws again when the last throw was refused or left no hologram; true when the phase changed. */
+    private fun rethrowIfMissing(bhActive: Boolean, now: Long): Boolean {
+        if (bhActive || blackHoleRedeploys >= 2 || now - gaveUpMs < HOLD_RETRY_MS) return false
+        if (!blackHoleRefused && blackHolePlacedMs == 0L) return false
+        redeploy(if (blackHoleRefused) "refused" else "no hologram", now)
+        return true
+    }
+
+    private fun redeploy(why: String, now: Long) {
+        blackHoleRedeploys++
+        blackHoleRefused = false
+        blackHolePlacedMs = 0L
+        bhAimPoint = null
+        bhBlockedTicks = 0
+        phase = Phase.DEPLOY_BLACK_HOLE
+        phaseSinceMs = now
+        log("combat redeploying Black Hole attempt=$blackHoleRedeploys why=$why")
     }
 
     fun tick(
@@ -272,6 +348,7 @@ class TikiCombatExecutor(
         }
 
         input.sneak(false)
+        if (phase != Phase.DEPLOY_BLACK_HOLE) releaseHold(client)
 
         // Opportunistically lock onto the woken Tiki as soon as it spawns (even while placing Black Hole on wake).
         if (target == null || target!!.isRemoved || !target!!.isAlive) {
@@ -286,9 +363,22 @@ class TikiCombatExecutor(
             Phase.DEPLOY_BLACK_HOLE -> {
                 leftClicker.release(client)
                 input.stand(false)
-                // If Black Hole was already deployed during right-click solving and is active near the Tiki, skip straight to Huntaxe!
-                if (blackHoleRedeploys == 0 && hasBlackHoleNearCoord(level, coord)) {
-                    blackHolePlacedMs = now
+                if (holdSinceMs > 0L && refusedWhileHeld) {
+                    // The button is still down, so the game is already throwing again.
+                    refusedWhileHeld = false
+                    throwSinceMs = now
+                    ownBlackHole.thrown(player.x, player.eyeY, player.z, now)
+                }
+                val hologramHere = hasBlackHoleNearCoord(level, coord) &&
+                    ownBlackHole.isNear(coord.x + 0.5, coord.y + 1.5, coord.z + 0.5, now)
+                val heldMs = if (holdSinceMs == 0L) 0L else now - holdSinceMs
+                if (hologramHere || holdDone(heldMs, now - throwSinceMs)) {
+                    val out = hologramHere || now - throwSinceMs >= HOLD_CONFIRM_MS
+                    releaseHold(client)
+                    blackHolePlacedMs = if (out) now else 0L
+                    blackHoleRefused = !out
+                    // The game may have repeated the use once more; its refusal then takes back this entry, not the hole.
+                    if (out) ownBlackHole.thrown(player.x, player.eyeY, player.z, now) else gaveUpMs = now
                     bhAimPoint = null
                     bhBlockedTicks = 0
                     phase = Phase.SWAP_BACK
@@ -298,7 +388,7 @@ class TikiCombatExecutor(
                         val swapHi = maxOf(swapLo, minOf(params.fastSwapMaxMs, 145))
                         items.want(player, params.huntaxeSlot, swapLo, swapHi)
                     }
-                    log("combat Black Hole already active near totem -> fast SWAP_BACK")
+                    log("combat Black Hole out=$out hologram=$hologramHere heldMs=$heldMs -> SWAP_BACK")
                     return Status.FIGHTING
                 }
                 if (params.blackHoleSlot !in 0..8) {
@@ -311,7 +401,10 @@ class TikiCombatExecutor(
                 val aimPt = bhAimPoint ?: pickQuickBlackHoleAim(level, player, coord, target, avoidCenterOnWake = wakeInstant).also { bhAimPoint = it }
                 val bhAngles = geiler.addons.client.macros.rotation.SmoothRotation.lookAt(player.eyePosition, aimPt)
                 look.lookAlong(bhAngles.yaw, bhAngles.pitch, wakeInstant)
-                if (holdClicks || !items.holding(player, params.blackHoleSlot) || now < blackHoleCooldownMs) return Status.FIGHTING
+                if (holdClicks || !items.holding(player, params.blackHoleSlot)) {
+                    releaseHold(client)
+                    return Status.FIGHTING
+                }
 
                 val picked = player.raycastHitResult(1.0f, player)
                 client.hitResult = picked
@@ -319,37 +412,37 @@ class TikiCombatExecutor(
                 val isSkull = picked is BlockHitResult &&
                     level.getBlockState(picked.blockPos).block is AbstractSkullBlock
                 if (!TikiTargetRules.isValidBlackHoleAirOrBlockHit(isEntity, isSkull)) {
+                    // A held button on a head would click it: let go and aim past it.
+                    releaseHold(client)
                     if (++bhBlockedTicks >= 1) {
                         bhAimPoint = pickQuickBlackHoleAim(level, player, coord, target, widerOffset = true, avoidCenterOnWake = true)
                         bhBlockedTicks = 0
                     }
                     if (now - phaseSinceMs < 1_200L) return Status.FIGHTING
                     log("combat BH aim blocked by entity/skull for >1.2s -> SWAP_BACK")
+                    blackHolePlacedMs = 0L
+                    blackHoleRefused = true
+                    gaveUpMs = now
                     phase = Phase.SWAP_BACK
                     phaseSinceMs = now
                     return Status.FIGHTING
                 }
 
-                SimulatedMouse.press(client, SimulatedMouse.Button.RIGHT)
-                SimulatedMouse.release(client, SimulatedMouse.Button.RIGHT)
+                rightHold.hold(client)
+                if (holdSinceMs > 0L) return Status.FIGHTING
+                holdSinceMs = now
+                throwSinceMs = now
+                refusedWhileHeld = false
                 blackHolePlacedMs = now
-                bhAimPoint = null
-                bhBlockedTicks = 0
-                phase = Phase.SWAP_BACK
-                phaseSinceMs = now
-                // Start fast-swapping back to Huntaxe immediately on the same tick with humanized jitter (55–145 ms).
-                if (params.huntaxeSlot in 0..8) {
-                    val swapLo = minOf(params.fastSwapMinMs, 55)
-                    val swapHi = maxOf(swapLo, minOf(params.fastSwapMaxMs, 145))
-                    items.want(player, params.huntaxeSlot, swapLo, swapHi)
-                }
+                blackHoleRefused = false
+                ownBlackHole.thrown(player.x, player.eyeY, player.z, now)
                 val hpNow = target?.let { tikiHealthFraction(level, it) } ?: Double.NaN
                 val where = if (picked is BlockHitResult && picked.type == HitResult.Type.BLOCK) {
                     "block=${picked.blockPos.x},${picked.blockPos.y},${picked.blockPos.z}"
                 } else {
                     "air"
                 }
-                log("combat deployed Black Hole ($where) wake=$wakeDeployMode hp=${fmt(hpNow)}")
+                log("combat holding Black Hole ($where) wake=$wakeDeployMode hp=${fmt(hpNow)}")
                 return Status.FIGHTING
             }
 
@@ -360,7 +453,7 @@ class TikiCombatExecutor(
                 if (mobNow != null && !mobNow.isRemoved && mobNow.isAlive) {
                     lookAtMobCalmly(player, mobNow, look)
                 } else {
-                    look.lookAt(Vec3(coord.x + 0.5, coord.y + 1.5, coord.z + 0.5))
+                    lookAtWakingTiki(coord, look)
                 }
                 val swapLo = minOf(params.fastSwapMinMs, 55)
                 val swapHi = maxOf(swapLo, minOf(params.fastSwapMaxMs, 145))
@@ -382,7 +475,7 @@ class TikiCombatExecutor(
                 leftClicker.release(client)
                 input.stand(false)
                 if (params.huntaxeSlot in 0..8) items.want(player, params.huntaxeSlot, params.fastSwapMinMs, params.fastSwapMaxMs)
-                look.lookAt(Vec3(coord.x + 0.5, coord.y + 1.8, coord.z + 0.5))
+                lookAtWakingTiki(coord, look)
                 val found = target
                 if (found != null && !found.isRemoved && found.isAlive) {
                     phase = if (blackHolePlacedMs > 0L) Phase.FINISH else Phase.WEAKEN
@@ -478,21 +571,15 @@ class TikiCombatExecutor(
                     return Status.FIGHTING
                 }
                 engageMelee(client, player, level, painted, mob, input, look, items, params.huntaxeSlot, params.fastSwapMinMs, params.fastSwapMaxMs, holdClicks)
-                if (fs.enabled && fs.tikiCombatSanityGuard && zeroDamageSwings > 0 &&
-                    isZeroDamageAnomaly(zeroDamageSwings, now - firstZeroDamageSwingMs)
-                ) {
-                    leftClicker.release(client)
-                    look.release()
-                    input.stand(false)
-                    lastAnomalyKind = "tiki_invincible_mob"
-                    lastAnomalyDetail = "$zeroDamageSwings Huntaxe swings over ${now - firstZeroDamageSwingMs} ms dealt 0 damage (hp=${fmt(hp)})"
-                    log("combat ANOMALY $lastAnomalyDetail")
-                    return Status.ANOMALY
-                }
+                if (dealsNoDamage(client, look, input, hp, now)) return Status.ANOMALY
             }
 
             Phase.FINISH -> {
-                val bhActive = blackHolePlacedMs > 0L || hasBlackHoleNearby(level, mob) || hasBlackHoleNearCoord(level, coord)
+                val bhActive = ownBlackHoleOut(level, coord, now)
+                if (rethrowIfMissing(bhActive, now)) {
+                    leftClicker.release(client)
+                    return Status.FIGHTING
+                }
                 val lethal = TikiTargetRules.isReadyToCapture(hp) ||
                     (params.maxDamageTwoTap && confirmedHits >= 2 && (hp.isNaN() || hp <= 0.15))
                 if (lethal) {
@@ -505,17 +592,7 @@ class TikiCombatExecutor(
                     return Status.FIGHTING
                 }
                 engageMelee(client, player, level, painted, mob, input, look, items, params.huntaxeSlot, params.fastSwapMinMs, params.fastSwapMaxMs, holdClicks)
-                if (fs.enabled && fs.tikiCombatSanityGuard && zeroDamageSwings > 0 &&
-                    isZeroDamageAnomaly(zeroDamageSwings, now - firstZeroDamageSwingMs)
-                ) {
-                    leftClicker.release(client)
-                    look.release()
-                    input.stand(false)
-                    lastAnomalyKind = "tiki_invincible_mob"
-                    lastAnomalyDetail = "$zeroDamageSwings Huntaxe swings over ${now - firstZeroDamageSwingMs} ms dealt 0 damage (hp=${fmt(hp)})"
-                    log("combat ANOMALY $lastAnomalyDetail")
-                    return Status.ANOMALY
-                }
+                if (dealsNoDamage(client, look, input, hp, now)) return Status.ANOMALY
             }
 
             Phase.AWAIT_CAPTURE -> {
@@ -528,7 +605,7 @@ class TikiCombatExecutor(
                     phaseSinceMs = now
                     return Status.FIGHTING
                 }
-                val bhActive = blackHolePlacedMs > 0L || hasBlackHoleNearby(level, mob) || hasBlackHoleNearCoord(level, coord)
+                val bhActive = ownBlackHoleOut(level, coord, now)
                 if (bhActive) {
                     if (readyCaptureSinceMs == 0L) {
                         readyCaptureSinceMs = now
@@ -547,20 +624,37 @@ class TikiCombatExecutor(
                     return Status.FIGHTING
                 }
                 lookAtMobCalmly(player, mob, look)
-                // If it stays at 1 HP for > 2.8 s without a Black Hole nearby, re-deploy once.
-                if (now - phaseSinceMs > 2_800L && !hasBlackHoleNearby(level, mob) && blackHoleRedeploys < 2) {
-                    blackHoleRedeploys++
-                    bhAimPoint = null
-                    bhBlockedTicks = 0
-                    phase = Phase.DEPLOY_BLACK_HOLE
-                    phaseSinceMs = now
-                    log("combat redeploying Black Hole attempt=$blackHoleRedeploys")
-                }
+                if (rethrowIfMissing(false, now)) return Status.FIGHTING
+                // Still at 1 HP after 2.8 s and no Black Hole was ever thrown here.
+                if (now - phaseSinceMs > 2_800L && blackHoleRedeploys < 2) redeploy("never thrown", now)
             }
 
             Phase.WAIT_SPAWN, Phase.DEPLOY_BLACK_HOLE, Phase.SWAP_BACK -> Unit
         }
         return Status.FIGHTING
+    }
+
+    /** Stays on the head clicked last, instead of swinging to the middle of the stack and back. */
+    private fun lookAtWakingTiki(coord: BlockPos, look: LookControl) {
+        val head = wakeAim
+        if (head != null) look.lookAtExact(head, steady = true) else look.lookAt(Vec3(coord.x + 0.5, coord.y + 1.8, coord.z + 0.5))
+    }
+
+    /** Swing after swing without a drop in HP; time the server spent lagging does not count. */
+    private fun dealsNoDamage(client: Minecraft, look: LookControl, input: WalkInput, hp: Double, now: Long): Boolean {
+        val fs = FailsafeConfig.current()
+        if (!fs.enabled || !fs.tikiCombatSanityGuard || zeroDamageSwings == 0) return false
+        val elapsedMs = TikiGuardRules.serverElapsedMs(
+            now - firstZeroDamageSwingMs, ServerTickClock.pingCount() - firstZeroDamageServerTick,
+        )
+        if (!isZeroDamageAnomaly(zeroDamageSwings, elapsedMs)) return false
+        leftClicker.release(client)
+        look.release()
+        input.stand(false)
+        lastAnomalyKind = "tiki_invincible_mob"
+        lastAnomalyDetail = "$zeroDamageSwings Huntaxe swings over $elapsedMs ms dealt 0 damage (hp=${fmt(hp)})"
+        log("combat ANOMALY $lastAnomalyDetail")
+        return true
     }
 
     private fun engageMelee(
@@ -650,7 +744,10 @@ class TikiCombatExecutor(
             val now = Util.getMillis()
             // WP-7B: count swings sent after 500 ms spawn grace when HP reading is available and has not dropped.
             if (targetMatchedMs > 0L && now - targetMatchedMs >= SPAWN_DAMAGE_GRACE_MS && !lowestObservedHp.isNaN()) {
-                if (zeroDamageSwings == 0) firstZeroDamageSwingMs = now
+                if (zeroDamageSwings == 0) {
+                    firstZeroDamageSwingMs = now
+                    firstZeroDamageServerTick = ServerTickClock.pingCount()
+                }
                 zeroDamageSwings += clicks
             }
             // Hypixel melee invulnerability frames (~450ms): count distinct swings spaced apart as confirmed hits.
@@ -737,7 +834,8 @@ class TikiCombatExecutor(
     private fun findTikiEntity(level: ClientLevel, player: LocalPlayer, coord: BlockPos): Pair<LivingEntity, String>? {
         val searchBox = AABB(coord).inflate(11.0)
         val tikiTags = ArrayList<ArmorStand>()
-        for (e in level.getEntities(player, searchBox.inflate(1.5))) {
+        val around = level.getEntities(player, searchBox.inflate(1.5))
+        for (e in around) {
             if (e is ArmorStand && e.customName != null && TikiTargetRules.isTikiName(e.customName!!.string)) {
                 tikiTags.add(e)
             }
@@ -746,7 +844,8 @@ class TikiCombatExecutor(
         var best: LivingEntity? = null
         var bestName = ""
         var bestScore = Double.POSITIVE_INFINITY
-        for (entity in level.getEntities(player, searchBox)) {
+        for (entity in around) {
+            if (!entity.boundingBox.intersects(searchBox)) continue
             if (entity !is LivingEntity || entity is ArmorStand || !entity.isAlive || entity.isRemoved) continue
             if (MobNames.isRealPlayer(entity)) continue
 
@@ -798,18 +897,10 @@ class TikiCombatExecutor(
         return MobNames.maxHealthOf(MobNames.rawNames(level, mob))
     }
 
-    private fun hasBlackHoleNearby(level: ClientLevel, mob: LivingEntity): Boolean {
-        val around = mob.boundingBox.inflate(7.0)
-        for (e in level.getEntities(mob, around)) {
-            if (e is ArmorStand && e.customName != null && TikiTargetRules.isBlackHoleHologram(e.customName!!.string)) {
-                return true
-            }
-        }
-        return false
-    }
+
 
     private fun hasBlackHoleNearCoord(level: ClientLevel, coord: BlockPos): Boolean {
-        val box = AABB(coord).inflate(6.0)
+        val box = AABB(coord).inflate(9.0)
         for (e in level.getEntitiesOfClass(ArmorStand::class.java, box)) {
             if (e.customName != null && TikiTargetRules.isBlackHoleHologram(e.customName!!.string)) {
                 return true
@@ -823,9 +914,25 @@ class TikiCombatExecutor(
     companion object {
         private const val SPAWN_TIMEOUT_MS = 3_500L
         private const val MAX_COMBAT_MS = 22_000L
+
+        /** A throw whose hologram is still missing after this did not work. */
+        private const val HOLOGRAM_WAIT_MS = 1_500L
+
+        /** No refusal for this long after a throw: it went out, even if its hologram has not been seen. */
+        const val HOLD_CONFIRM_MS = 450L
+
+        /** A capture under way refuses every throw; past this the fight goes on without the Black Hole and tries again later. */
+        const val HOLD_MAX_MS = 2_500L
+        private const val HOLD_RETRY_MS = 1_000L
+
+        /** Whether to let go of the Black Hole button: [heldMs] is 0 while it is not down. */
+        @JvmStatic
+        fun holdDone(heldMs: Long, sinceThrowMs: Long): Boolean =
+            heldMs > 0L && (sinceThrowMs >= HOLD_CONFIRM_MS || heldMs >= HOLD_MAX_MS)
+
         const val SPAWN_DAMAGE_GRACE_MS = 500L
         const val ZERO_DAMAGE_MIN_SWINGS = 6
-        const val ZERO_DAMAGE_MIN_ELAPSED_MS = 1_200L
+        const val ZERO_DAMAGE_MIN_ELAPSED_MS = 3_000L
         const val ENTITY_TELEPORT_THRESHOLD = 12.0
         const val MIN_TIKI_MAX_HP = 1_000.0
         const val MAX_TIKI_MAX_HP = 500_000.0

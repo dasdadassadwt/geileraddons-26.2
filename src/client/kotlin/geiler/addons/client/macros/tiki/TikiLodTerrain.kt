@@ -6,6 +6,7 @@ import geiler.addons.client.lod.IslandStoreFormat
 import geiler.addons.client.lod.ShellExtractor
 import geiler.addons.client.macros.sim.EtherwarpMath
 import geiler.addons.client.macros.sim.EtherwarpSim
+import geiler.addons.client.utility.ClientChunks
 import geiler.addons.client.utility.ModPaths
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.core.BlockPos
@@ -204,8 +205,19 @@ object TikiLodTerrain {
     fun hybridProbe(level: ClientLevel): EtherwarpMath.Probe {
         val live = EtherwarpSim.probe(level)
         val lod = cachedWorld ?: return live
+        // A trace stays in one chunk for many blocks, so the last answer is kept.
+        var lastX = Int.MIN_VALUE
+        var lastZ = Int.MIN_VALUE
+        var loaded = false
         return EtherwarpMath.Probe { x, y, z ->
-            if (level.hasChunk(Math.floorDiv(x, 16), Math.floorDiv(z, 16))) {
+            val chunkX = x shr 4
+            val chunkZ = z shr 4
+            if (chunkX != lastX || chunkZ != lastZ) {
+                lastX = chunkX
+                lastZ = chunkZ
+                loaded = ClientChunks.isLoaded(level, chunkX, chunkZ)
+            }
+            if (loaded) {
                 live.flags(x, y, z)
             } else {
                 lod.flags(x, y, z)
@@ -216,7 +228,7 @@ object TikiLodTerrain {
     /** Finds a clear standable floor vertically below ([wx], [wz]) in either live world or LOD cache. */
     fun findHybridGroundBelow(level: ClientLevel, wx: Int, startFeetY: Double, wz: Int, maxDrop: Int): BlockPos? {
         val startY = floor(startFeetY + 0.25).toInt()
-        if (level.hasChunk(Math.floorDiv(wx, 16), Math.floorDiv(wz, 16))) {
+        if (ClientChunks.isLoaded(level, wx shr 4, wz shr 4)) {
             return TikiTerrainProbes.findClearGroundBelow(level, net.minecraft.world.phys.Vec3(wx + 0.5, startFeetY, wz + 0.5), maxDrop)
         }
         val lod = cachedWorld ?: return null

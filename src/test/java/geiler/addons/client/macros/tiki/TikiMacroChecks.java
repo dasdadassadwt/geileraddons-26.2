@@ -1130,13 +1130,14 @@ public final class TikiMacroChecks {
 		require(TikiLivePlannerLogic.effectiveMaxEtherwarpDist(136.0, 135.0, true, 38.0) == 38.0,
 			"flat open Etherwarp respects configured item reach below 44 blocks");
 
-		// 2. Lobby hop guards: never warp back out immediately (<15s), with unseen Tikis, or with >= 2 live Tikis.
+		// 2. Lobby hop guards: never warp back out immediately (<15s), with unseen Tikis, or with more live Tikis than the setting.
 		require(TikiLivePlannerLogic.shouldBlockLobbyHop(0, 2, Double.POSITIVE_INFINITY, false, 5_000L, 0),
 			"new lobby grace window (<15s) blocks instant warp back");
 		require(TikiLivePlannerLogic.shouldBlockLobbyHop(1, 2, 100.0, false, 30_000L, 5),
 			"unseen Tikis remaining blocks low-density lobby hop");
-		require(TikiLivePlannerLogic.shouldBlockLobbyHop(2, 2, 100.0, false, 30_000L, 0),
-			"2 live Tikis in lobby blocks hop even when hopMinTikis=2");
+		require(!TikiLivePlannerLogic.shouldBlockLobbyHop(2, 2, 100.0, false, 30_000L, 0)
+				&& TikiLivePlannerLogic.shouldBlockLobbyHop(3, 2, 100.0, false, 30_000L, 0),
+			"hop at or below 2 means 2 far Tikis hop and 3 do not");
 		require(TikiLivePlannerLogic.shouldBlockLobbyHop(1, 2, 25.0, true, 30_000L, 0),
 			"reachable nearby live Tiki blocks low-density hop");
 		require(!TikiLivePlannerLogic.shouldBlockLobbyHop(0, 2, Double.POSITIVE_INFINITY, false, 20_000L, 0),
@@ -1854,10 +1855,7 @@ public final class TikiMacroChecks {
 		boolean hasSteepClimb = exploreAims.stream().anyMatch(a -> (a[1] - 140.0) >= 7.0);
 		require(hasSteepClimb, "exploreAimCandidates includes climb-over rays when low corridor rays hit a hill");
 
-		// 4. P2-6: Human green-skull burst cadence & off-totem wake Black Hole angle offsets.
-		long burstGap = TikiPuzzleExecutor.nextHumanClickGapMs(85, 145, 0.5, 3, false, 0.5);
-		long switchGap = TikiPuzzleExecutor.nextHumanClickGapMs(85, 145, 0.5, 0, true, 0.5);
-		require(burstGap < switchGap, "multi-click burst cadence is snappier than a skull switch micro-pause");
+		// 4. P2-6: off-totem wake Black Hole angle offsets.
 		float[][] wakeOffsets = TikiCombatExecutor.wakeBlackHoleAngleOffsets(1.0f, true, false);
 		require(Math.abs(wakeOffsets[0][0]) >= 10.0f, "green-skull wake BH aim starts >=10 deg off totem center on tick 0");
 	}
@@ -2119,9 +2117,9 @@ public final class TikiMacroChecks {
 		require(TikiPuzzleExecutor.isUnresponsiveSkullAnomaly(10, 1_400L), "10 clicks over >=1.4s with zero change flags ANOMALY");
 
 		// WP-7B: Combat entity sanity guards (zero-damage invincible mob, >12m 1-tick teleport, abnormal max HP).
-		require(!TikiCombatExecutor.isZeroDamageAnomaly(5, 2_000L), "5 swings below 6 threshold");
-		require(!TikiCombatExecutor.isZeroDamageAnomaly(6, 900L), "6 swings under 1.2s below elapsed threshold");
-		require(TikiCombatExecutor.isZeroDamageAnomaly(6, 1_200L), "6 zero-damage swings over >=1.2s flags ANOMALY");
+		require(!TikiCombatExecutor.isZeroDamageAnomaly(5, 4_000L), "5 swings below 6 threshold");
+		require(!TikiCombatExecutor.isZeroDamageAnomaly(6, 2_900L), "6 swings under 3s below elapsed threshold");
+		require(TikiCombatExecutor.isZeroDamageAnomaly(6, 3_000L), "6 zero-damage swings over >=3s flags ANOMALY");
 
 		require(!TikiCombatExecutor.isEntityTeleportAnomaly(12.0), "12.0m step is at boundary (not anomaly)");
 		require(TikiCombatExecutor.isEntityTeleportAnomaly(12.1), ">12.0m 1-tick entity teleport flags ANOMALY");

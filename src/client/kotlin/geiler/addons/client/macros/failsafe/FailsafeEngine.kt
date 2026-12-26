@@ -408,6 +408,34 @@ class FailsafeTracker {
 
         /** Verifies whether an actual server landing `(afterX, afterY, afterZ)` fits the expected teleport envelope. */
         @JvmStatic
+        fun matchingMove(
+            beforeX: Double,
+            beforeY: Double,
+            beforeZ: Double,
+            afterX: Double,
+            afterY: Double,
+            afterZ: Double,
+            moves: List<ExpectedMove>,
+            config: FailsafeConfig,
+        ): Int = moves.indices
+            .filter { matchesExpectedMove(beforeX, beforeY, beforeZ, afterX, afterY, afterZ, moves[it], config) }
+            .minByOrNull { dist3(afterX, afterY, afterZ, moves[it].predX, moves[it].predY, moves[it].predZ) } ?: -1
+
+        /** The move of [moves] (oldest first) a landing belongs to, or the newest when it fits none. */
+        @JvmStatic
+        fun landedMove(
+            beforeX: Double,
+            beforeY: Double,
+            beforeZ: Double,
+            afterX: Double,
+            afterY: Double,
+            afterZ: Double,
+            moves: List<ExpectedMove>,
+            config: FailsafeConfig,
+        ): ExpectedMove? =
+            moves.getOrNull(matchingMove(beforeX, beforeY, beforeZ, afterX, afterY, afterZ, moves, config)) ?: moves.lastOrNull()
+
+        @JvmStatic
         fun matchesExpectedMove(
             beforeX: Double,
             beforeY: Double,

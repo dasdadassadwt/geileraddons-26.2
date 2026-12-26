@@ -35,7 +35,7 @@ object ProfitTrackers {
     /** After the modules' own ticks: asks for prices while any panel shows. */
     fun demandPrices() {
         val now = System.currentTimeMillis()
-        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.PROFIT, all.any { it.shown(now) })
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.PROFIT, all.any { it.shown(now) } || CollectionTrackerModule.INSTANCE.anyShown(now))
     }
 
     fun persist() = all.forEach { it.persistNow() }

@@ -64,6 +64,48 @@ public final class DungeonRunSplitsModuleChecks {
 		require(!ModConfigMigrations.migrateLegacyDungeonSplitTiming(new java.util.HashMap<>(), unknownChoices)
 				&& unknownChoices.size() == 1,
 			"an unrecognized legacy timing mode is not guessed or written");
+		checkSecondDisplayMigration(prefix);
+	}
+
+	private static void checkSecondDisplayMigration(String prefix) {
+		String tickKey = prefix + "Show Server Ticks";
+		String pbKey = prefix + "Show Local PB";
+		String lostKey = prefix + "Show Time Lost";
+		String oldKey = prefix + "Second Time Display";
+		for (String[] row : new String[][] {
+			{"CLIENT_TICK_ESTIMATE", "true", "false", "false"},
+			{"LOCAL_PB", "false", "true", "false"},
+			{"TIME_LOST", "false", "false", "true"},
+			{"NONE", "false", "false", "false"}}) {
+			var toggles = new java.util.HashMap<String, Boolean>();
+			var choices = new java.util.HashMap<String, String>();
+			choices.put(oldKey, row[0]);
+			require(ModConfigMigrations.migrateRunSplitsSecondDisplay(toggles, choices)
+					&& Boolean.parseBoolean(row[1]) == Boolean.TRUE.equals(toggles.get(tickKey))
+					&& Boolean.parseBoolean(row[2]) == Boolean.TRUE.equals(toggles.get(pbKey))
+					&& Boolean.parseBoolean(row[3]) == Boolean.TRUE.equals(toggles.get(lostKey))
+					&& toggles.size() == 3 && !choices.containsKey(oldKey),
+				"the old single second column " + row[0] + " turns on only its matching column toggle");
+		}
+
+		var saved = new java.util.HashMap<String, Boolean>();
+		saved.put(pbKey, true);
+		var savedChoices = new java.util.HashMap<String, String>();
+		savedChoices.put(oldKey, "TIME_LOST");
+		require(ModConfigMigrations.migrateRunSplitsSecondDisplay(saved, savedChoices)
+				&& Boolean.TRUE.equals(saved.get(pbKey)) && Boolean.TRUE.equals(saved.get(lostKey))
+				&& Boolean.FALSE.equals(saved.get(tickKey)) && !savedChoices.containsKey(oldKey),
+			"a column toggle the player already saved is kept while the old choice is retired");
+
+		var unknown = new java.util.HashMap<String, String>();
+		unknown.put(oldKey, "SOMETHING_ELSE");
+		var untouched = new java.util.HashMap<String, Boolean>();
+		require(ModConfigMigrations.migrateRunSplitsSecondDisplay(untouched, unknown)
+				&& untouched.isEmpty() && !unknown.containsKey(oldKey),
+			"an unknown old value writes no toggles and is dropped (reported as a change so the config is saved)");
+		require(!ModConfigMigrations.migrateRunSplitsSecondDisplay(
+				new java.util.HashMap<>(), new java.util.HashMap<>()),
+			"a config without the old choice is left alone");
 	}
 
 	private static void checkIdentityAndJavaAbi() {
@@ -83,7 +125,7 @@ public final class DungeonRunSplitsModuleChecks {
 					&& Modifier.isFinal(singletonModifiers),
 				"the Kotlin singleton retains a Java-visible static INSTANCE field");
 			for (String setting : List.of(
-				"showSplits", "showCurrentSplit", "secondTimeDisplay", "showTickTime", "showRealTime",
+				"showSplits", "showCurrentSplit", "showServerTicks", "showLocalPb", "showTimeLost", "showTickTime", "showRealTime",
 				"showPbPace", "showCountValue", "countSource", "localRunSummary")) {
 				var field = DungeonRunSplitsModule.class.getField(setting);
 				require(Modifier.isStatic(field.getModifiers()) && Modifier.isFinal(field.getModifiers()),
@@ -103,13 +145,14 @@ public final class DungeonRunSplitsModuleChecks {
 			require(DungeonRunSplitsModule.DisplayRow.class.isRecord()
 					&& Arrays.stream(DungeonRunSplitsModule.DisplayRow.class.getRecordComponents())
 						.map(component -> component.getName()).toList()
-						.equals(List.of("label", "primaryValue", "secondaryValue", "labelColor", "primaryColor",
-							"secondaryColor")),
+						.equals(List.of("label", "primaryValue", "extras", "labelColor", "primaryColor")),
 				"the Kotlin HUD row retains the original Java record component ABI");
-			var row = new DungeonRunSplitsModule.DisplayRow("Blood", "1.00s", "[0.90s]", 1, 2, 3);
+			var row = new DungeonRunSplitsModule.DisplayRow("Blood", "1.00s",
+				List.of(new DungeonRunSplitsModule.Extra("[0.90s]", 4, 3)), 1, 2);
 			require(row.label().equals("Blood") && row.primaryValue().equals("1.00s")
-					&& row.secondaryValue().equals("[0.90s]") && row.labelColor() == 1
-					&& row.primaryColor() == 2 && row.secondaryColor() == 3,
+					&& row.extras().getFirst().text().equals("[0.90s]") && row.labelColor() == 1
+					&& row.primaryColor() == 2 && row.extras().getFirst().textColor() == 3
+					&& row.extras().getFirst().bracketColor() == 4,
 				"Java consumers retain direct DisplayRow record accessors");
 		} catch (ReflectiveOperationException exception) {
 			throw new AssertionError("Run Splits Java-facing API changed during the Kotlin port", exception);
@@ -206,7 +249,7 @@ public final class DungeonRunSplitsModuleChecks {
 	private static void checkSettingsAndGroups() {
 		boolean oldShowSplits = DungeonRunSplitsModule.showSplits.value();
 		boolean oldShowCurrent = DungeonRunSplitsModule.showCurrentSplit.value();
-		String oldSecondDisplay = DungeonRunSplitsModule.secondTimeDisplay.value();
+		boolean[] oldColumns = savedColumns();
 		boolean oldShowTickTime = DungeonRunSplitsModule.showTickTime.value();
 		boolean oldShowRealTime = DungeonRunSplitsModule.showRealTime.value();
 		boolean oldShowPbPace = DungeonRunSplitsModule.showPbPace.value();
@@ -216,7 +259,9 @@ public final class DungeonRunSplitsModuleChecks {
 		try {
 			DungeonRunSplitsModule.showSplits.reset();
 			DungeonRunSplitsModule.showCurrentSplit.reset();
-			DungeonRunSplitsModule.secondTimeDisplay.reset();
+			DungeonRunSplitsModule.showServerTicks.reset();
+			DungeonRunSplitsModule.showLocalPb.reset();
+			DungeonRunSplitsModule.showTimeLost.reset();
 			DungeonRunSplitsModule.showTickTime.reset();
 			DungeonRunSplitsModule.showRealTime.reset();
 			DungeonRunSplitsModule.showPbPace.reset();
@@ -225,7 +270,9 @@ public final class DungeonRunSplitsModuleChecks {
 			DungeonRunSplitsModule.localRunSummary.reset();
 			require(DungeonRunSplitsModule.showSplits.value()
 					&& DungeonRunSplitsModule.showCurrentSplit.value()
-					&& DungeonRunSplitsModule.secondTimeDisplay.value().equals("LOCAL_PB")
+					&& !DungeonRunSplitsModule.showServerTicks.value()
+					&& DungeonRunSplitsModule.showLocalPb.value()
+					&& !DungeonRunSplitsModule.showTimeLost.value()
 					&& DungeonRunSplitsModule.showTickTime.value()
 					&& DungeonRunSplitsModule.showRealTime.value()
 					&& !DungeonRunSplitsModule.showPbPace.value()
@@ -235,7 +282,9 @@ public final class DungeonRunSplitsModuleChecks {
 				"all saved setting defaults remain unchanged");
 			require(DungeonRunSplitsModule.showSplits.name().equals("Show Splits")
 					&& DungeonRunSplitsModule.showCurrentSplit.name().equals("Show Current Split")
-					&& DungeonRunSplitsModule.secondTimeDisplay.name().equals("Second Time Display")
+					&& DungeonRunSplitsModule.showServerTicks.name().equals("Show Server Ticks")
+					&& DungeonRunSplitsModule.showLocalPb.name().equals("Show Local PB")
+					&& DungeonRunSplitsModule.showTimeLost.name().equals("Show Time Lost")
 					&& DungeonRunSplitsModule.showTickTime.name().equals("Show Tick Time")
 					&& DungeonRunSplitsModule.showRealTime.name().equals("Show Real Time")
 					&& DungeonRunSplitsModule.showPbPace.name().equals("Show PB Pace")
@@ -243,13 +292,9 @@ public final class DungeonRunSplitsModuleChecks {
 					&& DungeonRunSplitsModule.countSource.name().equals("Count Source")
 					&& DungeonRunSplitsModule.localRunSummary.name().equals("Local Run Summary"),
 				"all persisted setting IDs remain stable");
-			require(DungeonRunSplitsModule.secondTimeDisplay.choices().equals(
-					List.of("NONE", "CLIENT_TICK_ESTIMATE", "LOCAL_PB", "TIME_LOST"))
-					&& DungeonRunSplitsModule.countSource.choices().equals(
-						List.of("CLIENT_TICKS", "SERVER_PING_PACKETS")),
+			require(DungeonRunSplitsModule.countSource.choices().equals(
+					List.of("CLIENT_TICKS", "SERVER_PING_PACKETS")),
 				"choice values and order remain stable for existing configs");
-			require(DungeonRunSplitsModule.secondTimeDisplay.displayValue().equals("Local PB"),
-				"the default choice keeps its existing player-facing label");
 
 			DungeonRunSplitsModule module = DungeonRunSplitsModule.INSTANCE;
 			List<SettingGroup> groups = module.groups();
@@ -259,7 +304,9 @@ public final class DungeonRunSplitsModuleChecks {
 			require(groups.get(0).toggle() == DungeonRunSplitsModule.showSplits
 					&& groups.get(0).settings().equals(List.of(
 						DungeonRunSplitsModule.showCurrentSplit,
-						DungeonRunSplitsModule.secondTimeDisplay))
+						DungeonRunSplitsModule.showServerTicks,
+						DungeonRunSplitsModule.showLocalPb,
+						DungeonRunSplitsModule.showTimeLost))
 					&& groups.get(1).toggle() == null
 					&& groups.get(1).settings().equals(List.of(DungeonRunSplitsModule.localRunSummary)),
 				"split, boss timer, and completion summary sections retain their toggles and settings");
@@ -271,17 +318,17 @@ public final class DungeonRunSplitsModuleChecks {
 						|| setting == DungeonRunSplitsModule.countSource),
 				"legacy completion-summary settings stay persisted but hidden from the Run Splits groups");
 			require(module.booleanSettings().stream().map(Setting::name).toList().equals(List.of(
-					"Show Splits", "Show Current Split", "Show Tick Time", "Show Real Time", "Show PB Pace",
+					"Show Splits", "Show Current Split", "Show Server Ticks", "Show Local PB", "Show Time Lost", "Show Tick Time", "Show Real Time", "Show PB Pace",
 					"Show Count Value", "Local Run Summary"))
 					&& module.choiceSettings().stream().map(Setting::name).toList().equals(
-						List.of("Second Time Display", "Count Source")),
+						List.of("Count Source")),
 				"the flat persisted setting lists keep their original declaration order");
 			require(groups.stream().flatMap(group -> group.settings().stream()).noneMatch(Setting::isDebugOnly),
 				"the standard Run Splits setting groups remain available without Dev Debug");
 		} finally {
 			DungeonRunSplitsModule.showSplits.setValue(oldShowSplits);
 			DungeonRunSplitsModule.showCurrentSplit.setValue(oldShowCurrent);
-			DungeonRunSplitsModule.secondTimeDisplay.setValue(oldSecondDisplay);
+			setColumns(oldColumns);
 			DungeonRunSplitsModule.showTickTime.setValue(oldShowTickTime);
 			DungeonRunSplitsModule.showRealTime.setValue(oldShowRealTime);
 			DungeonRunSplitsModule.showPbPace.setValue(oldShowPbPace);
@@ -295,10 +342,10 @@ public final class DungeonRunSplitsModuleChecks {
 		DungeonRunSplitsModule module = DungeonRunSplitsModule.INSTANCE;
 		boolean wasEnabled = module.isEnabled();
 		boolean oldShowSplits = DungeonRunSplitsModule.showSplits.value();
-		String oldSecondDisplay = DungeonRunSplitsModule.secondTimeDisplay.value();
+		boolean[] oldColumns = savedColumns();
 		try {
 			DungeonRunSplitsModule.showSplits.setValue(true);
-			DungeonRunSplitsModule.secondTimeDisplay.setValue("NONE");
+			setColumns(false, false, false);
 			module.setEnabled(false);
 			module.publishSplitRows(DungeonFloor.F7, List.of(
 				new DungeonSplitTracker.Split("BLOOD", "Blood", 1_000_000_000L, 20L, 0L, 20L, true),
@@ -330,7 +377,7 @@ public final class DungeonRunSplitsModuleChecks {
 			module.clearSnapshots();
 			module.setEnabled(wasEnabled);
 			DungeonRunSplitsModule.showSplits.setValue(oldShowSplits);
-			DungeonRunSplitsModule.secondTimeDisplay.setValue(oldSecondDisplay);
+			setColumns(oldColumns);
 		}
 	}
 
@@ -338,11 +385,11 @@ public final class DungeonRunSplitsModuleChecks {
 		DungeonRunSplitsModule module = DungeonRunSplitsModule.INSTANCE;
 		boolean oldShowSplits = DungeonRunSplitsModule.showSplits.value();
 		boolean oldShowCurrent = DungeonRunSplitsModule.showCurrentSplit.value();
-		String oldSecondDisplay = DungeonRunSplitsModule.secondTimeDisplay.value();
+		boolean[] oldColumns = savedColumns();
 		try {
 			DungeonRunSplitsModule.showSplits.setValue(true);
 			DungeonRunSplitsModule.showCurrentSplit.setValue(true);
-			DungeonRunSplitsModule.secondTimeDisplay.setValue("NONE");
+			setColumns(false, false, false);
 			module.publishSplitRows(DungeonFloor.F7, List.of(
 				new DungeonSplitTracker.Split("NECRON", "Necron", 4_000_000_000L, 80L, 0L, 80L, true),
 				new DungeonSplitTracker.Split("MAXOR", "Maxor", 2_000_000_000L, 40L, 0L, 40L, false),
@@ -368,7 +415,7 @@ public final class DungeonRunSplitsModuleChecks {
 			module.clearSnapshots();
 			DungeonRunSplitsModule.showSplits.setValue(oldShowSplits);
 			DungeonRunSplitsModule.showCurrentSplit.setValue(oldShowCurrent);
-			DungeonRunSplitsModule.secondTimeDisplay.setValue(oldSecondDisplay);
+			setColumns(oldColumns);
 		}
 	}
 
@@ -376,11 +423,11 @@ public final class DungeonRunSplitsModuleChecks {
 		DungeonRunSplitsModule module = DungeonRunSplitsModule.INSTANCE;
 		boolean oldShowSplits = DungeonRunSplitsModule.showSplits.value();
 		boolean oldShowCurrent = DungeonRunSplitsModule.showCurrentSplit.value();
-		String oldSecondDisplay = DungeonRunSplitsModule.secondTimeDisplay.value();
+		boolean[] oldColumns = savedColumns();
 		try {
 			DungeonRunSplitsModule.showSplits.setValue(true);
 			DungeonRunSplitsModule.showCurrentSplit.setValue(true);
-			DungeonRunSplitsModule.secondTimeDisplay.setValue("NONE");
+			setColumns(false, false, false);
 			module.publishSplitRows(DungeonFloor.F3, List.of(
 				new DungeonSplitTracker.Split("PROFESSOR_TRANSFORMED", "Transformed Professor",
 					2_000_000_000L, 40L, 0L, 40L, false),
@@ -401,7 +448,7 @@ public final class DungeonRunSplitsModuleChecks {
 			module.clearSnapshots();
 			DungeonRunSplitsModule.showSplits.setValue(oldShowSplits);
 			DungeonRunSplitsModule.showCurrentSplit.setValue(oldShowCurrent);
-			DungeonRunSplitsModule.secondTimeDisplay.setValue(oldSecondDisplay);
+			setColumns(oldColumns);
 		}
 	}
 
@@ -409,11 +456,11 @@ public final class DungeonRunSplitsModuleChecks {
 		DungeonRunSplitsModule module = DungeonRunSplitsModule.INSTANCE;
 		boolean oldShowSplits = DungeonRunSplitsModule.showSplits.value();
 		boolean oldShowCurrent = DungeonRunSplitsModule.showCurrentSplit.value();
-		String oldSecondDisplay = DungeonRunSplitsModule.secondTimeDisplay.value();
+		boolean[] oldColumns = savedColumns();
 		try {
 			DungeonRunSplitsModule.showSplits.setValue(true);
 			DungeonRunSplitsModule.showCurrentSplit.setValue(true);
-			DungeonRunSplitsModule.secondTimeDisplay.setValue("LOCAL_PB");
+			setColumns(false, true, false);
 			module.publishSplitRows(DungeonFloor.F7, List.of(new DungeonSplitTracker.Split(
 				"BLOOD", "Blood", 2_550_000_000L, 51L, 8L, 30L, true)));
 
@@ -421,14 +468,15 @@ public final class DungeonRunSplitsModuleChecks {
 			var best = DungeonSplitPersonalBestStore.find(DungeonFloor.F7, "BLOOD");
 			String expectedBest = best == null ? "[--]" : "[" + formatModuleTime(best.bestRealTimeNanos()) + "]";
 			require(row.label().equals("Blood") && row.primaryValue().equals("2.55s")
-				&& row.secondaryValue().equals(expectedBest)
-				&& row.secondaryColor() == 0xFFAAAAAA,
+				&& row.extras().size() == 1 && row.extras().getFirst().text().equals(expectedBest)
+				&& row.extras().getFirst().bracketColor() == 0xFFFFAA00
+				&& row.extras().getFirst().textColor() == 0xFFFFD27F,
 				"the live Local PB column renders the matching floor/split best or its unavailable marker");
 		} finally {
 			module.clearSnapshots();
 			DungeonRunSplitsModule.showSplits.setValue(oldShowSplits);
 			DungeonRunSplitsModule.showCurrentSplit.setValue(oldShowCurrent);
-			DungeonRunSplitsModule.secondTimeDisplay.setValue(oldSecondDisplay);
+			setColumns(oldColumns);
 		}
 	}
 
@@ -448,4 +496,14 @@ public final class DungeonRunSplitsModuleChecks {
 	private static void require(boolean condition, String message) {
 		if (!condition) throw new AssertionError(message);
 	}
-}
+
+	private static boolean[] savedColumns() {
+		return new boolean[] {DungeonRunSplitsModule.showServerTicks.value(), DungeonRunSplitsModule.showLocalPb.value(),
+			DungeonRunSplitsModule.showTimeLost.value()};
+	}
+
+	private static void setColumns(boolean... on) {
+		DungeonRunSplitsModule.showServerTicks.setValue(on[0]);
+		DungeonRunSplitsModule.showLocalPb.setValue(on[1]);
+		DungeonRunSplitsModule.showTimeLost.setValue(on[2]);
+	}}

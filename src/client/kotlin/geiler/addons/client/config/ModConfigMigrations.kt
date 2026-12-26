@@ -278,6 +278,31 @@ object ModConfigMigrations {
         return oldAlert
     }
 
+    /**
+     * The single "Second Time Display" choice became three column toggles. The old value turns on only its own
+     * column (NONE turns all off); a toggle the player already saved wins, and the old key is retired either way.
+     */
+    @JvmStatic
+    fun migrateRunSplitsSecondDisplay(
+        toggles: MutableMap<String, Boolean?>,
+        choices: MutableMap<String, String?>,
+    ): Boolean {
+        val module = DungeonRunSplitsModule.INSTANCE
+        val oldKey = ConfigSettingKeys.settingKey(module, "Second Time Display")
+        if (!choices.containsKey(oldKey)) return false
+        val old = choices.remove(oldKey)
+        val columns = listOf(
+            "Show Server Ticks" to "CLIENT_TICK_ESTIMATE",
+            "Show Local PB" to "LOCAL_PB",
+            "Show Time Lost" to "TIME_LOST",
+        )
+        if (old != "NONE" && columns.none { it.second == old }) return true
+        for ((name, value) in columns) {
+            toggles.putIfAbsent(ConfigSettingKeys.settingKey(module, name), value == old)
+        }
+        return true
+    }
+
     /** Restores count display/source from the prior combined dungeon helper settings. */
     @JvmStatic
     fun migrateLegacyDungeonSplitTiming(

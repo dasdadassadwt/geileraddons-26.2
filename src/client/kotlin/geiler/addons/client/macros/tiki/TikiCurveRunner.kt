@@ -4,6 +4,8 @@ import geiler.addons.client.macros.area.GateArea
 import geiler.addons.client.macros.area.PaintedArea
 import geiler.addons.client.macros.config.AreaKillerConfig
 import geiler.addons.client.macros.failsafe.ExpectedMove
+import geiler.addons.client.macros.failsafe.FailsafeConfig
+import geiler.addons.client.macros.failsafe.FailsafeTracker
 import geiler.addons.client.macros.input.ItemSwitcher
 import geiler.addons.client.macros.input.SimulatedMouse
 import geiler.addons.client.macros.input.WalkInput
@@ -130,6 +132,7 @@ class TikiCurveRunner(
     private var chainLastClickMs = 0L
     private var chainNextGapMs = 105L
     private var chainInFlight = 0
+    private var etherTurnDegrees = 0.0
     private var chainClicksSent = 0
     private var chainHopsLanded = 0
     private var chainLastPos: Vec3? = null
@@ -168,6 +171,35 @@ class TikiCurveRunner(
     var lastTeleportClickMs = 0L
         private set
 
+    /** Running total of teleport clicks, an Etherwarp counted as [TikiManaGauge.ETHER_UNITS]. */
+    var teleportUnits = 0
+        private set
+
+    /** Teleport units of the flight about to start from the ground, up to its next landing; 0 when none is about to. */
+    fun takeoffUnits(player: LocalPlayer, instantReach: Double): Int {
+        if (!player.onGround() || pendingPredictions.isNotEmpty() || hopClicked || chainClicksSent > 0) return 0
+        var units = 0
+        var from = player.position()
+        for (i in edgeIndex until edges.size) {
+            val edge = edges[i]
+            when (edge.kind) {
+                TikiTransitGraph.EdgeKind.AOTV_CHAIN -> {
+                    var length = 0.0
+                    for (p in edge.curve) {
+                        val at = Vec3(p.x, p.y, p.z)
+                        length += from.distanceTo(at)
+                        from = at
+                    }
+                    units += kotlin.math.ceil(length / instantReach.coerceAtLeast(1.0)).toInt().coerceAtLeast(1)
+                }
+                TikiTransitGraph.EdgeKind.ETHERWARP -> return units + TikiManaGauge.ETHER_UNITS
+                TikiTransitGraph.EdgeKind.AOTV_HOP -> return units + 1
+                TikiTransitGraph.EdgeKind.WALK, TikiTransitGraph.EdgeKind.FALL -> return units
+            }
+        }
+        return units
+    }
+
     fun activeEdge(): TikiTransitGraph.Edge? = edges.getOrNull(edgeIndex)
 
     fun remainingEdges(): List<TikiTransitGraph.Edge> =
@@ -185,12 +217,25 @@ class TikiCurveRunner(
         SimulatedMouse.release(client, SimulatedMouse.Button.RIGHT)
     }
 
-    /** Returns the oldest active predicted teleport anchor (without popping it) for Failsafe Engine verification. */
-    fun peekExpectedMove(nowMs: Long): ExpectedMove? {
+    /**
+     * The queued teleport the landing at [after] belongs to (not removed), for Failsafe Engine verification. A lost or
+     * refused click leaves its prediction in the queue, so a landing may belong to a later one.
+     */
+    fun peekExpectedMove(nowMs: Long, before: Vec3, after: Vec3): ExpectedMove? {
         while (pendingPredictions.isNotEmpty() && nowMs - pendingPredictions.peekFirst().sentMs > 1_200L) {
             pendingPredictions.removeFirst()
         }
-        val pred = pendingPredictions.peekFirst() ?: return null
+        if (pendingPredictions.isEmpty()) return null
+        return expectedMove(pendingPredictions.elementAt(landedPredictionIndex(before, after)))
+    }
+
+    /** Index of the queued prediction a landing fits best, or the oldest when it fits none. */
+    private fun landedPredictionIndex(before: Vec3, after: Vec3): Int = FailsafeTracker.matchingMove(
+        before.x, before.y, before.z, after.x, after.y, after.z,
+        pendingPredictions.map { expectedMove(it) }, FailsafeConfig.current(),
+    ).coerceAtLeast(0)
+
+    private fun expectedMove(pred: PendingPrediction): ExpectedMove {
         val dir = Vec3.directionFromRotation(pred.pitch, pred.yaw)
         return ExpectedMove(
             kind = pred.kind,
@@ -377,8 +422,16 @@ class TikiCurveRunner(
         clearUnblock()
         if (after != null) {
             chainLastPos = after
+            if (pendingPredictions.isNotEmpty() && before != null) {
+                val lost = landedPredictionIndex(before, after)
+                if (lost > 0) {
+                    repeat(lost) { pendingPredictions.removeFirst() }
+                    chainInFlight = max(0, chainInFlight - lost)
+                    log("tp-verify skipped $lost lost click(s)")
+                }
+            }
+            val pred = pendingPredictions.pollFirst()
             if (chainInFlight == 0) chainPredictedPos = after
-            val pred = if (pendingPredictions.isNotEmpty()) pendingPredictions.removeFirst() else null
             if (pred != null) {
                 val err = after.distanceTo(pred.predictedPos)
                 val actGain = before?.distanceTo(after) ?: pred.fromPos.distanceTo(after)
@@ -1352,8 +1405,8 @@ class TikiCurveRunner(
 
         if (!holdingTp) return Status.RUNNING
 
-        val maxAimTicks = if (airborne) 18 else 14
-        if (++etherAimWaitTicks > maxAimTicks) {
+        if (etherAimWaitTicks == 0) etherTurnDegrees = look.residualDegrees(player)
+        if (++etherAimWaitTicks > TikiGuardRules.etherAimTicks(airborne, etherTurnDegrees)) {
             val dbgVerdict = TeleportCheck.warp(level, player, region, livePos, player.getViewVector(1.0f), params.etherReach, chosenEtherFloor?.let { Vec3(it.x + 0.5, it.y + 1.05, it.z + 0.5) })
             input.sneak(false)
             offRouteFailed = true
@@ -1850,6 +1903,7 @@ class TikiCurveRunner(
     }
 
     private fun pushPendingPrediction(kind: String, from: Vec3, pred: Vec3, gain: Double, yaw: Float, pitch: Float, nowMs: Long) {
+        teleportUnits += if (kind == "EW") TikiManaGauge.ETHER_UNITS else 1
         pendingPredictions.addLast(PendingPrediction(kind, from, pred, gain, yaw, pitch, nowMs))
         while (pendingPredictions.size > 6) pendingPredictions.removeFirst()
     }

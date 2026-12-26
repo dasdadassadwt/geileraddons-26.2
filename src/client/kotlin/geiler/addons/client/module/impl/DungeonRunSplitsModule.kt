@@ -25,7 +25,7 @@ import kotlin.jvm.JvmField
 import kotlin.jvm.JvmRecord
 import kotlin.jvm.JvmStatic
 
-/** Compact, color-coded dungeon milestone rows with real time and one optional secondary metric. */
+/** Compact, color-coded dungeon milestone rows with real time and optional Server Ticks, Local PB and Time Lost columns. */
 class DungeonRunSplitsModule private constructor() : Module(
     "Run Splits",
     "Shows the dungeon clear, floor boss phases, and total run time.",
@@ -33,7 +33,9 @@ class DungeonRunSplitsModule private constructor() : Module(
     false,
     showSplits,
     showCurrentSplit,
-    secondTimeDisplay,
+    showServerTicks,
+    showLocalPb,
+    showTimeLost,
     showTickTime,
     showRealTime,
     showPbPace,
@@ -54,7 +56,7 @@ class DungeonRunSplitsModule private constructor() : Module(
 
     init {
         group(
-            SettingGroup.switched("Split Display", showSplits, showCurrentSplit, secondTimeDisplay),
+            SettingGroup.switched("Split Display", showSplits, showCurrentSplit, showServerTicks, showLocalPb, showTimeLost),
             // A lone toggle, shown inline instead of as a section that holds only its own switch.
             SettingGroup(null, null, false, listOf(localRunSummary), emptyList(), false, null),
         )
@@ -88,6 +90,11 @@ class DungeonRunSplitsModule private constructor() : Module(
         )
     }
 
+    /** The run closed on this chat line; logged because the real end-of-run text differs per floor and mode. */
+    fun recordRunEnd(chatLine: String) {
+        diagnostics.event("RUN_END chat=" + chatLine.trim().take(80))
+    }
+
     /** A running tracker was cleared; the context line shows what the dungeon detection saw. */
     fun recordReset(reason: String) {
         diagnostics.event("SPLITS_RESET reason=$reason " + DungeonContextTracker.sidebarDiagnostics())
@@ -108,7 +115,7 @@ class DungeonRunSplitsModule private constructor() : Module(
 
     override fun onEnable() {
         clearSnapshots()
-        diagnostics.enable("secondDisplay=${secondTimeDisplay.value()}")
+        diagnostics.enable(columnsText())
     }
 
     override fun onDisable() {
@@ -185,22 +192,11 @@ class DungeonRunSplitsModule private constructor() : Module(
                 "+0.00s", "+0.55s", "+0.55s", "+1.50s", "+6.55s",
             )
             for (index in labels.indices) {
-                val secondary = when (secondTimeDisplay.value()) {
-                    "CLIENT_TICK_ESTIMATE" -> tickEstimate[index]
-                    "LOCAL_PB" -> personalBest[index]
-                    "TIME_LOST" -> timeLost[index]
-                    else -> ""
-                }
-                result.add(
-                    DisplayRow(
-                        labels[index],
-                        real[index],
-                        secondary,
-                        labelColor(ids[index]),
-                        TIME_GREEN,
-                        secondaryTimeColor(),
-                    ),
-                )
+                val extras = ArrayList<Extra>(3)
+                if (showServerTicks.value()) extras.add(tickExtra("[" + tickEstimate[index] + "]"))
+                if (showLocalPb.value()) extras.add(pbExtra(personalBest[index]))
+                if (showTimeLost.value()) extras.add(lostExtra(timeLost[index]))
+                result.add(DisplayRow(labels[index], real[index], immutableCopy(extras), labelColor(ids[index]), TIME_GREEN))
             }
             return immutableCopy(result)
         }
@@ -214,27 +210,33 @@ class DungeonRunSplitsModule private constructor() : Module(
             }
         }
         for (row in supplementalRows) {
-            result.add(DisplayRow(row, "", "", AUXILIARY, AUXILIARY, AUXILIARY))
+            result.add(DisplayRow(row, "", emptyList(), AUXILIARY, AUXILIARY))
         }
         return immutableCopy(result)
     }
 
     private fun displayRow(label: String, split: DungeonSplitTracker.Split, floor: DungeonFloor?): DisplayRow {
         val realTime = formatSplitTime(label, split.elapsedNanos)
-        val secondary = secondTimeValue(split, floor)
-        return DisplayRow(label, realTime, secondary, labelColor(split.id), TIME_GREEN, secondaryTimeColor())
+        return DisplayRow(label, realTime, extrasFor(split, floor), labelColor(split.id), TIME_GREEN)
     }
 
-    private fun secondTimeValue(split: DungeonSplitTracker.Split, floor: DungeonFloor?): String {
-        if (secondTimeDisplay.value() == "NONE") return ""
-        if (secondTimeDisplay.value() == "CLIENT_TICK_ESTIMATE") {
-            return formatSplitTime(split.label, serverTickEstimateNanos(split.elapsedServerTicks))
+    /** One entry per enabled column, always in the order Server Ticks, Local PB, Time Lost. */
+    private fun extrasFor(split: DungeonSplitTracker.Split, floor: DungeonFloor?): List<Extra> {
+        val extras = ArrayList<Extra>(3)
+        if (showServerTicks.value()) {
+            val ticks = formatSplitTime(split.label, serverTickEstimateNanos(split.elapsedServerTicks))
+            extras.add(tickExtra("[$ticks]"))
         }
-        if (secondTimeDisplay.value() == "TIME_LOST") return formatTimeLost(split)
-        if (floor == null) return "[--]"
-        val bestNanos = bestRealTimeNanos(floor, split.id)
-        return if (bestNanos == null) "[--]" else "[" + formatSplitTime(split.label, bestNanos) + "]"
+        if (showLocalPb.value()) {
+            val bestNanos = if (floor == null) null else bestRealTimeNanos(floor, split.id)
+            extras.add(pbExtra(if (bestNanos == null) "[--]" else "[" + formatSplitTime(split.label, bestNanos) + "]"))
+        }
+        if (showTimeLost.value()) extras.add(lostExtra(formatTimeLost(split)))
+        return immutableCopy(extras)
     }
+
+    private fun columnsText(): String =
+        "ticks=${showServerTicks.value()} pb=${showLocalPb.value()} lost=${showTimeLost.value()}"
 
     private fun recordDiagnostics(
         clientTick: Long,
@@ -248,7 +250,7 @@ class DungeonRunSplitsModule private constructor() : Module(
         diagnostics.statusOnChange(20L) {
             val rows = buildRows(false).take(32).joinToString(",") { row ->
                 row.label + "=" + row.primaryValue +
-                    if (row.secondaryValue.isEmpty()) "" else "/" + row.secondaryValue
+                    row.extras.joinToString("") { "/" + it.text }
             }.ifEmpty { "none" }
             val serverTicksByRow = splitRows.asSequence().filterNotNull().take(32)
                 .joinToString(",") { split -> split.id + ":" + maxOf(0L, split.elapsedServerTicks) }
@@ -257,7 +259,7 @@ class DungeonRunSplitsModule private constructor() : Module(
                 " floor=" + (floor?.name ?: "none") +
                 " trackerRunning=" + trackerRunning +
                 " active=" + (activeSplitId ?: "none") +
-                " primary=real_time secondDisplay=" + secondTimeDisplay.value() +
+                " primary=real_time columns=" + columnsText() +
                 " rows=" + rows +
                 " serverTickSource=world_time_anchor_ping_fallback serverTickCount=" + maxOf(0L, serverTickCount) +
                 " serverTicksByRow=" + serverTicksByRow
@@ -286,7 +288,10 @@ class DungeonRunSplitsModule private constructor() : Module(
         private const val LABEL_SADAN_GIANTS: Int = -4813569
         private const val LABEL_SADAN: Int = -2267444
         private const val TIME_GREEN: Int = -11141291
-        private const val PB_GRAY: Int = -5592406
+        private const val TICK_BRACKET: Int = 0xFFAAAAAA.toInt()
+        private const val TICK_TEXT: Int = 0xFFFFFFFF.toInt()
+        private const val PB_BRACKET: Int = 0xFFFFAA00.toInt()
+        private const val PB_TEXT: Int = 0xFFFFD27F.toInt()
         private const val LOST_RED: Int = -43691
         private const val SERVER_TICK_ESTIMATE_NANOS = 50_000_000L
         private const val AUXILIARY: Int = -1710101
@@ -301,20 +306,13 @@ class DungeonRunSplitsModule private constructor() : Module(
         val showCurrentSplit = BooleanSetting("Show Current Split", true)
 
         @JvmField
-        val secondTimeDisplay = ChoiceSetting(
-            "Second Time Display",
-            "LOCAL_PB",
-            mapOf(
-                "NONE" to "Off",
-                "CLIENT_TICK_ESTIMATE" to "Srv Ticks",
-                "LOCAL_PB" to "Local PB",
-                "TIME_LOST" to "Time Lost",
-            ),
-            "NONE",
-            "CLIENT_TICK_ESTIMATE",
-            "LOCAL_PB",
-            "TIME_LOST",
-        )
+        val showServerTicks = BooleanSetting("Show Server Ticks", false)
+
+        @JvmField
+        val showLocalPb = BooleanSetting("Show Local PB", true)
+
+        @JvmField
+        val showTimeLost = BooleanSetting("Show Time Lost", false)
 
         // These saved settings only drive the independent completion summary. They are deliberately
         // omitted from the visible groups, and the split HUD never consults them.
@@ -499,11 +497,11 @@ class DungeonRunSplitsModule private constructor() : Module(
             else -> LABEL_ORANGE
         }
 
-        private fun secondaryTimeColor(): Int = when (secondTimeDisplay.value()) {
-            "LOCAL_PB" -> PB_GRAY
-            "TIME_LOST" -> LOST_RED
-            else -> AUXILIARY
-        }
+        private fun tickExtra(text: String) = Extra(text, TICK_BRACKET, TICK_TEXT)
+
+        private fun pbExtra(text: String) = Extra(text, PB_BRACKET, PB_TEXT)
+
+        private fun lostExtra(text: String) = Extra(text, null, LOST_RED)
 
         private fun drawRows(
             graphics: GuiGraphicsExtractor,
@@ -512,41 +510,60 @@ class DungeonRunSplitsModule private constructor() : Module(
             y: Int,
             rows: List<DisplayRow>,
         ) {
-            val labelWidth = rows.filter {
-                it.primaryValue.isNotEmpty() || it.secondaryValue.isNotEmpty()
-            }.maxOfOrNull { font.width(it.label) } ?: 0
+            val labelWidth = labelColumnWidth(font, rows)
             val primaryWidth = rows.maxOfOrNull { font.width(it.primaryValue) } ?: 0
+            val extraWidths = extraColumnWidths(font, rows)
             for ((index, row) in rows.withIndex()) {
                 val lineY = y + index * (font.lineHeight + ROW_GAP)
-                if (row.primaryValue.isEmpty() && row.secondaryValue.isEmpty()) {
-                    graphics.text(font, Component.literal(row.label), x, lineY, row.labelColor)
-                    continue
-                }
                 graphics.text(font, Component.literal(row.label), x, lineY, row.labelColor)
+                if (row.primaryValue.isEmpty() && row.extras.isEmpty()) continue
                 val primaryX = x + labelWidth + COLUMN_GAP
                 graphics.text(font, Component.literal(row.primaryValue), primaryX, lineY, row.primaryColor)
-                if (row.secondaryValue.isNotEmpty()) {
-                    val secondaryX = primaryX + primaryWidth + COLUMN_GAP
-                    graphics.text(font, Component.literal(row.secondaryValue), secondaryX, lineY, row.secondaryColor)
+                var extraX = primaryX + primaryWidth
+                for ((column, extra) in row.extras.withIndex()) {
+                    extraX += COLUMN_GAP
+                    drawExtra(graphics, font, extra, extraX, lineY)
+                    extraX += extraWidths[column]
                 }
             }
         }
 
-        private fun measureWidth(font: Font, rows: List<DisplayRow>): Int {
-            if (rows.isEmpty()) return 1
-            val labelWidth = rows.filter {
-                it.primaryValue.isNotEmpty() || it.secondaryValue.isNotEmpty()
-            }.maxOfOrNull { font.width(it.label) } ?: 0
-            val primaryWidth = rows.maxOfOrNull { font.width(it.primaryValue) } ?: 0
-            val secondaryWidth = rows.maxOfOrNull { font.width(it.secondaryValue) } ?: 0
-            val columnsWidth = labelWidth + COLUMN_GAP + primaryWidth +
-                (if (secondaryWidth == 0) 0 else COLUMN_GAP + secondaryWidth)
-            val standaloneWidth = rows.filter {
-                it.primaryValue.isEmpty() && it.secondaryValue.isEmpty()
-            }.maxOfOrNull { font.width(it.label) } ?: 0
-            return maxOf(1, columnsWidth, standaloneWidth)
+        /** The outer brackets take the bracket color and the inside takes the text color; no bracket color is one color. */
+        private fun drawExtra(graphics: GuiGraphicsExtractor, font: Font, extra: Extra, x: Int, y: Int) {
+            val bracket = extra.bracketColor
+            val text = extra.text
+            if (bracket == null || text.length < 2) {
+                graphics.text(font, Component.literal(text), x, y, extra.textColor)
+                return
+            }
+            val inner = text.substring(1, text.length - 1)
+            graphics.text(font, Component.literal(text.substring(0, 1)), x, y, bracket)
+            val innerX = x + font.width(text.substring(0, 1))
+            graphics.text(font, Component.literal(inner), innerX, y, extra.textColor)
+            graphics.text(font, Component.literal(text.substring(text.length - 1)), innerX + font.width(inner), y, bracket)
         }
 
+        private fun labelColumnWidth(font: Font, rows: List<DisplayRow>): Int =
+            rows.filter { it.primaryValue.isNotEmpty() || it.extras.isNotEmpty() }
+                .maxOfOrNull { font.width(it.label) } ?: 0
+
+        private fun extraColumnWidths(font: Font, rows: List<DisplayRow>): IntArray {
+            val widths = IntArray(rows.maxOfOrNull { it.extras.size } ?: 0)
+            for (row in rows) {
+                for ((column, extra) in row.extras.withIndex()) widths[column] = maxOf(widths[column], font.width(extra.text))
+            }
+            return widths
+        }
+
+        private fun measureWidth(font: Font, rows: List<DisplayRow>): Int {
+            if (rows.isEmpty()) return 1
+            val primaryWidth = rows.maxOfOrNull { font.width(it.primaryValue) } ?: 0
+            val columnsWidth = labelColumnWidth(font, rows) + COLUMN_GAP + primaryWidth +
+                extraColumnWidths(font, rows).filter { it > 0 }.sumOf { COLUMN_GAP + it }
+            val standaloneWidth = rows.filter { it.primaryValue.isEmpty() && it.extras.isEmpty() }
+                .maxOfOrNull { font.width(it.label) } ?: 0
+            return maxOf(1, columnsWidth, standaloneWidth)
+        }
         @Suppress("UNUSED_PARAMETER")
         private fun formatSplitTime(label: String?, nanos: Long): String {
             val centiseconds = maxOf(0L, nanos) / 10_000_000L
@@ -565,13 +582,16 @@ class DungeonRunSplitsModule private constructor() : Module(
         }
     }
 
+    /** One extra column cell; [bracketColor] null means the whole text is drawn in [textColor]. */
+    @JvmRecord
+    data class Extra(val text: String, val bracketColor: Int?, val textColor: Int)
+
     @JvmRecord
     data class DisplayRow(
         val label: String,
         val primaryValue: String,
-        val secondaryValue: String,
+        val extras: List<Extra>,
         val labelColor: Int,
         val primaryColor: Int,
-        val secondaryColor: Int,
     )
 }

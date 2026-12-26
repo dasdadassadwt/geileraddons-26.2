@@ -740,7 +740,7 @@ object TikiLivePlannerLogic {
 
     /**
      * Guards automatic non-contention lobby hops so we never warp straight back out of a fresh Torrhus lobby,
-     * while unseen Tikis remain unexplored, or while multiple live Tikis (`>= 2`) or a reachable live spot remain.
+     * while unseen Tikis remain unexplored, or while more live Tikis than [hopMinTikis] or a reachable live spot remain.
      */
     @JvmStatic
     fun shouldBlockLobbyHop(
@@ -753,7 +753,7 @@ object TikiLivePlannerLogic {
     ): Boolean {
         if (msSinceLobbyEnter < 15_000L) return true
         if (unseenCount > 0) return true
-        if (liveCount >= 2) return true
+
         if (liveCount > hopMinTikis) return true
         return liveCount > 0 && (nearestLoadedLiveDist <= 60.0 || hasDirectNearby)
     }

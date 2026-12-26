@@ -196,7 +196,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
         drawControls(graphics, panel, mouseX, mouseY)
         val prices = module.shardPrices()
         val rows = HuntingMethods.view(
-            HuntingMethods.table(module.methodList(), prices, module.fortuneSetting().value().toDouble(), module.offers(),
+            HuntingMethods.table(module.methodList(), prices, module.fortuneSetting().value().toDouble(),
                 module::average, module.groupList()),
             query, sortColumn, descending)
         selected.retainAll(module.methodList().map { it.shardId }.toSet())
@@ -242,17 +242,6 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
 
     private fun drawControls(graphics: GuiGraphicsExtractor, panel: Rect, mouseX: Int, mouseY: Int) {
         graphics.text(font, "Hunting Fortune", panel.x + 172, panel.y + 32, GuiTheme.TEXT_SECONDARY, false)
-        var x = panel.x + 316
-        val price = module.priceSetting()
-        for (choice in listOf("Sell Offer", "Insta-Sell")) {
-            val chip = Rect(x, panel.y + 29, font.width(choice) + 12, 14)
-            val selected = price.value() == choice
-            GuiTheme.roundedRect(graphics, chip.x, chip.y, chip.w, chip.h, 4,
-                if (selected) GuiTheme.SLIDER_FILL else if (chip.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG)
-            graphics.text(font, choice, chip.x + 6, chip.y + 3, if (selected) GuiTheme.TEXT_ON_ACCENT else GuiTheme.TEXT_PRIMARY, false)
-            addTarget(chip) { price.setValue(choice); module.note("UI PRICE $choice"); click() }
-            x = chip.right + 6
-        }
         val reload = Rect(panel.right - 10 - font.width("Reload file") - 12, panel.y + 29, font.width("Reload file") + 12, 14)
         GuiTheme.roundedRect(graphics, reload.x, reload.y, reload.w, reload.h, 4,
             if (reload.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.CARD_BG_HOVER else GuiTheme.CARD_BG)
@@ -378,6 +367,7 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
                 else -> {
                     val value = when (column) {
                         Column.PER_HOUR -> row.perHour
+                        Column.INSTA_PER_HOUR -> row.perHourInsta
                         Column.OFFER -> row.sellOffer
                         Column.INSTA -> row.instantSell
                         Column.AVG3 -> row.avg3
@@ -386,11 +376,11 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
                     val text = if (value.isNaN()) "—" else CoinFormat.coins(value)
                     val color = when {
                         value.isNaN() -> GuiTheme.TEXT_MUTED
-                        column == Column.PER_HOUR -> GuiTheme.SLIDER_FILL
+                        column == Column.PER_HOUR || column == Column.INSTA_PER_HOUR -> GuiTheme.SLIDER_FILL
                         else -> GuiTheme.TEXT_SECONDARY
                     }
                     graphics.text(font, text, cell.right - 4 - font.width(text), y + 6, color, false)
-                    if (hovered && cell.contains(mouseX.toDouble(), mouseY.toDouble()) && row.group != null && column != Column.PER_HOUR && !value.isNaN()) {
+                    if (hovered && cell.contains(mouseX.toDouble(), mouseY.toDouble()) && row.group != null && column != Column.PER_HOUR && column != Column.INSTA_PER_HOUR && !value.isNaN()) {
                         graphics.setTooltipForNextFrame(font, listOf(
                             Component.literal("${column.label}: ${CoinFormat.coins(value)}/h"),
                             Component.literal("§7Total Coins/h at each member's ${column.label} price"),

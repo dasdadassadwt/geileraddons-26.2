@@ -53,6 +53,39 @@ object HuntingBoxValueRules {
         return Entry(hoverName.trim(), id, owned, rarity ?: rarityFromId(id))
     }
 
+    /**
+     * Right-clicking a shard extracts it, and the slot is empty until the server sends the rest of the stack. A clicked
+     * slot keeps its last entry for [graceMillis] (or until an item shows in that slot again) instead of dropping out.
+     */
+    class SlotHold @JvmOverloads constructor(private val graceMillis: Long = 3000L) {
+        private class Held(val entry: Entry, val since: Long)
+
+        private val held = HashMap<Int, Held>()
+
+        /** A click on [slot]; [entry] is what the slot showed at that moment (null for an empty or non-shard slot). */
+        fun click(slot: Int, entry: Entry?, now: Long) {
+            if (entry != null) held[slot] = Held(entry, now)
+        }
+
+        /** The entries of one page: what each slot shows now, or the held entry of a clicked slot that is still empty. */
+        fun resolve(read: List<Entry?>, now: Long): List<Entry> {
+            val out = ArrayList<Entry>()
+            for ((slot, entry) in read.withIndex()) {
+                if (entry != null) {
+                    held.remove(slot)
+                    out.add(entry)
+                    continue
+                }
+                val h = held[slot] ?: continue
+                if (now - h.since < graceMillis) out.add(h.entry) else held.remove(slot)
+            }
+            held.keys.removeAll { it >= read.size }
+            return out
+        }
+
+        fun clear() = held.clear()
+    }
+
     /** One priced line; [each] is 0 when the bazaar has no price for it. */
     class Row(val entry: Entry, val each: Double) {
         val total: Double get() = each * entry.owned * (1.0 - ShardValue.TAX)

@@ -4,7 +4,6 @@ import com.mojang.blaze3d.vertex.PoseStack
 import com.mojang.blaze3d.vertex.VertexConsumer
 import geiler.addons.client.module.impl.CosmeticsModule
 import net.fabricmc.fabric.api.client.rendering.v1.LivingEntityRenderLayerRegistrationCallback
-import net.minecraft.client.Minecraft
 import net.minecraft.client.model.player.PlayerModel
 import net.minecraft.client.renderer.SubmitNodeCollector
 import net.minecraft.client.renderer.entity.LivingEntityRenderer
@@ -16,7 +15,6 @@ import net.minecraft.client.renderer.rendertype.RenderType
 import net.minecraft.client.renderer.rendertype.RenderTypes
 import net.minecraft.client.renderer.texture.OverlayTexture
 import net.minecraft.resources.Identifier
-import net.minecraft.world.entity.player.Player
 
 /**
  * Draws a player's cosmetics as voxel geometry attached to the body and head parts, so they follow every
@@ -36,7 +34,7 @@ class CosmeticsRenderLayer(parent: RenderLayerParent<AvatarRenderState, PlayerMo
         if (state.isSpectator) return
         val module = CosmeticsModule.INSTANCE
         try {
-            val player = Minecraft.getInstance().level?.getEntity(state.id) as? Player ?: return
+            val player = CosmeticWearers.player(state.id) ?: return
             var loadout = module.loadoutFor(player.gameProfile.name)
             if (loadout.isEmpty()) return
             // A worn helmet (or any head item) replaces the hat.

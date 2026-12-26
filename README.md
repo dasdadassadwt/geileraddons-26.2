@@ -192,7 +192,7 @@ Configure separate F1–F7 and M1–M7 minimums for Cata, class level, class ave
 <details>
 <summary><b>Croesus</b> — run tinting, chest profit breakdown & unclaimed HUD</summary>
 
-Colors Croesus runs by status (unopened/opened/claimed), outlines Kismet-used runs, and displays a profit-sorted list of chests with **Odin 7-Day Average** or live Bazaar/LBIN prices. Also shows the net profit right-aligned in the title bar of opened dungeon reward chests, marks the top two profitable chests, and adds an unclaimed chest counter HUD.
+Colors Croesus runs by status (unopened/opened/claimed), outlines Kismet-used runs, and displays a profit-sorted list of chests with **Odin 7-Day Average** or live Bazaar/LBIN prices. Also shows the net profit right-aligned in the title bar of opened dungeon reward chests, marks the top two profitable chests, and adds an unclaimed chest counter HUD with its own toggle.
 
 </details>
 
@@ -316,7 +316,7 @@ Set a practice spot with `/ga sim setpos` and start with `/ga sim ss [ping]` or 
 <summary><b>Dungeon Mob ESP / Boss ESP / Class ESP / Trapped Chest ESP / Terminal ESP</b> — dungeon highlights</summary>
 
 * **Dungeon Mob ESP:** Independent toggles for **Starred Mobs**, **Minibosses** (with Shadow Assassin tracer), and **Fels** (stationary & moving). Latches onto mob entities smoothly until death.
-* **Dungeon Boss ESP:** Highlights F7 Wither Bosses and known Mimic chests.
+* **Dungeon Boss ESP:** Boxes every full-size Wither during the F7/M7 boss phase (not the small ones, under half the normal size) and known Mimic chests.
 * **Dungeon Class ESP:** Highlights teammates with Spirit Leap class colors and draws overhead `[Class] Name` titles through the boss fight.
 * **Trapped Chest ESP:** Boxes all trapped (Mimic) chests in dungeons.
 * **Terminal ESP:** Outlines inactive Phase 3 terminals, including unloaded ones from Goldor's start line.
@@ -326,14 +326,14 @@ Set a practice spot with `/ga sim setpos` and start with `/ga sim ss [ping]` or 
 <details>
 <summary><b>Spirit Leap Menu</b> — 2×2 teammate cards, live map & optional POVs</summary>
 
-Replaces the Spirit Leap inventory with up to four centered, class-colored teammate cards (click or hotkey to leap), custom arrival announcements/sounds, and an optional live **Show Dungeon Map** overlay. Also includes experimental **Show POVs** (renders teammate viewpoints; incompatible with Sodium/Iris/Distant Horizons).
+Replaces the Spirit Leap inventory with up to four centered, class-colored teammate cards (click or hotkey to leap; two of one class are ordered A–Z and the class key picks the first living one), custom arrival announcements/sounds, and an optional live **Show Dungeon Map** overlay. Also includes experimental **Show POVs** (renders teammate viewpoints; incompatible with Sodium/Iris/Distant Horizons).
 
 </details>
 
 <details>
 <summary><b>Run Splits</b> — Blood, Camp, Portal, boss phases & PBs</summary>
 
-Tracks Blood, Camp, Portal, floor-specific boss phases, F7/M7 S1–S4, and total run time. Displays real time alongside your choice of **Local PB**, **Srv Ticks**, **Time Lost**, or **Off**.
+Tracks Blood, Camp, Portal, floor-specific boss phases, F7/M7 S1–S4, and total run time. Always shows real time; **Show Server Ticks** (gray brackets, white numbers), **Show Local PB** (orange brackets, light-orange numbers) and **Show Time Lost** (red `+x`) each add their own column, in any combination. The run ends on the end-of-run score lines, so the timers stop when the run is over.
 
 </details>
 
@@ -482,7 +482,7 @@ Movable stamina bar HUD with `REEL NOW` prompts matched to your lasso tier, plus
 <details>
 <summary><b>Hunting Methods</b> — shard coins/hr comparison table</summary>
 
-Open via `/ga hunting [fortune]`. Tracks live Bazaar prices, coins/hr after tax, and coins lost vs. the best method for any shards you add. Supports custom kills/hr, shards/kill, Hunting Fortune scaling, and grouping multi-shard mobs together.
+Open via `/ga hunting [fortune]`. Tracks live Bazaar prices, coins/hr after tax at both the sell-offer and the instant-sell price (the **Offer/h** and **Insta/h** columns), and coins lost vs. the best method for any shards you add. Supports custom kills/hr, shards/kill, Hunting Fortune scaling, and grouping multi-shard mobs together.
 
 </details>
 
@@ -498,7 +498,7 @@ Open via `/ga hunting [fortune]`. Tracks live Bazaar prices, coins/hr after tax,
 <summary><b>Attribute Menu Helper, Hunting Box Value & Hunting Axe Blocker</b> — shard & menu QoL</summary>
 
 * **Attribute Menu Helper:** Adds shards/coins needed for next level and max to tooltips, plus a scrollable side panel in the profit tracker look: shard skulls, rarity colors, one list at a time (**Cheapest List**: Next Level, To Max or To Unlock) and `List:` / `Pages:` links that change on click.
-* **Hunting Box Value:** Lists after-tax Bazaar values for shards across all visited Hunting Box pages (or the open page) in the profit tracker look: shard skulls, rarity colors, scrolling, and `Price:` (Instant Sell / Sell Offer) and `Pages:` links that change on click.
+* **Hunting Box Value:** Lists after-tax Bazaar values for shards across all visited Hunting Box pages (or the open page) in the profit tracker look: shard skulls, rarity colors, scrolling, and `Price:` (Instant Sell / Sell Offer) and `Pages:` links that change on click. Right-clicking a shard to extract it keeps its line until the item shows in that slot again.
 * **Hunting Axe Blocker:** Right-click a Huntaxe in your inventory to toggle blocking right-clicks with it.
 
 </details>
@@ -828,8 +828,8 @@ Highlights the right answer to the Sphinx's question in green. With **Click Anyw
 <details>
 <summary><b>Diana Burrows, Warp, Mob Highlight, Mob Sharing, Rare Mob Spawn & Drop Announcer</b> — Griffin burrows and Diana mobs</summary>
 
-* **Diana Burrows:** While you dig on the Hub, marks the Griffin burrows around you from their particles: Start, Mob and Treasure in their own colours (unknown until the kind shows), a line to the nearest one, optional Depth Check. Spade Guess marks the exact burrow your spade points at from its trail (Remember Old Guesses keeps earlier ones). Arrow Guess follows the dust arrow a dug burrow shows to the next one, with sub-guesses along the arrow, an optional fail title, and a one-time chat hint with a click for `/pq extreme` when your spade shows no trail. Waypoints show their chain step (2/4) and chain ends get their own colour; the line goes to the best next stop (the nearest within 130 blocks, farther out the one that reaches a group soonest, a chain end after the burrows around it), with an optional Chain Panel and a Use Spade title when a chain ends with nothing close. Burrows and guesses disappear when dug or gone; `/ga diana clear` clears them.
-* **Diana Warp:** Suggests the Hub warp closest to the next burrow (Title, Subtitle or Panel) and sends it on your Warp Key. Each warp has a switch, and a warp Hypixel refuses as not unlocked turns itself off. Don't Warp Within keeps you flying when the burrow is close, and Warp By Travel Time compares times learned from your own flights instead of distances.
+* **Diana Burrows:** While you dig on the Hub, marks the Griffin burrows around you from their particles: Start, Mob and Treasure in their own colours (unknown until the kind shows), a line to the nearest one, optional Depth Check. Spade Guess marks the exact burrow your spade points at from its trail (Remember Old Guesses keeps earlier ones). Arrow Guess follows the dust arrow a dug burrow shows to the next one, with sub-guesses along the arrow, an optional fail title, and a one-time chat hint with a click for `/pq extreme` when your spade shows no trail. Waypoints show their chain step (2/4) and chain ends get their own colour; the line goes to the best next stop (the nearest within 130 blocks, farther out the one that reaches a group soonest, a chain end after the burrows around it), with an optional Chain Panel and a Use Spade title when a chain ends with nothing close. Burrows stay while your spade is away, a dug Mob burrow reads "Mob - click again" until you finish it, and guesses inside houses or in mid-air are dropped. Burrows and guesses disappear when dug or gone; `/ga diana clear` clears them.
+* **Diana Warp:** Suggests the Hub warp closest to the next burrow (Title, Subtitle or Panel) and sends it on your Warp Key. Each warp has a switch, and a warp Hypixel refuses as not unlocked turns itself off. Don't Warp Within keeps you flying when any burrow or guess is close, and Warp By Travel Time also weighs the warp against how fast you fly.
 * **Diana Mob Highlight:** Glow, box or both on Inquisitors, King Minos, Manticores and Sphinxes (each with its own switch and colour) and on the common Diana mobs you dug out, with optional tracers and Hide Original Mob for boxes. Siamese Lynx glows the cat you can hit right now (Hide Wrong Cats hides the other), and Shuriken Alert puts a crossed-out shuriken on rare mobs no Extremely Real Shuriken has hit yet.
 * **Diana Mob Sharing:** Sends your rare mob's coordinates to Party, Guild, Co-op or All chat when it spawns or on your Share Key (once every 5 s), and turns the ones others share in party chat (optionally all chat) into waypoints with a title and sound for 75 s, removed early when they say it died. Focus hides burrow waypoints while a rare mob is up, and Despawn Timer counts down those 75 s on the mob.
 * **Rare Mob Spawn:** A big title and your own party message when you dig out an Inquisitor, King Minos, Manticore or Sphinx, and a Kill Timer panel from spawn to death with the time in chat, your personal best per mob and an optional party message.
@@ -959,6 +959,7 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 <summary><b>Price Display, Item Cooldowns, Rare Drop Effect & Video Panel</b> — tooltips & screen effects</summary>
 
 * **Price Display:** Adds NPC, Motes, Bazaar, LBIN, 1d/3d average, Essence, Crafting Cost, and Estimated Networth lines to item tooltips, and prices the drops in the Experimentation Table RNG menu.
+* **Currency Value:** Shows what one Gem, Bit or Copper is worth in coins, worked out from the shop items themselves. Every shop menu gets a side panel listing its items by coins per currency, best first, with a `Price:` link (Sell Offer / Insta-Sell / NPC) that changes on click. Tooltips convert a cost or a reward such as a visitor's Copper into coins. Rates are remembered for the session, so open a shop once to value the same currency elsewhere.
 * **Item Cooldowns:** Tracks right-click ability cooldowns directly on items and/or in a HUD box (supports Mage CDR).
 * **Rare Drop Effect:** Plays a spinning pickup animation above your crosshair for chosen rare drops (default list covers Dungeon, Slayer and Kuudra rare drops).
 * **Video Panel:** Plays muted, looped local video files on a movable HUD panel that takes the video's own shape (requires `ffmpeg`).
@@ -973,7 +974,7 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 * **Freecam:** Detaches your camera to fly around while your player stays still.
 * **Third Person Camera:** Adjusts rear distance, clipping, crosshair visibility, and optional hold-to-use **Free Look**.
 * **Fullbright:** Forces full brightness everywhere.
-* **Block Overlay:** Replaces the vanilla block outline with custom outline/fill colors and depth settings.
+* **Block Overlay:** Replaces the vanilla block outline with custom outline/fill colors and depth settings; the box turns with rotated heads.
 * **Etherwarp:** Shows green/red Etherwarp landing boxes and custom warp sounds (visual only; server handles the warp).
 
 </details>
@@ -997,7 +998,7 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 * **Hide Particles / Particles:** Suppress all, block-breaking, or explosion particles.
 * **Hide Players:** Hides other real players globally, within a radius, or only in dungeons.
 * **Player ESP:** Boxes, tracers and names for real players only (never NPCs). **Full Name** shows the tab-list line (SkyBlock level, rank and name); limit it to chosen islands or player names. Off inside dungeon runs.
-* **Island LODs:** Caches visited SkyBlock island chunks locally and renders distant terrain beyond server render distance with smooth shading and fade-in.
+* **Island LODs:** Caches visited SkyBlock island chunks locally and renders every cached chunk beyond the server render distance (no distance limit), with smooth shading. Chunks the game stops drawing while you fly fast return to the far terrain. **Custom Fog** sets your own **Fog Start** and **Fog End** in blocks; **Fade In** is off by default.
 
 </details>
 
@@ -1021,7 +1022,7 @@ Controls **Check for Updates** & **Auto Update**, **Island Detection API**, **Ch
 <details>
 <summary><b>Profile Viewer (`/pv`)</b> — complete SkyBlock profile inspector</summary>
 
-Inspect any player's skills, networth (including Booster Cookie EUR estimate), Dungeons (plus built-in `/ga cata` calculator), Inventories/Ender Chest/Backpacks, Wardrobe/Loadouts, Collections, Pets, visual HotM & HotF trees, Hunting/Attributes, Farming/Garden, Fishing, Crimson Isle, Rift, Slayers, Bestiary, Minions, Missing Accessories, and Museum. In the module settings you can switch individual tabs off and pick the tab that opens first; right-click a tab in the viewer to move it left (Shift for right).
+Inspect any player's skills, networth (including Booster Cookie EUR estimate), Dungeons (plus built-in `/ga cata` calculator), Inventories (Ender Chest and backpacks in one list), Wardrobe/Loadouts, Collections, Pets with full tooltips, visual HotM & HotF trees, Hunting/Attributes, Farming/Garden, Fishing, Crimson Isle, Rift, Slayers, Bestiary, Minions, Missing Accessories, and Museum. Shows whether the player is online, and their cosmetics on the Basic Info model (drag to turn, hover for names). In the module settings you can switch individual tabs off and pick the tab that opens first; right-click a tab in the viewer to move it left (Shift for right).
 
 </details>
 
@@ -1036,14 +1037,14 @@ Displays the full NEU item repository beside inventories and chests. Includes ad
 <summary><b>Profit Trackers & Collection Tracker</b> — earnings and drop rate HUDs</summary>
 
 * **Profit Trackers:** Unified, clickable session/total profit panels for Hunting, Slayer, Foraging, Farming, Fishing, Mining, Diana, Ghost, Dragon, and Experiments (the item shown before each entry with **Item Icons**, Bazaar after-tax & LBIN pricing, idle pause/hide, a manual pause that ends once you continue, `/ga profit <tracker> reset`).
-* **Collection Tracker:** Build custom item trackers with folder organization, island filters, sack + inventory counting, active-only rate timers, and live Bazaar/LBIN value.
+* **Collection Tracker:** Build custom item trackers with folder organization, island filters and sack + inventory counting. Each tracker has the same panel as the profit trackers: session/total view, Insta Sell, Sell Offer or NPC prices, pause, reset and hidable rows.
 
 </details>
 
 <details>
 <summary><b>Experimentation Solver & Auto Experiments ⚠️</b> — Experimentation Table helpers</summary>
 
-* **Experimentation Solver:** Highlights sequences/pairs for **Chronomatron**, **Ultrasequencer**, and **Superpairs**, blocks wrong Chronomatron/Ultrasequencer clicks, queues Superpairs clicks, and alerts at max clicks.
+* **Experimentation Solver:** Highlights sequences/pairs for **Chronomatron**, **Ultrasequencer**, and **Superpairs**, blocks wrong Chronomatron/Ultrasequencer clicks, queues Superpairs clicks, and alerts at max clicks. Superpairs books show their enchant (FP7) and sellable cards their price (**Price Source**: Sell Offer or Insta-Sell).
 * **Auto Experiments ⚠️:** Replays **Chronomatron** and **Ultrasequencer** with configurable delays (Superpairs stays manual).
 
 </details>
@@ -1052,7 +1053,7 @@ Displays the full NEU item repository beside inventories and chests. Includes ad
 <summary><b>Enchant Colors, Missing Enchants & Pet Experience Tooltip</b> — tooltip upgrades</summary>
 
 * **Enchant Colors:** Colors maxed, good, basic, and ultimate enchants in tooltips.
-* **Missing Enchants:** Hold Shift over an item to see applicable enchants it is missing.
+* **Missing Enchants:** Hold Shift over an item to see applicable enchants it is missing (armor included) and the next level of each enchant it has below max, with the Bazaar buy-order price of that book. Levels that need a special anvil item (such as Critical VII or Venomous VII) name the item and show its price.
 * **Pet Experience Tooltip:** Adds a progress bar and XP needed for level 100 (or 200 for Dragons).
 
 </details>
@@ -1103,7 +1104,7 @@ Displays album art, track info, clickable seek bar, playback controls, and up to
 <summary><b>Storage Overlay, Slot Locking & Inventory Buttons</b> — inventory power tools</summary>
 
 * **Storage Overlay:** View and search all cached Ender Chest and Backpack pages on one scrollable screen.
-* **Slot Locking:** Lock slots against moving/dropping (allows dungeon class drops) and bind inventory slots to hotbar keys for quick Shift-click swapping. **Lock Hotbar** stops the drop key from throwing any hotbar item (steps aside in dungeon runs).
+* **Slot Locking:** Lock slots against moving/dropping (locks do not apply on the Storage Overlay screen, where they are not shown) (allows dungeon class drops) and bind inventory slots to hotbar keys for quick Shift-click swapping. Set the slot key on the module page (default G). **Lock Hotbar** stops the drop key from throwing any hotbar item (steps aside in dungeon runs).
 * **Inventory Buttons:** Place clickable buttons around the player inventory grid to trigger macros, commands, or chat messages with custom item/PNG icons. Click an empty cell to add a button and a button to edit it (command, hover text, icon, macro, optionally closing the inventory).
 
 </details>
@@ -1112,7 +1113,7 @@ Displays album art, track info, clickable seek bar, playback controls, and up to
 <summary><b>Container Value, Equipment In Inventory & Menu Keybinds</b> — chest & gear QoL</summary>
 
 * **Container Value:** HUD showing the total value and top 5 items in open chests, backpacks, or dungeon chests, with the item shown before each entry (**Item Icons**).
-* **Equipment In Inventory:** Displays your cached `/equipment` slots beside your player model (click to open `/stats`).
+* **Equipment In Inventory:** Displays your equipment beside your player model, updated from the Stats, Loadouts and Equipment Sets menus (click to open `/stats`).
 * **Wardrobe / Loadout / Pet Keybinds:** Page navigation, quick-select (1–9 / `0`, `-`, `=`), and unequip-protection hotkeys inside their respective menus (Pet Keybinds wait 200 ms before the first click).
 
 </details>
@@ -1164,6 +1165,7 @@ Displays album art, track info, clickable seek bar, playback controls, and up to
 * **Fast Skyblock:** **Auto Join** runs `/play skyblock` once after you join the Hypixel lobby (delay adjustable). **Pack Cache** keeps a local copy of the Hypixel SkyBlock pack in `resourcepacks/`: when the server sends the same pack nothing is downloaded or reloaded, so custom items never flash the missing texture; a changed pack is fetched in the background and swapped in while no world is open.
 * **Borderless Fullscreen:** Toggles borderless window mode cleanly around F11.
 * **Auto Sprint, Scrollable Tooltip, No Cursor Reset & Snap Tap ⚠️:** Hold sprint automatically, scroll/scale oversized tooltips, keep cursor position across chained SkyBlock menus, and optional last-input-priority movement (**Snap Tap ⚠️**).
+* **Don't Place Skulls:** Right-clicking a SkyBlock head item (such as a Black Hole) no longer places it on your screen; Hypixel gets the same click.
 * **Animation Fix, Double Use Fix & Disconnect Fix:** Fixes double sneak/swim animations, double Blaze dagger/rod casts, and corrupted entity-data disconnects.
 
 </details>
@@ -1235,7 +1237,9 @@ Plays Force, Stamina, Mastery, Discipline, Swiftness, Control, and Tenacity auto
 
 Combines 3D multi-modal pathfinding (walking, AOTV chains, Etherwarps, Island LOD scouting) with optional recorded route/pair training (`/ga tiki record`, `/ga tiki train all|spawn|fix`), automatic Tiki puzzle solving, Black Hole/Huntaxe combat, player avoidance, and auto lobby hopping. Controlled via `/ga tiki`.
 
-Scouting tours the spots it has not seen yet, and after 20 seconds without a Tiki to hunt it changes lobby. It leaves the spawn by right-clicking straight up, walks short distances instead of teleporting, keeps its view on a Tiki in sight, and when it has no route it goes back to a place that had one, warps to the spawn or changes lobby. A Tiki only counts as taken when a nearby player is looking at it, holds a Huntaxe or Black Hole, is hitting there, or has a Black Hole at it. Long flights prefer wide curves, and the Auto Step talisman's higher step is used when walking.
+Scouting flies to the unloaded side of the island with the most unseen spots, or once all were seen to the unloaded side it saw longest ago. After 20 seconds without a Tiki to hunt it changes lobby. It leaves the spawn by right-clicking straight up, walks short distances instead of teleporting, keeps its view on a Tiki in sight, and when it has no route it goes back to a place that had one, warps to the spawn or changes lobby. A Tiki only counts as taken when a nearby player is looking at it, holds a Huntaxe or Black Hole, is hitting there, or has a Black Hole at it. Long flights prefer wide curves, and the Auto Step talisman's higher step is used when walking.
+
+Skulls are clicked at the pace the server accepts (about one every half second), with the view kept on the clicked head. The Black Hole is used by holding right click until it is out; Tiki heads get single clicks. The macro does not start without a Huntaxe, Pocket Black Hole and Aspect of the Void/End, waits on the ground for mana before a long flight, and after 3 minutes without a catch it changes lobby once, then stops with an alert. **Take breaks** and **Session limit** are off by default.
 
 The default **Route name** is `default`: a trained route and its pair routes that the mod downloads once from GitHub on the first game start (nothing is fetched again once the files are saved). A route you save under the same name replaces it.
 

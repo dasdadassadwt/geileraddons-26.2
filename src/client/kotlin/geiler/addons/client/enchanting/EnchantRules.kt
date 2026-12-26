@@ -17,7 +17,16 @@ object EnchantRules {
     /** [start] until [end] spans the enchant name and level in the line; a stacking counter after it is not included. */
     class Token(val start: Int, val end: Int, val enchant: Enchant, val level: Int)
 
-    class Data(val enchants: Map<String, Enchant>, val pools: Map<String, Set<String>>, val exclusive: List<Set<String>>) {
+    /** The item that raises an enchant to one level in an anvil, where no book does. */
+    class UpgradeItem(val id: String, val name: String)
+
+    class Data(
+        val enchants: Map<String, Enchant>,
+        val pools: Map<String, Set<String>>,
+        val exclusive: List<Set<String>>,
+        /** By enchant data id, then by the level the item raises it to. */
+        val upgradeItems: Map<String, Map<Int, UpgradeItem>> = emptyMap(),
+    ) {
         val byId: Map<String, Enchant> = enchants.values.associateBy { it.id }
     }
 
@@ -45,7 +54,13 @@ object EnchantRules {
             pools[key] = (pools[key].orEmpty() + ids.asJsonArray.map { it.asString }).toCollection(LinkedHashSet())
         }
         val exclusive = root.getAsJsonArray("exclusive").map { group -> group.asJsonArray.map { it.asString }.toSet() }
-        Data(enchants, pools, exclusive)
+        val items = root.getAsJsonObject("upgradeItems")?.entrySet()?.associate { (id, levels) ->
+            id to levels.asJsonObject.entrySet().associate { (level, value) ->
+                val item = value.asJsonObject
+                level.toInt() to UpgradeItem(item.get("id").asString, item.get("item").asString)
+            }
+        }.orEmpty()
+        Data(enchants, pools, exclusive, items)
     } catch (_: RuntimeException) {
         Data(emptyMap(), emptyMap(), emptyList())
     }
@@ -88,13 +103,40 @@ object EnchantRules {
     fun itemType(plainLore: List<String>, data: Data): String? {
         val types = data.pools.keys.sortedByDescending { it.length }
         for (line in plainLore.asReversed()) {
-            val text = line.trim().uppercase(Locale.ROOT)
+            val text = typeText(line)
             for (type in types) {
                 if (text == type || text.endsWith(" $type")) return type
             }
         }
         return null
     }
+
+    /** The line in capitals without a lone character at either end: a recombobulated item's rarity line is `a LEGENDARY HELMET a`. */
+    private fun typeText(line: String): String {
+        val words = line.trim().uppercase(Locale.ROOT).split(' ').filter { it.isNotEmpty() }
+        return words.dropWhile { it.length == 1 }.dropLastWhile { it.length == 1 }.joinToString(" ")
+    }
+
+    /** The item type from a SkyBlock id (`SUPERIOR_DRAGON_CHESTPLATE` is a chestplate) for an item whose lore names none. */
+    @JvmStatic
+    fun itemTypeFromId(skyBlockId: String, data: Data): String? {
+        val text = skyBlockId.uppercase(Locale.ROOT).replace('_', ' ')
+        return data.pools.keys.sortedByDescending { it.length }.firstOrNull { text == it || text.endsWith(" $it") }
+    }
+
+    /** An enchant the item has below its maximum level, and the next level up. */
+    class Upgrade(val enchant: Enchant, val from: Int, val to: Int, val item: UpgradeItem?)
+
+    /** The next level of every enchant the item has below its maximum; counters (stacking enchants) have no levels to buy. */
+    @JvmStatic
+    fun upgrades(levels: Map<String, Int>, data: Data): List<Upgrade> = levels.mapNotNull { (id, level) ->
+        val enchant = data.byId[id] ?: return@mapNotNull null
+        if (enchant.kind == "STACKING" || level < 1 || level >= enchant.max) null else Upgrade(enchant, level, level + 1, data.upgradeItems[id]?.get(level + 1))
+    }.sortedBy { it.enchant.name }
+
+    /** The Bazaar product of one enchant book (`ENCHANTMENT_TITAN_KILLER_7`). */
+    @JvmStatic
+    fun bookId(enchant: Enchant, level: Int): String = "ENCHANTMENT_${enchant.id.uppercase(Locale.ROOT)}_$level"
 
     /** Display names of the enchants the item can still take; all unowned ultimates collapse into one "Ultimate". */
     @JvmStatic

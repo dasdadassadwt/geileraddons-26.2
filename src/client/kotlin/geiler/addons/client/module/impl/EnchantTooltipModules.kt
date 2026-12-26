@@ -1,5 +1,7 @@
 package geiler.addons.client.module.impl
 
+import geiler.addons.client.utility.CoinFormat
+import geiler.addons.client.utility.RomanNumerals
 import geiler.addons.client.utility.SkyblockItems
 import geiler.addons.client.enchanting.EnchantRules
 import geiler.addons.client.module.Category
@@ -134,10 +136,14 @@ class EnchantColorsModule private constructor() : Module(
     }
 }
 
-/** While Shift is held, lists the enchants an item could still take (from its type line) in gray under its tooltip. */
+/**
+ * While Shift is held, lists the enchants an item could still take (from its type line, else its SkyBlock id) and the
+ * next level of each enchant it has below the maximum, with the Bazaar buy-order price of that book (or of the anvil item
+ * that grants the level), under its tooltip.
+ */
 class MissingEnchantsModule private constructor() : Module(
     "Missing Enchants",
-    "Hold Shift over an item to see the enchantments it could still have.",
+    "Hold Shift over an item to see the enchantments it could still have and the next level of its enchantments.",
     Category.ENCHANTING,
     false,
     *spec.settings.toTypedArray(),
@@ -150,11 +156,13 @@ class MissingEnchantsModule private constructor() : Module(
     override fun onEnable() {
         shown = 0
         lastStack = null
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.ENCHANT_UPGRADES, true)
         diagnostics.enable("color=${color.hex()}")
     }
 
     override fun onDisable() {
         lastStack = null
+        PriceDisplayModule.INSTANCE.setDemand(PriceDisplayModule.Demand.ENCHANT_UPGRADES, false)
         diagnostics.disable()
     }
 
@@ -168,20 +176,43 @@ class MissingEnchantsModule private constructor() : Module(
         if (!isEnabled() || stack.isEmpty) return
         if (!Minecraft.getInstance().hasShiftDown()) return
         val data = EnchantRules.data()
-        val type = EnchantRules.itemType(lines.map { it.string }, data) ?: return
-        val present = SkyblockItems.readTag(stack)?.getCompoundOrEmpty("enchantments")
-            ?.keySet()?.map { it.lowercase(Locale.ROOT) }?.toSet().orEmpty()
-        val missing = EnchantRules.missing(type, present, data)
-        if (missing.isEmpty()) return
+        val enchantments = SkyblockItems.readTag(stack)?.getCompoundOrEmpty("enchantments")
+        val levels = enchantments?.keySet()?.associate { it.lowercase(Locale.ROOT) to enchantments.getIntOr(it, 0) }.orEmpty()
+        val type = EnchantRules.itemType(lines.map { it.string }, data)
+            ?: EnchantRules.itemTypeFromId(SkyblockItems.skyBlockId(stack), data)
+        val missing = if (type == null) emptyList() else EnchantRules.missing(type, levels.keys, data)
+        val upgrades = EnchantRules.upgrades(levels, data)
+        if (stack !== lastStack && type == null && levels.isNotEmpty()) {
+            diagnostics.event("NO_TYPE id=${SkyblockItems.skyBlockId(stack)} lastLines=${lines.takeLast(3).map { it.string.take(40) }}")
+        }
+        if (missing.isEmpty() && upgrades.isEmpty()) return
         val style = Style.EMPTY.withColor(TextColor.fromRgb(color.opaqueArgb() and 0xFFFFFF))
-        lines.add(Component.literal(" "))
-        lines.add(Component.literal("Missing:").withStyle(style))
-        for (row in missing.chunked(ROW_SIZE)) lines.add(Component.literal(row.joinToString(", ")).withStyle(style))
+        if (missing.isNotEmpty()) {
+            lines.add(Component.literal(" "))
+            lines.add(Component.literal("Missing:").withStyle(style))
+            for (row in missing.chunked(ROW_SIZE)) lines.add(Component.literal(row.joinToString(", ")).withStyle(style))
+        }
+        if (upgrades.isNotEmpty()) {
+            val bazaar = PriceDisplayModule.INSTANCE.prices().bazaar
+            lines.add(Component.literal(" "))
+            lines.add(Component.literal("Upgrades (buy order price):").withStyle(style))
+            for (up in upgrades) {
+                val product = up.item?.id ?: EnchantRules.bookId(up.enchant, up.to)
+                lines.add(Component.literal(upgradeText(up, bazaar?.get(product)?.sellPrice)).withStyle(style))
+            }
+        }
         shown++
         if (stack !== lastStack) {
             lastStack = stack
-            diagnostics.event("MISSING type=$type present=${present.size} missing=${missing.size}")
+            diagnostics.event("MISSING type=$type present=${levels.size} missing=${missing.size} upgrades=${upgrades.size}")
         }
+    }
+
+    private fun upgradeText(up: EnchantRules.Upgrade, buyOrder: Double?): String {
+        val text = "${up.enchant.name} ${RomanNumerals.format(up.from)} \u2192 ${RomanNumerals.format(up.to)}"
+        val price = buyOrder?.takeIf { it > 0.0 }?.let { CoinFormat.coins(it) }
+        val detail = listOfNotNull(up.item?.name, price).joinToString(": ")
+        return if (detail.isEmpty()) text else "$text ($detail)"
     }
 
     companion object {

@@ -49,8 +49,15 @@ public final class DianaRouteChecks {
 		require(DianaWarps.best(-200, 0, 50, 90, List.of(all.get(0)), 60, null).getCommand().equals("hub"), "only enabled warps are used");
 		TravelTime time = new TravelTime();
 		DianaWarps.Warp timed = DianaWarps.best(-200, 0, 50, 90, all, 60, time);
-		require(timed != null && timed.getCommand().equals("hub"), "by travel time the fastest arrival wins: the cheap hub warp");
+		require(timed != null && timed.getCommand().equals("wizard"), "by travel time the nearest warp still wins, not the cheap hub");
 		require(DianaWarps.best(-20, 90, 50, 90, all, 60, time) == null, "by travel time flying wins when it is faster");
+		require(DianaWarps.best(0, 100, 50, 90, all, 40, time) == null, "a warp that costs more than flying is not taken");
+		TravelTime slow = new TravelTime();
+		for (int i = 0; i < 70; i++) slow.onTrip(100, 3_260);
+		require(DianaWarps.best(100, -80, 100, -200, all, 60, slow) == null, "a slow flyer also flies the leg after landing");
+		List<double[]> near = List.of(new double[] {30, 40});
+		require(DianaWarps.anyWithin(0, 0, near, 60), "a waypoint 50 blocks away is within 60");
+		require(!DianaWarps.anyWithin(0, 0, near, 40) && !DianaWarps.anyWithin(0, 0, List.of(), 60), "farther or no waypoints are not");
 	}
 
 	private static void route() {
@@ -69,7 +76,7 @@ public final class DianaRouteChecks {
 
 	private static void travel() {
 		TravelTime t = new TravelTime();
-		require(t.getScale() == 1.0 && Math.abs(t.flySeconds(100) - 1.63) < 1e-9, "the default flight is 1.02 s plus 0.0061 s per block");
+		require(t.getScale() == 1.0, "nothing is learned before the first trip");
 		for (int i = 0; i < 70; i++) t.onTrip(100, 3_260);
 		require(Math.abs(t.getScale() - 2.0) <= 0.021, "trips taking twice the default teach a scale of 2, got " + t.getScale());
 		double scale = t.getScale();

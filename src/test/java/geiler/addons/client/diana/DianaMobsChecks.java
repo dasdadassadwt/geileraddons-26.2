@@ -24,7 +24,16 @@ public final class DianaMobsChecks {
 		require(DianaMobs.LYNX.equals(DianaMobs.classify("[Lv300] Bagheera 2M/2M❤", common)), "either cat of the pair is a Siamese Lynx");
 		require("King Minos".equals(DianaMobs.classify("12 Hits", common)), "King Minos shows only his hits for a while");
 		require(DianaMobs.classify("Minos Champion", common) == null, "a tag without health is not a mob");
+		require("Minos Inquisitor".equals(DianaMobs.classify("Minos Inquisitor", common))
+			&& "Minos Inquisitor".equals(DianaMobs.classify("[Lv750] Minos Inquisitor", common)), "a rare mob needs no health on its tag");
+		require("Sphinx".equals(DianaMobs.classify("Sphinx", common)) && "Manticore".equals(DianaMobs.classify("Manticore 5M/5M❤", common)), "the other rare mobs too");
+		require(DianaMobs.classify("King Minos", common) != null, "King Minos by name");
 		require(DianaMobs.classify("[Lv5] Zombie 100/100❤", common) == null, "other Hub mobs are not Diana mobs");
+		require("Minotaur".equals(DianaMobs.mobFromDigLine("Oi! You dug out a Minotaur!", Set.of("Minotaur"))), "a dig line names its mob");
+		require(DianaMobs.LYNX.equals(DianaMobs.mobFromDigLine("You dug out Siamese Lynxes!", common)), "the lynx pair too");
+		require("Minos Inquisitor".equals(DianaMobs.mobFromDigLine("You dug out a Minos Inquisitor!", common)), "and rare mobs");
+		require(DianaMobs.mobFromDigLine("Wow! You dug out 12,345 coins!", common) == null
+			&& DianaMobs.mobFromDigLine("You dug out a Griffin Burrow! (2/4)", common) == null, "coins and burrows are not mobs");
 		require(DianaMobs.hasShuriken("[Lv750] ✯ Minos Inquisitor 40M/40M❤"), "the star marks a used shuriken");
 		require(!DianaMobs.hasShuriken("[Lv750] Minos Inquisitor 40M/40M❤"), "no star, no shuriken");
 		require(DianaMobs.rareOf("Minos Inquisitor") == RareMob.MINOS_INQUISITOR && DianaMobs.rareOf("Harpy") == null, "rare mobs by name");

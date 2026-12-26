@@ -119,17 +119,19 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     /** Attribute shard display name -> Bazaar id map downloaded so far. */
     fun shardNames(): Map<String, String> = shardNames
 
-    /** The modules that can ask for prices. Item List needs Bazaar, Lowest BIN and NPC; Visitor Shopping List and Hunting Methods only the Bazaar; Container Value also the item, 3-day average and shard data; the others Bazaar and Lowest BIN. */
+    /** The modules that can ask for prices. Item List needs Bazaar, Lowest BIN and NPC; Visitor Shopping List, Hunting Methods and Missing Enchants only the Bazaar; Container Value also the item, 3-day average and shard data; the others Bazaar and Lowest BIN. */
     enum class Demand(val lowestBin: Boolean) {
         ITEM_LIST(true),
         VISITOR_SHOPPING(false),
-        COLLECTION(true),
         PROFIT(true),
         CROESUS(true),
         HUNTING(false),
         CONTAINER_VALUE(true),
         MARKET_AUTOFILL(true),
         ACCESSORY_HELPER(true),
+        ENCHANT_UPGRADES(false),
+        CURRENCY_VALUE(true),
+        SUPERPAIRS(true),
     }
 
     /** Turns [source]'s price demand on or off; switching it on asks for a refresh on the next tick. */
@@ -150,7 +152,7 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     fun lowestBinAgeMillis(): Long? = loadedAt[Dataset.LOWEST_BIN]?.let { System.currentTimeMillis() - it }
 
     private fun wanted(dataset: Dataset): Boolean = when (dataset) {
-        Dataset.NPC -> s.npcPrice.value() || Demand.ITEM_LIST in demands || Demand.PROFIT in demands
+        Dataset.NPC -> s.npcPrice.value() || Demand.ITEM_LIST in demands || Demand.PROFIT in demands || Demand.CURRENCY_VALUE in demands
         Dataset.BAZAAR -> s.bazaarPrice.value() || demands.isNotEmpty() || craftingOn() || s.essenceCost.value() || s.estimatedValue.value()
         Dataset.LOWEST_BIN -> s.lowestBin.value() || demands.any { it.lowestBin } || craftingOn() || s.estimatedValue.value()
         Dataset.ONE_DAY -> s.averageBin.value() && s.averageType.value() != "THREE_DAY"
@@ -309,23 +311,33 @@ class PriceDisplayModule private constructor(private val s: Settings) : Module(
     /** Price lines for one drop of the Experimentation Table RNG menu, whose icons are named but carry no item data. */
     private fun addRngDropLines(stack: ItemStack, lines: MutableList<Component>) {
         if (!SkyblockItemIds.isRngDrop(screenTitle(), SkyblockItems.loreLines(stack))) return
-        val compiled = ItemListRepository.compiled ?: return ItemListRepository.request()
-        if (compiled !== menuIdsSource) {
-            menuIds = SkyblockItemIds.menuIds(compiled.entries)
-            menuIdsSource = compiled
-        }
         val name = SkyblockItems.realName(stack)
-        val neu = menuIds[name]
-        if (neu == null) {
-            rngUnknown++
-            lastRngUnknown = name
+        val apiId = menuApiId(name)
+        if (apiId == null) {
+            if (ItemListRepository.compiled != null) {
+                rngUnknown++
+                lastRngUnknown = name
+            }
             return
         }
-        val apiId = SkyblockItemIds.priceId(neu, false)
         // Always one: the menu shows the enchant level as the stack size.
         val built = PriceLines.build(data, options(), PriceItem(apiId, apiId, 1, null))
         rngLines += built.size
         for (text in built) lines.add(Component.literal(text))
+    }
+
+    /** The price id of a menu icon known only by its display [name] (NEU item list), or null until the list loads or when unknown. */
+    fun menuApiId(name: String): String? {
+        val compiled = ItemListRepository.compiled
+        if (compiled == null) {
+            ItemListRepository.request()
+            return null
+        }
+        if (compiled !== menuIdsSource) {
+            menuIds = SkyblockItemIds.menuIds(compiled.entries)
+            menuIdsSource = compiled
+        }
+        return menuIds[name]?.let { SkyblockItemIds.priceId(it, false) }
     }
 
     private fun screenTitle(): String = Minecraft.getInstance().gui.screen()?.title?.string.orEmpty()

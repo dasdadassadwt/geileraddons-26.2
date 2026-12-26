@@ -1,6 +1,5 @@
 package geiler.addons.client.inventory
 
-import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
 import net.minecraft.client.input.KeyEvent
@@ -15,7 +14,7 @@ import kotlin.jvm.JvmStatic
 /** Runtime entrypoints used by Java mixins, Kotlin UI code, and profile transactions. */
 class PlayerInventoryControls private constructor() {
     init {
-        // Retain eager local-store loading and key registration through the Kotlin runtime.
+        // Retain eager local-store loading through the Kotlin runtime.
         PlayerInventoryControlsRuntime.settings()
     }
 
@@ -134,12 +133,6 @@ class PlayerInventoryControls private constructor() {
     companion object {
         @JvmField
         val INSTANCE = PlayerInventoryControls()
-
-        @JvmStatic
-        fun lockHoveredSlotKey(): KeyMapping = PlayerInventoryControlsRuntime.lockHoveredSlotKey()
-
-        @JvmStatic
-        fun bindInventorySlotsKey(): KeyMapping = PlayerInventoryControlsRuntime.bindInventorySlotsKey()
     }
 }
 

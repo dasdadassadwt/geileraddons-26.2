@@ -64,7 +64,7 @@ object LiveCosmetics {
     /** True when this player wears a cosmetic cape, so the vanilla cape layer must not draw its own. */
     @JvmStatic
     fun replacesVanillaCape(state: AvatarRenderState): Boolean {
-        val player = Minecraft.getInstance().level?.getEntity(state.id) as? Player ?: return false
+        val player = CosmeticWearers.player(state.id) ?: return false
         return CosmeticsModule.INSTANCE.loadoutFor(player.gameProfile.name).piece(CosmeticSlot.CAPE) != null
     }
 

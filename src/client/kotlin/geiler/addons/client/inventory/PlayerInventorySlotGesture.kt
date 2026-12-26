@@ -21,18 +21,18 @@ object PlayerInventorySlotGesture {
     fun resolve(sourceSlot: Int, targetSlot: Int, heldNanos: Long): Resolution =
         resolve(sourceSlot, targetSlot, heldNanos, false)
 
-    /** A tap on a slot that already has bindings removes them (like Odin); otherwise it toggles the lock. */
+    /**
+     * A tap acts on the slot it started on: with bindings it removes them (like Odin), otherwise it toggles the lock.
+     * A longer press does the same on that slot, and binds when released on another.
+     */
     @JvmStatic
     fun resolve(sourceSlot: Int, targetSlot: Int, heldNanos: Long, sourceHasLinks: Boolean): Resolution {
-        if (!isPlayerSlot(sourceSlot) || !isPlayerSlot(targetSlot)) return none()
-        if (heldNanos < TAP_LOCK_MAX_NANOS) {
-            return when {
-                sourceSlot != targetSlot -> none()
-                sourceHasLinks -> Resolution(Action.CLEAR_LINKS, sourceSlot, -1)
-                else -> Resolution(Action.TOGGLE_LOCK, sourceSlot, -1)
-            }
+        if (!isPlayerSlot(sourceSlot)) return none()
+        // The cursor may already be on the next slot when a quick tap is released.
+        if (heldNanos < TAP_LOCK_MAX_NANOS || sourceSlot == targetSlot) {
+            return Resolution(if (sourceHasLinks) Action.CLEAR_LINKS else Action.TOGGLE_LOCK, sourceSlot, -1)
         }
-        if (sourceSlot == targetSlot) return Resolution(Action.CLEAR_LINKS, sourceSlot, -1)
+        if (!isPlayerSlot(targetSlot)) return none()
         if (sourceSlot >= PlayerInventoryControlsData.HOTBAR_SLOT_COUNT && targetSlot < PlayerInventoryControlsData.HOTBAR_SLOT_COUNT) {
             return Resolution(Action.BIND, sourceSlot, targetSlot)
         }

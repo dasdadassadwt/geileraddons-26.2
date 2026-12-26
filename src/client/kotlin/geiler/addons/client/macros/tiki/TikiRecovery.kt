@@ -152,6 +152,10 @@ object TikiRecoveryRules {
             else -> Action.NONE
         }
     }
+
+    /** How long a teleport click may still be on the way; planning before that would start from the wrong place. */
+    @JvmStatic
+    fun landingWaitMs(pingMs: Double): Long = (pingMs + 150.0).toLong().coerceIn(200L, 700L)
 }
 
 /** Right-clicks Instant Transmission out of Torrhus spawn chimney or out of a place without a plan. */

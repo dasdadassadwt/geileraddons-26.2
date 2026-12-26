@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl
 
+import com.mojang.math.Axis
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
@@ -10,6 +11,7 @@ import geiler.addons.client.render.WorldRenderBuffer
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.world.level.EmptyBlockGetter
+import net.minecraft.world.level.block.SkullBlock
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
@@ -87,11 +89,17 @@ class BlockOverlayModule private constructor(settings: Settings) : Module(
         val outlinePhase = BlockOverlayRules.phase(dynamicPhase.value(), firstPerson, wirePhase.value())
         val fillThrough = BlockOverlayRules.phase(dynamicPhase.value(), firstPerson, fillPhase.value())
 
+        var skullYaw = 0f
         val boxes: List<DoubleArray> = when (hit.type) {
             HitResult.Type.BLOCK -> {
                 val position = (hit as BlockHitResult).blockPos
                 lastTarget = "block@${position.x},${position.y},${position.z}"
-                val shape = level.getBlockState(position)
+                val state = level.getBlockState(position)
+                if (state.block is SkullBlock) {
+                    skullYaw = BlockOverlayRules.skullYaw(state.getValue(SkullBlock.ROTATION))
+                    lastTarget += " skullYaw=$skullYaw"
+                }
+                val shape = state
                     .getShape(EmptyBlockGetter.INSTANCE, position, CollisionContext.of(player))
                 shape.toAabbs().map {
                     BlockOverlayRules.box(
@@ -119,6 +127,16 @@ class BlockOverlayModule private constructor(settings: Settings) : Module(
         val width = wireWidth.value()
         val drawFill = BlockOverlayRules.hasAlpha(fill)
         val drawWire = width > 0f && BlockOverlayRules.hasAlpha(wire)
+        pose.pushPose()
+        if (skullYaw != 0f) {
+            // A floor head's shape stays on the block grid, but the head is drawn turned around the block's center.
+            val block = (hit as BlockHitResult).blockPos
+            val centerX = block.x + 0.5 - camera.x
+            val centerZ = block.z + 0.5 - camera.z
+            pose.translate(centerX, 0.0, centerZ)
+            pose.mulPose(Axis.YP.rotationDegrees(skullYaw))
+            pose.translate(-centerX, 0.0, -centerZ)
+        }
         if (drawFill && drawWire && fillThrough == outlinePhase) {
             for (b in boxes) {
                 EspRenderer.renderBox(
@@ -144,6 +162,7 @@ class BlockOverlayModule private constructor(settings: Settings) : Module(
                 }
             }
         }
+        pose.popPose()
         GeilerAddonsRenderTypes.endBatches(buffers)
         drawnFrames++
     }
@@ -181,6 +200,10 @@ object BlockOverlayRules {
     @JvmStatic
     fun phase(dynamic: Boolean, firstPerson: Boolean, configured: Boolean): Boolean =
         if (dynamic) firstPerson else configured
+
+    /** Degrees around Y of a floor head with block state [rotation] (0 to 15), as vanilla draws it. */
+    @JvmStatic
+    fun skullYaw(rotation: Int): Float = -22.5f * rotation
 
     @JvmStatic
     fun hasAlpha(argb: Int): Boolean = argb ushr 24 != 0

@@ -70,6 +70,8 @@ internal class BoundedIntMap<V>(private val maxEntries: Int) {
 class LabeledMobTracker<T : Any>(
     /** Also accept Hypixel NPC player models (never real players) as bodies. */
     private val npcBodies: Boolean = false,
+    /** How far a label may sit from the body it belongs to. */
+    private val labelRadius: Double = LABEL_TO_MOB_RADIUS,
     private val classify: (Component) -> T?,
 ) {
     class Sighting<T>(val tag: T, val label: Entity, val body: Entity)
@@ -110,6 +112,10 @@ class LabeledMobTracker<T : Any>(
     val sightings = ArrayList<Sighting<T>>()
     private val latched = LatchState<T>(MAX_LATCHED)
     var lastScan = "not-run"
+        private set
+
+    /** The last scan's label with no body to pair with, "" for none. */
+    var lastUnpaired = ""
         private set
 
     fun clear() {
@@ -172,8 +178,14 @@ class LabeledMobTracker<T : Any>(
             }
         }
 
+        lastUnpaired = ""
         for ((label, tag) in labels) {
-            val body = pair(bodies, label, orphanedBodies) ?: continue
+            val body = pair(bodies, label, orphanedBodies)
+            if (body == null) {
+                val nearest = bodies.minOfOrNull { it.distanceTo(label) }
+                lastUnpaired = "${label.customName?.string} nearest=${nearest?.toInt() ?: "none"}"
+                continue
+            }
             val existing = latched[body.id]
             if (existing == null) {
                 latched.put(body.id, body.uuid, label.id, tag)
@@ -270,7 +282,7 @@ class LabeledMobTracker<T : Any>(
 
     private fun pair(bodies: List<Entity>, label: Entity, orphanedBodies: Set<Int>): Entity? {
         if (bodies.isNotEmpty()) {
-            val maxDistSq = LABEL_TO_MOB_RADIUS * LABEL_TO_MOB_RADIUS
+            val maxDistSq = labelRadius * labelRadius
             val candidates = ArrayList<SlayerPairingRules.Candidate>(bodies.size)
             for (body in bodies) {
                 val d = Nameplates.labelDistanceSqr(

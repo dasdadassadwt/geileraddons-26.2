@@ -53,7 +53,7 @@ class PvProfile(
         val type: String, val tier: String, val exp: Long, val active: Boolean, val heldItem: String?, val skin: String?,
         val uuid: String? = null, val candyUsed: Int = 0,
     ) {
-        val level: Int get() = PvLevels.pet(tier, exp)
+        val level: Int = PvLevels.pet(tier, exp, type)
     }
 
     class Loadout(val id: Int, val name: String, val armorSet: Int?, val equipmentSet: Int?, val pet: String?, val powerStone: String?)

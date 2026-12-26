@@ -126,9 +126,6 @@ public final class PresentationControlChecks {
 			&& inventoryControls.linkColor(8) == 0xFFFF55FF
 			&& inventoryControls.linkColor(-1) == 0xFFFFFFFF,
 			"Slot Locking keeps its initial protection and fixed, distinct hotbar colors");
-		check(geiler.addons.client.inventory.PlayerInventoryControls.lockHoveredSlotKey()
-			== geiler.addons.client.inventory.PlayerInventoryControls.bindInventorySlotsKey(),
-			"legacy lock and bind key accessors resolve to the same tap-and-hold mapping");
 		PlayerInventoryControlsData defaults = PlayerInventoryControlsData.defaults();
 		PlayerInventoryControlsData locked = defaults.withSlotLocked(9, true);
 		PlayerInventoryControlsData linked = defaults.withLink(9, 0);

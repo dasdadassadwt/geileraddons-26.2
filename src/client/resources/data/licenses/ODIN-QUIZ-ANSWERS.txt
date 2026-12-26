@@ -2,7 +2,7 @@ Third-party data: Odin Quiz question keys and accepted answer strings
 
 Bundled file: data/dungeon-quiz-answers.json
 Source repository: https://github.com/odtheking/Odin
-Pinned revision: 833e0533ef9c47529b790612627a65618ebd5a58
+Pinned revision: 48e73e65b4588fd1302538b073ccf1d9ac2edef6
 Source file: src/main/resources/assets/odin/puzzles/quiz-answers.json
 Odin's root BSD-3-Clause license applies; no file-level exclusion was present at
 the pinned revision. The local bounded prompt parser and display-only guidance are

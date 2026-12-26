@@ -464,7 +464,7 @@ internal object PvPages {
     /** Off, loading, error or the data of a SkyBlockPV backend endpoint, drawn as a status line when not ready. */
     private fun backend(a: Area, kind: String, profileId: String): JsonObject? {
         if (!geiler.addons.client.module.impl.ProfileViewerModule.INSTANCE.gardenAndMuseum.value()) {
-            a.g.text(a.font, "§7Turn on §fGarden and Museum §7in the Profile Viewer settings to load this.", a.x, a.y + 4, GuiTheme.TEXT_PRIMARY, false)
+            a.g.text(a.font, "§7Turn on §fGarden, Museum and Online Status §7in the Profile Viewer settings to load this.", a.x, a.y + 4, GuiTheme.TEXT_PRIMARY, false)
             return null
         }
         val result = PvBackend.get(kind, profileId)

@@ -4,6 +4,7 @@ import geiler.addons.client.macros.input.TeleportDetect
 import geiler.addons.client.tiki.TikiTargetRules
 import geiler.addons.client.utility.SkyblockItems
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.world.item.ItemStack
 
 /** Resolves hotbar slots (Huntaxe, Pocket Black Hole, AOTV/Etherwarp, safe empty slot) and travel params for [TikiMacro]. */
 internal object TikiItemResolver {
@@ -12,7 +13,34 @@ internal object TikiItemResolver {
         val blackHoleSlot: Int,
         val safeEmptySlot: Int,
         val travel: TikiCurveRunner.TravelParams,
+        /** The item the macro needs and did not find, or null. */
+        val missing: String? = null,
     )
+
+    /** What one stack is; read once per stack, like [TeleportDetect], since this runs every tick. */
+    private class Kind(val axe: Boolean, val blackHole: Boolean, val rightClickAbility: String)
+
+    private val stacks = arrayOfNulls<ItemStack>(9)
+    private val kinds = arrayOfNulls<Kind>(9)
+
+    /** A new world brings new stack objects. */
+    fun clear() {
+        stacks.fill(null)
+        kinds.fill(null)
+    }
+
+    private fun kindOf(slot: Int, stack: ItemStack): Kind {
+        val known = kinds[slot]
+        if (known != null && stacks[slot] === stack) return known
+        val name = SkyblockItems.realName(stack)
+        val id = SkyblockItems.skyBlockId(stack)
+        val kind = Kind(
+            TikiTargetRules.isHuntaxeItem(name, id), TikiTargetRules.isBlackHoleItem(name, id), SkyblockItems.rightClickAbility(stack),
+        )
+        stacks[slot] = stack
+        kinds[slot] = kind
+        return kind
+    }
 
     fun resolve(player: LocalPlayer, cfg: TikiMacro.Settings): ResolvedItems {
         var huntaxe = (cfg.huntaxeSlot() - 1).coerceIn(0, 8)
@@ -23,9 +51,14 @@ internal object TikiItemResolver {
         var etherReach = cfg.etherReach()
         var canInstant = true
         var canEther = true
+        fun filled(slot: Int) = !player.inventory.getItem(slot).isEmpty
+        var hasAxe = filled(huntaxe)
+        var hasBlackHole = filled(blackHole)
+        var hasTeleport = filled(tpSlot)
 
         if (cfg.autoDetectItems()) {
             val foundTp = TeleportDetect.find(player)
+            hasTeleport = foundTp != null
             if (foundTp != null) {
                 tpSlot = foundTp.slot
                 canInstant = foundTp.info.instant
@@ -44,17 +77,18 @@ internal object TikiItemResolver {
                     if (detectedEmpty < 0) detectedEmpty = slot
                     continue
                 }
-                val name = SkyblockItems.realName(stack)
-                val id = SkyblockItems.skyBlockId(stack)
-                val isAxe = TikiTargetRules.isHuntaxeItem(name, id)
-                val isBh = TikiTargetRules.isBlackHoleItem(name, id)
+                val kind = kindOf(slot, stack)
+                val isAxe = kind.axe
+                val isBh = kind.blackHole
                 val isTp = foundTp != null && foundTp.slot == slot
                 if (isAxe && detectedAxe < 0) detectedAxe = slot
                 if (isBh && detectedBh < 0) detectedBh = slot
-                if (detectedSafeFallback < 0 && TikiTargetRules.isSafeEmptySlot(false, SkyblockItems.rightClickAbility(stack), isAxe, isBh, isTp)) {
+                if (detectedSafeFallback < 0 && TikiTargetRules.isSafeEmptySlot(false, kind.rightClickAbility, isAxe, isBh, isTp)) {
                     detectedSafeFallback = slot
                 }
             }
+            hasAxe = detectedAxe >= 0
+            hasBlackHole = detectedBh >= 0
             if (detectedAxe >= 0) huntaxe = detectedAxe
             if (detectedBh >= 0) blackHole = detectedBh
             if (detectedEmpty >= 0) empty = detectedEmpty else if (detectedSafeFallback >= 0) empty = detectedSafeFallback
@@ -76,6 +110,6 @@ internal object TikiItemResolver {
             blackHoleSlot = blackHole,
             puzzleMode = cfg.rightClickMode(),
         )
-        return ResolvedItems(huntaxe, blackHole, empty, travel)
+        return ResolvedItems(huntaxe, blackHole, empty, travel, TikiGuardRules.missingItem(hasAxe, hasBlackHole, hasTeleport))
     }
 }

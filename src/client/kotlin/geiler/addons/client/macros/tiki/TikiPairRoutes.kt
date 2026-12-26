@@ -162,6 +162,28 @@ object TikiPairRoutesLogic {
     fun isGiantDerivedDetour(straightDist: Double, pathLength: Double, edgeCount: Int): Boolean =
         pathLength > max(straightDist * 2.25, straightDist + 55.0) || (straightDist < 85.0 && edgeCount > 4)
 
+    /**
+     * Why a trained route must not be flown, or null when it is fine: it lands at another Tiki on the way, holds a walk
+     * nobody can do in the recorded time, or is more than twice as long as the straight line. Live planning takes over.
+     */
+    @JvmStatic
+    fun unusableReason(graph: TikiTransitGraph, edges: List<TikiTransitGraph.Edge>, fromNodeId: Int, toNodeId: Int): String? {
+        val from = graph.node(fromNodeId) ?: return "no_node"
+        val to = graph.node(toNodeId) ?: return "no_node"
+        for (e in edges) {
+            val a = graph.node(e.fromId) ?: return "no_node"
+            val b = graph.node(e.toId) ?: return "no_node"
+            if (b.kind == TikiTransitGraph.NodeKind.TIKI_SPOT && b.id != toNodeId) return "through_tiki"
+            if (e.kind == TikiTransitGraph.EdgeKind.WALK) {
+                val d = a.distanceTo(b.x, b.y, b.z)
+                if (d > TikiTransitGraph.MAX_WALK_BLOCKS || !isWalkSpeedPlausible(d, e.costSeconds)) return "walk_time"
+            }
+        }
+        val straight = from.distanceTo(to.x, to.y, to.z)
+        val path = routePathLength(graph, from, edges)
+        return if (path > max(straight * 2.0, straight + 12.0)) "detour" else null
+    }
+
     /** Cheapest route from [fromNodeId] to [toNodeId] that avoids hopping through another Tiki spot or giant detours. */
     @JvmStatic
     fun deriveRoute(graph: TikiTransitGraph, fromNodeId: Int, toNodeId: Int): TikiTransitGraph.RouteResult? {
@@ -249,6 +271,9 @@ object TikiPairRoutes {
 
     private val cache = HashMap<String, LinkedHashMap<String, List<Int>>>()
     private val completed = HashMap<String, Set<String>>()
+
+    /** Derived stand-ins for saved routes that cannot be used; only for this session, the file keeps the saved ones. */
+    private val standIns = HashMap<String, List<Int>>()
     private val rejectedUntilMs = HashMap<String, Long>()
     private val lastLogged = HashMap<String, Long>()
 
@@ -266,6 +291,7 @@ object TikiPairRoutes {
     @JvmStatic
     fun forget(route: String) {
         cache.remove(route)
+        standIns.clear()
     }
 
     private fun load(route: String): LinkedHashMap<String, List<Int>> {
@@ -321,6 +347,7 @@ object TikiPairRoutes {
     fun record(route: String, key: String, edgeIds: List<Int>) {
         if (edgeIds.isEmpty()) return
         routes(route)[key] = ArrayList(edgeIds)
+        standIns.remove("$route|$key")
         save(route)
     }
 
@@ -368,18 +395,27 @@ object TikiPairRoutes {
 
     /**
      * The route for [key]: the saved edge ids when they still form a chain, else (for a completed pair) a freshly
-     * derived route that is saved. Null when the pair was never trained or cannot be reached.
+     * derived route, saved when nothing was saved before. Null when the pair was never trained, cannot be reached or
+     * only has a route that [TikiPairRoutesLogic.unusableReason] rejects.
      */
     @JvmStatic
     fun lookup(route: String, graph: TikiTransitGraph, key: String, fromNodeId: Int, toNodeId: Int): TikiTransitGraph.RouteResult? {
         val saved = routes(route)[key]
         if (saved != null && TikiPairRoutesLogic.isChain(graph, saved, fromNodeId, toNodeId)) {
-            return toResult(graph, saved, toNodeId)
+            val result = toResult(graph, saved, toNodeId) ?: return null
+            if (TikiPairRoutesLogic.unusableReason(graph, result.edges, fromNodeId, toNodeId) == null) return result
         }
+        val standIn = standIns["$route|$key"]
+        if (standIn != null && TikiPairRoutesLogic.isChain(graph, standIn, fromNodeId, toNodeId)) return toResult(graph, standIn, toNodeId)
         if (key !in completedKeys(route)) return null
         val derived = TikiPairRoutesLogic.deriveRoute(graph, fromNodeId, toNodeId) ?: return null
-        if (derived.edges.isEmpty()) return null
-        record(route, key, derived.edges.map { it.id })
+        if (derived.edges.isEmpty() ||
+            TikiPairRoutesLogic.unusableReason(graph, derived.edges, fromNodeId, toNodeId) != null
+        ) {
+            return null
+        }
+        val ids = derived.edges.map { it.id }
+        if (saved == null) record(route, key, ids) else standIns["$route|$key"] = ids
         return derived
     }
 

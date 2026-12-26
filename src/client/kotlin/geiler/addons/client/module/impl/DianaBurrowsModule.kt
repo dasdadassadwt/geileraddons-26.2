@@ -98,7 +98,7 @@ class DianaBurrowsModule private constructor(private val s: Settings) : Module(
         // The nearest burrow changes as the player moves, so the targets are rebuilt every 10 ticks as well.
         if (DianaCore.version != builtVersion || ++ticks % 10L == 0L) rebuild()
         diagnostics.status {
-            "doingDiana=${DianaCore.doingDiana} burrows=${DianaCore.burrows.size()} guesses=${DianaCore.guesses.size} " +
+            "doingDiana=${DianaCore.doingDiana} burrows=${DianaCore.burrows.size()} guesses=${DianaCore.guesses.size} merged=${DianaCore.burrows.merged} " +
                 "chainSteps=${DianaCore.chains.steps.size} flyScale=${DianaCore.travel.scale} suppressedEvents=$it"
         }
     }
@@ -115,7 +115,8 @@ class DianaBurrowsModule private constructor(private val s: Settings) : Module(
         val out = ArrayList<WaypointRenderer.Target>()
         if (s.burrowDetection.value()) for (b in DianaCore.burrows.burrows()) {
             val kind = b.kind
-            out.add(target(b.x, b.y, b.z, kind?.label ?: BurrowParticles.Kind.FOOTPRINT.label, colorOf(kind)))
+            val label = if (b.clickAgain) "Mob - click again" else kind?.label ?: BurrowParticles.Kind.FOOTPRINT.label
+            out.add(target(b.x, b.y, b.z, label, colorOf(if (b.clickAgain) BurrowParticles.Kind.MOB else kind)))
         }
         if (s.spadeGuess.value()) for (g in DianaCore.guesses) out.add(target(g.x, g.y, g.z, "Guess", s.guessColor))
         if (s.arrowGuess.value()) for (e in DianaCore.arrowGuesses) {
@@ -132,6 +133,9 @@ class DianaBurrowsModule private constructor(private val s: Settings) : Module(
 
     /** The waypoint the route goes to next, for Diana Warp. */
     fun nextTarget(): WaypointRenderer.Target? = if (isEnabled()) targets.firstOrNull { it.role == OrderedWaypointRules.NEXT } else null
+
+    /** Block centres (x, z) of every shown waypoint, for Diana Warp. */
+    fun targetsXZ(): List<DoubleArray> = if (isEnabled()) targets.map { doubleArrayOf(it.bx + 0.5, it.bz + 0.5) } else emptyList()
 
     /** The waypoint the route goes to first; Start burrows are only a fallback. */
     private fun routeFirst(px: Double, pz: Double, out: List<WaypointRenderer.Target>): Int {

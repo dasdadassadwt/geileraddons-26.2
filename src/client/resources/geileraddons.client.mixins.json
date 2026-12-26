@@ -161,6 +161,7 @@
 		"MobEffectFogEnvironmentNoRenderMixin",
 		"ClientPacketListenerTweaksMixin",
 		"MinecraftDoubleUseFixMixin",
+		"BlockItemSkullPlaceMixin",
 		"MinecraftDungeonRecordMixin",
 		"MinecraftItemCooldownMixin",
 		"ClientLevelGyroWandMixin",

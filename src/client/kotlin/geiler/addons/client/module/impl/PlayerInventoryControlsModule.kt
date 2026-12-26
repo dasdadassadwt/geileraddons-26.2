@@ -3,20 +3,23 @@ package geiler.addons.client.module.impl
 import geiler.addons.client.config.GeilerAddonsLog
 import geiler.addons.client.inventory.PlayerInventoryControls
 import geiler.addons.client.module.Category
-import geiler.addons.client.module.KeyMappingMirror
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.module.SettingGroup
+import geiler.addons.client.module.TextSetting
 import net.minecraft.client.Minecraft
+import net.fabricmc.loader.api.FabricLoader
 import org.lwjgl.glfw.GLFW
+import java.nio.file.Files
 
 /** Tap-to-lock and hold-to-bind controls for the player's inventory slots. */
-class PlayerInventoryControlsModule private constructor(spec: ModuleSettingsSpec.Spec, private val gestureKey: KeyMappingMirror) : Module(
+class PlayerInventoryControlsModule private constructor(spec: ModuleSettingsSpec.Spec, private val gestureKey: TextSetting) : Module(
     "Slot Locking",
     "Tap the slot key to lock or unlock a slot (tap a bound slot to remove its binding); hold it from an inventory slot to a hotbar slot to bind them.",
     Category.MISCELLANEOUS,
     false,
-    *spec.settings.toTypedArray(),
+    // In the flat list so ModConfig saves it.
+    *spec.settings.toTypedArray(), gestureKey,
 ) {
     private val protectBoundSlots = spec.toggle("protectBound")
     private val lockHotbar = spec.toggle("lockHotbar")
@@ -30,7 +33,7 @@ class PlayerInventoryControlsModule private constructor(spec: ModuleSettingsSpec
     private var lastDiagnosticState = ""
 
     init {
-        group(SettingGroup("Keys", gestureKey.setting), *spec.groups.toTypedArray())
+        group(SettingGroup("Keys", gestureKey), *spec.groups.toTypedArray())
     }
 
     /** Preserve the old config key while changing the user-facing module name. */
@@ -50,6 +53,9 @@ class PlayerInventoryControlsModule private constructor(spec: ModuleSettingsSpec
             (GLFW.glfwGetKey(client.window.handle(), GLFW.GLFW_KEY_LEFT_SHIFT) == GLFW.GLFW_PRESS ||
                 GLFW.glfwGetKey(client.window.handle(), GLFW.GLFW_KEY_RIGHT_SHIFT) == GLFW.GLFW_PRESS)
     }
+
+    /** The gesture key's saved name. Kept in the mod config, not Minecraft's Controls, so nothing there resets it. */
+    fun gestureKeyName(): String = gestureKey.value()
 
     fun lineWidth(): Int = lineWidth.intValue()
 
@@ -79,7 +85,6 @@ class PlayerInventoryControlsModule private constructor(spec: ModuleSettingsSpec
 
     /** Samples configuration and persisted counts on the client thread; no player or item text is read. */
     fun tickDiagnostics() {
-        gestureKey.sync()
         if (!isEnabled()) return
         if (diagnosticTick < Long.MAX_VALUE) diagnosticTick++
         if (diagnosticTick % DIAGNOSTIC_SAMPLE_INTERVAL_TICKS != 0L) return
@@ -135,11 +140,23 @@ class PlayerInventoryControlsModule private constructor(spec: ModuleSettingsSpec
             0xFFFF55FF.toInt(),
         )
 
+        /** The key players set while it was a Minecraft Controls entry; Minecraft has not rewritten options.txt yet at mod init. */
+        @JvmStatic
+        fun legacyGestureKey(optionsLines: List<String>): String? {
+            val prefix = "key_key.geileraddons.bind_inventory_slots:"
+            return optionsLines.firstOrNull { it.startsWith(prefix) }?.removePrefix(prefix)?.ifBlank { null }
+        }
+
+        private fun optionsLines(): List<String> =
+            runCatching { Files.readAllLines(FabricLoader.getInstance().gameDir.resolve("options.txt")) }
+                .getOrDefault(emptyList())
+
         @JvmField
         val INSTANCE = PlayerInventoryControlsModule(
             ModuleSettingsSpec.of("Slot Locking"),
-            // Not persisted: the vanilla key mapping stays the source of truth.
-            KeyMappingMirror(PlayerInventoryControls.bindInventorySlotsKey(), "Slot Gesture Key"),
+            TextSetting("Slot Gesture Key", "Slot Gesture Key", "key.keyboard.g", 48, true)
+                // A saved config value, applied later by ModConfig, wins over this carried-over one.
+                .apply { setValue(legacyGestureKey(optionsLines())) },
         )
     }
 }

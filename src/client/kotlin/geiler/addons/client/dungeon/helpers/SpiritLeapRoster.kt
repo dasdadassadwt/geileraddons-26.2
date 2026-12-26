@@ -102,7 +102,11 @@ class SpiritLeapRosterLogic {
         fun odinCards(members: List<Member?>?): List<Card> {
             val quadrants = emptyQuadrants()
             val remaining = ArrayList<Member>()
-            members.orEmpty().filterNotNull().sortedBy { classPriority(it.dungeonClass()) }.forEach { member ->
+            // A-Z first: the menu shuffles its heads, and two of one class must not swap corners.
+            members.orEmpty().filterNotNull()
+                .sortedBy { normalize(it.name()) }
+                .sortedBy { classPriority(it.dungeonClass()) }
+                .forEach { member ->
                 val quadrant = defaultQuadrant(member.dungeonClass())
                 if (quadrant >= 0 && quadrants[quadrant].empty()) quadrants[quadrant] = member
                 else remaining += member

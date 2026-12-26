@@ -344,8 +344,17 @@ public final class ItemListChecks {
 			"REPO-master/constants/petnums.json", PET_NUMS))));
 		require(repo.getEntries().size() == 1 && repo.getEntries().get(0).getLore().get(2).equals("§7Strength: §c+50"), "zip pass fills pets");
 		String saved = NeuRepo.INSTANCE.encode(repo).toString();
-		require(NeuRepo.INSTANCE.decode(com.google.gson.JsonParser.parseString(saved.replace("\"version\":2", "\"version\":1")).getAsJsonObject()) == null,
-			"cache made before pet numbers is refused");
+		require(NeuRepo.INSTANCE.decode(com.google.gson.JsonParser.parseString(saved.replace("\"version\":3", "\"version\":2")).getAsJsonObject()) == null,
+			"cache made before the pet texts is refused");
+		NeuRepo.Repo back = NeuRepo.INSTANCE.decode(com.google.gson.JsonParser.parseString(saved).getAsJsonObject());
+		ItemListData.PetText text = ItemListData.petTexts(back.getPetLore(), back.getPetNums()).get("GOLDEN_DRAGON;4");
+		require(text.lore(100).equals(filled.getLore()), "level 100 text equals the Item List entry after a cache round trip");
+		require(text.lore(1).get(2).equals("§7Strength: §c+25") && text.lore(1).get(5).equals("§7by §a5%§7."), "level 1 numbers, one decimal");
+		require(text.lore(50).get(2).equals("§7Strength: §c+37.3"), "numbers between the ends: " + text.lore(50).get(2));
+		com.google.gson.JsonObject curve = com.google.gson.JsonParser.parseString(PET_NUMS).getAsJsonObject();
+		curve.getAsJsonObject("GOLDEN_DRAGON").getAsJsonObject("LEGENDARY").addProperty("stats_levelling_curve", "101:200:1");
+		ItemListData.PetText late = ItemListData.petTexts(back.getPetLore(), curve).get("GOLDEN_DRAGON;4");
+		require(late.lore(100).get(2).equals("§7Strength: §c+25") && late.lore(200).get(2).equals("§7Strength: §c+50"), "a dragon grows from 101 to 200");
 	}
 
 	private static void checkRepo() {

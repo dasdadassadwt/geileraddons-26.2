@@ -65,6 +65,28 @@ public final class HuntingBoxValueChecks {
 		cache.update("(1/2) Hunting Box", List.of(tiki));
 		check(cache.visitedCount() == 2 && cache.getKnownTotal() == 2 && cache.allItems().size() == 2,
 			"shrinking total pages prunes pages beyond the new total");
+
+		// Extracting a shard empties its slot for a moment: a clicked slot keeps its entry until the item is back or the grace ends.
+		var hold = new HuntingBoxValueRules.SlotHold(3000L);
+		var slots = new java.util.ArrayList<HuntingBoxValueRules.Entry>(java.util.Collections.nCopies(54, null));
+		slots.set(10, tiki);
+		check(hold.resolve(slots, 0L).size() == 1, "a shown shard is listed");
+		slots.set(10, null);
+		check(hold.resolve(slots, 100L).isEmpty(), "an empty slot nobody clicked drops out");
+		slots.set(10, tiki);
+		hold.click(10, tiki, 1000L);
+		slots.set(10, null);
+		check(hold.resolve(slots, 1500L).size() == 1, "a clicked slot that went empty keeps its entry");
+		var fewer = HuntingBoxValueRules.read("Cheeky Tiki", List.of("Owned: 1,328 Shards", "UNCOMMON COMBAT SHARD (ID U69)"));
+		slots.set(10, fewer);
+		check(hold.resolve(slots, 2000L).get(0).getOwned() == 1328, "the item showing again replaces the held entry");
+		slots.set(10, null);
+		check(hold.resolve(slots, 2100L).isEmpty(), "once resolved, the slot is no longer held");
+		hold.click(10, tiki, 5000L);
+		check(hold.resolve(slots, 7999L).size() == 1 && hold.resolve(slots, 8000L).isEmpty(), "the entry is dropped after the grace time");
+		hold.click(10, tiki, 9000L);
+		hold.clear();
+		check(hold.resolve(slots, 9100L).isEmpty(), "clear forgets held slots");
 	}
 
 	private static void check(boolean condition, String message) {

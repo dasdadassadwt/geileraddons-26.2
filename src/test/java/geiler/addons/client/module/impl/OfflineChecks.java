@@ -258,6 +258,7 @@ public final class OfflineChecks {
 		step("DojoChecks.run", () -> geiler.addons.client.dojo.DojoChecks.run());
 		step("DojoMacroChecks.run", () -> geiler.addons.client.macros.dojo.DojoMacroChecks.run());
 		step("FailsafeEngineChecks.run", () -> geiler.addons.client.macros.failsafe.FailsafeEngineChecks.run());
+		step("TikiReliabilityChecks.run", () -> geiler.addons.client.macros.tiki.TikiReliabilityChecks.run());
 		step("TikiMacroChecks.run", () -> geiler.addons.client.macros.tiki.TikiMacroChecks.run());
 		step("checkFreshModuleEnableDefaults", () -> checkFreshModuleEnableDefaults());
 		step("SpiritLeapModuleEnabledMigrationChecks.run", () -> SpiritLeapModuleEnabledMigrationChecks.run());
@@ -330,6 +331,7 @@ public final class OfflineChecks {
 		step("BoxDoorsChecks.run", () -> BoxDoorsChecks.run());
 		step("ExperimentSolverModuleChecks.run", () -> ExperimentSolverModuleChecks.run());
 		step("ExperimentRunChecks.run", () -> geiler.addons.client.enchanting.ExperimentRunChecks.run());
+		step("SuperpairsCardChecks.run", () -> geiler.addons.client.enchanting.SuperpairsCardChecks.run());
 		step("SecretRoutesChecks.run", () -> SecretRoutesChecks.run());
 		step("DungeonRoomFootprintChecks.run", () -> DungeonRoomFootprintChecks.run());
 		step("DungeonFeatureContextChecks.run", () -> DungeonFeatureContextChecks.run());
@@ -539,6 +541,7 @@ public final class OfflineChecks {
 		step("AttributeMenuChecks.run", () -> geiler.addons.client.hunting.AttributeMenuChecks.run());
 		step("HuntingBoxValueChecks.run", () -> geiler.addons.client.hunting.HuntingBoxValueChecks.run());
 		step("MenuSidePanelChecks.run", () -> geiler.addons.client.hunting.MenuSidePanelChecks.run());
+		step("CurrencyValueChecks.run", () -> geiler.addons.client.currency.CurrencyValueChecks.run());
 		step("HuntingProfitChecks.run", () -> geiler.addons.client.hunting.HuntingProfitChecks.run());
 		step("BazaarOrderChecks.run", () -> geiler.addons.client.bazaar.BazaarOrderChecks.run());
 		step("ShardFusionChecks.run", () -> geiler.addons.client.fusion.ShardFusionChecks.run());

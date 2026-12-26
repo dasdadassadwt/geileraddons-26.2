@@ -1,6 +1,7 @@
 package geiler.addons.client.profileviewer
 
 import geiler.addons.client.dungeon.CataCalculator
+import geiler.addons.client.pets.PetExpTooltipRules
 
 /** Progress inside one Catacombs or class level: XP gained into it and XP the level takes in total. */
 class DungeonProgress(val into: Long, val need: Long) {
@@ -50,6 +51,8 @@ object PvLevels {
         441700, 476700, 516700, 561700, 611700, 666700, 726700, 791700, 861700, 936700, 1016700, 1101700, 1191700,
         1286700, 1386700, 1496700, 1616700, 1746700, 1886700,
     )
+    /** Levels 101 to 200 of the dragons each take as much as level 100 (NEU `pets.json` and the wiki agree). */
+    private val DRAGON_STEPS = List(100) { 1_886_700L }
     private val PET_OFFSET = mapOf("COMMON" to 0, "UNCOMMON" to 6, "RARE" to 11, "EPIC" to 16, "LEGENDARY" to 20, "MYTHIC" to 20)
 
     private val SLAYER = mapOf(
@@ -135,18 +138,27 @@ object PvLevels {
     @JvmStatic
     fun slayerMax(boss: String): Int = SLAYER[boss]?.size ?: 0
 
-    /** Whole pet level, 1 to 100. Golden Dragon past 100 is not modelled. */
+    /** A pet's level, the XP it has into that level and the XP the level takes (0 at the last level). */
+    class PetLevel(val level: Int, val into: Long, val need: Long)
+
+    /** Whole pet level, 1 to 100, or to 200 for the [type]s that start as a dragon egg. */
     @JvmStatic
-    fun pet(rarity: String, xp: Long): Int {
-        val offset = PET_OFFSET[rarity] ?: 0
+    @JvmOverloads
+    fun pet(rarity: String, xp: Long, type: String = ""): Int = petLevel(rarity, xp, type).level
+
+    @JvmStatic
+    fun petLevel(rarity: String, xp: Long, type: String): PetLevel {
+        // The Bingo pet levels like a common pet at every rarity.
+        val offset = if (type == "BINGO") 0 else PET_OFFSET[rarity] ?: 0
         var left = xp
         var level = 1
-        for (i in offset until offset + 99) {
-            if (left < PET[i]) break
-            left -= PET[i]
+        val steps = PET.asSequence().drop(offset).take(99) + if (PetExpTooltipRules.reaches200(type)) DRAGON_STEPS else emptyList()
+        for (need in steps) {
+            if (left < need) return PetLevel(level, left, need)
+            left -= need
             level++
         }
-        return level
+        return PetLevel(level, left, 0L)
     }
 
     /** SkyBlock level colour as Hypixel shows it: a new colour every 40 levels, gray below 40, dark red from 480. */

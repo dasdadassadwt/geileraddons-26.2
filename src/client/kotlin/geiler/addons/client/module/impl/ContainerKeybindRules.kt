@@ -18,7 +18,7 @@ object ContainerKeybindRules {
     }
 
     private val WARDROBE_TITLE = Regex("\\((\\d)/(\\d)\\) (Armor|Equipment) Sets")
-    private val WARDROBE_EQUIPPED = Regex("Slot (\\d): Equipped")
+    private val WARDROBE_EQUIPPED = Regex("Slot (\\d+): Equipped")
     private val LOADOUT_TITLE = Regex("\\((\\d)/(\\d)\\) Loadout")
     private val PETS_TITLE = Regex("\\((\\d+)/(\\d+)\\) Pets")
 

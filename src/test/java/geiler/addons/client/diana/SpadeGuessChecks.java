@@ -36,6 +36,14 @@ public final class SpadeGuessChecks {
 		SpadeGuess none = new SpadeGuess();
 		require(none.onTrailParticle(trail.get(0)[0], trail.get(0)[1], trail.get(0)[2], 10, (x, y, z) -> true) == null,
 			"no trail without a spade use");
+
+		SpadeGuess nowhere = new SpadeGuess();
+		nowhere.onUse(eye[0], eye[1], eye[2], look[0], look[1], look[2], 0);
+		for (int i = 0; i < trail.size(); i++) {
+			double[] p = trail.get(i);
+			nowhere.onTrailParticle(p[0], p[1] + (i % 2 == 0 ? 0 : 0.05), p[2], 50L + i * 100, (x, y, z) -> false);
+		}
+		require(nowhere.getGuess() == null, "with no block that can hold a burrow there is no guess, got " + str(nowhere.getGuess()));
 	}
 
 	/** Particle i of n on the spade's Bezier curve, as the game spaces them (step length 1.8875). */

@@ -13,6 +13,7 @@ import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
 import net.minecraft.core.particles.ParticleTypes
 import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.tags.BlockTags
 import net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
 import net.minecraft.world.InteractionResult
 import net.minecraft.world.entity.player.Player
@@ -25,6 +26,7 @@ import net.minecraft.world.level.block.Blocks
 object DianaCore {
     private const val SPADES = "events/Diana"
     private const val POLL_TICKS = 10L
+    private const val ROOF_HEIGHT = 8
 
     /** Polls ([POLL_TICKS] ticks each) a guess may sit in particle range without burrow particles: 2 s. */
     private const val NO_PARTICLE_CHECKS = 4
@@ -182,7 +184,12 @@ object DianaCore {
         if (!ClientChunks.isLoaded(level, scratch)) return true
         if (!level.getBlockState(scratch).`is`(Blocks.GRASS_BLOCK)) return false
         scratch.set(x, y + 1, z)
-        return level.getBlockState(scratch).isAir
+        if (!level.getBlockState(scratch).isAir) return false
+        // A roof means a house; leaves and logs are a tree, which burrows can be under.
+        return (y + 2..y + 1 + ROOF_HEIGHT).none { above ->
+            val state = level.getBlockState(scratch.set(x, above, z))
+            !state.isAir && !state.`is`(BlockTags.LEAVES) && !state.`is`(BlockTags.LOGS) && state.canOcclude()
+        }
     }
 
     @JvmStatic
@@ -200,12 +207,15 @@ object DianaCore {
 
     /** Game chat, plain text. */
     fun onChat(plain: String) {
-        if (!inHub() || !DIG.containsMatchIn(plain)) return
+        if (!inHub()) return
+        // Mob lines carry an exclamation first ("Oi! You dug out …"), which DIG does not.
+        val mobDug = DianaMobs.mobFromDigLine(plain, DianaMobs.commonNames()) != null
+        if (!mobDug && !DIG.containsMatchIn(plain)) return
         val now = System.currentTimeMillis()
         if (now - lastDigMs < DIG_DEBOUNCE_MS) return
         lastDigMs = now
         val player = Minecraft.getInstance().player ?: return
-        val dug = burrows.onDig(player.x, player.y, player.z)
+        val dug = burrows.onDig(player.x, player.y, player.z, mobDug, now)
         if (dug != null) version++
         if (plain.startsWith(CHAIN_DONE)) chainsFinished++
         ChainSteps.parse(plain)?.let { (step, max) ->
@@ -232,7 +242,8 @@ object DianaCore {
         val spades = DropLists.ids(SPADES, "spade_types")
         hasSpade = (0 until 9).any { SkyblockItems.readTag(player.inventory.getItem(it))?.let(SkyblockItemIds::neuName) in spades }
         doingDiana = hasSpade
-        if (burrows.expire(System.currentTimeMillis(), player.x, player.y, player.z)) version++
+        if (burrows.expire(System.currentTimeMillis(), player.x, player.y, player.z, isSpade(player))) version++
+        dropImpossibleGuesses()
         dropGuessesWithoutParticles(player.x, player.y, player.z)
         advanceArrowGuesses(player.x, player.y, player.z)
         if (ticks % PRUNE_TICKS == 0L) pruneChains()
@@ -240,6 +251,16 @@ object DianaCore {
             trailSinceUse = true
             spadesWithoutTrail++
         }
+    }
+
+    /** Guesses made while their chunk was unloaded are checked once it is here. */
+    private fun dropImpossibleGuesses() {
+        var changed = guesses.removeIf { !canHold(it.x, it.y, it.z) }
+        arrowGuesses.removeIf { e ->
+            if (e.blocks.removeAll { !canHold(it[0], it[1], it[2]) }) changed = true
+            e.blocks.isEmpty()
+        }
+        if (changed) version++
     }
 
     /** An arrow guess in particle range with no burrow at it moves on to its next sub-guess, or goes when none is left. */

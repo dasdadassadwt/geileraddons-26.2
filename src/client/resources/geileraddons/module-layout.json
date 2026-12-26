@@ -20,7 +20,7 @@
     { "category": "HUNTING", "id": "general", "label": "General", "except": ["Critter Tracker", "Critter Markers", "Critter Alerts", "Hideyho Finder", "Safari Floor Drops", "Sparkling Critter"] },
     { "category": "VISUAL", "id": "player-camera", "label": "Player & Camera", "modules": ["Player Names", "Player Size", "Hide Players", "Player ESP", "Third Person Camera", "Freecam", "Zoom", "Animations"] },
     { "category": "VISUAL", "id": "highlights-effects", "label": "Highlights & Effects", "modules": ["Block ESP", "Block Overlay", "World Paint", "Fullbright", "Hide Particles", "No Render", "Ghost Vision", "Rare Drop Effect"] },
-    { "category": "VISUAL", "id": "interface", "label": "Interface", "modules": ["Custom Scoreboard", "Inventory Buttons", "Inventory HUD", "Item Cooldowns", "Price Display", "Video Panel"] },
+    { "category": "VISUAL", "id": "interface", "label": "Interface", "modules": ["Custom Scoreboard", "Inventory Buttons", "Inventory HUD", "Item Cooldowns", "Price Display", "Currency Value", "Video Panel"] },
     { "category": "MINING", "id": "crystal-hollows", "label": "Crystal Hollows", "modules": ["Crystal Hollows Helper", "Metal Detector", "Powder Chests"] },
     { "category": "MINING", "id": "dwarven-mines", "label": "Dwarven Mines", "modules": ["Goblin Highlighter"] },
     { "category": "MINING", "id": "glacite-tunnels", "label": "Glacite Tunnels", "modules": ["Glacite Guide", "Corpse Finder", "Mineshaft Timer"] },
@@ -32,6 +32,6 @@
     { "category": "MISCELLANEOUS", "id": "world", "label": "World", "modules": ["Waypoints", "Chat Waypoints", "Lobby Sniper"] },
     { "category": "MISCELLANEOUS", "id": "display", "label": "Display", "modules": ["System Clock", "Performance HUD", "Speed Display"] },
     { "category": "MISCELLANEOUS", "id": "crimson-isle", "label": "Crimson Isle", "modules": ["Reputation Helper"] },
-    { "category": "MISCELLANEOUS", "id": "fix", "label": "Fix", "modules": ["Animation Fix", "Double Use Fix", "Disconnect Fix", "No Cursor Reset"] }
+    { "category": "MISCELLANEOUS", "id": "fix", "label": "Fix", "modules": ["Animation Fix", "Double Use Fix", "Disconnect Fix", "No Cursor Reset", "Don't Place Skulls"] }
   ]
 }

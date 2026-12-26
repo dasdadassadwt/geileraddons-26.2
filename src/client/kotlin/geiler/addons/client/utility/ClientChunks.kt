@@ -10,5 +10,8 @@ object ClientChunks {
      */
     @JvmStatic
     fun isLoaded(level: ClientLevel, position: BlockPos): Boolean =
-        level.chunkSource.hasChunk(position.x shr 4, position.z shr 4)
+        isLoaded(level, position.x shr 4, position.z shr 4)
+
+    @JvmStatic
+    fun isLoaded(level: ClientLevel, chunkX: Int, chunkZ: Int): Boolean = level.chunkSource.hasChunk(chunkX, chunkZ)
 }

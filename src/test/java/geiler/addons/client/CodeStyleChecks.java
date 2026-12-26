@@ -27,7 +27,7 @@ public final class CodeStyleChecks {
 	private static final Pattern CLIENT_CHUNK_CHECK = Pattern.compile("\\blevel(?:!!)?\\.hasChunks?(?:At)?\\(");
 	/** Macro files still on the always-true check; open in docs/project/bugs.md ("Chunk checks"). Remove a file once switched. */
 	private static final Set<String> CHUNK_CHECK_OPEN = Set.of(
-		"PathfindMacro.kt", "PlayerConditionData.kt", "Terrain.kt", "TikiLodTerrain.kt");
+		"PathfindMacro.kt", "PlayerConditionData.kt", "Terrain.kt");
 
 	private CodeStyleChecks() { }
 

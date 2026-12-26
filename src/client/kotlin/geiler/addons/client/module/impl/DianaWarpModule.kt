@@ -13,7 +13,6 @@ import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleSettingsSpec
 import geiler.addons.client.waypoint.WaypointRenderer
 import net.minecraft.client.Minecraft
-import kotlin.math.hypot
 
 /** Diana Warp: the Hub warp that gets to the next burrow fastest, sent with a key and shown as a hint. */
 class DianaWarpModule private constructor(private val s: Settings) : Module(
@@ -68,9 +67,12 @@ class DianaWarpModule private constructor(private val s: Settings) : Module(
         val player = Minecraft.getInstance().player
         val next = DianaBurrowsModule.INSTANCE.nextTarget()
         val old = suggestion
-        suggestion = if (player == null || next == null || !DianaCore.doingDiana) null
+        val within = s.dontWarpWithin.value().toDouble()
+        suggestion = if (player == null || next == null || !DianaCore.doingDiana ||
+            DianaWarps.anyWithin(player.x, player.z, DianaBurrowsModule.INSTANCE.targetsXZ(), within)
+        ) null
         else DianaWarps.best(
-            player.x, player.z, next.bx + 0.5, next.bz + 0.5, enabled(), s.dontWarpWithin.value().toDouble(),
+            player.x, player.z, next.bx + 0.5, next.bz + 0.5, enabled(), within,
             if (s.byTravelTime.value()) DianaCore.travel else null,
         )
         val now = suggestion
@@ -104,14 +106,14 @@ class DianaWarpModule private constructor(private val s: Settings) : Module(
         lastWarp = null
     }
 
-    /** What reaching each target by the best enabled warp costs, in blocks flown (SBO: 100 plus 0.64 per block after landing). */
+    /** What reaching each target by the best enabled warp costs, in blocks flown. */
     fun warpBlocks(targets: List<WaypointRenderer.Target>): DoubleArray? {
         if (!isEnabled()) return null
         val warps = enabled()
         if (warps.isEmpty()) return null
         return DoubleArray(targets.size) { i ->
             val t = targets[i]
-            warps.minOf { WARP_BLOCKS + (hypot(t.bx + 0.5 - it.x, t.bz + 0.5 - it.z) + it.extraBlocks) * WARP_LANDING }
+            warps.minOf { DianaWarps.warpBlocks(it, t.bx + 0.5, t.bz + 0.5) }
         }
     }
 
@@ -151,8 +153,6 @@ class DianaWarpModule private constructor(private val s: Settings) : Module(
         private const val NOT_UNLOCKED = "You haven't unlocked this fast travel destination!"
         private const val WARP_COOLDOWN_MS = 1_000L
         private const val REFUSAL_WINDOW_MS = 3_000L
-        private const val WARP_BLOCKS = 100.0
-        private const val WARP_LANDING = 0.64
         private const val WHITE = 0xFFFFFFFF.toInt()
         private const val AQUA = 0xFF55FFFF.toInt()
 

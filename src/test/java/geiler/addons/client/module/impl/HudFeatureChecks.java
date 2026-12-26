@@ -47,7 +47,7 @@ public final class HudFeatureChecks {
 		DungeonRunSplitsModule module = DungeonRunSplitsModule.INSTANCE;
 		boolean oldSplits = DungeonRunSplitsModule.showSplits.value();
 		boolean oldCurrent = DungeonRunSplitsModule.showCurrentSplit.value();
-		String oldSecondDisplay = DungeonRunSplitsModule.secondTimeDisplay.value();
+		boolean[] oldColumns = savedColumns();
 		boolean oldTickTime = DungeonRunSplitsModule.showTickTime.value();
 		boolean oldRealTime = DungeonRunSplitsModule.showRealTime.value();
 		boolean oldPbPace = DungeonRunSplitsModule.showPbPace.value();
@@ -56,7 +56,7 @@ public final class HudFeatureChecks {
 		try {
 			DungeonRunSplitsModule.showSplits.setValue(true);
 			DungeonRunSplitsModule.showCurrentSplit.setValue(true);
-			DungeonRunSplitsModule.secondTimeDisplay.setValue("LOCAL_PB");
+			setColumns(false, true, false);
 			DungeonRunSplitsModule.showTickTime.setValue(false);
 			DungeonRunSplitsModule.showRealTime.setValue(false);
 			DungeonRunSplitsModule.showPbPace.setValue(true);
@@ -67,28 +67,32 @@ public final class HudFeatureChecks {
 					|| setting == DungeonRunSplitsModule.showPbPace || setting == DungeonRunSplitsModule.showCountValue
 					|| setting == DungeonRunSplitsModule.countSource),
 				"legacy completion-summary controls are hidden from split settings");
-			List<String> selectorValues = List.of("NONE", "CLIENT_TICK_ESTIMATE", "LOCAL_PB", "TIME_LOST");
-			List<String> selectorLabels = List.of("Off", "Srv Ticks", "Local PB", "Time Lost");
-			require(DungeonRunSplitsModule.secondTimeDisplay.choices().equals(selectorValues),
-				"the second-column selector keeps its saved values and adds the tick estimate");
-			for (int i = 0; i < selectorValues.size(); i++) {
-				DungeonRunSplitsModule.secondTimeDisplay.setValue(selectorValues.get(i));
-				String label = DungeonRunSplitsModule.secondTimeDisplay.displayValue();
-				require(label.equals(selectorLabels.get(i)) && label.length() <= 9,
-					"selector label " + selectorValues.get(i) + " stays concise enough for its field");
-			}
-			DungeonRunSplitsModule.secondTimeDisplay.setValue("LOCAL_PB");
+			require(DungeonRunSplitsModule.showServerTicks.name().equals("Show Server Ticks")
+				&& DungeonRunSplitsModule.showLocalPb.name().equals("Show Local PB")
+				&& DungeonRunSplitsModule.showTimeLost.name().equals("Show Time Lost"),
+				"each extra column has its own toggle");
+			setColumns(false, true, false);
 			var preview = module.buildRows(true);
 			require(preview.size() == 13 && preview.get(0).label().equals("Blood")
 				&& preview.get(preview.size() - 1).label().equals("Run"),
 				"the Run Splits preview keeps the complete ordered sample");
 			require(preview.get(0).primaryValue().equals("13.08s")
-				&& preview.get(0).secondaryValue().equals("[12.55s]"),
+				&& preview.get(0).extras().size() == 1 && preview.get(0).extras().getFirst().text().equals("[12.55s]"),
 				"the preview always shows real time first and the local PB second");
 			require(preview.get(0).labelColor() == 0xFFFF5555
 				&& preview.get(0).primaryColor() == 0xFF55FF55
-				&& preview.get(0).secondaryColor() == 0xFFAAAAAA,
-				"the preview keeps split, real-time, and PB colors");
+				&& preview.get(0).extras().getFirst().bracketColor() == 0xFFFFAA00
+				&& preview.get(0).extras().getFirst().textColor() == 0xFFFFD27F,
+				"the preview keeps split and real-time colors; the PB has orange brackets and light-orange text");
+			setColumns(true, true, true);
+			var all = module.buildRows(true).get(0).extras();
+			require(all.size() == 3 && all.get(0).text().equals("[12.55s]") && all.get(0).bracketColor() == 0xFFAAAAAA
+				&& all.get(0).textColor() == 0xFFFFFFFF
+				&& all.get(1).text().equals("[12.55s]") && all.get(1).bracketColor() == 0xFFFFAA00
+				&& all.get(2).text().equals("+0.50s") && all.get(2).bracketColor() == null
+				&& all.get(2).textColor() == 0xFFFF5555,
+				"all three extras show at once, in the order Server Ticks, Local PB, Time Lost, with their own colors");
+			setColumns(false, true, false);
 
 			module.publishSplitRows(DungeonFloor.F7, List.of(
 				new DungeonSplitTracker.Split("BLOOD", "Blood", 1_000_000_000L, 200, 0, 20, true),
@@ -97,15 +101,16 @@ public final class HudFeatureChecks {
 				new DungeonSplitTracker.Split("MAXOR", "Maxor", 2_012_000_000L, 40, 0, 40, true),
 				new DungeonSplitTracker.Split("STORM", "Storm", 2_061_000_000L, 40, 0, 40, true)));
 
-			DungeonRunSplitsModule.secondTimeDisplay.setValue("CLIENT_TICK_ESTIMATE");
+			setColumns(true, false, false);
 			var live = module.buildRows(false);
 			var blood = live.stream().filter(row -> row.label().equals("Blood")).findFirst().orElseThrow();
-			require(blood.primaryValue().equals("1.00s") && blood.secondaryValue().equals("1.00s"),
+			require(blood.primaryValue().equals("1.00s") && blood.extras().getFirst().text().equals("[1.00s]"),
 				"the primary remains real time while 20 server ticks estimate one second despite 200 client ticks");
 			var portalEstimate = live.stream().filter(row -> row.label().equals("Portal")).findFirst().orElseThrow();
 			require(portalEstimate.primaryValue().equals("1.27s")
-				&& portalEstimate.secondaryValue().equals("1.20s")
-				&& portalEstimate.secondaryColor() == 0xFFE5E7EB,
+				&& portalEstimate.extras().getFirst().text().equals("[1.20s]")
+				&& portalEstimate.extras().getFirst().bracketColor() == 0xFFAAAAAA
+				&& portalEstimate.extras().getFirst().textColor() == 0xFFFFFFFF,
 				"the server-tick estimate is displayed as 50 ms multiples and remains secondary to real time");
 			var lostExample = new DungeonSplitTracker.Split("RUN", "Run", 1_200_000_000L,
 				0L, 0L, 20L, true);
@@ -118,27 +123,27 @@ public final class HudFeatureChecks {
 				|| row.primaryValue().contains("ping") || row.primaryValue().contains("PB pace")),
 				"the real-time column contains no raw ticks, ping counts, or PB-pace details");
 
-			DungeonRunSplitsModule.secondTimeDisplay.setValue("TIME_LOST");
+			setColumns(false, false, true);
 			live = module.buildRows(false);
 			var subTickLoss = live.stream().filter(row -> row.label().equals("Camp")).findFirst().orElseThrow();
 			var wholeTickLoss = live.stream().filter(row -> row.label().equals("Portal")).findFirst().orElseThrow();
-			require(subTickLoss.secondaryValue().equals("+0.00s")
-				&& wholeTickLoss.secondaryValue().equals("+0.05s")
+			require(subTickLoss.extras().getFirst().text().equals("+0.00s")
+				&& wholeTickLoss.extras().getFirst().text().equals("+0.05s")
 				&& wholeTickLoss.primaryValue().equals("1.27s")
-				&& subTickLoss.secondaryColor() == 0xFFFF5555,
+				&& subTickLoss.extras().getFirst().textColor() == 0xFFFF5555,
 				"time lost is floored to full 50 ms ticks and remains red");
 
-			DungeonRunSplitsModule.secondTimeDisplay.setValue("NONE");
+			setColumns(false, false, false);
 			live = module.buildRows(false);
-			require(live.stream().allMatch(row -> row.secondaryValue().isEmpty())
+			require(live.stream().allMatch(row -> row.extras().isEmpty())
 				&& live.stream().filter(row -> row.label().equals("Blood")).findFirst().orElseThrow()
 					.primaryValue().equals("1.00s"),
-				"Off hides only the secondary value and never hides real time");
+				"every extra column off still shows real time");
 		} finally {
 			module.clearSnapshots();
 			DungeonRunSplitsModule.showSplits.setValue(oldSplits);
 			DungeonRunSplitsModule.showCurrentSplit.setValue(oldCurrent);
-			DungeonRunSplitsModule.secondTimeDisplay.setValue(oldSecondDisplay);
+			setColumns(oldColumns);
 			DungeonRunSplitsModule.showTickTime.setValue(oldTickTime);
 			DungeonRunSplitsModule.showRealTime.setValue(oldRealTime);
 			DungeonRunSplitsModule.showPbPace.setValue(oldPbPace);
@@ -182,4 +187,14 @@ public final class HudFeatureChecks {
 	private static void require(boolean condition, String message) {
 		if (!condition) throw new AssertionError(message);
 	}
-}
+
+	private static boolean[] savedColumns() {
+		return new boolean[] {DungeonRunSplitsModule.showServerTicks.value(), DungeonRunSplitsModule.showLocalPb.value(),
+			DungeonRunSplitsModule.showTimeLost.value()};
+	}
+
+	private static void setColumns(boolean... on) {
+		DungeonRunSplitsModule.showServerTicks.setValue(on[0]);
+		DungeonRunSplitsModule.showLocalPb.setValue(on[1]);
+		DungeonRunSplitsModule.showTimeLost.setValue(on[2]);
+	}}

@@ -1,5 +1,10 @@
 package geiler.addons.client.profileviewer
 
+import com.mojang.authlib.GameProfile
+import geiler.addons.client.cosmetics.CosmeticWearers
+import geiler.addons.client.gui.PlayerModelPreview
+import geiler.addons.client.itemlist.ItemListRepository
+import geiler.addons.client.module.impl.CosmeticsModule
 import geiler.addons.client.utility.DurationText
 import geiler.addons.client.utility.RomanNumerals
 import geiler.addons.client.module.impl.rarityItem
@@ -17,6 +22,7 @@ import net.minecraft.client.gui.screens.ConfirmLinkScreen
 import net.minecraft.client.gui.screens.Screen
 import net.minecraft.client.input.KeyEvent
 import net.minecraft.client.input.MouseButtonEvent
+import net.minecraft.client.renderer.PlayerSkinRenderCache
 import net.minecraft.client.resources.sounds.SimpleSoundInstance
 import net.minecraft.core.component.DataComponents
 import net.minecraft.network.chat.Component
@@ -29,6 +35,7 @@ import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import java.util.function.Supplier
 import kotlin.math.max
 import kotlin.math.min
 
@@ -95,6 +102,11 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
     private var head = ItemStack(Items.PLAYER_HEAD)
     private var skinFor: String? = null
     private var skin: PlayerSkinWidget? = null
+    private var skinLookup: Supplier<PlayerSkinRenderCache.RenderInfo>? = null
+    /** Turn of the model that wears the player's cosmetics; it replaces the skin widget when there are any. */
+    private var modelYaw = 0f
+    private var modelPitch = 0f
+    private var draggingModel = false
     private val items = HashMap<String, List<ItemStack>>()
     private val pending = HashSet<String>()
     private var worth: PvNetworth.Result? = null
@@ -227,7 +239,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         drawTabs(graphics, p, mouseX, mouseY)
         GuiTheme.roundedRectBordered(graphics, p.x, p.y, p.w, p.h, GuiTheme.RADIUS_SMALL, GuiTheme.PANEL_TOP, GuiTheme.PANEL_BOTTOM, GuiTheme.BORDER)
         val profile = current
-        filterBox.visible = profile != null && (page == Page.PETS || page == Page.HUNTING || (page == Page.INVENTORIES && container in STORAGE_KEYS))
+        filterBox.visible = profile != null && (page == Page.PETS || page == Page.HUNTING || (page == Page.INVENTORIES && container == STORAGE))
         cataBox.visible = profile != null && page == Page.DUNGEONS
         PvPages.bar = null
         skin?.visible = profile != null && page == Page.BASIC
@@ -293,6 +305,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         }
         val load = Rect(p.x + 210, y, 40, 20)
         button(graphics, load, "View", mouseX, mouseY) { lookupBox() }
+        drawStatus(graphics, load.right + 8, y + 6, sky.x - 4, mouseX, mouseY)
         if (dropdown) {
             for ((i, profile) in profiles.withIndex()) {
                 val r = Rect(p.x, y + 22 + i * 14, 100, 14)
@@ -303,6 +316,35 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
                 targets.add(0, r to { dropdown = false; select(profile); click() })
             }
         }
+    }
+
+    /** Dot and label for whether the viewed player is online: your own lobby first, then Hypixel's status. */
+    private fun drawStatus(graphics: GuiGraphicsExtractor, x: Int, y: Int, right: Int, mouseX: Int, mouseY: Int) {
+        val id = parseUuid(uuid ?: return)
+        val hover: List<String>
+        val label: String
+        val color: Int
+        if (minecraft.connection?.getPlayerInfo(id) != null) {
+            label = "Online"; color = ONLINE; hover = listOf("§aOnline", "§7In your lobby")
+        } else if (!ProfileViewerModule.INSTANCE.gardenAndMuseum.value()) {
+            label = "Unknown"; color = GuiTheme.TEXT_MUTED; hover = listOf("§7Not in your lobby.", "§7Turn on §fGarden, Museum and Online Status", "§7in the Profile Viewer settings to look it up.")
+        } else {
+            val result = PvBackend.status(id)
+            val status = result?.data?.let(PvStatus::parse)
+            when {
+                result == null -> { label = "..."; color = GuiTheme.TEXT_MUTED; hover = listOf("§7Loading the online status...") }
+                status == null -> { label = "Unknown"; color = GuiTheme.TEXT_MUTED; hover = listOf("§cOnline status failed: ${result.error ?: "no answer from Hypixel"}") }
+                status.online -> {
+                    label = "Online"; color = ONLINE
+                    hover = listOfNotNull("§aOnline", status.game?.let { "§7Game: §f${title(it)}" }, status.mode?.let { "§7Mode: §f${title(it)}" }, status.map?.let { "§7Map: §f$it" })
+                }
+                else -> { label = "Offline"; color = OFFLINE; hover = listOf("§cOffline", "§8or hides their online status") }
+            }
+        }
+        graphics.fill(x, y + 1, x + 6, y + 7, color)
+        val text = GuiTheme.fit(font, label, right - x - 10)
+        graphics.text(font, text, x + 10, y, GuiTheme.TEXT_PRIMARY, true)
+        if (hover(mouseX, mouseY, x, y - 3, 12 + font.width(text), 14)) tooltip(graphics, hover, mouseX, mouseY)
     }
 
     private fun button(graphics: GuiGraphicsExtractor, r: Rect, text: String, mouseX: Int, mouseY: Int, action: () -> Unit) {
@@ -323,10 +365,31 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         if (skinFor == id) return
         skin?.let { removeWidget(it) }
         val lookup = minecraft.playerSkinRenderCache().createLookup(ResolvableProfile.createUnresolved(parseUuid(id)))
+        skinLookup = lookup
         skin = addRenderableWidget(PlayerSkinWidget(70, 96, minecraft.entityModels) { lookup.get().playerSkin() }).also {
             it.setPosition(p.x + 22, p.y + 26)
         }
         skinFor = id
+    }
+
+    private fun modelBox(p: Rect) = Rect(p.x + 26, p.y + 26, 70, 96)
+
+    /** The player with the mod cosmetics they wear (names on hover); false when there are none to show. */
+    private fun drawCosmetics(graphics: GuiGraphicsExtractor, p: Rect, mouseX: Int, mouseY: Int): Boolean {
+        val loadout = CosmeticsModule.INSTANCE.loadoutFor(name)
+        if (loadout.isEmpty()) return false
+        val worn = skinLookup?.get()?.playerSkin() ?: return false
+        val player = CosmeticWearers.standIn(GameProfile(parseUuid(uuid ?: return false), name)) ?: return false
+        val box = modelBox(p)
+        PlayerModelPreview.draw(graphics, player, box.x - 18, box.y, box.right + 18, box.bottom, MODEL_SCALE, modelYaw, modelPitch, standIn = worn)
+        if (box.contains(mouseX.toDouble(), mouseY.toDouble()) && !draggingModel) {
+            val lines = mutableListOf("§6Cosmetics")
+            loadout.pieces().forEach { lines.add("§7${it.style.slot.label}: §f${it.style.label}") }
+            if (loadout.body() != null) lines.add("§7Body: §fCustom shape")
+            lines.add("§8Drag to turn")
+            tooltip(graphics, lines, mouseX, mouseY)
+        }
+        return true
     }
 
     private fun drawBasic(graphics: GuiGraphicsExtractor, p: Rect, pr: PvProfile, mouseX: Int, mouseY: Int) {
@@ -335,6 +398,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         if (worth == null && !worthStarted) computeNetworth(pr)
         skinWidget(p)
         skin?.setPosition(p.x + 26, p.y + 26)
+        if (drawCosmetics(graphics, p, mouseX, mouseY)) skin?.visible = false
         graphics.text(font, "§e$name", left, p.y + 18, GuiTheme.TEXT_PRIMARY, false)
         var y = p.y + 126
         fun line(label: String, value: String, hoverLines: (() -> List<String>)? = null) {
@@ -390,7 +454,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
     private fun networthLines(w: PvNetworth.Result): List<String> {
         val lines = mutableListOf("§6Networth", "§7Total: §6${n(w.total.toLong())}", "§7Without soulbound: §6${n(w.tradeable.toLong())}", "")
         w.categories.entries.sortedByDescending { it.value }.forEach { (name, value) -> lines.add("§7$name: §6${short(value)}") }
-        if (!w.museumIncluded) lines.add(if (ProfileViewerModule.INSTANCE.gardenAndMuseum.value()) "§8Museum: loading..." else "§8Museum not counted (turn on Garden and Museum)")
+        if (!w.museumIncluded) lines.add(if (ProfileViewerModule.INSTANCE.gardenAndMuseum.value()) "§8Museum: loading..." else "§8Museum not counted (turn on Garden, Museum and Online Status)")
         lines.add("")
         euroPerCoin()?.let { rate ->
             lines.add("§7In euro: §a" + String.format(Locale.ROOT, "%,.2f €", w.tradeable * rate))
@@ -511,7 +575,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         }
         val keys = CONTAINERS.filter { (key, _) ->
             key == "armor" || pr.inventories.containsKey(key) ||
-                (key == ENDER && pr.inventories.containsKey("ender_chest_contents")) || (key == BACKPACKS && backpackKeys(pr).isNotEmpty())
+                (key == STORAGE && (pr.inventories.containsKey("ender_chest_contents") || backpackKeys(pr).isNotEmpty()))
         }
         if (keys.none { it.first == container }) container = "inv_contents"
         for ((i, entry) in keys.withIndex()) {
@@ -521,8 +585,8 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             if (r.contains(mouseX.toDouble(), mouseY.toDouble())) graphics.setTooltipForNextFrame(font, Component.literal(CONTAINER_NAMES[entry.first] ?: entry.first), mouseX, mouseY)
             targets.add(r to { container = entry.first; scroll = 0; accessoryPage = 0; click() })
         }
-        if (container in STORAGE_KEYS) {
-            drawStorage(graphics, Rect(p.x + 30, p.y + 20, p.w - 36, p.h - 24), pr, container == ENDER, mouseX, mouseY)
+        if (container == STORAGE) {
+            drawStorage(graphics, Rect(p.x + 30, p.y + 20, p.w - 36, p.h - 24), pr, mouseX, mouseY)
             return
         }
         val gridTop = p.y + 22
@@ -548,30 +612,34 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             graphics.text(font, "§7Magical Power: §6${pr.sections.magicalPower}", nx, gridTop + 45, GuiTheme.TEXT_PRIMARY, false)
             return
         }
-        val rows = (ordered.size + 8) / 9
+        val cols = if (container == "armor") ARMOR.size else 9
+        val rows = (ordered.size + cols - 1) / cols
         scroll = scroll.coerceIn(0, max(0, rows - visibleRows))
-        drawGrid(graphics, ordered, gridLeft, gridTop, 9, scroll, visibleRows, mouseX, mouseY)
-        PvPages.scrollbar(graphics, gridLeft + 9 * SLOT + 3, gridTop, visibleRows * SLOT, scroll, visibleRows, rows)
+        drawGrid(graphics, ordered, gridLeft, gridTop, cols, scroll, visibleRows, mouseX, mouseY)
+        PvPages.scrollbar(graphics, gridLeft + cols * SLOT + 3, gridTop, visibleRows * SLOT, scroll, visibleRows, rows)
     }
 
     /**
-     * Ender Chest pages ([ender]) or backpacks as storage cards (title, 9 wide slot grid) inside [view], filterable,
-     * centred with a fixed gap, scrolled in pixels.
+     * Ender Chest pages, then backpacks, as storage cards (title, 9 wide slot grid) in one list inside [area]: filterable,
+     * [STORAGE_COLUMNS] per row, shrunk to fit the width, scrolled in pixels.
      */
-    private fun drawStorage(graphics: GuiGraphicsExtractor, view: Rect, pr: PvProfile, ender: Boolean, mouseX: Int, mouseY: Int) {
+    private fun drawStorage(graphics: GuiGraphicsExtractor, area: Rect, pr: PvProfile, screenMouseX: Int, screenMouseY: Int) {
         val cards = ArrayList<Pair<String, List<ItemStack>?>>()
-        if (ender) {
-            val pages = stacks(pr, "ender_chest_contents")
-            if (pages == null) cards.add("Ender Chest" to null)
-            else pages.chunked(45).forEachIndexed { i, page -> if (page.any { !it.isEmpty } || i == 0) cards.add("Page ${i + 1}" to page) }
-        } else {
-            for (key in backpackKeys(pr)) cards.add("Backpack ${(key.removePrefix("backpack_").toIntOrNull() ?: 0) + 1}" to stacks(pr, key))
-        }
+        val pages = stacks(pr, "ender_chest_contents")
+        if (pages == null) cards.add("Ender Chest" to null)
+        else pages.chunked(45).forEachIndexed { i, page -> if (page.any { !it.isEmpty } || i == 0) cards.add("Ender Chest ${i + 1}" to page) }
+        for (key in backpackKeys(pr)) cards.add("Backpack ${(key.removePrefix("backpack_").toIntOrNull() ?: 0) + 1}" to stacks(pr, key))
         val filter = filterBox.value.trim().lowercase(Locale.ROOT)
         val cardW = 9 * SLOT + 2 * EDGE
         val gap = 6
-        val perRow = max(1, (view.w - 6 + gap) / (cardW + gap))
-        val left = view.x + (view.w - 6 - (perRow * cardW + (perRow - 1) * gap)) / 2
+        val perRow = STORAGE_COLUMNS
+        val rowW = perRow * cardW + (perRow - 1) * gap
+        // Everything below is laid out at full size from (0, 0) and drawn scaled into the area.
+        val scale = min(1f, (area.w - 6f) / rowW)
+        val view = Rect(0, 0, (area.w / scale).toInt(), (area.h / scale).toInt())
+        val mouseX = Math.floor(((screenMouseX - area.x) / scale).toDouble()).toInt()
+        val mouseY = Math.floor(((screenMouseY - area.y) / scale).toDouble()).toInt()
+        val left = ((area.w - 6) / scale - rowW).toInt() / 2
         val heights = cards.map { (_, list) -> 18 + ((list?.size ?: 9) + 8) / 9 * SLOT + EDGE - 1 }
         val rowTops = ArrayList<Int>()
         var total = 0
@@ -583,7 +651,10 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         scroll = scroll.coerceIn(0, (maxScroll + SCROLL_PX - 1) / SCROLL_PX)
         val offset = min(scroll * SCROLL_PX, maxScroll)
         var hovered: ItemStack? = null
-        graphics.enableScissor(view.x, view.y, view.right, view.bottom)
+        graphics.enableScissor(area.x, area.y, area.right, area.bottom)
+        graphics.pose().pushMatrix()
+        graphics.pose().translate(area.x.toFloat(), area.y.toFloat())
+        graphics.pose().scale(scale, scale)
         for ((i, card) in cards.withIndex()) {
             val cx = left + (i % perRow) * (cardW + gap)
             val cy = view.y + rowTops[i / perRow] - offset
@@ -607,10 +678,10 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
                 if (view.contains(mouseX.toDouble(), mouseY.toDouble()) && hover(mouseX, mouseY, x - 1, y - 1, 18, 18)) hovered = stack
             }
         }
+        graphics.pose().popMatrix()
         graphics.disableScissor()
-        PvPages.scrollbar(graphics, view.right - 3, view.y, view.h, offset, view.h, total, SCROLL_PX)
-        hovered?.let { itemTooltip(graphics, it, mouseX, mouseY) }
-        if (cards.isEmpty()) graphics.text(font, if (ender) "§7No Ender Chest." else "§7No backpacks.", view.x + 4, view.y + 4, GuiTheme.TEXT_PRIMARY, false)
+        PvPages.scrollbar(graphics, area.right - 3, area.y, area.h, offset, view.h, total, SCROLL_PX)
+        hovered?.let { itemTooltip(graphics, it, screenMouseX, screenMouseY) }
     }
 
     private fun matches(stack: ItemStack, filter: String): Boolean =
@@ -674,8 +745,8 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
                 val pet = l.pet?.let { id -> pr.pets.firstOrNull { it.uuid == id } }
                 if (pet != null) {
                     x += 6
-                    graphics.rarityItem(icon("${pet.type};${RARITIES.indexOf(pet.tier).coerceAtLeast(0)}"), x, y)
-                    if (view.contains(mouseX.toDouble(), mouseY.toDouble()) && hover(mouseX, mouseY, x, y, 17, 17)) tooltip(graphics, listOf("${RARITY_COLORS[pet.tier] ?: "§f"}[Lvl ${pet.level}] ${title(pet.type)}"), mouseX, mouseY)
+                    graphics.rarityItem(icon(PvPets.id(pet)), x, y)
+                    if (view.contains(mouseX.toDouble(), mouseY.toDouble()) && hover(mouseX, mouseY, x, y, 17, 17)) tooltip(graphics, PvPets.tooltip(pet, ItemListRepository.compiled), mouseX, mouseY)
                     x += 20
                 }
                 l.powerStone?.let { graphics.text(font, GuiTheme.fit(font, "§7Power: §f${title(it)}", view.right - x - 6), x + 4, y + 5, GuiTheme.TEXT_PRIMARY, false) }
@@ -768,6 +839,8 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
     }
 
     private fun drawPets(graphics: GuiGraphicsExtractor, p: Rect, pr: PvProfile, mouseX: Int, mouseY: Int) {
+        // Icons and tooltips come from the Item List data, which nothing else may have loaded yet.
+        if (ItemListRepository.compiled == null) ItemListRepository.request()
         val filter = filterBox.value.trim().lowercase(Locale.ROOT)
         val pets = if (filter.isEmpty()) pr.pets else pr.pets.filter {
             title(it.type).lowercase(Locale.ROOT).contains(filter) || it.tier.lowercase(Locale.ROOT).contains(filter) ||
@@ -785,14 +858,10 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             val x = p.x + 8 + (i % cols) * PET_W
             val y = p.y + 20 + (i / cols - scroll) * PET_H
             graphics.fill(x, y, x + PET_W - 2, y + PET_H - 2, if (pet.active) GuiTheme.CATEGORY_SELECTED else GuiTheme.CARD_BG)
-            val icon = icon("${pet.type};${RARITIES.indexOf(pet.tier).coerceAtLeast(0)}")
-            graphics.rarityItem(icon, x + (PET_W - 18) / 2, y + 2)
+            graphics.rarityItem(icon(PvPets.id(pet)), x + (PET_W - 18) / 2, y + 2)
             graphics.centeredText(font, "§7${pet.level}", x + PET_W / 2 - 1, y + 19, GuiTheme.TEXT_PRIMARY)
             if (mouseX in x until x + PET_W && mouseY in y until y + PET_H) {
-                val lines = mutableListOf("${RARITY_COLORS[pet.tier] ?: "§f"}[Lvl ${pet.level}] ${title(pet.type)}", "§7XP: §f" + short(pet.exp.toDouble()))
-                pet.heldItem?.let { lines.add("§7Held: §f" + title(it.removePrefix("PET_ITEM_"))) }
-                if (pet.active) lines.add("§aActive")
-                tooltip(graphics, lines, mouseX, mouseY)
+                tooltip(graphics, PvPets.tooltip(pet, ItemListRepository.compiled), mouseX, mouseY)
             }
         }
         PvPages.scrollbar(graphics, p.right - 8, p.y + 20, visibleRows * PET_H, scroll, visibleRows, rows)
@@ -855,13 +924,13 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
     private fun backpackKeys(pr: PvProfile) =
         pr.inventories.keys.filter { it.startsWith("backpack_") && !it.startsWith("backpack_icon") }.sortedBy { it.removePrefix("backpack_").toIntOrNull() ?: 0 }
 
-    /** Armor (helmet first) then equipment, in one row each. */
+    /** Armor (helmet first) then equipment, in one row of four each. */
     private fun armor(pr: PvProfile): List<ItemStack>? {
         val armor = stacks(pr, "inv_armor") ?: if (pr.inventories.containsKey("inv_armor")) return null else emptyList()
         val equipment = stacks(pr, "equipment_contents") ?: if (pr.inventories.containsKey("equipment_contents")) return null else emptyList()
         val row = ArrayList<ItemStack>()
         row.addAll(armor.reversed())
-        while (row.size < 9) row.add(ItemStack.EMPTY)
+        while (row.size < ARMOR.size) row.add(ItemStack.EMPTY)
         row.addAll(equipment)
         return row
     }
@@ -929,7 +998,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
 
     private fun icon(id: String): ItemStack = iconCache[id] ?: (PvItems.byId(id) ?: ItemStack(Items.PAPER).also {
         it.set(DataComponents.CUSTOM_NAME, Component.literal(title(id.substringBefore(';'))))
-    }).also { if (PvItems.byId(id) != null || geiler.addons.client.itemlist.ItemListRepository.compiled != null) iconCache[id] = it }
+    }).also { if (PvItems.byId(id) != null || ItemListRepository.compiled != null) iconCache[id] = it }
 
     // ---- input ----------------------------------------------------------------------------------
 
@@ -948,6 +1017,11 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
     private var draggingBar = false
 
     override fun mouseDragged(event: MouseButtonEvent, dragX: Double, dragY: Double): Boolean {
+        if (draggingModel && event.button() == 0) {
+            modelYaw = ((modelYaw - dragX.toFloat() * 1.5f) % 360f + 360f) % 360f
+            modelPitch = (modelPitch - dragY.toFloat() * 0.6f).coerceIn(-30f, 30f)
+            return true
+        }
         if (draggingBar && event.button() == 0) {
             dragBar(event.y())
             return true
@@ -957,6 +1031,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
 
     override fun mouseReleased(event: MouseButtonEvent): Boolean {
         draggingBar = false
+        draggingModel = false
         return super.mouseReleased(event)
     }
 
@@ -988,6 +1063,10 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
                 }
             }
             dropdown = false
+            if (page == Page.BASIC && current != null && skin?.visible == false && modelBox(panel()).contains(event.x(), event.y())) {
+                draggingModel = true
+                return true
+            }
         }
         return super.mouseClicked(event, doubleClick)
     }
@@ -1013,6 +1092,11 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         return super.keyPressed(event)
     }
 
+    override fun removed() {
+        CosmeticWearers.clear()
+        super.removed()
+    }
+
     override fun onClose() {
         minecraft.gui.setScreen(parent)
     }
@@ -1021,7 +1105,7 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         minecraft.soundManager.play(SimpleSoundInstance.forUI(SoundEvents.UI_BUTTON_CLICK, 1.0f))
     }
 
-    private companion object {
+    internal companion object {
         const val W = 431
         const val H = 202
         const val W_MAX = 520
@@ -1040,15 +1124,15 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
         const val MAX_COLOR = -21_760 // 0xFFFFAA00
         const val NOT_MATCHED = -1_442_840_576 // 0xAA000000
         const val MAXED_BG = 0x40FFAA00
-        val CACHE = HashMap<String, Loaded>()
-        /** Side-list keys of the storage views in the Inventories page (not API container names). */
-        const val ENDER = "storage_ender"
-        const val BACKPACKS = "storage_backpacks"
-        val STORAGE_KEYS = setOf(ENDER, BACKPACKS)
+        private val CACHE = HashMap<String, Loaded>()
+        /** Side-list key of the Ender Chest and backpacks view in the Inventories page (not an API container name). */
+        const val STORAGE = "storage"
+        const val STORAGE_COLUMNS = 3
+        const val MODEL_SCALE = 40
+        const val ONLINE = -11_141_291 // 0xFF55FF55
+        const val OFFLINE = -43_691 // 0xFFFF5555
         val ARMOR = listOf("HELMET", "CHESTPLATE", "LEGGINGS", "BOOTS")
         val WORKER = Executors.newFixedThreadPool(2) { Thread(it, "geileraddons-profile-viewer").also { t -> t.isDaemon = true } }
-        val RARITIES = listOf("COMMON", "UNCOMMON", "RARE", "EPIC", "LEGENDARY", "MYTHIC")
-        val RARITY_COLORS = mapOf("COMMON" to "§f", "UNCOMMON" to "§a", "RARE" to "§9", "EPIC" to "§5", "LEGENDARY" to "§6", "MYTHIC" to "§d")
         val SKILL_ICONS: Map<String, ItemStack> by lazy {
             mapOf(
                 "FARMING" to Items.GOLDEN_HOE, "MINING" to Items.STONE_PICKAXE, "COMBAT" to Items.STONE_SWORD,
@@ -1076,13 +1160,12 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             "fishing_bag" to { ItemStack(Items.FISHING_ROD) },
             "quiver" to { ItemStack(Items.ARROW) },
             "sacks_bag" to { ItemStack(Items.BUNDLE) },
-            ENDER to { ItemStack(Items.ENDER_CHEST) },
-            BACKPACKS to { ItemStack(Items.BARREL) },
+            STORAGE to { ItemStack(Items.ENDER_CHEST) },
         )
         val CONTAINER_NAMES = mapOf(
             "inv_contents" to "Inventory", "armor" to "Armor and Equipment", "talisman_bag" to "Accessory Bag",
             "personal_vault_contents" to "Personal Vault", "potion_bag" to "Potion Bag", "fishing_bag" to "Fishing Bag",
-            "quiver" to "Quiver", "sacks_bag" to "Sack of Sacks", ENDER to "Ender Chest", BACKPACKS to "Backpacks",
+            "quiver" to "Quiver", "sacks_bag" to "Sack of Sacks", STORAGE to "Ender Chest and Backpacks",
         )
 
         fun title(id: String): String = id.lowercase(Locale.ROOT).split('_', ' ').filter { it.isNotEmpty() }

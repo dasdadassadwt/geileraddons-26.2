@@ -1,13 +1,11 @@
 package geiler.addons.client.cosmetics
 
 import geiler.addons.client.module.impl.CosmeticsModule
-import net.minecraft.client.Minecraft
 import net.minecraft.client.model.HumanoidModel
 import net.minecraft.client.model.player.PlayerModel
 import net.minecraft.client.renderer.entity.state.AvatarRenderState
 import net.minecraft.world.entity.HumanoidArm
 import net.minecraft.world.entity.Pose
-import net.minecraft.world.entity.player.Player
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -40,7 +38,7 @@ object PizzaRodModelPose {
     private fun pose(model: PlayerModel, state: AvatarRenderState) {
         if (state.isSpectator || state.isInvisible || !state.headEquipment.isEmpty) return
         if (state.isVisuallySwimming || state.isFallFlying || state.isAutoSpinAttack || state.hasPose(Pose.SLEEPING)) return
-        val player = Minecraft.getInstance().level?.getEntity(state.id) as? Player ?: return
+        val player = CosmeticWearers.player(state.id) ?: return
         val piece = CosmeticsModule.INSTANCE.loadoutFor(player.gameProfile.name).piece(CosmeticSlot.HAT) ?: return
         if (piece.style != CosmeticStyle.PIZZA_ROD) return
         PizzaRodMotion.update(

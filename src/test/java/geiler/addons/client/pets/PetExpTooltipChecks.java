@@ -26,6 +26,12 @@ public final class PetExpTooltipChecks {
 		require(PetExpTooltipRules.lines(egg, "Golden Dragon", false).get(0).contains("Level 200"), "Dragon Egg off: level 200");
 		var hatched = new PetExpTooltipRules.Pet("GOLDEN_DRAGON", "LEGENDARY", 30_000_000);
 		require(PetExpTooltipRules.lines(hatched, "Golden Dragon", true).get(0).contains("Level 200"), "past level 100 the dragon counts to 200");
+		var almost = new PetExpTooltipRules.Pet("GOLDEN_DRAGON", "LEGENDARY", 214_023_229);
+		require(!PetExpTooltipRules.lines(almost, "Golden Dragon", true).isEmpty(), "one XP short of level 200 still shows progress");
+		var maxed = new PetExpTooltipRules.Pet("GOLDEN_DRAGON", "LEGENDARY", 214_023_230);
+		require(PetExpTooltipRules.lines(maxed, "Golden Dragon", true).isEmpty(), "level 200 shows no progress");
+		require(geiler.addons.client.profileviewer.PvLevels.pet("LEGENDARY", PetExpTooltipRules.LEVEL_200_LEGENDARY, "GOLDEN_DRAGON") == 200,
+			"the total matches the Profile Viewer level table");
 		require(PetExpTooltipRules.lines(new PetExpTooltipRules.Pet("BEE", "COMMON", 30_000_000), "Bee", true).isEmpty(), "maxed pets get nothing");
 		require(PetExpTooltipRules.lines(new PetExpTooltipRules.Pet("BEE", "COMMON", 1_000_000), "[Lvl 50] Bingo Bee", true).get(1).endsWith("5.6M"),
 			"Bingo pets level to common 100");

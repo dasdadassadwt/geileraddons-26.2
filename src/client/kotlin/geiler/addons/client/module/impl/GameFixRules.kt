@@ -2,6 +2,11 @@ package geiler.addons.client.module.impl
 
 /** Pure rules for the Animation, Double Use and Disconnect fixes. */
 object GameFixRules {
+    /** Don't Place Skulls: only SkyBlock's own heads, on SkyBlock. */
+    @JvmStatic
+    fun skipSkullPlacement(enabled: Boolean, inSkyblock: Boolean, playerHead: Boolean, skyBlockId: String): Boolean =
+        enabled && inSkyblock && playerHead && skyBlockId.isNotEmpty()
+
     /** What a held item makes Double Use Fix suppress: a right-click on a block (dagger) or the extra rod cast. */
     enum class DisableType { NONE, DAGGER, ROD }
 

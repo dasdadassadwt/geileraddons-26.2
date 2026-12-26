@@ -118,12 +118,14 @@ object HuntingMethods {
         val fortuneMax: Double = fortune,
         val effectiveShardsPerKill: Double = Double.NaN,
         val isBest: Boolean = false,
+        /** Coins per hour at the instant-sell price; [perHour] is at the sell-offer price. */
+        val perHourInsta: Double = Double.NaN,
     ) {
         val ranked: Boolean get() = !perHour.isNaN()
     }
 
     enum class Column(val label: String) {
-        SHARD("Shard"), PER_HOUR("Coins/h"), FORTUNE("Fortune"), OFFER("Offer"), INSTA("Insta"),
+        SHARD("Shard"), PER_HOUR("Offer/h"), INSTA_PER_HOUR("Insta/h"), FORTUNE("Fortune"), OFFER("Offer"), INSTA("Insta"),
         AVG3("3d avg"), AVG7("7d avg"), KILLS("Kills/h"), SHARDS_PER_KILL("Shards/kill"),
     }
 
@@ -131,13 +133,14 @@ object HuntingMethods {
 
     /**
      * Every shard as a row, and a header row per group with at least one member. Coins per hour of a group is the sum
-     * of its ranked members. Group Offer/Insta are left empty (`NaN`, shard-specific); group 3d/7d avg are the total
+     * of its ranked members, once at sell-offer prices ([Row.perHour], which also ranks) and once at instant-sell prices
+     * ([Row.perHourInsta]). Group Offer/Insta are left empty (`NaN`, shard-specific); group 3d/7d avg are the total
      * Coins/h computed from each member's 3d/7d average price (`sum(shardsPerHour * avgPrice * (1 - TAX))`).
      */
     @JvmStatic
     @JvmOverloads
     fun table(
-        methods: List<Method>, prices: Map<String, ShardPrice>, globalFortune: Double, offers: Boolean,
+        methods: List<Method>, prices: Map<String, ShardPrice>, globalFortune: Double,
         average: (String, Int) -> Double, groups: List<Group> = emptyList(),
     ): List<Row> {
         val live = groups.filter { g -> methods.any { it.group == g.id } }
@@ -151,6 +154,7 @@ object HuntingMethods {
         val memberAvg3 = HashMap<String, Double>(resolved.size)
         val memberAvg7 = HashMap<String, Double>(resolved.size)
         val perHour = HashMap<String, Double>(resolved.size)
+        val perHourInsta = HashMap<String, Double>(resolved.size)
 
         for (r in resolved) {
             val g = r.group?.let(liveById::get)
@@ -158,19 +162,23 @@ object HuntingMethods {
             val spk = effectiveShardsPerKill(r.shardsPerKill, f)
             val rate = r.killsPerHour?.takeIf { it > 0.0 }
             val sph = if (rate != null) rate * spk else 0.0
-            val each = prices[r.shardId]?.each(offers)?.takeIf { it > 0.0 }
+            val each = prices[r.shardId]?.each(true)?.takeIf { it > 0.0 }
+            val eachInsta = prices[r.shardId]?.each(false)?.takeIf { it > 0.0 }
             memberFortune[r.shardId] = f
             memberEffSpk[r.shardId] = spk
             memberSph[r.shardId] = sph
             memberAvg3[r.shardId] = average(r.shardId, 3)
             memberAvg7[r.shardId] = average(r.shardId, 7)
             perHour[r.shardId] = if (rate == null || each == null) Double.NaN else sph * each * (1.0 - ShardValue.TAX)
+            perHourInsta[r.shardId] = if (rate == null || eachInsta == null) Double.NaN else sph * eachInsta * (1.0 - ShardValue.TAX)
         }
 
-        val groupPerHour = live.associate { g ->
-            val known = resolved.filter { it.group == g.id }.map { perHour.getValue(it.shardId) }.filter { !it.isNaN() }
-            g.id to if (known.isEmpty()) Double.NaN else known.sum()
+        fun groupSum(id: String, byShard: Map<String, Double>): Double {
+            val known = resolved.filter { it.group == id }.map { byShard.getValue(it.shardId) }.filter { !it.isNaN() }
+            return if (known.isEmpty()) Double.NaN else known.sum()
         }
+        val groupPerHour = live.associate { g -> g.id to groupSum(g.id, perHour) }
+        val groupPerHourInsta = live.associate { g -> g.id to groupSum(g.id, perHourInsta) }
         val units = resolved.filter { it.group == null }.map { perHour.getValue(it.shardId) } + groupPerHour.values
         val best = units.filter { !it.isNaN() }.maxOrNull() ?: Double.NaN
         fun isBestUnit(value: Double) = !value.isNaN() && !best.isNaN() && value >= best
@@ -220,7 +228,7 @@ object HuntingMethods {
                 Row(
                     header, value, headerFortune, Double.NaN, Double.NaN, headerAvg3, headerAvg7,
                     group = g, fortuneOwn = g.fortune != null, fortuneMin = fMin, fortuneMax = fMax,
-                    effectiveShardsPerKill = headerSpk, isBest = isBestUnit(value),
+                    effectiveShardsPerKill = headerSpk, isBest = isBestUnit(value), perHourInsta = groupPerHourInsta.getValue(g.id),
                 ),
             )
         }
@@ -240,6 +248,7 @@ object HuntingMethods {
                     fortuneOwn = m.fortune != null,
                     effectiveShardsPerKill = memberEffSpk.getValue(m.shardId),
                     isBest = m.group == null && isBestUnit(value),
+                    perHourInsta = perHourInsta.getValue(m.shardId),
                 ),
             )
         }
@@ -265,6 +274,7 @@ object HuntingMethods {
         } else {
             val value: (Row) -> Double = when (column) {
                 Column.PER_HOUR -> { r -> r.perHour }
+                Column.INSTA_PER_HOUR -> { r -> r.perHourInsta }
                 Column.FORTUNE -> { r -> r.fortune }
                 Column.OFFER -> { r -> r.sellOffer }
                 Column.INSTA -> { r -> r.instantSell }

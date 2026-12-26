@@ -2,10 +2,8 @@ package geiler.addons.client.inventory
 
 import com.mojang.blaze3d.platform.InputConstants
 import geiler.addons.client.dungeon.DungeonContextTracker
-import geiler.addons.client.module.ClientKeyMappingRegistrar
 import geiler.addons.client.module.impl.PlayerInventoryControlsModule
 import geiler.addons.client.module.impl.StorageOverlayModule
-import net.minecraft.client.KeyMapping
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.components.EditBox
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen
@@ -24,19 +22,7 @@ object PlayerInventoryControlsRuntime {
     @Volatile
     private var profileTransactionActive = false
     private var pendingGesture: SlotGesture? = null
-    // One key handles both quick lock toggles and held inventory-to-hotbar bindings.
-    private val bindInventorySlotsKeyMapping = ClientKeyMappingRegistrar.register(
-        KeyMapping(
-            "key.geileraddons.bind_inventory_slots",
-            InputConstants.Type.KEYSYM,
-            InputConstants.KEY_G,
-            KeyMapping.Category.GAMEPLAY,
-        ),
-    )
-
     fun settings(): PlayerInventoryControlsData? = settings
-    fun lockHoveredSlotKey(): KeyMapping = bindInventorySlotsKeyMapping
-    fun bindInventorySlotsKey(): KeyMapping = bindInventorySlotsKeyMapping
 
     /** Replaces cached settings only after the installed file has been read and validated. */
     fun reloadFromDisk(): Boolean {
@@ -91,8 +77,10 @@ object PlayerInventoryControlsRuntime {
         setData(next)
     }
 
+    private fun locksApply(): Boolean = PlayerSlotLockRules.locksApply(bindingSuspended())
+
     fun blocksSlotClick(minecraft: Minecraft?, slot: Slot?): Boolean {
-        if (!isEnabled() || minecraft == null || minecraft.player == null || slot == null) return false
+        if (!isEnabled() || !locksApply() || minecraft == null || minecraft.player == null || slot == null) return false
         val player = minecraft.player ?: return false
         val inventory: Inventory = player.getInventory()
         val current = currentSettings()
@@ -112,7 +100,7 @@ object PlayerInventoryControlsRuntime {
         button: Int,
         input: ContainerInput?,
     ): Boolean {
-        if (!isEnabled() || minecraft == null || minecraft.player == null || screen == null || input == null) {
+        if (!isEnabled() || !locksApply() || minecraft == null || minecraft.player == null || screen == null || input == null) {
             return false
         }
         val menu = screen.getMenu()
@@ -171,7 +159,7 @@ object PlayerInventoryControlsRuntime {
     ): Boolean {
         val moduleEnabled = isEnabled()
         val protectedSlotsPresent = hasProtectedSlots()
-        if (minecraft == null || minecraft.player == null || menu == null || moving == null ||
+        if (!locksApply() || minecraft == null || minecraft.player == null || menu == null || moving == null ||
             moving.isEmpty() ||
             !PlayerSlotLockRules.shouldPreflightQuickMove(moduleEnabled, protectedSlotsPresent)
         ) {
@@ -263,10 +251,11 @@ object PlayerInventoryControlsRuntime {
     ): Boolean {
         val minecraft = Minecraft.getInstance()
         if (!isEnabled() || minecraft.player == null || event == null) return false
-        if (!bindInventorySlotsKeyMapping.matches(event)) return false
+        if (!isGestureKey(event)) return false
         // Typing into a search or text box must keep its letters.
         if (geiler.addons.client.gui.TextInputFocus.active(screen)) return false
-        if (pendingGesture != null) return true
+        // A gesture left over from a closed screen (its release never arrived) must not swallow this press.
+        if (pendingGesture?.screen === screen && screen != null) return true
         val source = playerInventorySlot(minecraft, hoveredSlot)
         if (source < 0) return false
         pendingGesture = SlotGesture(screen, source, System.nanoTime())
@@ -280,7 +269,7 @@ object PlayerInventoryControlsRuntime {
         event: KeyEvent?,
     ): Boolean {
         if (event == null) return false
-        if (!bindInventorySlotsKeyMapping.matches(event)) return false
+        if (!isGestureKey(event)) return false
         val gesture = pendingGesture
         pendingGesture = null
         if (gesture == null) return false
@@ -311,6 +300,9 @@ object PlayerInventoryControlsRuntime {
         }
         return true
     }
+
+    private fun isGestureKey(event: KeyEvent): Boolean =
+        InputConstants.getKey(event).name == PlayerInventoryControlsModule.INSTANCE.gestureKeyName()
 
     fun resetScreenGestures() {
         pendingGesture = null

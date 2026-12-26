@@ -20,7 +20,7 @@ class ProfileViewerModule private constructor() : Module(
     false,
     *spec.settings.toTypedArray(),
 ), ReorderableSettings {
-    /** Garden and Museum tabs sign in to the SkyBlockPV backend (Mojang server-join check; the token stays with Mojang). */
+    /** Garden and Museum tabs and the online status sign in to the SkyBlockPV backend (Mojang server-join check; the token stays with Mojang). */
     val gardenAndMuseum: BooleanSetting = spec.toggle("gardenAndMuseum")
     private val defaultTab = spec.choice("defaultTab")
     private val tabOrder = spec.text("tabOrder")

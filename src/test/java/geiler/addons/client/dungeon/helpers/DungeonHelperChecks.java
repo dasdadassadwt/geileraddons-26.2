@@ -269,6 +269,7 @@ public final class DungeonHelperChecks {
 				&& milestone.segment().equals(tracker.currentId()),
 				"observable boss phase advances the split to " + milestone.segment());
 		}
+		checkRunEndChat();
 		checkIndependentCues();
 		checkSplitPhaseSequence();
 		check(DungeonGuideSegments.fromChat(DungeonFloor.F5, "The dungeon is clear.") == null,
@@ -277,6 +278,32 @@ public final class DungeonHelperChecks {
 			&& DungeonGuideSegments.fromChat(DungeonFloor.F6, "Alice activated a terminal! (1/7)") == null
 			&& DungeonGuideSegments.fromChat(DungeonFloor.F7, "[BOSS] Necron: ARGH!") == null,
 			"unknown Watcher text, terminal progress off F7, and Wither King cue off M7 are rejected");
+	}
+
+	/** The end-of-run score lines close the run on any floor, once, even when no "Defeated" line was seen. */
+	private static void checkRunEndChat() {
+		check(DungeonGuideSegments.isRunEndLine("> extra stats <") && DungeonGuideSegments.isRunEndLine("team score: 316 (s+)")
+			&& !DungeonGuideSegments.isRunEndLine("team score") && !DungeonGuideSegments.isRunEndLine("hello"),
+			"only the extra-stats header and the team score line count as run end lines");
+		for (DungeonFloor floor : new DungeonFloor[] {DungeonFloor.F3, DungeonFloor.F7, DungeonFloor.M7}) {
+			DungeonGuideSegments.Event end = DungeonGuideSegments.fromChat(floor, "                       > EXTRA STATS <");
+			check(end != null && end.segmentId().equals("COMPLETE") && !end.independentCue(),
+				"the extra-stats header is a COMPLETE event on " + floor);
+		}
+		DungeonSplitTracker tracker = new DungeonSplitTracker();
+		tracker.begin(DungeonFloor.M7, 1_000_000_000L, 0L);
+		check(tracker.observePhase(DungeonFloor.M7, "WITHER_KING", 2_000_000_000L, 20L) && tracker.running() && !tracker.complete(),
+			"the run is on its last split");
+		tracker.drainNewlyFinished();
+		check(tracker.observeChat(DungeonFloor.M7, "                       > EXTRA STATS <", 9_000_000_000L, 180L)
+			&& tracker.complete(), "the end-of-run line closes the run");
+		List<DungeonSplitTracker.Split> closed = tracker.drainNewlyFinished();
+		check(closed.stream().filter(split -> "COMPLETE".equals(split.id())).count() == 1
+			&& closed.stream().filter(split -> "COMPLETE".equals(split.id())).findFirst().get().elapsedNanos() == 8_000_000_000L,
+			"the run closes once with the total time from entry");
+		check(!tracker.observeChat(DungeonFloor.M7, "Team Score: 316 (S+)", 9_500_000_000L, 190L)
+			&& !tracker.observeChat(DungeonFloor.M7, "☠ Defeated Wither King in 1m 2s!", 9_600_000_000L, 192L)
+			&& tracker.drainNewlyFinished().isEmpty(), "later end lines neither reopen nor close the run a second time");
 	}
 
 	private static void checkIndependentCues() {
@@ -454,25 +481,16 @@ public final class DungeonHelperChecks {
 	}
 
 	private static void checkSpecialMobGatesAndPartyPalette() {
-		check(DungeonSpecialMobRules.isF7WitherBoss(true, true, "Wither")
-			&& !DungeonSpecialMobRules.isF7WitherBoss(false, true, "Wither")
-			&& DungeonSpecialMobRules.isF7WitherBoss(true, true, "Wither")
-			&& !DungeonSpecialMobRules.isF7WitherBoss(true, false, "Wither")
-			&& !DungeonSpecialMobRules.isF7WitherBoss(true, true, "Wither King"),
-			"F7 Wither gate covers regular and Master F7 and excludes other floors, other entity types, and Wither King");
+		check(DungeonSpecialMobRules.isFullSizeWither(0.9f) && DungeonSpecialMobRules.isFullSizeWither(0.45f)
+			&& !DungeonSpecialMobRules.isFullSizeWither(0.44f) && !DungeonSpecialMobRules.isFullSizeWither(0f),
+			"a Wither is boxed from half its normal width (0.45) up; smaller ones are not");
 		check(DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, true)
 			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, false, true, true)
 			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, false)
 			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(false, true, true, true)
 			&& !DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, false, true)
 			&& DungeonSpecialMobRules.shouldScanF7WitherBoss(true, true, true, true),
-			"Wither name and entity paths require an enabled F7 dungeon (regular or Master) after observed boss entry");
-		check(DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, true)
-			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(true, false, true)
-			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(false, true, true)
-			&& DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, true)
-			&& !DungeonSpecialMobRules.isEarlyF7WitherBoss(true, true, false),
-			"the pre-name type path requires observed boss phase and the exact F7 Wither entity, regular or Master");
+			"Wither scanning requires an enabled F7 dungeon (regular or Master) after observed boss entry");
 	}
 
 	private static void check(boolean condition, String message) {

@@ -35,7 +35,9 @@ public final class IslandLodChecks {
 		fade();
 		meshOptions();
 		handoff();
-		range();
+		handback();
+		noDistanceCap();
+		customFog();
 		vanillaFadeSkipped();
 	}
 
@@ -90,16 +92,91 @@ public final class IslandLodChecks {
 		s = FarTerrainRules.handoff(s, true, true, 2000L + hold);
 		check(FarTerrainRules.handedOff(s), "shown for the whole hold: far terrain hides");
 		s = FarTerrainRules.handoff(s, true, false, 5000L);
-		check(FarTerrainRules.handedOff(s), "a recompile or fade does not bring the far terrain back (no flicker)");
+		check(FarTerrainRules.handedOff(s), "a recompile or fade does not bring the far terrain back at once (no flicker)");
 		s = FarTerrainRules.handoff(s, false, false, 6000L);
 		check(s == 0L && !FarTerrainRules.handedOff(s), "out of range or unloaded: far terrain returns at once");
 	}
 
-	private static void range() {
-		check(FarTerrainRules.withinRange(0.0, 64), "a region around the camera is in range");
-		check(FarTerrainRules.withinRange(16.0 * 16 * 16 * 16, 16) && !FarTerrainRules.withinRange(16.0 * 16 * 16 * 16 + 1, 16),
-			"the range compares the squared horizontal distance against chunks times 16");
+	/** Vanilla chunks that stop drawing (fast flight, a missed section) hand the chunk back to the far terrain. */
+	private static void handback() {
+		long delay = FarTerrainRules.HANDBACK_DELAY_MS;
+		check(delay == 500L, "far terrain returns after vanilla has not drawn the chunk for half a second");
+		long s = FarTerrainRules.handoff(0L, true, true, 1000L);
+		s = FarTerrainRules.handoff(s, true, true, 1000L + FarTerrainRules.HANDOFF_HOLD_MS);
+		check(s == FarTerrainRules.HANDED_OFF, "the chunk is handed to vanilla");
+		s = FarTerrainRules.handoff(s, true, false, 5000L);
+		check(FarTerrainRules.handedOff(s), "the first frame vanilla stops drawing the chunk: far terrain waits");
+		s = FarTerrainRules.handoff(s, true, false, 5000L + delay - 1);
+		check(FarTerrainRules.handedOff(s), "still inside the handback delay");
+		long recovered = FarTerrainRules.handoff(s, true, true, 5000L + delay - 1);
+		check(recovered == FarTerrainRules.HANDED_OFF, "vanilla draws it again inside the delay: stays handed off");
+		s = FarTerrainRules.handoff(s, true, false, 5000L + delay);
+		check(s == 0L && !FarTerrainRules.handedOff(s), "vanilla gone for the whole delay: the far terrain draws again");
+		long lost = FarTerrainRules.handoff(FarTerrainRules.HANDED_OFF, true, false, 7000L);
+		check(FarTerrainRules.handoff(lost, false, false, 7100L) == 0L, "leaving the range resets a pending handback at once");
+		check(FarTerrainRules.handoff(lost, true, false, 7000L + delay - 1) == lost,
+			"the loss time is kept while vanilla stays gone");
+	}
+
+	/** Custom Fog: the player's own start and end, in blocks, replace the far pass fog band. */
+	private static void customFog() {
+		float[] normal = FarTerrainRules.customFog(256f, 1024f);
+		check(normal[0] == 256f && normal[1] == 1024f, "a valid band passes through unchanged");
+		float[] inverted = FarTerrainRules.customFog(500f, 100f);
+		check(inverted[0] == 500f && inverted[1] == 501f, "an end at or before the start is pushed one block past it");
+		float[] huge = FarTerrainRules.customFog(5000f, 6000f);
+		check(huge[0] == 4095f && huge[1] == 4096f, "start is capped at 4095 and end at 4096 so the band stays valid");
+		float[] negative = FarTerrainRules.customFog(-20f, 50f);
+		check(negative[0] == 0f && negative[1] == 50f, "a negative start becomes 0");
+		float[] broken = FarTerrainRules.customFog(Float.NaN, Float.POSITIVE_INFINITY);
+		check(broken[0] == 0f && broken[1] == 256f, "a non-finite setting falls back to a 0..256 band instead of NaN fog");
+
+		var module = IslandLodModule.INSTANCE;
+		var toggle = module.booleanSettings().stream().filter(s -> s.name().equals("Custom Fog")).findFirst().orElse(null);
+		var start = module.numberSettings().stream().filter(s -> s.name().equals("Fog Start")).findFirst().orElse(null);
+		var end = module.numberSettings().stream().filter(s -> s.name().equals("Fog End")).findFirst().orElse(null);
+		check(toggle != null && start != null && end != null, "Custom Fog, Fog Start and Fog End are settings of Island LODs");
+		if (toggle == null || start == null || end == null) return;
+		boolean savedToggle = toggle.value();
+		float savedStart = start.value();
+		float savedEnd = end.value();
+		try {
+			toggle.reset();
+			start.reset();
+			end.reset();
+			check(!toggle.value() && start.value() == 256f && end.value() == 1024f
+					&& start.min() == 0f && start.max() == 2048f && end.min() == 16f && end.max() == 4096f,
+				"Custom Fog is off by default with a 256 to 1024 block band and sliders in blocks");
+		} finally {
+			toggle.setValue(savedToggle);
+			start.setValue(savedStart);
+			end.setValue(savedEnd);
+		}
+		var fade = module.booleanSettings().stream().filter(s -> s.name().equals("Fade In")).findFirst().orElse(null);
+		check(fade != null, "Fade In is still a setting");
+		if (fade != null) {
+			boolean savedFade = fade.value();
+			try {
+				fade.reset();
+				check(!fade.value(), "Fade In is off by default");
+			} finally {
+				fade.setValue(savedFade);
+			}
+		}
+	}
+	/** The Max Distance setting is gone: every cached region is drawn, whatever its distance. */
+	private static void noDistanceCap() {
 		check(FarTerrainRules.fadeVisibility(0L, false) == 1f, "fade-in off: a new region shows at once");
+		check(IslandLodModule.INSTANCE.numberSettings().stream().noneMatch(setting -> setting.name().equals("Max Distance")),
+			"Island LODs has no distance cap setting");
+		try {
+			String renderer = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "kotlin", "geiler", "addons",
+				"client", "lod", "FarTerrainRenderer.kt"));
+			check(!renderer.contains("withinRange") && !renderer.contains("maxDistanceChunks"),
+				"culling no longer compares a region against a distance cap");
+		} catch (java.io.IOException error) {
+			check(false, "far terrain renderer source readable: " + error);
+		}
 	}
 
 	// ---- Phase 3: mesher and renderer rules ----
