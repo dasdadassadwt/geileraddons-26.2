@@ -80,8 +80,8 @@ object FarTerrainRules {
     fun fadeVisibility(ageMs: Long, fadeIn: Boolean = true): Float =
         if (!fadeIn) 1f else (ageMs.toFloat() / FADE_MS).coerceIn(0f, 1f)
 
-    /** How long vanilla must show a chunk without a break before its far terrain hides. */
-    const val HANDOFF_HOLD_MS = 1000L
+    /** How long vanilla must show a chunk, with no further section appearing in it, before its far terrain hides. */
+    const val HANDOFF_HOLD_MS = 250L
     /** [handoff] state of a chunk whose far terrain is hidden while vanilla keeps drawing it. */
     const val HANDED_OFF = -1L
     /** How long vanilla must stop drawing a handed-off chunk before its far terrain comes back. */
@@ -109,6 +109,20 @@ object FarTerrainRules {
         now - since >= HANDOFF_HOLD_MS -> HANDED_OFF
         else -> since
     }
+
+    /**
+     * [since] for a chunk that went from [drawnBefore] to [drawn] compiled sections: a running hold starts over while
+     * sections still arrive, so the short hold never hides far terrain in front of a half-built chunk.
+     */
+    @JvmStatic
+    fun holdWhileGrowing(since: Long, drawnBefore: Int, drawn: Int): Long = if (since > 0L && drawn > drawnBefore) 0L else since
+
+    /**
+     * [handoff] state of a chunk whose region is out of view: a finished handoff stays while vanilla still has the
+     * chunk, so turning around does not bring old far terrain back; an unfinished one starts over once in view.
+     */
+    @JvmStatic
+    fun outOfView(since: Long, shownNow: Boolean): Long = if (handedOff(since) && shownNow) HANDED_OFF else 0L
 
     /** True while vanilla owns the chunk, including the short wait before far terrain returns. */
     @JvmStatic

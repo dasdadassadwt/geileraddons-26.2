@@ -85,6 +85,9 @@ class IslandLodModule private constructor() : Module(
         val level = client.level
         val player = client.player
         if (level != null && player != null) {
+            val cutoutLeaves = client.options.cutoutLeaves().get()
+            val leavesChanged = cutoutLeaves != IslandWorker.cutoutLeaves
+            IslandWorker.cutoutLeaves = cutoutLeaves
             val mode = HypixelModApi.currentIsland().mode() ?: if (client.hasSingleplayerServer()) "singleplayer" else "unknown"
             if (mode != islandMode) {
                 if (reach.distinctChunks() > 0) diagnostics.event("VISIT END ${visitSummary()}")
@@ -100,7 +103,7 @@ class IslandLodModule private constructor() : Module(
             IslandCapture.tick(level, tickLoad)
             val meshOptionsChanged = applySettings()
             if (IslandCapture.enabled) {
-                if (FarTerrainRenderer.takeAtlasChanged() || meshOptionsChanged) {
+                if (FarTerrainRenderer.takeAtlasChanged() || meshOptionsChanged || leavesChanged) {
                     IslandWorker.remeshAll(client.modelManager.blockStateModelSet, client.modelManager.fluidStateModelSet)
                 }
                 IslandWorker.meshTick(player.chunkPosition().x(), player.chunkPosition().z())
@@ -192,7 +195,7 @@ class IslandLodModule private constructor() : Module(
             " captureQueue=${IslandCapture.queueLength()} workerQueue=${IslandWorker.queueLength()}" +
             " captureUs=${IslandCapture.lastTickMicros}/${IslandCapture.maxTickMicros} tickMs=${tickLoad.averageMs().toInt()}" +
             " paused=${tickLoad.busy()} cached=${s.cachedChunks} new=${s.newChunks} verified=${s.verified}" +
-            " hidden=${s.hiddenChanges} changed=${s.changed} borders=${s.borderRefreshes} bordersKept=${s.bordersKept} massResets=${s.massResets}" +
+            " hidden=${s.hiddenChanges} changed=${s.changed} borders=${s.borderRefreshes} bordersKept=${s.bordersKept}" +
             " volatile=${s.volatileChunks} workUs=${s.processMicrosAvg}/${s.processMicrosMax} lastWrite=${s.lastWriteBytes}" +
             " droppedWorkerEvents=${IslandWorker.droppedEvents.get()} failure=${IslandWorker.failure ?: "-"}"
     }

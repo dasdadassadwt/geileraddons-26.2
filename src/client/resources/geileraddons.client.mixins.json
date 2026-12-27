@@ -164,6 +164,7 @@
 		"BlockItemSkullPlaceMixin",
 		"MinecraftDungeonRecordMixin",
 		"MinecraftItemCooldownMixin",
+		"MinecraftTikiClickMixin",
 		"ClientLevelGyroWandMixin",
 		"FluidStateModelSetMixin",
 		"CapeLayerCosmeticMixin",

@@ -56,6 +56,9 @@ object FarTerrainRenderer {
         val vanillaSlots = BooleanArray(RegionGrid.REGION_CHUNKS * RegionGrid.REGION_CHUNKS)
         /** Per chunk slot: [FarTerrainRules.handoff] state, kept across remeshes of the region. */
         var handoff = LongArray(RegionGrid.REGION_CHUNKS * RegionGrid.REGION_CHUNKS)
+        /** Per chunk slot: compiled vanilla sections last frame, for [FarTerrainRules.holdWhileGrowing]. */
+        var drawnSections = IntArray(RegionGrid.REGION_CHUNKS * RegionGrid.REGION_CHUNKS)
+        var inView = false
 
         fun close() {
             for (buffer in buffers) buffer?.close()
@@ -235,7 +238,10 @@ object FarTerrainRenderer {
             residentBytes -= it.bytes
         }
         val region = Region(mesh, buffers, appeared, box, bytes)
-        old?.let { region.handoff = it.handoff }
+        old?.let {
+            region.handoff = it.handoff
+            region.drawnSections = it.drawnSections
+        }
         regions.put(key, region)
         residentBytes += bytes
         uploads++
@@ -263,9 +269,8 @@ object FarTerrainRenderer {
             val farX = maxOf(Math.abs(region.box.minX - cam.x), Math.abs(region.box.maxX - cam.x))
             val farZ = maxOf(Math.abs(region.box.minZ - cam.z), Math.abs(region.box.maxZ - cam.z))
             far = maxOf(far, Math.sqrt(farX * farX + farZ * farZ))
-            if (!frustum.isVisible(region.box)) {
-                // Not watched while out of view: start the handoff over (depth bias keeps real blocks in front meanwhile).
-                region.handoff.fill(0L)
+            region.inView = frustum.isVisible(region.box)
+            if (!region.inView) {
                 culled++
                 continue
             }
@@ -322,7 +327,7 @@ object FarTerrainRenderer {
         var held = 0
         if (IslandLodModule.INSTANCE.lodOnly()) {
             // Vanilla terrain is not drawn: far terrain stands in on every chunk.
-            for (region in visible) {
+            for (region in regions.values) {
                 region.vanillaSlots.fill(false)
                 region.handoff.fill(0L)
             }
@@ -330,7 +335,7 @@ object FarTerrainRenderer {
             chunksHeld = 0
             return
         }
-        for (region in visible) {
+        for (region in regions.values) {
             val minSection = maxOf(Math.floorDiv(region.box.minY.toInt(), 16), viewArea?.minSectionY() ?: 0)
             val maxSection = minOf(Math.floorDiv(region.box.maxY.toInt() - 1, 16), viewArea?.maxSectionY() ?: -1)
             for (slot in region.vanillaSlots.indices) {
@@ -339,8 +344,8 @@ object FarTerrainRenderer {
                 val inRange = source != null && viewArea != null &&
                     RegionGrid.vanillaDraws(chunkX, chunkZ, cameraChunkX, cameraChunkZ, renderDistance, source.hasChunk(chunkX, chunkZ))
                 var shown = false
+                var drawn = 0
                 if (inRange) {
-                    var drawn = 0
                     var fading = 0
                     for (sy in minSection..maxSection) {
                         probe.set(chunkX * 16, sy * 16, chunkZ * 16)
@@ -353,9 +358,15 @@ object FarTerrainRenderer {
                         if (section.getVisibility(now) < 1f) fading++
                     }
                     shown = FarTerrainRules.chunkShown(drawn, fading)
-                    if (!shown) waiting++
                 }
-                val before = region.handoff[slot]
+                val drawnBefore = region.drawnSections[slot]
+                region.drawnSections[slot] = drawn
+                if (!region.inView) {
+                    region.handoff[slot] = FarTerrainRules.outOfView(region.handoff[slot], shown)
+                    continue
+                }
+                if (inRange && !shown) waiting++
+                val before = FarTerrainRules.holdWhileGrowing(region.handoff[slot], drawnBefore, drawn)
                 val state = FarTerrainRules.handoff(before, inRange, shown, now)
                 if (before < 0L && state == 0L && inRange) handbacks++
                 region.handoff[slot] = state

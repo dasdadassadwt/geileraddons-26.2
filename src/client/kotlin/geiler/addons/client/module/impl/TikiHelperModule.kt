@@ -7,20 +7,29 @@ import geiler.addons.client.config.TikiCoords
 import geiler.addons.client.config.TikiDebugLog
 import geiler.addons.client.gui.TikiCoordManagerScreen
 import geiler.addons.client.location.TorrhusPresence
+import geiler.addons.client.macros.tiki.TikiClickPredictor
+import geiler.addons.client.macros.tiki.TikiMacro
 import geiler.addons.client.macros.tiki.TikiRouteTrainer
 import geiler.addons.client.module.BooleanSetting
 import geiler.addons.client.module.Category
+import geiler.addons.client.module.ChoiceSetting
 import geiler.addons.client.module.ColorSetting
 import geiler.addons.client.module.Module
 import geiler.addons.client.module.ModuleAction
 import geiler.addons.client.module.NumberSetting
+import geiler.addons.client.module.Risk
+import geiler.addons.client.module.Setting
 import geiler.addons.client.module.SettingGroup
+import geiler.addons.client.module.TextSetting
+import geiler.addons.client.performance.PingTracker
 import geiler.addons.client.render.EspRenderer
 import geiler.addons.client.render.GeilerAddonsRenderTypes
 import geiler.addons.client.render.ProjectedLabelRenderer
 import geiler.addons.client.render.WorldRenderBuffer
+import geiler.addons.client.tiki.TikiClickGuard
 import geiler.addons.client.tiki.TikiPlanTracker
 import geiler.addons.client.tiki.TikiSolver
+import geiler.addons.client.tiki.TikiSpawnAudio
 import geiler.addons.client.tiki.TikiStacks
 import geiler.addons.client.tree.ChatText
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
@@ -30,11 +39,13 @@ import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.GuiGraphicsExtractor
 import net.minecraft.client.multiplayer.ClientLevel
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.client.resources.sounds.SoundInstance
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Holder
 import net.minecraft.core.SectionPos
 import net.minecraft.network.chat.Component
 import net.minecraft.sounds.SoundEvent
+import net.minecraft.util.Util
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.block.AbstractSkullBlock
@@ -67,11 +78,21 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
     settings.labelHeight, settings.textSize, settings.showLocked, settings.showUnknown,
     settings.worldLabels, settings.hypixelRule, settings.showFuturePlan, settings.futureColor,
     settings.skullOutline, settings.debugLogging, settings.trackRadius, settings.trackSounds, settings.trackChat,
-    settings.verifySolver, settings.echoToChat, settings.manageCoords,
+    settings.verifySolver, settings.echoToChat, settings.wrongClicks, settings.manageCoords,
+    settings.spawnAudio, settings.spawnSound, settings.spawnVolume, settings.spawnPart, settings.spawnContinue,
+    settings.spawnOverlap,
 ) {
     private val waypoints = settings.waypoints
     private val solver = settings.solver
+    private val wrongClicks = settings.wrongClicks
     private val debugLogging = settings.debugLogging
+
+    private val spawnAudio = settings.spawnAudio
+    private val spawnSound = settings.spawnSound
+    private val spawnVolume = settings.spawnVolume
+    private val spawnPart = settings.spawnPart
+    private val spawnContinue = settings.spawnContinue
+    private val spawnOverlap = settings.spawnOverlap
 
     private val validColor = settings.validColor
     private val invalidColor = settings.invalidColor
@@ -106,12 +127,14 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         group(
             SettingGroup("Waypoints", settings.waypoints, settings.validColor, settings.invalidColor,
                 settings.scanInterval, settings.tracer, settings.tracerColor, settings.tracerWidth),
-            SettingGroup("Solver", settings.solver, settings.hypixelRule, settings.trackRadius,
+            SettingGroup("Solver", settings.solver, settings.wrongClicks, settings.hypixelRule, settings.trackRadius,
                 settings.trackSounds, settings.trackChat, settings.verifySolver, settings.echoToChat),
             SettingGroup("Appearance", settings.leftColor, settings.rightColor, settings.lockedColor,
                 settings.range, settings.labelHeight, settings.textSize, settings.showLocked,
                 settings.showUnknown, settings.worldLabels, settings.showFuturePlan, settings.futureColor,
                 settings.skullOutline),
+            SettingGroup("Spawn Audio", settings.spawnAudio, settings.spawnSound, settings.spawnVolume, settings.spawnPart,
+                settings.spawnContinue, settings.spawnOverlap),
             SettingGroup.debug("Debug Logging", settings.debugLogging),
             SettingGroup("Coordinates", settings.manageCoords),
         )
@@ -120,6 +143,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
     private class Settings {
         val waypoints = BooleanSetting("Waypoints", true)
         val solver = BooleanSetting("Solver", true)
+        val wrongClicks = ChoiceSetting("Wrong Clicks", WRONG_OFF, WRONG_OFF, WRONG_BLOCK, WRONG_REPLACE)
         val debugLogging = BooleanSetting.debug("Debug Logging", false)
 
         val validColor = ColorSetting("Valid Color", 0, 255, 0, 19)
@@ -153,6 +177,13 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         val verifySolver = BooleanSetting("Verify Solver", true)
         val echoToChat = BooleanSetting("Echo To Chat", false)
 
+        val spawnAudio = BooleanSetting("Spawn Audio", true)
+        val spawnSound = TextSetting("Spawn Sound", ModuleSounds.TIKI_PHONK, 96).asSound()
+        val spawnVolume = NumberSetting("Spawn Volume", "Volume", 0.0f, 1.0f, 1.0f)
+        val spawnPart = NumberSetting("Spawn Part Length", "Part Length (s)", 0.5f, 15.0f, 2.0f)
+        val spawnContinue = NumberSetting("Spawn Continue Within", "Continue Within (s)", 1.0f, 60.0f, 8.0f)
+        val spawnOverlap = BooleanSetting("Spawn Overlap", "Overlap", false)
+
         val manageCoords = ModuleAction("Manage Tiki Coords", Runnable { TikiHelperModule.openCoordManager() })
     }
 
@@ -167,6 +198,19 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
     private var plan: TikiSolver.Plan? = null
     private var futurePlans: List<TikiSolver.Plan> = emptyList()
     private val planTracker = TikiPlanTracker()
+
+    private val clickGuard = TikiClickGuard()
+    /** The head and item of the last left click let through; only that hit may go on while the button is held. */
+    private var leftHitPos: BlockPos? = null
+    private var leftHitItem: ItemStack = ItemStack.EMPTY
+    /** A replaced left click stays down until the next tick, like a real tap. */
+    private var tapLeft = false
+    private var blockedClicks = 0L
+    private var replacedClicks = 0L
+
+    private val spawnAudioParts = TikiSpawnAudio()
+    private val spawnSounds = ArrayList<SoundInstance>()
+    private var lastSpawnAudio = "none"
 
     private val tracked = HashMap<BlockPos, Skull>()
     private var wasActive = false
@@ -222,6 +266,19 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
     /** This module stays user-enabled outside the Torrhus Canyon but does no puzzle work there. */
     override fun isActive(): Boolean = isEnabled() && TorrhusPresence.isPresent()
 
+    /** Replacing a click acts for the player. */
+    override fun risk(): Risk = if (wrongClicks.value() == WRONG_REPLACE) Risk.YELLOW else super.risk()
+
+    override fun settingTooltip(setting: Setting): String? = when (setting) {
+        spawnAudio -> "Plays a part of the Spawn Sound each time you wake a Tiki."
+        spawnSound -> "The audio to play. Put your own .ogg or .wav files into config/geileraddons/sounds."
+        spawnVolume -> "How loud the audio plays, on top of the game's UI volume."
+        spawnPart -> "How much of the audio each Tiki plays."
+        spawnContinue -> "A Tiki woken within this time after the last one continues the audio; a later one starts it over."
+        spawnOverlap -> "A new Tiki does not cut the part still playing: the next part plays at the same time."
+        else -> null
+    }
+
     override fun inactiveReason(): String? =
         if (!isEnabled() || isActive()) null else TorrhusPresence.reason()
 
@@ -230,6 +287,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         remembered.clear()
         woken.clear()
         clearSolver()
+        stopSpawnAudio()
         tracked.clear()
         armed = false
         clearDebugScan()
@@ -269,6 +327,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
             woken.clear()
             tracked.clear()
             clearSolver()
+            stopSpawnAudio()
             setArmed(false, null)
             automaticEvent("WORLD_CHANGED")
         }
@@ -330,7 +389,10 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
             clearSolver()
             return
         }
-        if (base != slotBase) planTracker.clear()
+        if (base != slotBase) {
+            planTracker.clear()
+            clickGuard.clear()
+        }
         slotBase = base
 
         val read = IntArray(SCAN_HEIGHT)
@@ -386,11 +448,68 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
 
     private fun clearSolver() {
         planTracker.clear()
+        clickGuard.clear()
         slotBase = null
         rotations = null
         hiddenIndex = -1
         plan = null
         futurePlans = emptyList()
+    }
+
+    // ---- wrong clicks ---------------------------------------------------------------
+
+    /** The head of the solved tiki under the crosshair, or null when Wrong Clicks has no say in this click. */
+    private fun guardedHead(): BlockPos? {
+        if (wrongClicks.value() == WRONG_OFF || !isActive() || !solver.value() || TikiMacro.isRunning()) return null
+        val base = slotBase ?: return null
+        if (plan == null) return null
+        val hit = Minecraft.getInstance().hitResult as? BlockHitResult ?: return null
+        if (hit.type != HitResult.Type.BLOCK) return null
+        val pos = hit.blockPos
+        return pos.takeIf { it.x == base.x && it.z == base.z && it.y - base.y in 0 until SCAN_HEIGHT }
+    }
+
+    /** `Minecraft.handleKeybinds`, before a click is acted on; null leaves the click alone. */
+    fun guardClick(rightClick: Boolean, newPress: Boolean): TikiClickGuard.Action? {
+        val head = guardedHead() ?: return null
+        val action = clickGuard.decide(
+            head.y - slotBase!!.y, rightClick, newPress, plan!!, wrongClicks.value() == WRONG_REPLACE,
+            Util.getMillis(), TikiClickPredictor.confirmWindowMs(PingTracker.medianMs(System.nanoTime())),
+        )
+        when (action) {
+            TikiClickGuard.Action.BLOCK -> if (newPress) blockedClicks++
+            TikiClickGuard.Action.REPLACE -> replacedClicks++
+            TikiClickGuard.Action.PASS -> {}
+        }
+        return action
+    }
+
+    /** The game ignores a use while it still hits a block, so end that hit first, as letting go of the button does. */
+    fun beforeReplacedRight() {
+        Minecraft.getInstance().gameMode?.stopDestroyBlock()
+    }
+
+    fun onGuardedRightSent() = clickGuard.sent(Util.getMillis())
+
+    fun onGuardedLeftSent(replaced: Boolean) {
+        val mc = Minecraft.getInstance()
+        // Right after a swing at air the game drops a left click itself.
+        if (mc.gameMode?.isDestroying != true) return
+        clickGuard.sent(Util.getMillis())
+        leftHitPos = guardedHead()?.immutable()
+        leftHitItem = mc.player?.mainHandItem?.copy() ?: ItemStack.EMPTY
+        tapLeft = replaced
+    }
+
+    /** Whether the game may treat the left button as held: on a guarded head only to go on with a hit let through. */
+    fun guardHeldLeft(down: Boolean): Boolean {
+        val tap = tapLeft
+        tapLeft = false
+        if (!down && !tap) return false
+        val head = guardedHead() ?: return down
+        val mc = Minecraft.getInstance()
+        val held = mc.player?.mainHandItem ?: return false
+        return head == leftHitPos && mc.gameMode?.isDestroying == true && ItemStack.isSameItemSameComponents(held, leftHitItem)
     }
 
     // ---- optional research logging --------------------------------------------------
@@ -597,8 +716,31 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
     fun onChatMessage(message: String?) {
         if (!isActive()) return
         val normalized = ChatText.plain(message ?: "")
-        if (normalized.contains(AWAKENED_MESSAGE)) onTikiAwakened()
+        if (normalized.contains(AWAKENED_MESSAGE)) {
+            playSpawnAudio()
+            onTikiAwakened()
+        }
         if (debugLogging.value() && armed && trackChat.value()) log("CHAT   $normalized")
+    }
+
+    private fun playSpawnAudio() {
+        if (!spawnAudio.value()) return
+        val lengthMs = (spawnPart.value() * 1000).toLong()
+        val startMs = spawnAudioParts.next(Util.getMillis(), lengthMs, (spawnContinue.value() * 1000).toLong(), spawnOverlap.value())
+        if (spawnOverlap.value()) spawnSounds.removeIf { !Minecraft.getInstance().soundManager.isActive(it) } else stopSpawnSounds()
+        val sound = ModuleSounds.playPart(spawnSound.value(), startMs, lengthMs, spawnVolume.value())
+        if (sound != null) spawnSounds.add(sound)
+        lastSpawnAudio = "start=$startMs/length=$lengthMs/found=${sound != null}/playing=${spawnSounds.size}"
+    }
+
+    private fun stopSpawnAudio() {
+        spawnAudioParts.clear()
+        stopSpawnSounds()
+    }
+
+    private fun stopSpawnSounds() {
+        spawnSounds.forEach { Minecraft.getInstance().soundManager.stop(it) }
+        spawnSounds.clear()
     }
 
     /** A woken tiki stops being a target until a fresh one appears in the same slot. */
@@ -913,7 +1055,8 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         val solverState = if (!solver.value()) "off" else {
             val base = slotBase?.let(::format) ?: "none"
             val advice = plan?.let { "${it.index}:${it.direction}:${it.clicks}/${it.remaining}" } ?: "none"
-            "base=$base rotations=${rotations?.contentToString() ?: "none"} hidden=$hiddenIndex rule=${rule().name} next=$advice future=${futurePlans.size} solves=${planTracker.solves}"
+            "base=$base rotations=${rotations?.contentToString() ?: "none"} hidden=$hiddenIndex rule=${rule().name} next=$advice future=${futurePlans.size} solves=${planTracker.solves} " +
+                "wrongClicks=${wrongClicks.value()}/blocked:$blockedClicks/replaced:$replacedClicks"
         }
         val scanState = if (debugScanCurrent == null) "idle" else
             "${debugScanCursor}/${debugScanTotal},changed=${debugScanChanged.size}"
@@ -921,6 +1064,7 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
             "waypoints=${waypoints.value()}/${TikiCoords.size()} remembered=$valid/${remembered.size} scan=[$lastWaypointScan] " +
             "solver={$solverState} research=${debugLogging.value()}/armed:$armed/tracked:${tracked.size}/scan:$scanState " +
             "pending=${pending != null} radius=${trackRadius.intValue()} sounds=${trackSounds.value()} chat=${trackChat.value()} " +
+            "spawnAudio=${spawnAudio.value()}/$lastSpawnAudio " +
             "render={${lastRenderSummary()}} hud={${lastHudSummary()}} event=$lastAutomaticEvent"
         val changed = state != lastDiagnosticState
         val elapsed = diagnosticClock - lastDiagnosticClock
@@ -967,6 +1111,9 @@ class TikiHelperModule private constructor(settings: Settings) : Module(
         private const val BOX_LINE_WIDTH = 2.0f
         private const val LOCKED_LABEL = "."
         private const val UNKNOWN_LABEL = "?"
+        private const val WRONG_OFF = "Off"
+        private const val WRONG_BLOCK = "Block"
+        private const val WRONG_REPLACE = "Replace"
         private const val LABEL_LINE_WIDTH = 4.0f
         private const val LOCKED_LABEL_SCALE = 0.6f
         private const val LABEL_OFFSET = 0.8

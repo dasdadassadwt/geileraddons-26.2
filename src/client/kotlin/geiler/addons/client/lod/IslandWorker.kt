@@ -55,7 +55,6 @@ object IslandWorker {
         @Volatile var changed = 0
         @Volatile var borderRefreshes = 0
         @Volatile var bordersKept = 0
-        @Volatile var massResets = 0
         @Volatile var volatileChunks = 0
         @Volatile var processed = 0
         @Volatile var processMicrosAvg = 0L
@@ -73,6 +72,10 @@ object IslandWorker {
     var stats = Stats()
         private set
 
+    /** Minecraft's Cutout Leaves option; set on the client thread, read when a quad table is built. */
+    @Volatile
+    var cutoutLeaves = true
+
     fun queueLength(): Int = pending.get()
 
     /** Also clears a latched failure: a new island starts clean instead of staying dead until the module is toggled. */
@@ -86,7 +89,7 @@ object IslandWorker {
         openNow(key, file)
     }
 
-    /** Meshes up to [MESH_PER_CALL] dirty regions, nearest to the player's chunk first, for the renderer. */
+    /** Meshes up to [MESH_PER_CALL] dirty regions in [MeshOrder], for the renderer. */
     fun meshTick(playerChunkX: Int, playerChunkZ: Int) = submit { meshNow(playerChunkX, playerChunkZ) }
 
     /** Resource reload: models and atlas UVs changed, so every region is meshed again with fresh baked quads. */
@@ -94,7 +97,7 @@ object IslandWorker {
         blockModels = models
         fluidModels = fluids
         val island = data ?: return@submit
-        quadTable = BakedQuadTable(island, models, fluids)
+        quadTable = BakedQuadTable(island, models, fluids, cutoutLeaves)
         for (record in island.records()) markRegion(record.x, record.z)
         event("REMESH all reason=resources regions=${dirtyRegions.size}")
     }
@@ -111,7 +114,7 @@ object IslandWorker {
 
     fun unload(x: Int, z: Int) = submit { loaded.remove(pack(x, z)) }
 
-    fun maybeWrite(nowMs: Long) = submit { if (WriteSchedule.due(dirty, lastChangeMs, nowMs)) writeNow() }
+    fun maybeWrite(nowMs: Long) = submit { if (WriteSchedule.due(dirty, dirtySinceMs, lastChangeMs, nowMs)) writeNow() }
 
     /** Game shutdown: flush the open island and wait briefly, so a last visit is not lost. */
     fun closeAndWait(timeoutMs: Long) {
@@ -162,6 +165,7 @@ object IslandWorker {
     private var session = ChangeDetector.Session(0L)
     private var dirty = false
     private var lastChangeMs = 0L
+    private var dirtySinceMs = 0L
     private var blockColors: BlockColors? = null
     private var fluidModels: FluidStateModelSet? = null
     private var blockModels: BlockStateModelSet? = null
@@ -193,7 +197,7 @@ object IslandWorker {
         stats.cachedChunks = data!!.chunkCount()
         generation++
         FarTerrainRenderer.reset(generation)
-        quadTable = BakedQuadTable(data!!, blockModels!!, fluidModels!!)
+        quadTable = BakedQuadTable(data!!, blockModels!!, fluidModels!!, cutoutLeaves)
         dirtyRegions.clear()
         for (record in data!!.records()) markRegion(record.x, record.z)
         val ms = (System.nanoTime() - started) / 1_000_000L
@@ -225,21 +229,9 @@ object IslandWorker {
         if (FarTerrainRenderer.failure != null) return
         repeat(MESH_PER_CALL) {
             if (dirtyRegions.isEmpty()) return@repeat
-            val px = RegionGrid.regionOf(playerChunkX)
-            val pz = RegionGrid.regionOf(playerChunkZ)
-            var best = 0L
-            var bestDistance = Long.MAX_VALUE
-            val iterator = dirtyRegions.iterator()
-            while (iterator.hasNext()) {
-                val key = iterator.nextLong()
-                val dx = (key shr 32).toInt() - px
-                val dz = key.toInt() - pz
-                val distance = dx.toLong() * dx + dz.toLong() * dz
-                if (distance < bestDistance) {
-                    bestDistance = distance
-                    best = key
-                }
-            }
+            val best = MeshOrder.next(
+                dirtyRegions, RegionGrid.regionOf(playerChunkX), RegionGrid.regionOf(playerChunkZ),
+            ) { fullyLoaded(island, it) }
             dirtyRegions.remove(best)
             val rx = (best shr 32).toInt()
             val rz = best.toInt()
@@ -267,6 +259,16 @@ object IslandWorker {
             if (micros > stats.meshMicrosMax) stats.meshMicrosMax = micros
         }
         stats.dirtyRegions = dirtyRegions.size
+    }
+
+    /** Every cached chunk of the region is loaded, so real terrain most likely covers it already. */
+    private fun fullyLoaded(island: IslandData, region: Long): Boolean {
+        val baseX = (region shr 32).toInt() * RegionGrid.REGION_CHUNKS
+        val baseZ = region.toInt() * RegionGrid.REGION_CHUNKS
+        for (cx in baseX until baseX + RegionGrid.REGION_CHUNKS) for (cz in baseZ until baseZ + RegionGrid.REGION_CHUNKS) {
+            if (island.get(cx, cz) != null && !loaded.containsKey(pack(cx, cz))) return false
+        }
+        return true
     }
 
     /** A painted block has no captured surroundings to sample: its default tint. */
@@ -319,8 +321,7 @@ object IslandWorker {
         }
         if (outcome != ChangeDetector.Outcome.VERIFIED) markDirty()
         if (outcome == ChangeDetector.Outcome.NEW || outcome == ChangeDetector.Outcome.CHANGED) markRegion(snapshot.x, snapshot.z)
-        if (outcome == ChangeDetector.Outcome.CHANGED && ChangeDetector.massChange(session)) massReset(island)
-        refreshBorders(island, snapshot.x, snapshot.z)
+        refreshBorders(island, snapshot.x, snapshot.z, outcome == ChangeDetector.Outcome.CHANGED)
         stats.cachedChunks = island.chunkCount()
         val micros = (System.nanoTime() - started) / 1000L
         stats.processed++
@@ -328,41 +329,29 @@ object IslandWorker {
         if (micros > stats.processMicrosMax) stats.processMicrosMax = micros
     }
 
-    /** The server replaced the map (or this is another instance): drop the cache and rebuild from what is loaded. */
-    private fun massReset(island: IslandData) {
-        val changed = session.changed
-        val verified = session.verified
-        for (record in island.records()) markRegion(record.x, record.z)
-        island.clearChunks()
-        session = ChangeDetector.Session(session.id)
-        for (entry in loaded.long2ObjectEntrySet()) {
-            val l = entry.value
-            island.put(extract(l.snapshot.x, l.snapshot.z).also { it.verifiedSession = session.id })
-            markRegion(l.snapshot.x, l.snapshot.z)
-        }
-        stats.massResets++
-        markDirty()
-        event("MASS CHANGE key=${island.key} changed=$changed verified=$verified rebuiltFromLoaded=${loaded.size}")
+    /**
+     * Re-extracts a chunk and its side neighbours when a side that was unknown at extraction is now loaded. [changed]:
+     * the chunk's own blocks changed, which can cover or uncover its neighbours' border faces, so they are always redone.
+     */
+    private fun refreshBorders(island: IslandData, x: Int, z: Int, changed: Boolean) {
+        refresh(island, x, z, false)
+        refresh(island, x, z - 1, changed)
+        refresh(island, x, z + 1, changed)
+        refresh(island, x - 1, z, changed)
+        refresh(island, x + 1, z, changed)
     }
 
-    /** Re-extracts a chunk and its side neighbours when a side that was unknown at extraction is now loaded. */
-    private fun refreshBorders(island: IslandData, x: Int, z: Int) {
-        refresh(island, x, z)
-        refresh(island, x, z - 1)
-        refresh(island, x, z + 1)
-        refresh(island, x - 1, z)
-        refresh(island, x + 1, z)
-    }
-
-    private fun refresh(island: IslandData, x: Int, z: Int) {
+    private fun refresh(island: IslandData, x: Int, z: Int, force: Boolean) {
         val record = island.get(x, z) ?: return
-        if (record.unknownSides == 0 || !loaded.containsKey(pack(x, z))) return
-        if ((record.unknownSides and missingSides(x, z).inv()) == 0) return
-        val fresh = extract(x, z)
+        if (!loaded.containsKey(pack(x, z))) return
+        if (!force && (record.unknownSides and missingSides(x, z).inv()) == 0) return
+        // Keeps faces toward a side that was known before and is unloaded now.
+        val fresh = extractKeepingBorders(island, x, z)
         fresh.copyCountersFrom(record)
         fresh.digests = record.digests
         fresh.verifiedSession = record.verifiedSession
         if (fresh.sameShell(record)) {
+            if (record.unknownSides == fresh.unknownSides) return
             record.unknownSides = fresh.unknownSides
         } else {
             island.put(fresh)
@@ -512,8 +501,9 @@ object IslandWorker {
     }
 
     private fun markDirty() {
-        dirty = true
         lastChangeMs = System.currentTimeMillis()
+        if (!dirty) dirtySinceMs = lastChangeMs
+        dirty = true
     }
 
     private fun sessionSummary(): String = "verified=${session.verified} changed=${session.changed}"

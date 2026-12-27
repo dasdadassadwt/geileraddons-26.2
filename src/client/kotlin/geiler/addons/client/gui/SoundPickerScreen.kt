@@ -27,7 +27,7 @@ class SoundPickerScreen(
     /** A row is either a section heading (id null) or a sound. */
     class Row(val id: String?, val label: String)
 
-    private val all: List<String> = BuiltInRegistries.SOUND_EVENT.keySet().map { it.toString() }.sorted()
+    private val all: List<String> = ModuleSounds.BUNDLED + BuiltInRegistries.SOUND_EVENT.keySet().map { it.toString() }.sorted()
 
     override fun hint(): String = "Click a sound to pick it, the play button to hear it. Escape goes back."
 

@@ -69,8 +69,6 @@ class IslandData(val key: String) {
         chunks.put(pack(record.x, record.z), record)
     }
 
-    fun clearChunks() = chunks.clear()
-
     fun chunkCount(): Int = chunks.size
 
     fun records(): Collection<ChunkRecord> = chunks.values

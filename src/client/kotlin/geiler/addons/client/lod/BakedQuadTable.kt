@@ -12,6 +12,7 @@ import net.minecraft.core.Direction
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.util.RandomSource
 import net.minecraft.world.level.EmptyBlockGetter
+import net.minecraft.world.level.block.LeavesBlock
 import net.minecraft.world.level.block.state.BlockState
 
 /**
@@ -23,6 +24,7 @@ class BakedQuadTable(
     private val island: IslandData,
     private val models: BlockStateModelSet,
     private val fluids: FluidStateModelSet,
+    private val cutoutLeaves: Boolean,
 ) : FarMesher.QuadSource {
     private class Entry(
         val faces: Array<List<FarMesher.QuadData>>,
@@ -64,9 +66,11 @@ class BakedQuadTable(
         parts.clear()
         random.setSeed(42L)
         models.get(state).collectParts(random, parts)
+        // Vanilla draws leaves solid when Cutout Leaves is off (`ModelBlockRenderer.forceOpaque`).
+        val solid = !cutoutLeaves && state.block is LeavesBlock
         for (part in parts) {
-            for (direction in Direction.entries) for (quad in part.getQuads(direction)) faces[direction.ordinal].add(convert(quad))
-            for (quad in part.getQuads(null)) loose.add(convert(quad))
+            for (direction in Direction.entries) for (quad in part.getQuads(direction)) faces[direction.ordinal].add(convert(quad, solid))
+            for (quad in part.getQuads(null)) loose.add(convert(quad, solid))
         }
         val fluidState = state.fluidState
         val fluid = if (fluidState.isEmpty) null else fluidTop(fluidState)
@@ -78,14 +82,15 @@ class BakedQuadTable(
         return Entry(faces.map { it.toList() }.toTypedArray(), loose, fluid, aoShade)
     }
 
-    private fun convert(quad: BakedQuad): FarMesher.QuadData {
+    private fun convert(quad: BakedQuad, solid: Boolean): FarMesher.QuadData {
         val info = quad.materialInfo()
         val pos = FloatArray(12) { i -> quad.position(i / 3).get(i % 3) }
         val uv = FloatArray(8) { i ->
             val packed = quad.packedUV(i / 2)
             if (i % 2 == 0) UVPair.unpackU(packed) else UVPair.unpackV(packed)
         }
-        return FarMesher.QuadData(pos, uv, info.tintIndex() >= 0, info.shade(), layerOf(info.layer()), quad.direction().ordinal)
+        val layer = if (solid) FarMesher.LAYER_SOLID else layerOf(info.layer())
+        return FarMesher.QuadData(pos, uv, info.tintIndex() >= 0, info.shade(), layer, quad.direction().ordinal)
     }
 
     /** Fluids have no baked quads: the still sprite on a flat top at vanilla's source height, as S4 found. */

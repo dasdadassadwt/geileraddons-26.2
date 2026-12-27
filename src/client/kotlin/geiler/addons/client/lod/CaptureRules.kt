@@ -1,5 +1,7 @@
 package geiler.addons.client.lod
 
+import it.unimi.dsi.fastutil.longs.LongSet
+
 /** Which cache the current island uses, and why (plan section 4). Pure, so the offline checks cover every branch. */
 object IslandKeyRules {
     class Resolution(val key: IslandKey?, val reason: String)
@@ -41,12 +43,42 @@ class IslandSwitch(private val debounceMs: Long = 200L) {
     }
 }
 
-/** Store write-back (plan section 6): only when dirty, [DEBOUNCE_MS] after the last change. */
+/**
+ * Store write-back (plan section 6): only when dirty, [DEBOUNCE_MS] after the last change, or [MAX_DELAY_MS] after the
+ * first unsaved one: an island that never stops changing would otherwise only be saved on exit.
+ */
 object WriteSchedule {
     const val DEBOUNCE_MS = 5_000L
+    const val MAX_DELAY_MS = 30_000L
 
     @JvmStatic
-    fun due(dirty: Boolean, lastChangeMs: Long, nowMs: Long): Boolean = dirty && nowMs - lastChangeMs >= DEBOUNCE_MS
+    fun due(dirty: Boolean, dirtySinceMs: Long, lastChangeMs: Long, nowMs: Long): Boolean =
+        dirty && (nowMs - lastChangeMs >= DEBOUNCE_MS || nowMs - dirtySinceMs >= MAX_DELAY_MS)
+}
+
+/** Which dirty region is meshed next: one real terrain does not cover before a covered one, then the nearest. */
+object MeshOrder {
+    /** [dirty] holds packed region keys and is not empty; [px], [pz] is the player's region. */
+    @JvmStatic
+    fun next(dirty: LongSet, px: Int, pz: Int, covered: (Long) -> Boolean): Long {
+        var best = 0L
+        var bestCovered = true
+        var bestDistance = Long.MAX_VALUE
+        val iterator = dirty.iterator()
+        while (iterator.hasNext()) {
+            val key = iterator.nextLong()
+            val dx = ((key shr 32).toInt() - px).toLong()
+            val dz = (key.toInt() - pz).toLong()
+            val distance = dx * dx + dz * dz
+            val isCovered = covered(key)
+            if (if (isCovered == bestCovered) distance < bestDistance else bestCovered) {
+                best = key
+                bestCovered = isCovered
+                bestDistance = distance
+            }
+        }
+        return best
+    }
 }
 
 /**

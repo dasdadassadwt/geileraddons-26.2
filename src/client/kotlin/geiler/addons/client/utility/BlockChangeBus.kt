@@ -2,6 +2,7 @@ package geiler.addons.client.utility
 
 import geiler.addons.client.dungeon.DungeonDoorTracker
 import geiler.addons.client.dungeon.helpers.DungeonLividHighlight
+import geiler.addons.client.lod.IslandCapture
 import geiler.addons.client.macros.tiki.TikiMacro
 import geiler.addons.client.macros.tiki.TikiRouteRecorder
 import geiler.addons.client.module.impl.DungeonAssistModule
@@ -27,6 +28,7 @@ object BlockChangeBus {
         newState: BlockState,
         puzzleBeforePos: BlockPos? = pos,
     ) {
+        if (oldState !== newState) IslandCapture.onBlockChange(pos)
         DungeonLividHighlight.onMarkerBlockUpdate(pos, newState)
         I4HelperModule.INSTANCE.onBlockChange(pos, newState)
         TikiHelperModule.INSTANCE.onBlockChange(pos, newState)

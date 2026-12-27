@@ -2,13 +2,11 @@ package geiler.addons.client.lod
 
 /**
  * Keeps the cache correct (plan section 6). Stage 1 compares section digests and stops when equal; stage 2 extracts
- * the shell only on a mismatch and overwrites the record only when the visible shell differs. All thresholds live here.
+ * the shell only on a mismatch and overwrites the record only when the visible shell differs. Changes only ever replace
+ * their own chunk: regrowing trees change a large share of an island on every visit, so no share of changed chunks may
+ * drop the rest of the cache. All thresholds live here.
  */
 object ChangeDetector {
-    /** More than this share of the chunks verified in one session changed: the map was replaced. */
-    const val MASS_CHANGE_FRACTION = 0.40
-    /** ...and at least this many chunks changed, so a few edits on a small sample never wipe a cache. */
-    const val MASS_CHANGE_MIN_CHUNKS = 12
     /** A chunk whose shell changed in this many sessions is volatile. */
     const val VOLATILE_SESSIONS = 3
 
@@ -116,8 +114,4 @@ object ChangeDetector {
     }
 
     private const val POSITION = 0xFFFFF
-
-    @JvmStatic
-    fun massChange(session: Session): Boolean =
-        session.changed >= MASS_CHANGE_MIN_CHUNKS && session.changed > session.verified * MASS_CHANGE_FRACTION
 }

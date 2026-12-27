@@ -462,6 +462,10 @@ Alerts for Gemzie/Wumpa/Doomspiral encounters, biome completion, Macaw/Bluebird/
 
 Active only in Torrhus Canyon. Boxes saved Tiki spots (green active, red empty), floats optimal click instructions (`+3` left, `-2` right) above heads, and highlights the next skull to click through walls.
 
+**Wrong Clicks** (off by default) handles clicks that do not match the solution. **Block** drops a wrong button, a click on the wrong head and extra clicks before anything is sent. **Replace ⚠️** turns a wrong button into one click with the right one, once per hold, and still drops the rest. A replaced right click also uses the item in your hand.
+
+**Spawn Audio** (on by default) plays a part of an audio each time you wake a Tiki. **Part Length** (2 s) sets how much plays. The next Tiki within **Continue Within** (8 s) goes on where the last part stopped; a later one starts over. **Spawn Sound** picks the bundled phonk, any game sound, or your own `.ogg`/`.wav` from `config/geileraddons/sounds/`; **Volume** sets its loudness. **Overlap** (off by default) lets a part finish while the next one plays, instead of cutting it.
+
 </details>
 
 <details>
@@ -998,7 +1002,7 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 * **Hide Particles / Particles:** Suppress all, block-breaking, or explosion particles.
 * **Hide Players:** Hides other real players globally, within a radius, or only in dungeons.
 * **Player ESP:** Boxes, tracers and names for real players only (never NPCs). **Full Name** shows the tab-list line (SkyBlock level, rank and name); limit it to chosen islands or player names. Off inside dungeon runs.
-* **Island LODs:** Caches visited SkyBlock island chunks locally and renders every cached chunk beyond the server render distance (no distance limit), with smooth shading. Chunks the game stops drawing while you fly fast return to the far terrain. **Custom Fog** sets your own **Fog Start** and **Fog End** in blocks; **Fade In** is off by default.
+* **Island LODs:** Caches visited SkyBlock island chunks locally and renders every cached chunk beyond the server render distance (no distance limit), with smooth shading. Regrowing trees and other block changes update only their own chunk, so the rest of the island stays saved. Chunks the game stops drawing while you fly fast return to the far terrain. Far leaves follow Minecraft's **Cutout Leaves** option. **Custom Fog** sets your own **Fog Start** and **Fog End** in blocks; **Fade In** is off by default.
 
 </details>
 

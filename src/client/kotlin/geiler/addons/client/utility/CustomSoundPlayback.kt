@@ -40,15 +40,28 @@ object CustomSoundPlayback {
     /** [source] picks the volume slider. */
     @JvmOverloads
     fun play(file: Path, volume: Float, pitch: Float, source: SoundSource = SoundSource.UI) {
-        Minecraft.getInstance().soundManager.play(Instance(file, volume, pitch, source))
+        Minecraft.getInstance().soundManager.play(Instance({ openStream(file) }, volume, pitch, source))
+    }
+
+    /** Plays [lengthMs] of the audio behind [open] from [startMs] (see [AudioPartStream]); the result can be stopped. */
+    fun playPart(name: String, startMs: Long, lengthMs: Long, volume: Float, open: () -> AudioStream): SoundInstance {
+        val instance = Instance({ orSilence(name) { AudioPartStream(open, startMs, lengthMs) } }, volume, 1f, SoundSource.UI)
+        Minecraft.getInstance().soundManager.play(instance)
+        return instance
     }
 
     /** The audio of [file]. Never throws: a failed stream would leave the engine's channel occupied for good. */
     @JvmStatic
-    fun openStream(file: Path): AudioStream = try {
-        playable(if (file.extension.lowercase(Locale.ROOT) == "ogg") openOgg(file) else openWav(file))
+    fun openStream(file: Path): AudioStream = orSilence(file.fileName.toString()) { openFile(file) }
+
+    /** The audio of [file]; throws when it cannot be played. */
+    fun openFile(file: Path): AudioStream =
+        playable(if (file.extension.lowercase(Locale.ROOT) == "ogg") openOgg(Files.newInputStream(file)) else openWav(file))
+
+    private fun orSilence(name: String, open: () -> AudioStream): AudioStream = try {
+        open()
     } catch (error: Exception) {
-        GeilerAddons.LOGGER.warn("Could not play custom sound {}", file.fileName, error)
+        GeilerAddons.LOGGER.warn("Could not play custom sound {}", name, error)
         silence()
     }
 
@@ -72,8 +85,8 @@ object CustomSoundPlayback {
         }
     }
 
-    private fun openOgg(file: Path): AudioStream {
-        val input = BufferedInputStream(Files.newInputStream(file))
+    fun openOgg(raw: InputStream): AudioStream {
+        val input = BufferedInputStream(raw)
         return try {
             JOrbisAudioStream(input)
         } catch (error: Exception) {
@@ -116,7 +129,7 @@ object CustomSoundPlayback {
         override fun close() = input.close()
     }
 
-    private class Instance(private val file: Path, level: Float, speed: Float, category: SoundSource) :
+    private class Instance(private val open: () -> AudioStream, level: Float, speed: Float, category: SoundSource) :
         AbstractSoundInstance(ID, category, RandomSource.create()), FabricSoundInstance {
         init {
             volume = level
@@ -131,6 +144,6 @@ object CustomSoundPlayback {
         }
 
         override fun getAudioStream(loader: SoundBufferLibrary, id: Identifier, looping: Boolean): CompletableFuture<AudioStream> =
-            CompletableFuture.supplyAsync({ openStream(file) }, Util.nonCriticalIoPool())
+            CompletableFuture.supplyAsync({ open() }, Util.nonCriticalIoPool())
     }
 }

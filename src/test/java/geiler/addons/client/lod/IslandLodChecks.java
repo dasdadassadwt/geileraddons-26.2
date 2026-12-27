@@ -36,6 +36,8 @@ public final class IslandLodChecks {
 		meshOptions();
 		handoff();
 		handback();
+		swapWhileTurningOrBuilding();
+		meshOrder();
 		noDistanceCap();
 		customFog();
 		vanillaFadeSkipped();
@@ -43,7 +45,6 @@ public final class IslandLodChecks {
 
 	/** Vanilla fades new sections in from fog colour (white by day) in front of the far terrain; covered chunks skip it. */
 	private static void vanillaFadeSkipped() {
-		check(FarTerrainRules.HANDOFF_HOLD_MS >= 1000L, "far terrain stays at least 1 second after vanilla shows the chunk");
 		try {
 			String mixin = java.nio.file.Files.readString(java.nio.file.Path.of("src", "client", "java", "geiler", "addons",
 				"client", "mixin", "RenderSectionLodFadeMixin.java"));
@@ -98,6 +99,33 @@ public final class IslandLodChecks {
 	}
 
 	/** Vanilla chunks that stop drawing (fast flight, a missed section) hand the chunk back to the far terrain. */
+	private static void swapWhileTurningOrBuilding() {
+		check(FarTerrainRules.HANDOFF_HOLD_MS <= 300L, "the swap to real terrain is quick once a chunk is built");
+		check(FarTerrainRules.holdWhileGrowing(1000L, 2, 3) == 0L, "a chunk still gaining sections starts its hold over");
+		check(FarTerrainRules.holdWhileGrowing(1000L, 3, 3) == 1000L && FarTerrainRules.holdWhileGrowing(1000L, 3, 2) == 1000L,
+			"a chunk that gains no section keeps its hold");
+		check(FarTerrainRules.holdWhileGrowing(FarTerrainRules.HANDED_OFF, 2, 3) == FarTerrainRules.HANDED_OFF,
+			"a late section does not bring far terrain back");
+		check(FarTerrainRules.outOfView(FarTerrainRules.HANDED_OFF, true) == FarTerrainRules.HANDED_OFF,
+			"turning away and back keeps real terrain");
+		check(FarTerrainRules.outOfView(FarTerrainRules.HANDED_OFF, false) == 0L, "a chunk that unloads out of view goes back to far terrain");
+		check(FarTerrainRules.outOfView(1000L, true) == 0L, "an unfinished hold starts over in view");
+	}
+
+	/** Regions no real terrain covers come first, then the nearest. */
+	private static void meshOrder() {
+		long near = 0L;
+		long mid = 2L << 32;
+		long far = 5L << 32;
+		var dirty = new it.unimi.dsi.fastutil.longs.LongOpenHashSet(new long[] {near, mid, far});
+		check(MeshOrder.next(dirty, 0, 0, key -> key == near) == mid, "the nearest uncovered region is meshed before a covered nearer one");
+		check(MeshOrder.next(dirty, 0, 0, key -> false) == near && MeshOrder.next(dirty, 0, 0, key -> true) == near,
+			"without a difference in cover the nearest goes first");
+		long west = (-1L << 32) | 0xFFFFFFFFL;
+		check(MeshOrder.next(new it.unimi.dsi.fastutil.longs.LongOpenHashSet(new long[] {west, far}), -1, -1, key -> true) == west,
+			"negative region coordinates unpack correctly");
+	}
+
 	private static void handback() {
 		long delay = FarTerrainRules.HANDBACK_DELAY_MS;
 		check(delay == 500L, "far terrain returns after vanilla has not drawn the chunk for half a second");
@@ -334,9 +362,11 @@ public final class IslandLodChecks {
 	}
 
 	private static void writeSchedule() {
-		check(!WriteSchedule.due(false, 0L, 60_000L), "nothing changed, nothing written");
-		check(!WriteSchedule.due(true, 10_000L, 14_999L), "waits 5 s after the last change");
-		check(WriteSchedule.due(true, 10_000L, 15_000L), "writes 5 s after the last change");
+		check(!WriteSchedule.due(false, 0L, 0L, 60_000L), "nothing changed, nothing written");
+		check(!WriteSchedule.due(true, 10_000L, 10_000L, 14_999L), "waits 5 s after the last change");
+		check(WriteSchedule.due(true, 10_000L, 10_000L, 15_000L), "writes 5 s after the last change");
+		check(!WriteSchedule.due(true, 10_000L, 39_000L, 39_999L) && WriteSchedule.due(true, 10_000L, 39_000L, 40_000L),
+			"an island that keeps changing is still written every 30 s");
 	}
 
 	private static void tickLoad() {
@@ -571,15 +601,17 @@ public final class IslandLodChecks {
 		}
 		check(data.get(0, 0).getVolatile(), "a chunk that changed in three sessions is volatile");
 
-		ChangeDetector.Session mass = new ChangeDetector.Session(9L);
-		mass.setVerified(30);
-		mass.setChanged(12);
-		check(!ChangeDetector.massChange(mass), "12 of 30 (exactly 40 percent) is not a mass change");
-		mass.setChanged(13);
-		check(ChangeDetector.massChange(mass), "13 of 30 is a mass change");
-		mass.setVerified(20);
-		mass.setChanged(11);
-		check(!ChangeDetector.massChange(mass), "fewer than 12 changed chunks is never a mass change");
+		// Torrhus Canyon: trees changed 12 of the first 28 chunks, and the cache of 351 was wiped down to 28.
+		IslandData forest = new IslandData("main/foraging_3");
+		int leaves = forest.paletteId("minecraft:oak_leaves");
+		for (int x = 0; x < 351; x++) forest.put(record(x, 0, 1L, shellA, new int[] {leaves}));
+		ChangeDetector.Session regrown = new ChangeDetector.Session(9L);
+		for (int x = 0; x < 28; x++) {
+			int chunk = x;
+			ChangeDetector.apply(forest, chunk, 0, new long[] {2L}, () -> record(chunk, 0, 2L, shellB, new int[] {leaves}), regrown);
+		}
+		check(regrown.getChanged() == 28 && forest.chunkCount() == 351 && forest.get(350, 0).getDigests()[0] == 1L,
+			"regrown trees replace their own chunks and never drop the rest of the island");
 	}
 
 	/** A re-capture beside an unloaded east neighbour keeps the east faces the stored record knew (review finding 1). */

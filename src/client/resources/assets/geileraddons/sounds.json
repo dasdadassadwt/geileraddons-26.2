@@ -10,5 +10,10 @@
 			{ "name": "geileraddons:poop/toot", "volume": 1.0 },
 			{ "name": "geileraddons:poop/rumble", "volume": 1.0 }
 		]
+	},
+	"tiki.phonk": {
+		"sounds": [
+			{ "name": "geileraddons:tiki/phonk", "stream": true }
+		]
 	}
 }

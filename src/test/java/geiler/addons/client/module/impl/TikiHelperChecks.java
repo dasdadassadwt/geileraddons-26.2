@@ -1,5 +1,6 @@
 package geiler.addons.client.module.impl;
 
+import geiler.addons.client.tiki.TikiClickGuard;
 import geiler.addons.client.tiki.TikiPlanTracker;
 import geiler.addons.client.tiki.TikiSolver;
 import geiler.addons.client.tiki.TikiStacks;
@@ -9,9 +10,11 @@ import geiler.addons.client.gui.TikiCoordManagerScreen;
 import geiler.addons.client.gui.TikiCoordinateParser;
 import geiler.addons.client.module.BooleanSetting;
 import geiler.addons.client.module.Category;
+import geiler.addons.client.module.ChoiceSetting;
 import geiler.addons.client.module.ColorSetting;
 import geiler.addons.client.module.ModuleAction;
 import geiler.addons.client.module.NumberSetting;
+import geiler.addons.client.module.Risk;
 import geiler.addons.client.module.SettingGroup;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
@@ -52,6 +55,8 @@ public final class TikiHelperChecks {
 		checkFewestSwitchPlans();
 		checkHiddenSlotPlans();
 		checkPlanTrackerKeepsFirstSolution();
+		checkClickGuard();
+		checkWrongClicksSetting();
 		checkSolverLabelOutput();
 		checkResearchTracePayloadBound();
 		System.out.println("Tiki Helper checks passed");
@@ -170,8 +175,8 @@ public final class TikiHelperChecks {
 		assertNames(module.booleanSettings().stream().map(BooleanSetting::name).toList(), List.of(
 			"Waypoints", "Tracer Line", "Solver", "Show Locked", "Show Unknown", "World Labels",
 			"Hypixel Rule", "Show Future Clicks", "Skull Outline", "Debug Logging", "Track Sounds", "Track Chat",
-			"Verify Solver", "Echo To Chat"), "boolean settings");
-		boolean[] booleanDefaults = {true, true, true, true, true, false, false, true, true, false, true, true, true, false};
+			"Verify Solver", "Echo To Chat", "Spawn Audio", "Spawn Overlap"), "boolean settings");
+		boolean[] booleanDefaults = {true, true, true, true, true, false, false, true, true, false, true, true, true, false, true, false};
 		for (int i = 0; i < booleanDefaults.length; i++) {
 			if (module.booleanSettings().get(i).rawValue() != booleanDefaults[i]) {
 				throw new AssertionError("Boolean default changed: " + module.booleanSettings().get(i).name());
@@ -179,8 +184,9 @@ public final class TikiHelperChecks {
 		}
 
 		assertNames(module.numberSettings().stream().map(NumberSetting::name).toList(), List.of(
-			"Scan Interval", "Tracer Width", "Solver Range", "Label Height", "Text Size", "Track Radius"), "number settings");
-		float[] numberDefaults = {20.0f, 2.0f, 8.0f, 0.35f, 1.0f, 8.0f};
+			"Scan Interval", "Tracer Width", "Solver Range", "Label Height", "Text Size", "Track Radius",
+			"Spawn Volume", "Spawn Part Length", "Spawn Continue Within"), "number settings");
+		float[] numberDefaults = {20.0f, 2.0f, 8.0f, 0.35f, 1.0f, 8.0f, 1.0f, 2.0f, 8.0f};
 		for (int i = 0; i < numberDefaults.length; i++) {
 			if (Math.abs(module.numberSettings().get(i).value() - numberDefaults[i]) > 0.0001f) {
 				throw new AssertionError("Number default changed: " + module.numberSettings().get(i).name());
@@ -199,7 +205,7 @@ public final class TikiHelperChecks {
 			}
 		}
 		assertNames(module.groups().stream().map(SettingGroup::name).toList(),
-			List.of("Waypoints", "Solver", "Appearance", "Debug Logging", "Coordinates"), "setting groups");
+			List.of("Waypoints", "Solver", "Appearance", "Spawn Audio", "Debug Logging", "Coordinates"), "setting groups");
 		if (module.actions().size() != 1 || !((ModuleAction) module.actions().get(0)).label().equals("Manage Tiki Coords")) {
 			throw new AssertionError("Coordinate manager action changed");
 		}
@@ -541,6 +547,98 @@ public final class TikiHelperChecks {
 			alreadyAligned.clicks() != TikiSolver.UNKNOWN_CLICKS ||
 			alreadyAligned.remaining() != TikiSolver.UNKNOWN_CLICKS) {
 			throw new AssertionError("Aligned visible heads must point at the unknown slot");
+		}
+	}
+
+	private static final TikiClickGuard.Action PASS = TikiClickGuard.Action.PASS;
+	private static final TikiClickGuard.Action BLOCK = TikiClickGuard.Action.BLOCK;
+	private static final TikiClickGuard.Action REPLACE = TikiClickGuard.Action.REPLACE;
+
+	private static TikiSolver.Plan run(int index, int direction, int clicks, int remaining) {
+		return new TikiSolver.Plan(index, direction, clicks, remaining);
+	}
+
+	private static void expect(TikiClickGuard.Action expected, TikiClickGuard.Action actual, String label) {
+		if (expected != actual) throw new AssertionError("Click guard: " + label + " gave " + actual);
+	}
+
+	/** Arguments of decide: head, right button, new press, run, replace mode, time, answer window. */
+	private static void checkClickGuard() {
+		TikiClickGuard guard = new TikiClickGuard();
+		TikiSolver.Plan right2 = run(1, -1, 2, 3);
+		expect(BLOCK, guard.decide(1, false, true, right2, false, 0, 600), "left on -2 in Block");
+		expect(PASS, guard.decide(1, true, true, right2, false, 0, 600), "right on -2 in Block");
+		expect(REPLACE, guard.decide(1, false, true, right2, true, 0, 600), "left on -2 in Replace");
+		expect(BLOCK, guard.decide(0, true, true, right2, true, 0, 600), "another head in Replace");
+		expect(BLOCK, guard.decide(0, false, true, right2, false, 0, 600), "another head in Block");
+		expect(BLOCK, guard.decide(1, true, true, run(1, 1, 1, 1), false, 0, 600), "right on +1 in Block");
+
+		// Holding right on +3: one left click, then nothing until the next press, also after the label counts down.
+		guard = new TikiClickGuard();
+		expect(REPLACE, guard.decide(0, true, true, run(0, 1, 3, 3), true, 0, 600), "press on +3");
+		guard.sent(0);
+		expect(BLOCK, guard.decide(0, true, false, run(0, 1, 3, 3), true, 50, 600), "hold on +3");
+		expect(BLOCK, guard.decide(0, true, false, run(0, 1, 2, 2), true, 900, 600), "hold after the first click landed");
+		expect(REPLACE, guard.decide(0, true, true, run(0, 1, 2, 2), true, 950, 600), "second press");
+
+		// A hold that finishes a right run gives one left click on the next head.
+		guard = new TikiClickGuard();
+		expect(PASS, guard.decide(0, true, true, run(0, -1, 1, 2), true, 0, 600), "hold on -1");
+		guard.sent(0);
+		expect(REPLACE, guard.decide(1, true, false, run(1, 1, 1, 1), true, 300, 600), "same hold on the next +1");
+
+		// The label is stale until the server answers: the extra click waits, and a click without an answer is forgotten.
+		guard = new TikiClickGuard();
+		TikiSolver.Plan last = run(2, 1, 1, 2);
+		expect(PASS, guard.decide(2, false, true, last, false, 0, 600), "last click of a run");
+		guard.sent(0);
+		expect(BLOCK, guard.decide(2, false, true, last, false, 599, 600), "extra click in flight");
+		expect(PASS, guard.decide(2, false, true, last, false, 601, 600), "click the server ignored");
+
+		// Two clicks in flight on a high ping: the first answer must not open the way for a third.
+		guard = new TikiClickGuard();
+		expect(PASS, guard.decide(1, true, true, right2, false, 0, 1500), "first of two");
+		guard.sent(0);
+		expect(PASS, guard.decide(1, true, true, right2, false, 500, 1500), "second of two");
+		guard.sent(500);
+		expect(BLOCK, guard.decide(1, true, true, right2, false, 1000, 1500), "third, none answered");
+		expect(BLOCK, guard.decide(1, true, true, run(1, -1, 1, 2), false, 1050, 1500), "third, one answered");
+
+		// Held right repeats faster than the head cooldown; a repeat the server ignores must not use up the run.
+		guard = new TikiClickGuard();
+		guard.decide(1, true, true, right2, false, 0, 600);
+		guard.sent(0);
+		expect(PASS, guard.decide(1, true, false, right2, false, 200, 600), "repeat inside the cooldown");
+		guard.sent(200);
+		expect(PASS, guard.decide(1, true, false, run(1, -1, 1, 2), false, 400, 600), "repeat after the first landed");
+
+		// A new solution forgets the old clicks, and a hidden head has no known count.
+		guard = new TikiClickGuard();
+		guard.decide(2, false, true, last, false, 0, 600);
+		guard.sent(0);
+		expect(PASS, guard.decide(0, true, true, run(0, -1, 1, 4), false, 100, 600), "solved again");
+		TikiSolver.Plan unknown = run(0, 1, TikiSolver.UNKNOWN_CLICKS, TikiSolver.UNKNOWN_CLICKS);
+		guard = new TikiClickGuard();
+		guard.decide(0, false, true, unknown, false, 0, 600);
+		guard.sent(0);
+		expect(PASS, guard.decide(0, false, true, unknown, false, 500, 600), "unknown count");
+		expect(BLOCK, guard.decide(0, true, true, unknown, false, 500, 600), "wrong button with unknown count");
+	}
+
+	private static void checkWrongClicksSetting() {
+		TikiHelperModule module = TikiHelperModule.INSTANCE;
+		ChoiceSetting setting = module.choiceSettings().get(0);
+		if (module.choiceSettings().size() != 1 || !setting.name().equals("Wrong Clicks") || !setting.value().equals("Off")
+			|| !setting.choices().equals(List.of("Off", "Block", "Replace"))) {
+			throw new AssertionError("Wrong Clicks must be Off, Block or Replace and start Off");
+		}
+		try {
+			setting.setValue("Block");
+			if (module.risk() != Risk.NONE) throw new AssertionError("Blocking wrong clicks carries no triangle");
+			setting.setValue("Replace");
+			if (module.risk() != Risk.YELLOW) throw new AssertionError("Replacing wrong clicks must show the yellow triangle");
+		} finally {
+			setting.reset();
 		}
 	}
 

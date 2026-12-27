@@ -513,6 +513,7 @@ public final class OfflineChecks {
 		step("ShutdownReloadChecks.run", () -> geiler.addons.client.utility.ShutdownReloadChecks.run());
 		step("SearchPickerChecks.run", () -> geiler.addons.client.gui.SearchPickerChecks.run());
 		step("CustomSoundsChecks.run", () -> geiler.addons.client.utility.CustomSoundsChecks.run());
+		step("AudioPartStreamChecks.run", () -> geiler.addons.client.utility.AudioPartStreamChecks.run());
 		step("CustomSoundPlaybackChecks.run", () -> geiler.addons.client.utility.CustomSoundPlaybackChecks.run());
 		step("HuntingMethodsChecks.run", () -> geiler.addons.client.hunting.HuntingMethodsChecks.run());
 		step("ItemPullOutChecks.run", () -> ItemPullOutChecks.run());
