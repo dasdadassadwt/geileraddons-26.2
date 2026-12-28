@@ -1,7 +1,7 @@
 package geiler.addons.client.module.impl
 
-import geiler.addons.client.gui.GuiTheme
 import geiler.addons.client.hud.HudElement
+import geiler.addons.client.hud.IslandMap
 import geiler.addons.client.location.Island
 import geiler.addons.client.mining.CrystalHollowsRules
 import geiler.addons.client.mining.MiningContext
@@ -20,7 +20,6 @@ import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.Font
 import net.minecraft.client.gui.GuiGraphicsExtractor
-import net.minecraft.client.renderer.RenderPipelines
 import net.minecraft.ChatFormatting
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
@@ -32,6 +31,7 @@ import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.chunk.ChunkAccess
 import net.minecraft.world.level.chunk.status.ChunkStatus
+import net.minecraft.world.phys.Vec2
 import net.minecraft.world.phys.Vec3
 import geiler.addons.client.mining.CrystalHollowsScan
 
@@ -375,45 +375,12 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
     /** A top-down map of the whole Hollows: the Nucleus, every marker found so far, and you. */
     override fun render(graphics: GuiGraphicsExtractor, font: Font, x: Int, y: Int) {
         val size = mapSize.intValue()
-        if (mapBackground.value()) {
-            GuiTheme.roundedRectBordered(graphics, x - 1, y - 1, size + 2, size + 2, GuiTheme.RADIUS_SMALL, MAP_BG, MAP_BG, GuiTheme.CARD_BORDER)
-        }
-        if (mapImage.value()) {
-            // Skyblocker's Hollows picture (LGPL-3.0), scaled from its 621 px to the map size.
-            val pose = graphics.pose()
-            pose.pushMatrix()
-            pose.translate(x.toFloat(), y.toFloat())
-            pose.scale(size / MAP_TEXTURE_SIZE.toFloat(), size / MAP_TEXTURE_SIZE.toFloat())
-            graphics.blit(RenderPipelines.GUI_TEXTURED, MAP_TEXTURE, 0, 0, 0.0f, 0.0f, MAP_TEXTURE_SIZE, MAP_TEXTURE_SIZE, MAP_TEXTURE_SIZE, MAP_TEXTURE_SIZE)
-            pose.popMatrix()
-        } else {
-            // The Nucleus crosshair, so the quarters read at a glance.
-            val mid = CrystalHollowsRules.mapPixel(CrystalHollowsRules.NUCLEUS_X, size)
-            graphics.fill(x + mid, y, x + mid + 1, y + size, MAP_GRID)
-            graphics.fill(x, y + mid, x + size, y + mid + 1, MAP_GRID)
-        }
-        for (w in waypoints.values) dot(graphics, x, y, size, w.x, w.z, w.argb, 2)
-        dot(graphics, x, y, size, CrystalHollowsRules.NUCLEUS_X, CrystalHollowsRules.NUCLEUS_Z, NUCLEUS_COLOR, 2)
-        Minecraft.getInstance().player?.let { arrow(graphics, x, y, size, it.blockX, it.blockZ, it.yRot) }
-    }
-
-    /** A small arrow turned to face where the player looks. */
-    private fun arrow(graphics: GuiGraphicsExtractor, x: Int, y: Int, size: Int, wx: Int, wz: Int, yaw: Float) {
-        val pose = graphics.pose()
-        pose.pushMatrix()
-        pose.translate((x + CrystalHollowsRules.mapPixel(wx, size)).toFloat(), (y + CrystalHollowsRules.mapPixel(wz, size)).toFloat())
-        pose.rotate(CrystalHollowsRules.arrowRadians(yaw).toFloat())
-        graphics.fill(-1, -4, 1, -3, WHITE)
-        graphics.fill(-2, -3, 2, -1, WHITE)
-        graphics.fill(-3, -1, 3, 1, WHITE)
-        graphics.fill(-1, 1, 1, 3, WHITE)
-        pose.popMatrix()
-    }
-
-    private fun dot(graphics: GuiGraphicsExtractor, x: Int, y: Int, size: Int, wx: Int, wz: Int, argb: Int, radius: Int) {
-        val px = x + CrystalHollowsRules.mapPixel(wx, size)
-        val py = y + CrystalHollowsRules.mapPixel(wz, size)
-        graphics.fill(px - radius, py - radius, px + radius + 1, py + radius + 1, argb)
+        if (mapBackground.value()) MAP.background(graphics, x, y, size)
+        // The Nucleus crosshair without the picture, so the quarters still read at a glance.
+        if (mapImage.value()) MAP.picture(graphics, x, y, size) else MAP.crosshair(graphics, x, y, size, NUCLEUS.x, NUCLEUS.y, NUCLEUS.z)
+        for (w in waypoints.values) MAP.dot(graphics, x, y, size, w.x.toDouble(), w.y.toDouble(), w.z.toDouble(), w.argb)
+        MAP.dot(graphics, x, y, size, NUCLEUS.x, NUCLEUS.y, NUCLEUS.z, NUCLEUS_COLOR)
+        Minecraft.getInstance().player?.let { MAP.arrow(graphics, x, y, size, it.x, it.y, it.z, it.yRot) }
     }
 
     fun renderHud(graphics: GuiGraphicsExtractor) {
@@ -465,10 +432,12 @@ class CrystalHollowsHelperModule private constructor(settings: Settings) : Modul
         private const val WHITE = 0xFFFFFFFF.toInt()
         private const val NUCLEUS_COLOR = 0xFF55FFFF.toInt()
         private const val UNKNOWN = "Shared Location"
-        private const val MAP_BG = 0xB0101418.toInt()
-        private const val MAP_GRID = 0x40FFFFFF
-        private const val MAP_TEXTURE_SIZE = 621
-        private val MAP_TEXTURE: Identifier = Identifier.fromNamespaceAndPath("geileraddons", "textures/gui/crystals_map.png")
+        private val NUCLEUS = Vec3(CrystalHollowsRules.NUCLEUS_X.toDouble(), CrystalHollowsRules.NUCLEUS_Y.toDouble(), CrystalHollowsRules.NUCLEUS_Z.toDouble())
+
+        /** Skyblocker's Hollows picture (LGPL-3.0), north up. */
+        private val MAP = IslandMap(Identifier.fromNamespaceAndPath("geileraddons", "textures/gui/crystals_map.png"), 621, 180f) { x, _, z ->
+            Vec2(CrystalHollowsRules.mapFraction(x), CrystalHollowsRules.mapFraction(z))
+        }
 
         @JvmField
         val INSTANCE = CrystalHollowsHelperModule(Settings())

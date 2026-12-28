@@ -23,7 +23,7 @@ import net.minecraft.world.entity.Entity
 class DianaMobHighlightModule private constructor(private val spec: ModuleSettingsSpec.Spec) : Module(
     "Diana Mob Highlight",
     "Highlights rare Diana mobs, your own Diana mobs and the Siamese Lynx you can hit.",
-    Category.DIANA,
+    Category.EVENTS,
     false,
     *spec.settings.toTypedArray(),
 ) {
@@ -52,7 +52,7 @@ class DianaMobHighlightModule private constructor(private val spec: ModuleSettin
     private val shurikenManticore = spec.toggle("shurikenManticore")
     private val shurikenSphinx = spec.toggle("shurikenSphinx")
 
-    private val diagnostics = moduleDiagnostics(Category.DIANA, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.EVENTS, 8, 100L, 300)
     private val shown = ArrayList<LabeledMobTracker.Sighting<String>>()
     private val hidden = IntOpenHashSet()
     private val noShuriken = IntOpenHashSet()

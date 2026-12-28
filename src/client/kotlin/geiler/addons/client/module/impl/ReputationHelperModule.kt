@@ -43,7 +43,7 @@ import net.minecraft.world.phys.Vec3
 class ReputationHelperModule private constructor(private val spec: ModuleSettingsSpec.Spec, reset: ModuleAction) : Module(
     "Reputation Helper",
     "Tracks your Crimson Isle daily quests, minibosses and Kuudra runs, and guides the rescue mission.",
-    Category.MISCELLANEOUS,
+    Category.COMBAT,
     false,
     *spec.settings.toTypedArray(),
     reset,
@@ -60,7 +60,7 @@ class ReputationHelperModule private constructor(private val spec: ModuleSetting
     private val solidColor = spec.color("solidColor")
     private val background = spec.toggle("background")
 
-    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
     private val rescue = RescueGuide { diagnostics.event(it) }
 
     /** A world spot to mark; minibosses are not marked from close by. */

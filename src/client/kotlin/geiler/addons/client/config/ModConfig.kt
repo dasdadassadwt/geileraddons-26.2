@@ -1327,14 +1327,7 @@ object ModConfig {
         ClickGuiState.setGridScrolls(data.uiGridScrollByCategory)
         ClickGuiState.setFavoriteCategoryIds(data.uiFavoriteCategories)
         ClickGuiState.setFavoriteModuleIds(data.uiFavoriteModules)
-        if (data.uiCategory != null) {
-            for (category in Category.values()) {
-                if (category.name == data.uiCategory) {
-                    ClickGuiState.setCategory(category)
-                    break
-                }
-            }
-        }
+        Category.fromSavedName(data.uiCategory)?.let { ClickGuiState.setCategory(it) }
         if (data.uiOpenModule == null) return
         for (module in ModuleManager.modules()) {
             if (module.configName() != data.uiOpenModule || !module.hasSettings()) continue

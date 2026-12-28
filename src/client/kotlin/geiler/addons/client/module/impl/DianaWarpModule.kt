@@ -18,12 +18,12 @@ import net.minecraft.client.Minecraft
 class DianaWarpModule private constructor(private val s: Settings) : Module(
     "Diana Warp",
     "Suggests the Hub warp closest to the next Diana burrow and warps there with a key.",
-    Category.DIANA,
+    Category.EVENTS,
     false,
     s.warpKey, s.hint, s.byTravelTime, s.dontWarpWithin,
     s.hub, s.castle, s.wizard, s.da, s.stonks, s.taylor, s.museum, s.crypt,
 ) {
-    private val diagnostics = moduleDiagnostics(Category.DIANA, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.EVENTS, 8, 100L, 300)
     private var suggestion: DianaWarps.Warp? = null
     private var keyWasDown = false
     private var lastWarp: DianaWarps.Warp? = null

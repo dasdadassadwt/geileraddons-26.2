@@ -43,7 +43,7 @@ private fun stripColor(text: String): String = ChatText.stripSection(text).repla
 class KuudraInfoModule private constructor() : Module(
     "Kuudra Info",
     "Highlights Kuudra and shows his health.",
-    Category.KUUDRA,
+    Category.COMBAT,
     false,
     *spec.settings.toTypedArray(),
 ), HudElement {
@@ -52,7 +52,7 @@ class KuudraInfoModule private constructor() : Module(
     private val showHealth = spec.toggle("kuudraHp")
     private val size = spec.slider("healthSize")
     private val scaled = spec.toggle("useScaled")
-    private val diagnostics = moduleDiagnostics(Category.KUUDRA, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
     private var seen = false
 
     override fun id(): String = "kuudra_health"
@@ -138,12 +138,12 @@ private fun labelAt(context: LevelRenderContext, buffers: WorldRenderBuffer.Buff
 class PearlWaypointsModule private constructor() : Module(
     "Pearl Waypoints",
     "Shows the pearl landings and when to throw them for the area you stand in during Kuudra supplies.",
-    Category.KUUDRA,
+    Category.COMBAT,
     false,
     *spec.settings.toTypedArray(),
 ) {
     private val labels = spec.toggle("showLabels")
-    private val diagnostics = moduleDiagnostics(Category.KUUDRA, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
     private var drawn = 0
     private var lastArea: String? = null
 
@@ -199,7 +199,7 @@ class PearlWaypointsModule private constructor() : Module(
 class SupplyHelperModule private constructor() : Module(
     "Supply Helper",
     "Marks Kuudra supply crates and piles in phase 1 and shows when each supply was collected.",
-    Category.KUUDRA,
+    Category.COMBAT,
     false,
     *spec.settings.toTypedArray(),
 ) {
@@ -207,7 +207,7 @@ class SupplyHelperModule private constructor() : Module(
     private val pileMarks = spec.toggle("pileWaypoints")
     private val color = spec.color("supplyColor")
     private val sendTime = spec.toggle("sendSupplyTime")
-    private val diagnostics = moduleDiagnostics(Category.KUUDRA, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
     private var drawn = 0
     private var collected = 0
 
@@ -273,13 +273,13 @@ class SupplyHelperModule private constructor() : Module(
 class KuudraWaypointsModule private constructor() : Module(
     "Kuudra Waypoints",
     "Shows safe spots in the supplies phase and the DPS and skip spots in the boss phases.",
-    Category.KUUDRA,
+    Category.COMBAT,
     false,
     *spec.settings.toTypedArray(),
 ) {
     private val safe = spec.toggle("safeSpots")
     private val custom = spec.toggle("dpsSkipSpots")
-    private val diagnostics = moduleDiagnostics(Category.KUUDRA, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
     private var drawn = 0
     private var lastPhase = KuudraPhase.NONE
 
@@ -346,13 +346,13 @@ class KuudraWaypointsModule private constructor() : Module(
 class BuildHelperModule private constructor() : Module(
     "Build Helper",
     "Shows the Kuudra ballista build: progress, builders, unfinished piles coloured by progress and when to go stun.",
-    Category.KUUDRA,
+    Category.COMBAT,
     false,
     *spec.settings.toTypedArray(),
 ), HudElement {
     private val unfinished = spec.toggle("unfinishedWaypoints")
     private val stunPercent = spec.slider("stunPercent")
-    private val diagnostics = moduleDiagnostics(Category.KUUDRA, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
     private var stunned = false
     private var drawn = 0
 
@@ -429,11 +429,11 @@ class BuildHelperModule private constructor() : Module(
 class DangerZoneAlertModule private constructor() : Module(
     "Danger Zone Alert",
     "Warns in Kuudra's fight phases when you stand on a danger zone that is about to hit.",
-    Category.KUUDRA,
+    Category.COMBAT,
     false,
     *spec.settings.toTypedArray(),
 ) {
-    private val diagnostics = moduleDiagnostics(Category.KUUDRA, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
     private var cooldown = 0
     private var alerts = 0
     private var lastLevel = -1

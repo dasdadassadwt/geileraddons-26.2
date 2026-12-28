@@ -37,11 +37,11 @@ import java.util.Locale
 class DojoHelperModule private constructor(private val s: Settings) : Module(
     "Dojo Helper",
     "Skyblocker's Crimson Isle Dojo helpers: Force, Stamina, Mastery, Discipline, Swiftness, Control and Tenacity.",
-    Category.MISCELLANEOUS,
+    Category.COMBAT,
     false,
     *s.spec.settings.toTypedArray(),
 ) {
-    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 300)
 
     init {
         DojoSession.users.add { isEnabled() }

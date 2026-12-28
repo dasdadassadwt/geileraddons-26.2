@@ -86,18 +86,24 @@ class HuntingMethodsModule private constructor(
      * Shard prices for the table: the Hypixel order-book feed, else the shared Bazaar data (instant sell = sellPrice,
      * sell offer = buyPrice), so the table is never empty while either source works.
      */
-    fun shardPrices(): Map<String, geiler.addons.client.hunting.ShardPrice> {
+    fun shardPrices(shardIds: Collection<String> = methods().map { it.shardId }): Map<String, geiler.addons.client.hunting.ShardPrice> {
         val feed = ShardPriceFeed.prices()
         val bazaar = PriceDisplayModule.INSTANCE.prices().bazaar ?: return feed
         val out = HashMap(feed)
-        for (m in methods()) {
-            if (out.containsKey(m.shardId)) continue
-            val p = bazaar[m.shardId] ?: continue
+        for (id in shardIds) {
+            if (out.containsKey(id)) continue
+            val p = bazaar[id] ?: continue
             val instant = p.sellPrice ?: 0.0
             val offer = p.buyPrice ?: 0.0
-            if (instant > 0.0 || offer > 0.0) out[m.shardId] = geiler.addons.client.hunting.ShardPrice(instant, offer)
+            if (instant > 0.0 || offer > 0.0) out[id] = geiler.addons.client.hunting.ShardPrice(instant, offer)
         }
         return out
+    }
+
+    /** Keeps the prices of [shardIds] fresh while a screen shows them; call every tick. New ids are fetched at once. */
+    fun requestPrices(shardIds: Collection<String>) {
+        val grew = ShardPriceFeed.extraWanted(shardIds)
+        ShardPriceFeed.tick(System.currentTimeMillis(), true, force = grew)
     }
 
     fun priceStatus(now: Long): String = when {

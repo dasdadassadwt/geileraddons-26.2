@@ -67,16 +67,8 @@ internal fun ClickGuiScreen.renderSettingsView(
     now: Long,
     motion: ClickGuiMotion,
 ) {
-    // Flat header: the whole row is the back button; it only gains a tint on hover.
     val headerSurface = settingsHeaderSurfaceRect(x, y)
-    val backHovered = hoverable && settingsBackRect(x, y).contains(mouseX, mouseY)
-    if (backHovered) {
-        roundedRect(graphics, headerSurface.x, headerSurface.y, headerSurface.w, headerSurface.h, componentRadius(), CATEGORY_HOVER)
-    }
-    graphics.text(
-        font, textFit(font, "‹  " + module.name(), maxOf(1, headerSurface.w - 16)), headerSurface.x + PADDING,
-        headerSurface.y + (headerSurface.h - TEXT_HEIGHT) / 2, if (backHovered) SLIDER_FILL else TEXT_PRIMARY, false,
-    )
+    renderBackRow(graphics, font, mouseX, mouseY, x, y, module.name(), hoverable)
     val risk = module.risk()
     if (risk != Risk.NONE) {
         val badgeX = headerSurface.x + headerSurface.w - RiskBadge.WIDTH - PADDING
@@ -101,6 +93,19 @@ internal fun ClickGuiScreen.renderSettingsView(
     }
     graphics.disableScissor()
     renderScrollbar(graphics, viewport, settingsContentHeight(module, x, expandedColor), Math.round(scroll).toInt())
+}
+
+/** Flat header: the whole row is the back button; it only gains a tint on hover. */
+internal fun ClickGuiScreen.renderBackRow(
+    graphics: GuiGraphicsExtractor, font: Font, mouseX: Int, mouseY: Int, x: Int, y: Int, label: String, hoverable: Boolean,
+) {
+    val row = settingsBackRect(x, y)
+    val hovered = hoverable && row.contains(mouseX, mouseY)
+    if (hovered) roundedRect(graphics, row.x, row.y, row.w, row.h, componentRadius(), CATEGORY_HOVER)
+    graphics.text(
+        font, textFit(font, "‹  " + label, maxOf(1, row.w - 16)), row.x + PADDING,
+        row.y + (row.h - TEXT_HEIGHT) / 2, if (hovered) SLIDER_FILL else TEXT_PRIMARY, false,
+    )
 }
 
 internal fun ClickGuiScreen.renderSettingRows(
@@ -599,24 +604,13 @@ internal fun ClickGuiScreen.selectCategoryEntry(entry: CategoryEntry?) {
     )
     val filterChanged = selection.filterChanged
     val categoryChanged = selection.categoryChanged
-    if (filterChanged) {
-        ClickGuiState.setModuleFilter(category, filterId)
-        ClickGuiState.setGridScroll(category, 0)
-        moduleSearch.invalidateVisibleModules()
-        if (selectedCategory == category) {
-            gridScroll = 0
-            gridScrollVisual = 0.0
-        }
-    }
     persistView()
-    val target = ViewState(category, null, if (filterChanged) 0 else ClickGuiState.gridScroll(category), 0, null)
+    val target = ViewState(category, null, if (filterChanged) 0 else ClickGuiState.gridScroll(category), 0, null, filterId)
     if (currentView() != target) {
         markInteraction(category.displayName())
         playClick()
-        requestNavigation(target, Integer.compare(indexOf(category), indexOf(selectedCategory)))
-    } else if (filterChanged) {
-        markInteraction(category.displayName())
-        playClick()
+        // Clicking the open category again steps back to its subcategory tiles.
+        requestNavigation(target, if (categoryChanged) Integer.compare(indexOf(category), indexOf(selectedCategory)) else -1)
     }
     if (categoryChanged || filterChanged) logGuiDiagnostic("EVENT action=category,${gridDiagnosticState(category)}")
 }

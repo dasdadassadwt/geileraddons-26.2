@@ -40,11 +40,9 @@ import geiler.addons.client.gui.GuiTheme.CARD_BG_ENABLED
 import geiler.addons.client.gui.GuiTheme.CARD_BG_HOVER
 import geiler.addons.client.gui.GuiTheme.CATEGORY_SELECTED
 import geiler.addons.client.gui.GuiTheme.GROUP_HEADER
-import geiler.addons.client.gui.GuiTheme.SLIDER_FILL
 import geiler.addons.client.gui.GuiTheme.TEXT_MUTED
 import geiler.addons.client.gui.GuiTheme.TEXT_ON_ACCENT
 import geiler.addons.client.gui.GuiTheme.TEXT_PRIMARY
-import geiler.addons.client.gui.GuiTheme.TEXT_SECONDARY
 import geiler.addons.client.gui.GuiTheme.TEXT_WARN
 import geiler.addons.client.gui.GuiTheme.lerpColor
 import geiler.addons.client.gui.GuiTheme.roundedRect
@@ -171,7 +169,6 @@ internal fun ClickGuiScreen.renderViewAt(
     val pose = graphics.pose()
     pose.pushMatrix()
     if (offset != 0) pose.translate(offset.toFloat(), 0.0f)
-    val modules = visibleModules(view.category)
     val module = view.module
     if (module != null && ModuleManager.contains(view.category, module)) {
         val scroll = if (transitionFrom == null) settingsScrollVisual else view.settingsScroll.toDouble()
@@ -180,8 +177,13 @@ internal fun ClickGuiScreen.renderViewAt(
             expanded, hoverable, now, motion)
     } else {
         val scroll = if (transitionFrom == null) gridScrollVisual else view.gridScroll.toDouble()
-        renderModuleGrid(graphics, font, mouseX, mouseY, view.category, modules, rightX, panelY,
-            scroll, hoverable, entering, entranceStart, now, motion)
+        if (isTilePage(view.category, view.filterId)) {
+            renderSubcategoryTiles(graphics, font, mouseX, mouseY, view.category, rightX, panelY,
+                scroll, hoverable, entering, entranceStart, now, motion)
+        } else {
+            renderModuleGrid(graphics, font, mouseX, mouseY, view.category, view.filterId, rightX, panelY,
+                scroll, hoverable, entering, entranceStart, now, motion)
+        }
     }
     pose.popMatrix()
 }
@@ -192,7 +194,7 @@ internal fun ClickGuiScreen.renderModuleGrid(
     mouseX: Int,
     mouseY: Int,
     category: Category,
-    modules: List<Module>,
+    filterId: String,
     x: Int,
     panelY: Int,
     scroll: Double,
@@ -202,13 +204,15 @@ internal fun ClickGuiScreen.renderModuleGrid(
     now: Long,
     motion: ClickGuiMotion,
 ) {
-    val viewport = gridCardViewport(x, panelY, category)
-    val layout = moduleGridLayout(category, modules)
+    val viewport = gridCardViewport(x, panelY, category, filterId)
+    val layout = moduleGridLayout(category, visibleModules(category, filterId))
     val maxScroll = maxOf(0, layout.contentHeight() - viewport.h)
     val appliedScroll = maxOf(0, minOf(maxScroll, Math.round(scroll).toInt()))
     val cards = visibleCardRects(layout, viewport, appliedScroll)
     val insideViewport = viewport.contains(mouseX, mouseY)
-    renderFilterChips(graphics, font, mouseX, mouseY, category, x, panelY, hoverable)
+    if (hasBackRow(category, filterId)) {
+        renderBackRow(graphics, font, mouseX, mouseY, x, panelY, category.displayName(), hoverable)
+    }
     graphics.enableScissor(viewport.x, viewport.y, viewport.x + viewport.w, viewport.y + viewport.h)
     for (section in layout.sections()) {
         if (section.headingY() < 0) continue
@@ -220,19 +224,71 @@ internal fun ClickGuiScreen.renderModuleGrid(
         val bounds = Rect(card.x(), card.y(), card.w(), card.h())
         if (bounds.y + bounds.h <= viewport.y || bounds.y >= viewport.y + viewport.h) continue
         val cardHoverable = hoverable && insideViewport
-        val entrance = if (entering) cardEntrance(card.index(), entranceStart, now, motion) else 1.0f
-        val lift = (1.0f - entrance) * if (motion == ClickGuiMotion.EXPRESSIVE) 10.0f else 5.0f
-        val cardScale = 0.97f + 0.03f * if (motion == ClickGuiMotion.EXPRESSIVE) motion.spring(entrance) else entrance
-        val pose = graphics.pose()
-        pose.pushMatrix()
-        pose.translate(bounds.x + bounds.w / 2.0f, bounds.y + bounds.h / 2.0f + lift)
-        pose.scale(cardScale, cardScale)
-        pose.translate(-(bounds.x + bounds.w / 2.0f), -(bounds.y + bounds.h / 2.0f))
-        renderCard(graphics, font, mouseX, mouseY, card, cardHoverable, now, motion)
-        pose.popMatrix()
+        withEntrance(graphics, bounds, card.index(), entering, entranceStart, now, motion) {
+            renderCard(graphics, font, mouseX, mouseY, card, cardHoverable, now, motion)
+        }
     }
     graphics.disableScissor()
     renderScrollbar(graphics, viewport, layout.contentHeight(), appliedScroll)
+}
+
+/** A category's landing page: one card per subcategory with its module count. */
+internal fun ClickGuiScreen.renderSubcategoryTiles(
+    graphics: GuiGraphicsExtractor,
+    font: Font,
+    mouseX: Int,
+    mouseY: Int,
+    category: Category,
+    x: Int,
+    panelY: Int,
+    scroll: Double,
+    hoverable: Boolean,
+    entering: Boolean,
+    entranceStart: Long,
+    now: Long,
+    motion: ClickGuiMotion,
+) {
+    val viewport = gridViewport(x, panelY)
+    val sections = tileSections(category)
+    val tiles = tileRects(category, x, panelY, scroll)
+    val insideViewport = hoverable && viewport.contains(mouseX, mouseY)
+    graphics.enableScissor(viewport.x, viewport.y, viewport.x + viewport.w, viewport.y + viewport.h)
+    for (i in tiles.indices) {
+        val bounds = tiles[i]
+        val section = sections[i]
+        withEntrance(graphics, bounds, i, entering, entranceStart, now, motion) {
+            val hovered = insideViewport && bounds.contains(mouseX, mouseY)
+            roundedRect(graphics, bounds.x, bounds.y, bounds.w, bounds.h, componentRadius(), if (hovered) CARD_BG_HOVER else CARD_BG)
+            val textX = bounds.x + CARD_PADDING
+            val titleY = bounds.y + CARD_PADDING
+            val arrowX = bounds.x + bounds.w - CARD_PADDING - font.width("›")
+            fitLabel(graphics, font, section.label ?: "", textX, titleY, maxOf(1, arrowX - textX - 4), TEXT_PRIMARY, false)
+            graphics.text(font, "›", arrowX, bounds.y + (bounds.h - TEXT_HEIGHT) / 2, if (hovered) TEXT_PRIMARY else TEXT_MUTED, false)
+            val count = section.modules.size
+            val on = section.modules.count { it.showsToggleControl() && it.isEnabled() }
+            val summary = (if (count == 1) "1 module" else "$count modules") + if (on > 0) " · $on on" else ""
+            graphics.text(font, summary, textX, titleY + LINE_HEIGHT + 4, TEXT_MUTED, false)
+        }
+    }
+    graphics.disableScissor()
+    renderScrollbar(graphics, viewport, tilesHeight(category), Math.round(scroll).toInt())
+}
+
+/** Draws a card or tile through its staggered entrance: lifted and slightly smaller until it settles. */
+private inline fun ClickGuiScreen.withEntrance(
+    graphics: GuiGraphicsExtractor, bounds: Rect, index: Int, entering: Boolean, entranceStart: Long, now: Long,
+    motion: ClickGuiMotion, draw: () -> Unit,
+) {
+    val entrance = if (entering) cardEntrance(index, entranceStart, now, motion) else 1.0f
+    val lift = (1.0f - entrance) * if (motion == ClickGuiMotion.EXPRESSIVE) 10.0f else 5.0f
+    val scale = 0.97f + 0.03f * if (motion == ClickGuiMotion.EXPRESSIVE) motion.spring(entrance) else entrance
+    val pose = graphics.pose()
+    pose.pushMatrix()
+    pose.translate(bounds.x + bounds.w / 2.0f, bounds.y + bounds.h / 2.0f + lift)
+    pose.scale(scale, scale)
+    pose.translate(-(bounds.x + bounds.w / 2.0f), -(bounds.y + bounds.h / 2.0f))
+    draw()
+    pose.popMatrix()
 }
 
 internal fun ClickGuiScreen.renderModuleSectionHeading(graphics: GuiGraphicsExtractor, font: Font, label: String?, viewport: Rect, y: Int) {
@@ -471,72 +527,46 @@ internal fun ClickGuiScreen.gridViewport(x: Int, panelY: Int): Rect {
     )
 }
 
-/** Subcategory chips (All + the category's children); none while searching or when the category has no children. */
-internal fun ClickGuiScreen.chipFilters(category: Category): List<ModuleCategoryFilter> {
-    if (searchQuery.isNotBlank()) return emptyList()
-    val options = ModuleCategoryFilter.options(category)
-    return if (options.size > 1) options else emptyList()
+/** A category with subcategories opens on their tiles; a search always lists modules directly. */
+internal fun ClickGuiScreen.isTilePage(category: Category, filterId: String): Boolean =
+    GeneralModule.INSTANCE.subcategoryTiles().value() && searchQuery.isBlank() && filterId == "all" &&
+        ModuleCategoryFilter.children(category).isNotEmpty()
+
+/** An open subcategory has a row above its cards that leads back to the tiles. */
+internal fun ClickGuiScreen.hasBackRow(category: Category, filterId: String): Boolean =
+    GeneralModule.INSTANCE.subcategoryTiles().value() && searchQuery.isBlank() &&
+        ModuleCategoryFilter.resolve(category, filterId).id() != "all"
+
+/** The non-empty subcategories of [category], one per tile and in tile order. */
+internal fun ClickGuiScreen.tileSections(category: Category): List<ClickGuiModuleGrid.Section> =
+    moduleSections(category, visibleModules(category, "all"))
+
+private fun ClickGuiScreen.unscrolledTiles(category: Category): List<ClickGuiModuleGrid.TileRect> =
+    ClickGuiModuleGrid.tileRects(tileSections(category).size, cardColumns(), cardWidth(), cardHeight(emptyList()), cardGap())
+
+internal fun ClickGuiScreen.tilesHeight(category: Category): Int = unscrolledTiles(category).lastOrNull()?.let { it.y + it.h } ?: 0
+
+internal fun ClickGuiScreen.tileRects(category: Category, x: Int, panelY: Int, scroll: Double): List<Rect> {
+    val viewport = gridViewport(x, panelY)
+    val applied = Math.round(scroll).toInt().coerceIn(0, maxOf(0, tilesHeight(category) - viewport.h))
+    return unscrolledTiles(category).map { Rect(viewport.x + it.x, viewport.y + it.y - applied, it.w, it.h) }
 }
 
-internal fun ClickGuiScreen.chipHeight(): Int = 16
-
-internal fun ClickGuiScreen.chipGap(): Int = 8
-
-internal fun ClickGuiScreen.chipLayout(category: Category, viewportWidth: Int): ClickGuiModuleGrid.ChipLayout {
-    val filters = chipFilters(category)
-    if (filters.isEmpty()) return ClickGuiModuleGrid.chipLayout(emptyList(), viewportWidth, chipHeight(), chipGap(), chipGap())
-    val widths = filters.map { font.width(it.label() ?: "") + PADDING * 2 }
-    return ClickGuiModuleGrid.chipLayout(widths, viewportWidth - SCROLLBAR_GUTTER, chipHeight(), chipGap(), chipGap())
-}
-
-/** The card grid sits below the chip bar; settings views keep using the full [gridViewport]. */
-internal fun ClickGuiScreen.gridCardViewport(x: Int, panelY: Int, category: Category): Rect {
+/** The card grid sits below the back row of an open subcategory. */
+internal fun ClickGuiScreen.gridCardViewport(
+    x: Int, panelY: Int, category: Category, filterId: String = ClickGuiState.moduleFilter(category),
+): Rect {
     val base = gridViewport(x, panelY)
-    val bar = chipLayout(category, base.w).height
-    if (bar == 0) return base
-    val shift = bar + cardGap()
+    val shift = if (hasBackRow(category, filterId)) settingsHeaderHeight() else 0
     return Rect(base.x, base.y + shift, base.w, maxOf(1, base.h - shift))
 }
 
-internal fun ClickGuiScreen.chipRects(category: Category, x: Int, panelY: Int): List<Rect> {
-    val base = gridViewport(x, panelY)
-    return chipLayout(category, base.w).chips.map { Rect(base.x + it.x, base.y + it.y, it.w, it.h) }
-}
-
-internal fun ClickGuiScreen.activeFilterId(category: Category): String? =
-    ModuleCategoryFilter.resolve(category, ClickGuiState.moduleFilter(category)).id()
-
-internal fun ClickGuiScreen.renderFilterChips(
-    graphics: GuiGraphicsExtractor, font: Font, mouseX: Int, mouseY: Int,
-    category: Category, x: Int, panelY: Int, hoverable: Boolean,
-) {
-    val filters = chipFilters(category)
-    if (filters.isEmpty()) return
-    val rects = chipRects(category, x, panelY)
-    val active = activeFilterId(category)
-    for (i in filters.indices) {
-        val rect = rects[i]
-        val selected = filters[i].id() == active
-        val hovered = hoverable && rect.contains(mouseX, mouseY)
-        val background = if (selected) CARD_BG_ENABLED else if (hovered) CARD_BG_HOVER else CARD_BG
-        roundedRect(graphics, rect.x, rect.y, rect.w, rect.h, componentRadius(), background)
-        val label = filters[i].label() ?: ""
-        val color = if (selected) SLIDER_FILL else if (hovered) TEXT_PRIMARY else TEXT_SECONDARY
-        graphics.text(font, label, rect.x + (rect.w - font.width(label)) / 2, rect.y + (rect.h - TEXT_HEIGHT) / 2, color, false)
-    }
-}
-
-internal fun ClickGuiScreen.selectFilterChip(category: Category, filter: ModuleCategoryFilter) {
-    val id = filter.id() ?: return
-    if (id == activeFilterId(category)) return
-    ClickGuiState.setModuleFilter(category, id)
-    ClickGuiState.setGridScroll(category, 0)
-    moduleSearch.invalidateVisibleModules()
-    gridScroll = 0
-    gridScrollVisual = 0.0
+/** Opens a subcategory, or the category's tiles for "all". */
+internal fun ClickGuiScreen.openSubcategory(category: Category, filterId: String, direction: Int) {
     playClick()
+    requestNavigation(ViewState(category, null, 0, 0, null, filterId), direction)
     persistView()
-    logGuiDiagnostic("EVENT action=filter,filter=$id,${gridDiagnosticState(category)}")
+    logGuiDiagnostic("EVENT action=filter,filter=$filterId,${gridDiagnosticState(category)}")
 }
 
 internal fun ClickGuiScreen.moduleSectionHeaderHeight(): Int = 16
@@ -561,7 +591,9 @@ internal fun ClickGuiScreen.moduleGridLayout(category: Category, modules: List<M
     ClickGuiModuleGrid.layout(moduleSections(category, modules), cardColumns(), cardHeight(modules), cardGap(),
         moduleSectionHeaderHeight(), moduleSectionHeaderGap(), moduleSectionGap())
 
-internal fun ClickGuiScreen.gridContentHeight(category: Category, modules: List<Module>): Int = moduleGridLayout(category, modules).contentHeight()
+internal fun ClickGuiScreen.gridContentHeight(category: Category, modules: List<Module>): Int =
+    if (isTilePage(category, ClickGuiState.moduleFilter(category))) tilesHeight(category)
+    else moduleGridLayout(category, modules).contentHeight()
 
 internal fun ClickGuiScreen.cardRects(category: Category, modules: List<Module>, x: Int, panelY: Int, scroll: Double): List<ClickGuiModuleGrid.CardRect> {
     val viewport = gridCardViewport(x, panelY, category)

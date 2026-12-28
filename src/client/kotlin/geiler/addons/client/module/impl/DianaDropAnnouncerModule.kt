@@ -24,11 +24,11 @@ private val announcerSpec = ModuleSettingsSpec.of("Diana Drop Announcer")
 object DianaDropAnnouncerModule : Module(
     "Diana Drop Announcer",
     "Announces your rare Diana drops with your own message. Placeholders: {mf} {amount} {since} {price} {percentage} {lstext}; colours with &.",
-    Category.DIANA,
+    Category.EVENTS,
     false,
     *announcerSpec.settings.toTypedArray(),
 ) {
-    private val diagnostics = moduleDiagnostics(Category.DIANA, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.EVENTS, 8, 100L, 300)
     private val chat = announcerSpec.toggle("chat")
     private val title = announcerSpec.toggle("title")
     private val party = announcerSpec.toggle("party")

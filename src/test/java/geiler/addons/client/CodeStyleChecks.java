@@ -19,7 +19,7 @@ public final class CodeStyleChecks {
 		"BlockPickerScreen", "ClickGuiClassicScreen", "ClickGuiScreen", "ConfigResetScreen", "ConfigSyncFolderScreen", "ConfigTransferScreen", "CosmeticsScreen", "CustomCapeEditorScreen", "DianaEventsScreen", "DiscordChatScreen",
 		"DungeonFloorPickerScreen", "DungeonGuideEditorScreen", "DungeonGuideStagesScreen", "FolderManagerScreen",
 		"GuiColorPickerScreen", "InventoryButtonEditScreen", "InventoryButtonPickerScreen", "InventoryButtonTextScreen", "MacroShareScreen", "MoveUiScreen",
-		"HuntingMethodsScreen", "PlayerSizeEditorScreen", "ProfileViewerScreen", "RenameScreen", "ScoreboardFontImportScreen", "ScratchMacroEditorScreen", "SearchPickerScreen", "ShardFusionScreen", "GamblingScreen",
+		"HuntingMethodsScreen", "HuntingShardsScreen", "PlayerSizeEditorScreen", "ProfileViewerScreen", "RenameScreen", "ScoreboardFontImportScreen", "ScratchMacroEditorScreen", "SearchPickerScreen", "ShardFusionScreen", "GamblingScreen",
 		"TikiCoordManagerScreen");
 	private static final Pattern SCREEN_SUBCLASS = Pattern.compile("class\\s+(\\w+)[^{]*?:\\s*Screen\\(", Pattern.DOTALL);
 

@@ -261,7 +261,16 @@ class HuntingMethodsScreen(private val parent: Screen?) : Screen(Component.liter
             addTarget(group) { module.groupMethods(selected.toList()); selected.clear(); click() }
         }
         val note = "After 1.25% bazaar tax. Averages: prices this client saw."
-        graphics.text(font, GuiTheme.fit(font, note, panel.w - 20), panel.x + 10, panel.y + 52, GuiTheme.TEXT_MUTED, false)
+        val shards = Rect(panel.right - 10 - font.width("Shards") - 12, panel.y + 49, font.width("Shards") + 12, 14)
+        GuiTheme.roundedRect(graphics, shards.x, shards.y, shards.w, shards.h, 4,
+            if (shards.contains(mouseX.toDouble(), mouseY.toDouble())) GuiTheme.BUTTON_HOVER else GuiTheme.BUTTON_BG)
+        graphics.text(font, "Shards", shards.x + 6, shards.y + 3, GuiTheme.TEXT_PRIMARY, false)
+        addTarget(shards) {
+            click()
+            module.note("UI SHARDS")
+            minecraft.gui.setScreen(HuntingShardsScreen(this))
+        }
+        graphics.text(font, GuiTheme.fit(font, note, shards.x - panel.x - 16), panel.x + 10, panel.y + 52, GuiTheme.TEXT_MUTED, false)
     }
 
     /** Column x positions inside [box]: the shard column takes what the number columns leave. */

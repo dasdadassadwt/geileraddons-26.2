@@ -449,6 +449,17 @@ Alerts for Gemzie/Wumpa/Doomspiral encounters, biome completion, Macaw/Bluebird/
 </details>
 
 <details>
+<summary><b>Capsule Predict, Critter Predict & Safari Map</b> — capsule landing spot, aim markers and a map</summary>
+
+Both work in the Critter Safari while you hold a Critter Capsule. You still aim and throw yourself.
+
+* **Capsule Predict:** Shows the capsule's path as a solid arc and rings on the block it lands on, and boxes the critter when the throw would hit one.
+* **Critter Predict:** Draws a marker to aim at for each critter in range, with a line to the spot where the critter will be. It follows curves, walls and ground, and turns green when you aim at it. No marker means a block is in the way or the critter is out of range. Turn off critters you don't want in the four biome sections.
+* **Safari Map:** A movable Critter Safari map on your HUD with you as an arrow and nearby critters as icons.
+
+</details>
+
+<details>
 <summary><b>Safari Floor Drops, Hideyho Finder & Sparkling Critter</b> — rare Safari finders</summary>
 
 * **Safari Floor Drops:** Boxes floor drops dynamically as they spawn and clears once picked up.
@@ -487,6 +498,8 @@ Movable stamina bar HUD with `REEL NOW` prompts matched to your lasso tier, plus
 <summary><b>Hunting Methods</b> — shard coins/hr comparison table</summary>
 
 Open via `/ga hunting [fortune]`. Tracks live Bazaar prices, coins/hr after tax at both the sell-offer and the instant-sell price (the **Offer/h** and **Insta/h** columns), and coins lost vs. the best method for any shards you add. Supports custom kills/hr, shards/kill, Hunting Fortune scaling, and grouping multi-shard mobs together.
+
+The **Shards** button opens a list of every shard caught from mobs with a Black Hole, Lasso or Fishing Net: how each is caught, its sell-offer and instant-sell price (click a price column to sort), a search by mob or shard name, and filters by obtain method (several at once show shards from any of them). Shards that also come from lathering Honeycomb on trees are not listed. Hover a row for its mobs and other sources.
 
 </details>
 
@@ -811,10 +824,12 @@ Highlights the right answer to the Sphinx's question in green. With **Click Anyw
 </details>
 
 <details>
-<summary><b>Ashfang Helper & Matriarch Helper</b> — Crimson Isle combat</summary>
+<summary><b>Ashfang, Matriarch, Reputation & Dojo Helper</b> — Crimson Isle combat</summary>
 
 * **Ashfang Helper:** Color-codes Ashfang blazes, marks Gravity Orbs and Blazing Souls, hides fight clutter, and adds Freeze/Reset timers.
 * **Matriarch Helper:** Highlights Heavy Pearls in Belly of the Beast and draws an ordered path to the exit.
+* **Reputation Helper:** Tracks daily Crimson Isle faction quests, minibosses, Kuudra tiers, quest markers, and Rescue paths.
+* **Dojo Helper:** Visual helpers for all 7 Crimson Isle Dojo tests (Force, Stamina, Mastery, Discipline, Swiftness, Control, Tenacity).
 
 </details>
 
@@ -889,7 +904,7 @@ Displays timed pearl throw spots for your lobby side and dynamically updates lan
 <details>
 <summary><b>Theme & Click GUI</b> — unified styling, Modern/Classic layouts & HUD editor</summary>
 
-Single 5-color theme system with 10 presets (default **Onyx**) that automatically keeps text readable across menus and HUDs. Switch between **Modern** (sidebar + 4-column card grid + subcategory chips) and **Classic** (category columns) layouts, heart favorite modules, lock GUI scale for sharp text, and drag/scroll-resize any panel in **Move HUD Elements** (right-click an element there to jump to its module in the Click GUI search). Searching from the **Favorites** tab searches every module. Modules that automate or aim for you wear a warning triangle on their card and page: yellow for automation helpers, red for aim or movement automation (macros are graded by what they do, also per block in the editor).
+Single 5-color theme system with 10 presets (default **Onyx**) that automatically keeps text readable across menus and HUDs. Switch between **Modern** (sidebar + subcategory tiles that open a 4-column card grid) and **Classic** (category columns) layouts, heart favorite modules, lock GUI scale for sharp text, and drag/scroll-resize any panel in **Move HUD Elements** (right-click an element there to jump to its module in the Click GUI search). Searching from the **Favorites** tab searches every module. Modules that automate or aim for you wear a warning triangle on their card and page: yellow for automation helpers, red for aim or movement automation (macros are graded by what they do, also per block in the editor).
 
 </details>
 
@@ -1019,7 +1034,7 @@ Client-side name aliases, solid colors, animated scrolling gradients, and avatar
 <details>
 <summary><b>General Settings</b> — mod-wide switches, autofill & menu QoL</summary>
 
-Controls **Check for Updates** & **Auto Update**, **Island Detection API**, **Chat Triggers In Text Screens**, **Show Availability Notices**, **Custom Window Icon**, **Friends Autofill** (merges `/fl` friends into command Tab suggestions), **Call Autofill** (Abiphone `/call` contacts, off by default), **BZ & AH Autofill** (chat Tab suggestions for `/bz`/`/bazaar` Bazaar items and `/ah`/`/ahs` Auction House items, off by default), **Enter Confirms Menus** (Enter confirms Hypixel input signs and clicks confirm in the Undersized party, Confirm Instant Buy, Confirm Purchase and Confirm BIN Auction menus), **Pet Candy Number** and **Skill Level Number** (both off by default), and the sync settings (**Sync Interval (min)**, 3–60 min, default 3 min, plus ten switches, all off by default): **Share** Cosmetics, Player Names, Player Size, Mod User Icon and Shitter List (sends your own data), and **Show** the same five (applies other mod users' cosmetics with their colors and settings, name alias and colors, model size, the GeilerAddons icon before their names, and shitter reports; turned off, you see none of their configuration). Turning any sync switch on starts an initial read and a periodic timer (with ±15 s jitter): local edits are batched and sent in one combined write+read when dirty (retried on the next tick on failure), clean ticks do one ETag-cached read, and unpushed changes are flushed on clean exit (including Quit to Desktop). **Clear My Shared Data** turns every Share switch off and removes your cosmetics, name, size, icon and shitter reports from the shared list on the next sync (or when the game closes).
+Controls **Check for Updates** & **Auto Update**, **Island Detection API**, **Chat Triggers In Text Screens**, **Show Availability Notices**, **Subcategory Tiles** (on by default: Modern Click GUI categories open on their subcategories; off shows all modules at once under headings), **Custom Window Icon**, **No Pause** (off by default: alt-tabbing or minimizing does not open the pause menu, and the game ignores your mouse and keys until you return), **Friends Autofill** (merges `/fl` friends into command Tab suggestions), **Call Autofill** (Abiphone `/call` contacts, off by default), **BZ & AH Autofill** (chat Tab suggestions for `/bz`/`/bazaar` Bazaar items and `/ah`/`/ahs` Auction House items, off by default), **Enter Confirms Menus** (Enter confirms Hypixel input signs and clicks confirm in the Undersized party, Confirm Instant Buy, Confirm Purchase and Confirm BIN Auction menus), **Pet Candy Number** and **Skill Level Number** (both off by default), and the sync settings (**Sync Interval (min)**, 3–60 min, default 3 min, plus ten switches, all off by default): **Share** Cosmetics, Player Names, Player Size, Mod User Icon and Shitter List (sends your own data), and **Show** the same five (applies other mod users' cosmetics with their colors and settings, name alias and colors, model size, the GeilerAddons icon before their names, and shitter reports; turned off, you see none of their configuration). Turning any sync switch on starts an initial read and a periodic timer (with ±15 s jitter): local edits are batched and sent in one combined write+read when dirty (retried on the next tick on failure), clean ticks do one ETag-cached read, and unpushed changes are flushed on clean exit (including Quit to Desktop). **Clear My Shared Data** turns every Share switch off and removes your cosmetics, name, size, icon and shitter reports from the shared list on the next sync (or when the game closes).
 
 </details>
 
@@ -1067,7 +1082,7 @@ Displays the full NEU item repository beside inventories and chests. Includes ad
 <details>
 <summary><b>Chat & Chat Channels</b> — resizable chat, copy & channel tabs</summary>
 
-* **Chat:** Expands vanilla chat width/height and lets you right-click any message to copy it.
+* **Chat:** Expands vanilla chat width/height and lets you right-click any message to copy it as plain text, without color codes.
 * **Chat Channels:** Adds clickable **All**, **Party**, **Guild**, **Co-op**, **Private**, and **System** tabs above the chat input that filter history and automatically prefix outgoing messages.
 
 </details>
@@ -1143,11 +1158,9 @@ Displays album art, track info, clickable seek bar, playback controls, and up to
 #### Minigames, Utilities, Fixes & Sync
 
 <details>
-<summary><b>Reputation Helper, Carnival & Dojo Helper</b> — event and island suites</summary>
+<summary><b>Carnival</b> — event suite</summary>
 
-* **Reputation Helper:** Tracks daily Crimson Isle faction quests, minibosses, Kuudra tiers, quest markers, and Rescue paths.
 * **Carnival:** Fruit Digging solver, Zombie Shootout hitboxes/lamp timer, Goals panel, Double Click to Start, Daily Ticket reminders, and Token Shop Helper.
-* **Dojo Helper:** Visual helpers for all 7 Crimson Isle Dojo tests (Force, Stamina, Mastery, Discipline, Swiftness, Control, Tenacity).
 
 </details>
 

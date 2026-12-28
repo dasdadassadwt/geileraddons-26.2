@@ -31,7 +31,7 @@ import kotlin.math.floor
 class DianaMobSharingModule private constructor(private val spec: ModuleSettingsSpec.Spec) : Module(
     "Diana Mob Sharing",
     "Shares your rare Diana mobs in chat and shows the ones others share.",
-    Category.DIANA,
+    Category.EVENTS,
     false,
     *spec.settings.toTypedArray(),
 ) {
@@ -52,7 +52,7 @@ class DianaMobSharingModule private constructor(private val spec: ModuleSettings
 
     private class Shared(val sender: String, val mob: RareMob, val x: Int, val y: Int, val z: Int, val atMs: Long)
 
-    private val diagnostics = moduleDiagnostics(Category.DIANA, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.EVENTS, 8, 100L, 300)
     private val received = ArrayList<Shared>()
     private val ownSpawnMs = EnumMap<RareMob, Long>(RareMob::class.java)
     private val despawnMs = Int2LongOpenHashMap()

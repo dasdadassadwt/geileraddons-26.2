@@ -44,7 +44,7 @@ class CritterSighting(val critter: Critter, val sparkling: Boolean, val label: E
 enum class Audience(val command: String?) { NOBODY(null), PARTY("pc"), ALL("ac") }
 
 /**
- * The live Critter Safari run and everything the three Critter modules share: the run tally, the Hunter trades,
+ * The live Critter Safari run and everything the Critter modules share: the run tally, the Hunter trades,
  * the hotspot, one entity sweep of labelled critters, and the preset world state. It runs while any Critter module
  * is enabled and is otherwise idle. All of it is client-thread state.
  *
@@ -161,7 +161,8 @@ object CritterSafari {
 
     /** Whether any Critter module is switched on, which is what keeps this running. */
     fun active(): Boolean =
-        CritterTrackerModule.INSTANCE.isEnabled() || CritterMarkersModule.INSTANCE.isEnabled() || CritterAlertsModule.INSTANCE.isEnabled()
+        CritterTrackerModule.INSTANCE.isEnabled() || CritterMarkersModule.INSTANCE.isEnabled() || CritterAlertsModule.INSTANCE.isEnabled() ||
+            CapsulePredictModule.INSTANCE.isEnabled() || CritterPredictModule.INSTANCE.isEnabled() || SafariMapModule.INSTANCE.isEnabled()
 
     fun selfName(): String = Minecraft.getInstance().user.name
 

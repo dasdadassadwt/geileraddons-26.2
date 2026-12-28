@@ -13,7 +13,7 @@ public final class SphinxSolverChecks {
 
 	public static void run() {
 		SphinxSolverModule module = SphinxSolverModule.INSTANCE;
-		require(!module.isEnabled() && module.category() == geiler.addons.client.module.Category.DIANA,
+		require(!module.isEnabled() && module.category() == geiler.addons.client.module.Category.EVENTS,
 			"off by default, in the Diana category");
 		require(module.getClickAnywhere().value() && !module.getAutoAnswer().value(), "Click Anywhere on, Auto Answer off");
 		require(module.getMinDelay().intValue() <= module.getMaxDelay().intValue(), "default delays are a range");

@@ -63,7 +63,7 @@ import java.util.Locale
 class CarnivalModule private constructor(private val s: Settings) : Module(
     "Carnival",
     "SkyHanni's Carnival helpers: Fruit Digging solver, Zombie Shootout timers and hitboxes, goals, quick start, ticket reminder and token shop overview.",
-    Category.MISCELLANEOUS,
+    Category.EVENTS,
     false,
     *s.spec.settings.toTypedArray(),
 ) {
@@ -76,7 +76,7 @@ class CarnivalModule private constructor(private val s: Settings) : Module(
 
     private class ShootoutZombie(val entity: Zombie, val type: ZombieType)
 
-    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.EVENTS, 8, 100L, 300)
     private val game = FruitDiggingGame()
     private val store = CarnivalStore()
     private val revealedStands = HashSet<Int>()

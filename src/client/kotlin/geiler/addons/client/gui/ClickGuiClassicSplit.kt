@@ -5,7 +5,7 @@ import geiler.addons.client.module.Category
 
 /**
  * Classic-menu-only split of a crowded category into extra columns, read from `classicColumns` in
- * `module-layout.json`. The Modern menu keeps its chips; modules not named here stay in the category's own column.
+ * `module-layout.json`. The Modern menu keeps its subcategories; modules not named here stay in the category's own column.
  */
 object ClickGuiClassicSplit {
     class Group(val category: Category, val label: String, val modules: Set<String>)

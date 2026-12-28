@@ -278,6 +278,7 @@ class ClickGuiScreen @JvmOverloads constructor(
     internal fun gridDiagnosticState(category: Category): String {
         val modules = visibleModules(category)
         val layout = moduleGridLayout(category, modules)
+        val contentHeight = gridContentHeight(category, modules)
         val viewport = gridCardViewport(panelX() + categoryWidth(), panelY(), category)
         val sectionSummary = StringBuilder()
         for (section in layout.sections()) {
@@ -289,8 +290,8 @@ class ClickGuiScreen @JvmOverloads constructor(
         val scroll = if (category == selectedCategory) gridScroll else ClickGuiState.gridScroll(category)
         return "category=${category.name},filter=${ClickGuiState.moduleFilter(category)},columns=${cardColumns()},queryActive=${searchQuery.isNotBlank()},cards=${modules.size},sections=$sectionSummary" +
             ",categoryScroll=$categoryScroll,categoryViewportHeight=${categoryViewportHeight(panelY())}" +
-            ",viewport=${viewport.w}x${viewport.h},contentHeight=${layout.contentHeight()},scroll=$scroll" +
-            ",maxScroll=${maxOf(0, layout.contentHeight() - viewport.h)}" + firstCardHitDiagnostic(category, modules)
+            ",viewport=${viewport.w}x${viewport.h},contentHeight=$contentHeight,scroll=$scroll" +
+            ",maxScroll=${maxOf(0, contentHeight - viewport.h)}" + firstCardHitDiagnostic(category, modules)
     }
 
     /** Hit-area sizes (heart, switch, key) of the first card, so a dead or overlapping click area shows in the log. */
@@ -598,6 +599,8 @@ class ClickGuiScreen @JvmOverloads constructor(
         val gridScroll: Int,
         val settingsScroll: Int,
         val expandedColor: ColorSetting?,
+        /** Open subcategory; "all" is the category's tile page. */
+        val filterId: String = ClickGuiState.moduleFilter(category),
     )
     internal data class NavigationRequest(val view: ViewState, val direction: Int)
     internal data class TogglePulse(val from: Boolean, val to: Boolean, val startedNanos: Long)

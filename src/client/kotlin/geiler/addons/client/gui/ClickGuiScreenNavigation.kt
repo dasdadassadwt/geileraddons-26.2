@@ -95,6 +95,12 @@ internal fun ClickGuiScreen.applyView(view: ViewState) {
         searchAnchor = -1
     }
     selectedCategory = view.category
+    if (ClickGuiState.moduleFilter(view.category) != view.filterId) {
+        // Tiles and each subcategory share one scroll slot, so it restarts with the page.
+        ClickGuiState.setModuleFilter(view.category, view.filterId)
+        ClickGuiState.setGridScroll(view.category, view.gridScroll)
+        gridScrollVisual = view.gridScroll.toDouble()
+    }
     openSettingsModule = view.module
     gridScroll = view.gridScroll
     settingsScroll = view.settingsScroll

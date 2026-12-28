@@ -30,8 +30,7 @@ enum class Category(private val label: String, val workspace: Workspace = Worksp
     FARMING("Farming"),
     FORAGING("Foraging"),
     MINING("Mining"),
-    KUUDRA("Kuudra"),
-    DIANA("Diana"),
+    EVENTS("Events"),
     MISCELLANEOUS("Miscellaneous"),
     VISUAL("Visual"),
     DEV("Dev"),
@@ -46,6 +45,14 @@ enum class Category(private val label: String, val workspace: Workspace = Worksp
     fun displayName(): String = label
 
     companion object {
+        /** Saved category names, including ones since merged: Kuudra is part of Combat, Diana of Events. */
+        @JvmStatic
+        fun fromSavedName(name: String?): Category? = when (name) {
+            "KUUDRA" -> COMBAT
+            "DIANA" -> EVENTS
+            else -> values().firstOrNull { it.name == name }
+        }
+
         /** The categories of one workspace, in rail order. */
         @JvmStatic
         fun of(workspace: Workspace): List<Category> = values().filter { it.workspace == workspace }

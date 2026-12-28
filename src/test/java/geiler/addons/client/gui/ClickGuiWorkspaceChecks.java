@@ -28,9 +28,12 @@ public final class ClickGuiWorkspaceChecks {
 	private static void checkCategorySplit() {
 		check(Category.Companion.of(Workspace.NORMAL).equals(List.of(
 			Category.F7, Category.COMBAT, Category.ENCHANTING, Category.SLAYER, Category.HUNTING, Category.FISHING, Category.FARMING,
-			Category.FORAGING, Category.MINING, Category.KUUDRA, Category.DIANA, Category.MISCELLANEOUS, Category.VISUAL, Category.DEV,
+			Category.FORAGING, Category.MINING, Category.EVENTS, Category.MISCELLANEOUS, Category.VISUAL, Category.DEV,
 			Category.FAVORITES)),
 			"the Normal workspace lists its categories in their declared order");
+		check(Category.fromSavedName("KUUDRA") == Category.COMBAT && Category.fromSavedName("DIANA") == Category.EVENTS
+			&& Category.fromSavedName("SLAYER") == Category.SLAYER && Category.fromSavedName("gone") == null
+			&& Category.fromSavedName(null) == null, "saved Kuudra and Diana categories open where their modules moved");
 		check(Category.Companion.of(Workspace.MACROS).equals(List.of(
 			Category.ENGINE, Category.AREA_KILLER, Category.SIM, Category.CRIMSON_ISLE, Category.HUNTING_MACRO)),
 			"the Macros workspace lists Engine, Area Killer, Sim, Crimson Isles and Hunting");

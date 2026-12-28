@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer
 import geiler.addons.client.render.WorldRenderBuffer
 import it.unimi.dsi.fastutil.longs.LongSet
 import net.minecraft.core.BlockPos
+import net.minecraft.world.phys.Vec3
 import org.joml.Quaternionf
 import java.util.ArrayList
 import java.util.Collections
@@ -55,6 +56,7 @@ object EspRenderer {
     private const val SPHERE_LONGITUDES = 24
     private const val SPHERE_ROW = SPHERE_LONGITUDES + 1
     private const val RING_SEGMENTS = 48
+    private const val TUBE_SIDES = 8
     private const val RANGE_CIRCLES = 8
 
     /** A unit sphere's vertices, built once instead of recalculating trig values per frame. */
@@ -713,6 +715,87 @@ object EspRenderer {
             val innerZ1 = (cz + Math.sin(secondAngle) * innerRadius).toFloat()
             quad(quads, pose, outerX0, cy.toFloat(), outerZ0, outerX1, cy.toFloat(), outerZ1, innerX1, cy.toFloat(), innerZ1, innerX0, cy.toFloat(), innerZ0, color)
         }
+    }
+
+    /**
+     * A round, shaded tube along camera-relative [points]: lit from above and [radius] blocks thick, so it narrows with
+     * distance and reads as a solid thing, unlike a line, which is equally wide everywhere.
+     */
+    @JvmStatic
+    fun renderTube(
+        poseStack: PoseStack,
+        bufferSource: WorldRenderBuffer.BufferSource,
+        points: List<Vec3>,
+        radius: Double,
+        color: Int,
+        depthTested: Boolean,
+    ) {
+        if (points.size < 2) return
+        val pose = poseStack.last()
+        val quads = bufferSource.getBuffer(GeilerAddonsRenderTypes.quads(depthTested))
+        var previous: Array<Vec3>? = null
+        var side = Vec3(1.0, 0.0, 0.0)
+        for (i in points.indices) {
+            val along = points[minOf(i + 1, points.lastIndex)].subtract(points[maxOf(i - 1, 0)])
+            val flat = along.cross(Vec3(0.0, 1.0, 0.0))
+            if (flat.lengthSqr() > 1e-8) {
+                val next = flat.normalize()
+                // Past the vertical the side flips over, which would pinch the tube shut; keep it on its own side.
+                side = if (previous != null && next.dot(side) < 0.0) next.scale(-1.0) else next
+            }
+            val top = side.cross(along).normalize()
+            val ring = Array(TUBE_SIDES) {
+                val angle = Math.PI * 2.0 * it / TUBE_SIDES
+                points[i].add(side.scale(Math.cos(angle) * radius)).add(top.scale(Math.sin(angle) * radius))
+            }
+            previous?.let { last ->
+                for (k in 0 until TUBE_SIDES) {
+                    val next = (k + 1) % TUBE_SIDES
+                    // The face between two corners points between them; up is bright, down is dark.
+                    val upward = Math.sin(Math.PI * 2.0 * (k + 0.5) / TUBE_SIDES) * top.y
+                    flatQuad(quads, pose, last[k], last[next], ring[next], ring[k], shade(color, 0.7 + 0.3 * upward))
+                }
+            }
+            previous = ring
+        }
+    }
+
+    /** A square frame facing the camera around a camera-relative [center]; [inner] 0 fills it. [left] and [up] are the camera's. */
+    @JvmStatic
+    fun renderFacingFrame(
+        poseStack: PoseStack,
+        bufferSource: WorldRenderBuffer.BufferSource,
+        center: Vec3,
+        left: Vec3,
+        up: Vec3,
+        outer: Double,
+        inner: Double,
+        color: Int,
+    ) {
+        val pose = poseStack.last()
+        val quads = bufferSource.getBuffer(GeilerAddonsRenderTypes.quads(false))
+        fun at(x: Double, y: Double): Vec3 = center.add(left.scale(x)).add(up.scale(y))
+        fun part(x0: Double, y0: Double, x1: Double, y1: Double) =
+            flatQuad(quads, pose, at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1), color)
+        if (inner <= 0.0) {
+            part(-outer, -outer, outer, outer)
+            return
+        }
+        part(-outer, inner, outer, outer)
+        part(-outer, -outer, outer, -inner)
+        part(-outer, -inner, -inner, inner)
+        part(inner, -inner, outer, inner)
+    }
+
+    private fun flatQuad(buffer: VertexConsumer, pose: PoseStack.Pose, a: Vec3, b: Vec3, c: Vec3, d: Vec3, color: Int) = quad(
+        buffer, pose,
+        a.x.toFloat(), a.y.toFloat(), a.z.toFloat(), b.x.toFloat(), b.y.toFloat(), b.z.toFloat(),
+        c.x.toFloat(), c.y.toFloat(), c.z.toFloat(), d.x.toFloat(), d.y.toFloat(), d.z.toFloat(), color,
+    )
+
+    private fun shade(argb: Int, light: Double): Int {
+        fun channel(shift: Int): Int = ((argb ushr shift and 0xFF) * light).toInt().coerceIn(0, 255) shl shift
+        return (argb and 0xFF000000.toInt()) or channel(16) or channel(8) or channel(0)
     }
 
     /** Billboarded label at a camera-relative position, drawn through walls. */

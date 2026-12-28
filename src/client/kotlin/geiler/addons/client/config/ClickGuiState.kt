@@ -184,8 +184,9 @@ object ClickGuiState {
         val ids = bank().favoriteCategoryIds
         ids.clear()
         if (values == null) return
+        val saved = values.mapNotNullTo(HashSet()) { Category.fromSavedName(it) }
         for (value in Category.of(workspace)) {
-            if (values.contains(value.name)) ids.add(value.name)
+            if (value in saved) ids.add(value.name)
         }
     }
 

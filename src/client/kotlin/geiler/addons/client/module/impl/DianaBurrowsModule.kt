@@ -26,14 +26,14 @@ import net.minecraft.network.chat.HoverEvent
 class DianaBurrowsModule private constructor(private val s: Settings) : Module(
     "Diana Burrows",
     "Marks Griffin burrows found from their particles while doing Diana.",
-    Category.DIANA,
+    Category.EVENTS,
     false,
     s.burrowDetection, s.startColor, s.mobColor, s.treasureColor, s.unknownColor, s.depthCheck,
     s.textScale, s.lineToNearest, s.lineWidth, s.clearOnWorldChange, s.spadeGuess, s.guessColor, s.rememberOldGuesses,
     s.arrowGuess, s.arrowColor, s.subGuesses, s.subGuessColor, s.subGuessText, s.arrowFailTitle, s.particleCheck,
     s.beams, s.chainSteps, s.chainEndColor, s.chainEndTitle, s.chainEndTitleDistance, s.chainPanel,
 ) {
-    private val diagnostics = moduleDiagnostics(Category.DIANA, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.EVENTS, 8, 100L, 300)
     private var targets: List<WaypointRenderer.Target> = emptyList()
     private var builtVersion = -1
     private var ticks = 0L

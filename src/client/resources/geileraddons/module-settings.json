@@ -515,6 +515,74 @@
         { "id": "depthCheck", "type": "toggle", "name": "Depth Check", "default": false }
       ]
     },
+    "Safari Map": {
+      "settings": [
+        { "id": "mapSize", "type": "slider", "name": "Map Size", "min": 60, "max": 300, "default": 140, "integer": true },
+        { "id": "critters", "type": "toggle", "name": "Show Critters", "default": true },
+        { "id": "iconSize", "type": "slider", "name": "Critter Icon Size", "min": 4, "max": 16, "default": 9, "integer": true },
+        { "id": "background", "type": "toggle", "name": "Map Background", "default": true }
+      ]
+    },
+    "Capsule Predict": {
+      "settings": [
+        { "id": "showPath", "type": "toggle", "name": "Show Path", "default": true },
+        { "id": "landColor", "type": "color", "name": "Landing Color", "default": [255, 255, 255, 255] },
+        { "id": "hitColor", "type": "color", "name": "Hit Color", "default": [85, 255, 85, 255] }
+      ]
+    },
+    "Critter Predict": {
+      "settings": [
+        { "id": "color", "type": "color", "name": "Color", "default": [255, 0, 0, 255] },
+        { "id": "aimedColor", "type": "color", "name": "Aimed Color", "default": [85, 255, 85, 255] },
+        { "id": "size", "type": "slider", "name": "Size", "min": 0.5, "max": 3.0, "default": 1.0 },
+        { "id": "range", "type": "slider", "name": "Range", "min": 5, "max": 50, "default": 36, "integer": true },
+        { "id": "showSpot", "type": "toggle", "name": "Show Predicted Spot", "default": true },
+        { "id": "foxtrot", "type": "toggle", "name": "Foxtrot", "default": true },
+        { "id": "bluebird", "type": "toggle", "name": "Bluebird", "default": true },
+        { "id": "honeybug", "type": "toggle", "name": "Honeybug", "default": true },
+        { "id": "treefrog", "type": "toggle", "name": "Treefrog", "default": true },
+        { "id": "woodchucker", "type": "toggle", "name": "Woodchucker", "default": true },
+        { "id": "fluffling", "type": "toggle", "name": "Fluffling", "default": true },
+        { "id": "hideonfloor", "type": "toggle", "name": "Hideonfloor", "default": true },
+        { "id": "parakeet", "type": "toggle", "name": "Parakeet", "default": true },
+        { "id": "macaw", "type": "toggle", "name": "Macaw", "default": true },
+        { "id": "cavernfish", "type": "toggle", "name": "Cavernfish", "default": true },
+        { "id": "flitter", "type": "toggle", "name": "Flitter", "default": true },
+        { "id": "shyworm", "type": "toggle", "name": "Shyworm", "default": true },
+        { "id": "driftling", "type": "toggle", "name": "Driftling", "default": true },
+        { "id": "chuckwalla", "type": "toggle", "name": "Chuckwalla", "default": true },
+        { "id": "rockmite", "type": "toggle", "name": "Rockmite", "default": true },
+        { "id": "scrappy", "type": "toggle", "name": "Scrappy", "default": true },
+        { "id": "snoozle", "type": "toggle", "name": "Snoozle", "default": true },
+        { "id": "gemzie", "type": "toggle", "name": "Gemzie", "default": true },
+        { "id": "strongarm", "type": "toggle", "name": "Strongarm", "default": true },
+        { "id": "tepid", "type": "toggle", "name": "Tepid", "default": true },
+        { "id": "polaris", "type": "toggle", "name": "Polaris", "default": true },
+        { "id": "shuddersquid", "type": "toggle", "name": "Shuddersquid", "default": true },
+        { "id": "billygoat", "type": "toggle", "name": "Billygoat", "default": true },
+        { "id": "mantis_shrimp", "type": "toggle", "name": "Mantis Shrimp", "default": true },
+        { "id": "nozzlenose", "type": "toggle", "name": "Nozzlenose", "default": true },
+        { "id": "troodon", "type": "toggle", "name": "Troodon", "default": true },
+        { "id": "wumpa", "type": "toggle", "name": "Wumpa", "default": true },
+        { "id": "areita", "type": "toggle", "name": "Areita", "default": true },
+        { "id": "bloodbat", "type": "toggle", "name": "Bloodbat", "default": true },
+        { "id": "duplico", "type": "toggle", "name": "Duplico", "default": true },
+        { "id": "gazer", "type": "toggle", "name": "Gazer", "default": true },
+        { "id": "litterbug", "type": "toggle", "name": "Litterbug", "default": true },
+        { "id": "solsnatcher", "type": "toggle", "name": "Solsnatcher", "default": true },
+        { "id": "gimmiegold", "type": "toggle", "name": "Gimmiegold", "default": true },
+        { "id": "hideonwall", "type": "toggle", "name": "Hideonwall", "default": true },
+        { "id": "hideyho", "type": "toggle", "name": "Hideyho", "default": true },
+        { "id": "doomspiral", "type": "toggle", "name": "Doomspiral", "default": true }
+      ],
+      "groups": [
+        { "name": "Marker", "settings": ["color", "aimedColor", "size", "range", "showSpot"] },
+        { "name": "Forest Critters", "folded": true, "settings": ["foxtrot", "bluebird", "honeybug", "treefrog", "woodchucker", "fluffling", "hideonfloor", "parakeet", "macaw"] },
+        { "name": "Cavern Critters", "folded": true, "settings": ["cavernfish", "flitter", "shyworm", "driftling", "chuckwalla", "rockmite", "scrappy", "snoozle", "gemzie"] },
+        { "name": "Icy Critters", "folded": true, "settings": ["strongarm", "tepid", "polaris", "shuddersquid", "billygoat", "mantis_shrimp", "nozzlenose", "troodon", "wumpa"] },
+        { "name": "Haunted Critters", "folded": true, "settings": ["areita", "bloodbat", "duplico", "gazer", "litterbug", "solsnatcher", "gimmiegold", "hideonwall", "hideyho", "doomspiral"] }
+      ]
+    },
     "Livid Helper": {
       "settings": [
         { "id": "highlight", "type": "toggle", "name": "Highlight Livid", "default": true },

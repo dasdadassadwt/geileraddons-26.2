@@ -166,9 +166,9 @@ public final class ClickGuiScrollChecks {
 		check(sections.size() == 2
 			&& sections.get(0).label().equals("F7")
 			&& sections.get(0).modules().equals(modules.subList(0, 3))
-			&& sections.get(1).label().equals("General")
+			&& sections.get(1).label().equals("Loot")
 			&& sections.get(1).modules().equals(List.of(CroesusModule.INSTANCE)),
-			"module cards retain child-filter grouping, source order, and the Other/general remainder");
+			"module cards retain child-filter grouping, source order, and one section per subcategory");
 
 		List<ClickGuiModuleGrid.Section> searchSections = ClickGuiModuleGrid.sections(Category.F7, modules, "terminal");
 		check(searchSections.size() == 1 && searchSections.getFirst().label() == null
@@ -177,29 +177,24 @@ public final class ClickGuiScrollChecks {
 
 		List<Module> f7Only = modules.stream().filter(m ->
 			ClickGuiModuleSearchBehavior.categoryMatches(Category.F7, m, "f7")).toList();
-		List<Module> generalOnly = modules.stream().filter(m ->
-			ClickGuiModuleSearchBehavior.categoryMatches(Category.F7, m, "general")).toList();
-		check(f7Only.equals(modules.subList(0, 3)) && generalOnly.equals(List.of(CroesusModule.INSTANCE))
+		List<Module> lootOnly = modules.stream().filter(m ->
+			ClickGuiModuleSearchBehavior.categoryMatches(Category.F7, m, "loot")).toList();
+		check(f7Only.equals(modules.subList(0, 3)) && lootOnly.equals(List.of(CroesusModule.INSTANCE))
 				&& modules.stream().allMatch(m -> ClickGuiModuleSearchBehavior.categoryMatches(Category.F7, m, "all"))
 				&& modules.stream().allMatch(m -> ClickGuiModuleSearchBehavior.categoryMatches(Category.F7, m, "gone")),
-			"a subcategory chip keeps only its modules; All and an unknown id keep every module");
+			"an open subcategory keeps only its modules; All and an unknown id keep every module");
 		check(ClickGuiModuleGrid.sections(Category.F7, f7Only, "").size() == 1
 				&& ClickGuiModuleGrid.sections(Category.F7, f7Only, "").getFirst().label().equals("F7"),
 			"a filtered grid shows the single chosen section under its heading");
 
-		List<ClickGuiModuleGrid.ChipRect> wide = ClickGuiModuleGrid.chipLayout(List.of(30, 40, 50), 300, 12, 4, 6).chips();
-		ClickGuiModuleGrid.ChipLayout narrow = ClickGuiModuleGrid.chipLayout(List.of(30, 40, 50), 80, 12, 4, 6);
-		check(wide.size() == 3 && wide.get(0).x() == 0 && wide.get(1).x() == 34 && wide.get(2).x() == 78
-				&& wide.stream().allMatch(c -> c.y() == 0 && c.h() == 12)
-				&& ClickGuiModuleGrid.chipLayout(List.of(30, 40, 50), 300, 12, 4, 6).height() == 12,
-			"chips sit on one row, in order, with the gap between them when they fit");
-		check(narrow.chips().size() == 3 && narrow.chips().get(0).y() == 0 && narrow.chips().get(1).y() == 0
-				&& narrow.chips().get(2).y() == 18 && narrow.chips().get(2).x() == 0 && narrow.height() == 30
-				&& narrow.chips().stream().allMatch(c -> c.x() >= 0 && c.x() + c.w() <= 80),
-			"chips wrap onto another row, never leave the bar, and report the full bar height");
-		check(ClickGuiModuleGrid.chipLayout(List.of(), 100, 12, 4, 6).height() == 0
-				&& ClickGuiModuleGrid.chipLayout(List.of(200), 80, 12, 4, 6).chips().get(0).w() == 80,
-			"no chips take no space and an oversized chip is clamped to the bar width");
+		check(sections.get(0).filterId().equals("f7") && sections.get(1).filterId().equals("loot"),
+			"each subcategory tile knows the filter it opens");
+		List<ClickGuiModuleGrid.TileRect> tiles = ClickGuiModuleGrid.tileRects(5, 2, 80, 60, 10);
+		check(tiles.size() == 5 && tiles.get(1).x() == 90 && tiles.get(1).y() == 0
+				&& tiles.get(4).x() == 0 && tiles.get(4).y() == 140
+				&& tiles.stream().allMatch(t -> t.w() == 80 && t.h() == 60),
+			"subcategory tiles fill rows on the module-card grid");
+		check(ClickGuiModuleGrid.tileRects(0, 2, 80, 60, 10).isEmpty(), "no subcategories give no tiles");
 
 		ClickGuiModuleGrid.Layout layout = ClickGuiModuleGrid.layout(sections, 2, 60, 10, 16, 4, 8);
 		check(layout.sections().size() == 2
@@ -295,13 +290,13 @@ public final class ClickGuiScrollChecks {
 		int compactContent = ClickGuiScreen.categoryContentHeightForPanelHeight(367);
 		check(ClickGuiScreen.categoryContentHeightForPanelHeight(367, 12) == 300,
 			"the compact rail fits twelve categories below its header gap");
-		check(compactContent == 372, "the fourteen categories and Favorites fill the compact rail");
-		check(ClickGuiScreen.categoryMaxScroll(367, 276) == 96,
-			"the compact rail scrolls by the four rows that no longer fit");
+		check(compactContent == 348, "the thirteen categories and Favorites fill the compact rail");
+		check(ClickGuiScreen.categoryMaxScroll(367, 276) == 72,
+			"the compact rail scrolls by the three rows that no longer fit");
 		check(ClickGuiScreen.categoryMaxScroll(367, compactContent) == 0,
 			"the compact rail needs no scroll when all category rows fit");
 		int referenceContent = ClickGuiScreen.categoryContentHeightForPanelHeight(783);
-		check(ClickGuiScreen.categoryContentHeightForPanelHeight(783, 12) == 495 && referenceContent == 612,
+		check(ClickGuiScreen.categoryContentHeightForPanelHeight(783, 12) == 495 && referenceContent == 573,
 			"the reference rail uses compact responsive row spacing");
 		check(ClickGuiScreen.categoryMaxScroll(783, 637) == 0,
 			"the full-height reference rail fits every category without scrolling");
@@ -328,13 +323,13 @@ public final class ClickGuiScrollChecks {
 		check(collapsedDungeons.size() == 1 && collapsedDungeons.get(0).isParent()
 			&& collapsedDungeons.get(0).filter().id().equals("all"),
 			"a collapsed Dungeons parent is one row and selects the full category");
-		check(expandedDungeons.size() == 6
+		check(expandedDungeons.size() == 10
 			&& expandedDungeons.get(0).category() == Category.F7
 			&& expandedDungeons.get(1).filter().label().equals("F7")
 			&& expandedDungeons.get(2).filter().label().equals("M7")
-			&& expandedDungeons.get(5).filter().label().equals("General")
+			&& expandedDungeons.get(9).filter().label().equals("General")
 			&& expandedDungeons.stream().noneMatch(entry -> entry.filter().label().equals("F5")),
-			"expanded Dungeons exposes F7, M7, Highlight, Room / Map, and General as child filters");
+			"expanded Dungeons exposes every subcategory as a child filter, F7 first and General last");
 		check(ClickGuiScreen.categoryEntrySelected(collapsedDungeons.getFirst(), Category.F7, "f7", false)
 			&& ClickGuiScreen.categoryEntryLabel(collapsedDungeons.getFirst(), "f7", false)
 			.equals("Dungeons · F7"),
@@ -346,10 +341,12 @@ public final class ClickGuiScrollChecks {
 
 		List<ClickGuiScreen.CategoryEntry> expandedHunting = ClickGuiScreen.categoryEntries(
 			List.of(Category.HUNTING), Set.of(Category.HUNTING));
-		check(expandedHunting.size() == 3
+		check(expandedHunting.size() == 5
 			&& expandedHunting.get(1).filter().label().equals("Critter Safari")
-			&& expandedHunting.get(2).filter().label().equals("General"),
-			"expanded Hunting keeps Critter Safari and General as distinct children");
+			&& expandedHunting.get(2).filter().label().equals("Torrhus Canyon")
+			&& expandedHunting.get(3).filter().label().equals("Shards")
+			&& expandedHunting.get(4).filter().label().equals("General"),
+			"expanded Hunting lists Critter Safari, Torrhus Canyon, Shards and General");
 		List<ClickGuiScreen.CategoryEntry> collapsedHunting = ClickGuiScreen.categoryEntries(
 			List.of(Category.HUNTING), Set.of());
 		check(ClickGuiScreen.categoryEntrySelected(collapsedHunting.getFirst(), Category.HUNTING,
@@ -359,8 +356,8 @@ public final class ClickGuiScrollChecks {
 			"a collapsed Hunting parent exposes its retained General filter");
 
 		Module dungeonF7 = new CategoryCheckModule("i4 helper", Category.F7);
-		Module dungeonGeneral = new CategoryCheckModule("Croesus", Category.F7);
-		Module tiki = new CategoryCheckModule("Tiki Helper", Category.HUNTING);
+		Module dungeonGeneral = new CategoryCheckModule("Score Titles", Category.F7);
+		Module lasso = new CategoryCheckModule("Lasso", Category.HUNTING);
 		Module safari = new CategoryCheckModule("Sparkling Critter", Category.HUNTING);
 		check(ModuleCategoryFilter.resolve(Category.F7, "all").matches(dungeonF7)
 			&& ModuleCategoryFilter.resolve(Category.F7, "all").matches(dungeonGeneral)
@@ -369,11 +366,11 @@ public final class ClickGuiScrollChecks {
 			&& ModuleCategoryFilter.resolve(Category.F7, "general").matches(dungeonGeneral)
 			&& !ModuleCategoryFilter.resolve(Category.F7, "general").matches(dungeonF7),
 			"Dungeons parent, F7, and General filters include their intended modules");
-		check(ModuleCategoryFilter.resolve(Category.HUNTING, "all").matches(tiki)
-			&& ModuleCategoryFilter.resolve(Category.HUNTING, "general").matches(tiki)
-			&& !ModuleCategoryFilter.resolve(Category.HUNTING, "critter-safari").matches(tiki)
+		check(ModuleCategoryFilter.resolve(Category.HUNTING, "all").matches(lasso)
+			&& ModuleCategoryFilter.resolve(Category.HUNTING, "general").matches(lasso)
+			&& !ModuleCategoryFilter.resolve(Category.HUNTING, "critter-safari").matches(lasso)
 			&& ModuleCategoryFilter.resolve(Category.HUNTING, "critter-safari").matches(safari),
-			"Hunting General includes Tiki Helper while Critter Safari remains isolated");
+			"Hunting General includes Lasso while Critter Safari remains isolated");
 
 		check(!ClickGuiScreenCategoryBehavior.isModuleCardVisible(VisualModule.INSTANCE)
 			&& !ClickGuiScreenCategoryBehavior.isModuleCardVisible(GeneralModule.INSTANCE),
@@ -455,17 +452,29 @@ public final class ClickGuiScrollChecks {
 			"Kotlin action buttons preserve resting, hover, and pulse colors");
 	}
 
-	/** Dungeons and Miscellaneous expose their new chips in order, and a module sits under one named chip only. */
+	/** Dungeons and Miscellaneous expose their subcategories in order, and a module sits under one named subcategory only. */
 	private static void checkDungeonAndMiscSubcategories() {
 		check(ModuleCategoryFilter.options(Category.F7).stream().map(ModuleCategoryFilter::label).toList()
-			.equals(List.of("All", "F7", "M7", "Highlight", "Room / Map", "General")),
-			"Dungeons lists F7, M7, Highlight, Room / Map, and General in that order");
+			.equals(List.of("All", "F7", "M7", "Bosses", "Highlight", "Room / Map", "Secrets", "Party", "Loot", "General")),
+			"Dungeons lists its nine subcategories in order");
 		check(ModuleCategoryFilter.options(Category.MISCELLANEOUS).stream().map(ModuleCategoryFilter::label).toList()
-			.containsAll(List.of("Inventory", "Player", "World", "Display", "Fix")),
-			"Miscellaneous offers the Inventory, Player, World, Display, and Fix subcategories");
+			.containsAll(List.of("Inventory", "Market", "Player", "World", "Display", "Account & Startup", "Fix")),
+			"Miscellaneous offers the Inventory, Market, Player, World, Display, Account & Startup, and Fix subcategories");
 		check(ModuleCategoryFilter.options(Category.COMBAT).stream().map(ModuleCategoryFilter::label).toList()
-			.equals(List.of("All", "Mobs", "Weapons & Damage", "Crimson Isle", "Profit Trackers")),
-			"Combat lists its four subcategories");
+			.equals(List.of("All", "Mobs", "Weapons & Damage", "Crimson Isle", "Kuudra", "Profit Trackers", "Other")),
+			"Combat lists its five subcategories and the catch-all");
+		Module unlisted = new CategoryCheckModule("Not In Any List", Category.COMBAT);
+		check(ModuleCategoryFilter.children(Category.COMBAT).stream().filter(f -> f.matches(unlisted))
+				.map(ModuleCategoryFilter::id).toList().equals(List.of("other")),
+			"a module no subcategory lists stays reachable under Other");
+		for (Category category : Category.values()) {
+			Set<String> listed = new java.util.HashSet<>();
+			for (ModuleCategoryFilter child : ModuleCategoryFilter.children(category)) listed.addAll(child.includedNames());
+			for (ModuleCategoryFilter child : ModuleCategoryFilter.children(category)) {
+				check(listed.containsAll(child.excludedNames()),
+					category + " " + child.id() + " excludes only modules another subcategory shows");
+			}
+		}
 		for (Category category : List.of(Category.F7, Category.COMBAT, Category.MISCELLANEOUS)) {
 			Set<String> seen = new java.util.HashSet<>();
 			for (ModuleCategoryFilter child : ModuleCategoryFilter.children(category)) {

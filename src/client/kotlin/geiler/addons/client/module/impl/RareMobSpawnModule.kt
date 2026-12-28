@@ -30,7 +30,7 @@ import java.util.Locale
 class RareMobSpawnModule private constructor(private val spec: ModuleSettingsSpec.Spec) : Module(
     "Rare Mob Spawn",
     "A title and party message when you spawn a rare Diana mob, and how long it took to kill.",
-    Category.MISCELLANEOUS,
+    Category.EVENTS,
     false,
     *spec.settings.toTypedArray(),
 ) {
@@ -44,7 +44,7 @@ class RareMobSpawnModule private constructor(private val spec: ModuleSettingsSpe
         @JvmField var bests: MutableMap<String, Long> = HashMap()
     }
 
-    private val diagnostics = moduleDiagnostics(Category.MISCELLANEOUS, 8, 100L, 300)
+    private val diagnostics = moduleDiagnostics(Category.EVENTS, 8, 100L, 300)
     private val saved: Saved by lazy { ModPaths.fileOrNull(FILE)?.let { ClientJsonFile.read(it, Saved::class.java) } ?: Saved() }
     private val times: KillTimes by lazy { KillTimes(saved.bests) }
     private var timesUsed = false

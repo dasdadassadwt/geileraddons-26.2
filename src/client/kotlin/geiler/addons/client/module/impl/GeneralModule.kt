@@ -21,7 +21,7 @@ class GeneralModule private constructor(private val settings: Settings) : Module
     settings.checkForUpdates,
     settings.autoUpdate,
     settings.islandDetectionApi,
-    settings.availabilityNotices,
+    settings.availabilityNotices, settings.subcategoryTiles,
     settings.supplyMessages,
     settings.showTimerHud,
     settings.timerCompletionAlert,
@@ -31,6 +31,7 @@ class GeneralModule private constructor(private val settings: Settings) : Module
     settings.timerCompletionText,
     settings.timerTitleDurationTicks,
     settings.customWindowIcon,
+    settings.noPause,
     settings.friendsAutofill,
     settings.clearFriends,
     settings.enterConfirmsSigns,
@@ -65,7 +66,7 @@ class GeneralModule private constructor(private val settings: Settings) : Module
             SettingGroup("Macros", settings.chatTriggersInTextScreens),
             SettingGroup("Island Detection", settings.islandDetectionApi),
             SettingGroup("Updates", settings.checkForUpdates, settings.autoUpdate),
-            SettingGroup("Click GUI", settings.availabilityNotices, settings.supplyMessages),
+            SettingGroup("Click GUI", settings.subcategoryTiles, settings.availabilityNotices, settings.supplyMessages),
             SettingGroup.folded(
                 "Timer Settings",
                 settings.showTimerHud,
@@ -76,7 +77,7 @@ class GeneralModule private constructor(private val settings: Settings) : Module
                 settings.timerCompletionText,
                 settings.timerTitleDurationTicks,
             ),
-            SettingGroup("Window", settings.customWindowIcon),
+            SettingGroup("Window", settings.customWindowIcon, settings.noPause),
             SettingGroup("Autofill", settings.friendsAutofill, settings.clearFriends, settings.callAutofill, settings.marketAutofill),
             SettingGroup("Menus", settings.enterConfirmsSigns, settings.petCandyNumber, settings.skillLevelNumber),
             SettingGroup(
@@ -120,6 +121,7 @@ class GeneralModule private constructor(private val settings: Settings) : Module
          */
         val islandDetectionApi = BooleanSetting("Island Detection API", true)
         val availabilityNotices = BooleanSetting("Show Availability Notices", true)
+        val subcategoryTiles = BooleanSetting("Subcategory Tiles", true)
         val showTimerHud = BooleanSetting("Show Timer HUD", true)
         val timerCompletionAlert =
             BooleanSetting("Completion Alert", TimerCompletionPresentation.DEFAULT_MASTER_ALERT)
@@ -132,6 +134,7 @@ class GeneralModule private constructor(private val settings: Settings) : Module
         val timerCompletionText =
             TextSetting("Completion Text", TimerCompletionPresentation.DEFAULT_MESSAGE, 128)
         val customWindowIcon = BooleanSetting("Custom Window Icon", false)
+        val noPause = BooleanSetting("No Pause", false)
 
         /** On by default: it only reads `/fl` and friend chat and adds Tab suggestions; nothing is sent. */
         val friendsAutofill = BooleanSetting("Friends Autofill", true)
@@ -244,8 +247,14 @@ class GeneralModule private constructor(private val settings: Settings) : Module
 
     fun timerTitleDurationTicks(): NumberSetting = settings.timerTitleDurationTicks
 
+    /** Click GUI categories open on their subcategories; off lists every module under section headings. */
+    fun subcategoryTiles(): BooleanSetting = settings.subcategoryTiles
+
     /** Swaps the game window and taskbar icon for the GeilerAddons logo. */
     fun customWindowIcon(): BooleanSetting = settings.customWindowIcon
+
+    /** Keeps the pause menu closed while the window is unfocused; see `MinecraftMacroMixin` and `MouseHandlerMixin`. */
+    fun noPause(): BooleanSetting = settings.noPause
 
     /** Tab-completes remembered friend names in player commands; see `friends/FriendsAutofill`. */
     fun friendsAutofill(): BooleanSetting = settings.friendsAutofill
@@ -267,6 +276,10 @@ class GeneralModule private constructor(private val settings: Settings) : Module
             "Show the GeilerAddons icon before mod users' names in nametags, tab list, and chat."
         setting === settings.syncIntervalMinutes ->
             "Minutes between background sync checks (minimum 3 min). Writes only happen when your shared data changed."
+        setting === settings.subcategoryTiles ->
+            "Categories in the Modern Click GUI open on their subcategories. Off: all modules show at once under headings."
+        setting === settings.noPause ->
+            "Alt-tabbing or minimizing does not open the pause menu. The game ignores your mouse and keys until you return."
         setting === settings.marketAutofill ->
             "Tab-completes Bazaar items for /bz and /bazaar, and Auction House items for /ah and /ahs."
         else -> null

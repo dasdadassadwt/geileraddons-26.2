@@ -12,7 +12,7 @@ object ClickGuiModuleGrid {
     const val CARD_GAP = 12
 
     @JvmRecord
-    data class Section(val label: String?, val modules: List<Module>)
+    data class Section(val label: String?, val modules: List<Module>, val filterId: String? = null)
 
     @JvmRecord
     data class SectionLayout(
@@ -41,29 +41,15 @@ object ClickGuiModuleGrid {
     }
 
     @JvmRecord
-    data class ChipRect(val x: Int, val y: Int, val w: Int, val h: Int)
+    data class TileRect(val x: Int, val y: Int, val w: Int, val h: Int)
 
-    @JvmRecord
-    data class ChipLayout(val chips: List<ChipRect>, val height: Int)
-
-    /** Flows chips left to right, wrapping to a new row when one would pass [availableWidth]. */
+    /** Subcategory tiles laid out like module cards: row by row, relative to the unscrolled viewport origin. */
     @JvmStatic
-    fun chipLayout(widths: List<Int>, availableWidth: Int, chipHeight: Int, gapX: Int, gapY: Int): ChipLayout {
-        if (widths.isEmpty()) return ChipLayout(java.util.List.of(), 0)
-        val limit = Math.max(1, availableWidth)
-        val chips = ArrayList<ChipRect>(widths.size)
-        var x = 0
-        var y = 0
-        for (requested in widths) {
-            val w = Math.min(Math.max(1, requested), limit)
-            if (x > 0 && x + w > limit) {
-                x = 0
-                y += chipHeight + gapY
-            }
-            chips.add(ChipRect(x, y, w, chipHeight))
-            x += w + gapX
+    fun tileRects(count: Int, columns: Int, tileWidth: Int, tileHeight: Int, gap: Int): List<TileRect> {
+        val safeColumns = Math.max(1, columns)
+        return List(Math.max(0, count)) { i ->
+            TileRect(i % safeColumns * (tileWidth + gap), i / safeColumns * (tileHeight + gap), tileWidth, tileHeight)
         }
-        return ChipLayout(java.util.List.copyOf(chips), y + chipHeight)
     }
 
     @JvmStatic
@@ -93,21 +79,10 @@ object ClickGuiModuleGrid {
         }
 
         val sections = ArrayList<Section>()
-        val assigned = HashSet<Module>()
         for (filter in filters) {
-            val grouped = ArrayList<Module>()
-            for (module in modules) {
-                if (filter.matches(module)) {
-                    grouped.add(module)
-                    assigned.add(module)
-                }
-            }
-            if (grouped.isNotEmpty()) sections.add(Section(filter.label(), java.util.List.copyOf(grouped)))
+            val grouped = modules.filter { filter.matches(it) }
+            if (grouped.isNotEmpty()) sections.add(Section(filter.label(), java.util.List.copyOf(grouped), filter.id()))
         }
-
-        val ungrouped = ArrayList<Module>()
-        for (module in modules) if (!assigned.contains(module)) ungrouped.add(module)
-        if (ungrouped.isNotEmpty()) sections.add(Section("Other", java.util.List.copyOf(ungrouped)))
         return java.util.List.copyOf(sections)
     }
 

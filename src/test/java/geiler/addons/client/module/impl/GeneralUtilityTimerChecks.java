@@ -51,12 +51,14 @@ public final class GeneralUtilityTimerChecks {
 
 		assertNames(module.booleanSettings(), List.of(
 			"Chat Triggers In Text Screens", "Check for Updates", "Auto Update", "Island Detection API",
-			"Show Availability Notices", "Supply Command Messages", "Show Timer HUD", "Completion Alert", "Chat Alert",
-			"Title Alert", "Sound Alert", "Custom Window Icon", "Friends Autofill", "Enter Confirms Signs",
+			"Show Availability Notices", "Subcategory Tiles", "Supply Command Messages", "Show Timer HUD", "Completion Alert", "Chat Alert",
+			"Title Alert", "Sound Alert", "Custom Window Icon", "No Pause", "Friends Autofill", "Enter Confirms Signs",
 			"Pet Candy Number", "Skill Level Number", "Call Autofill", "BZ & AH Autofill",
 			"Share Cosmetics", "Share Player Names", "Share Player Size", "Share Mod User Icon", "Share Shitter List",
 			"Show Cosmetics", "Show Player Names", "Show Player Size", "Mod User Icon", "Show Shitter List"), "boolean setting IDs");
 		check(module.friendsAutofill().value(), "Friends Autofill is on by default in General settings");
+		check(module.subcategoryTiles().value(), "Subcategory Tiles is on by default in General settings");
+		check(!module.noPause().value(), "No Pause is off by default in General settings");
 		check(!module.marketAutofill().value(), "BZ & AH Autofill is off by default in General settings");
 		check(!module.modUserIcon().value() && !module.shareToggles().any() && !module.showToggles().any(),
 			"every sync switch is off by default in General settings");

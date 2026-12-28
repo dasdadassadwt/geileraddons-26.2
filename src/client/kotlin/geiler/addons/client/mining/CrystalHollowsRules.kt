@@ -80,16 +80,9 @@ object CrystalHollowsRules {
         }
     }
 
-    /** The map pixel (0 until [size]) of a world x or z coordinate; points outside the Hollows sit on the edge. */
+    /** How far along the map (0 to 1) a world x or z coordinate lies; past either end is outside the Hollows. */
     @JvmStatic
-    fun mapPixel(world: Int, size: Int): Int {
-        val side = maxOf(1, size)
-        return ((world - 202) * side / 622).coerceIn(0, side - 1)
-    }
-
-    /** Screen rotation of an arrow drawn pointing up (north, -z) so it faces where a player with this [yaw] looks. */
-    @JvmStatic
-    fun arrowRadians(yaw: Float): Double = Math.toRadians((yaw - 180f).toDouble())
+    fun mapFraction(world: Double): Float = ((world - 202) / 622).toFloat()
 
     @JvmStatic
     fun sameSpot(ax: Int, ay: Int, az: Int, bx: Int, by: Int, bz: Int): Boolean {

@@ -57,10 +57,10 @@ class ClickGuiModuleSearch {
     private var visibleFavoritesRevision = -1L
     private var visibleFilterId: String? = null
 
-    /** [chipFilterId] narrows the plain category grid only; a search is global. */
+    /** [subcategoryId] narrows the plain category grid only; a search is global. */
     @JvmOverloads
-    fun visibleModules(category: Category, rawQuery: String, favoritesRevision: Long, chipFilterId: String = "all"): List<Module> {
-        val filterId = if (rawQuery.isBlank()) ModuleCategoryFilter.resolve(category, chipFilterId).id() else "all"
+    fun visibleModules(category: Category, rawQuery: String, favoritesRevision: Long, subcategoryId: String = "all"): List<Module> {
+        val filterId = if (rawQuery.isBlank()) ModuleCategoryFilter.resolve(category, subcategoryId).id() else "all"
         if (visibleCategory == category && rawQuery == visibleRawQuery &&
             visibleFilterId == filterId && visibleFavoritesRevision == favoritesRevision
         ) return visibleSnapshot
@@ -77,10 +77,6 @@ class ClickGuiModuleSearch {
         visibleFilterId = filterId
         visibleFavoritesRevision = favoritesRevision
         return visibleSnapshot
-    }
-
-    fun invalidateVisibleModules() {
-        visibleCategory = null
     }
 
     /** Drops the cached index and results; the next query is built for the workspace that is showing. */

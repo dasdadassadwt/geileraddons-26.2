@@ -11,6 +11,7 @@ import geiler.addons.client.gui.ClickGuiScreen.TopBarIcon
 import geiler.addons.client.gui.ClickGuiSettingsLayout.PADDING
 import geiler.addons.client.module.Category
 import geiler.addons.client.module.Module
+import geiler.addons.client.module.impl.GeneralModule
 import geiler.addons.client.module.impl.VisualModule
 import geiler.addons.client.update.UpdateChecker
 import java.util.Locale
@@ -127,8 +128,9 @@ internal fun ClickGuiScreen.settingsHeaderHeight(): Int = maxOf(22, Math.round(b
 internal fun ClickGuiScreen.topBarRect(panelX: Int, panelY: Int, icon: TopBarIcon): Rect =
     ClickGuiHeaderGeometry.topBarRectForLayout(panelX, panelY, panelWidth(), panelHeight(), icon)
 
-internal fun ClickGuiScreen.visibleModules(category: Category): List<Module> =
-    moduleSearch.visibleModules(category, searchQuery, favoriteRevision, ClickGuiState.moduleFilter(category))
+internal fun ClickGuiScreen.visibleModules(category: Category, filterId: String = ClickGuiState.moduleFilter(category)): List<Module> =
+    moduleSearch.visibleModules(category, searchQuery, favoriteRevision,
+        if (GeneralModule.INSTANCE.subcategoryTiles().value()) filterId else "all")
 
 internal fun ClickGuiScreen.orderedCategories(): List<Category> {
     val snapshot = orderedCategorySnapshot

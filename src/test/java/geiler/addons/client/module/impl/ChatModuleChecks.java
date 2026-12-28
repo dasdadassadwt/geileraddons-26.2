@@ -9,6 +9,8 @@ import geiler.addons.client.module.Setting;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 /** Direct checks for Chat module identity, Java ABI, settings, hidden migration fields, and groups. */
@@ -84,7 +86,9 @@ public final class ChatModuleChecks {
             check(Modifier.isPublic(copyHook.getModifiers()) && Modifier.isStatic(copyHook.getModifiers())
                 && copyHook.getReturnType() == boolean.class,
                 "MouseHandler Mixin keeps the Java-visible native copy hook");
-        } catch (ReflectiveOperationException missing) {
+            check(Files.readString(Path.of("src/client/kotlin/geiler/addons/client/chat/ChatNativeCopy.kt"))
+                .contains("setClipboard(ChatText.stripSection("), "copied chat messages carry no color codes");
+        } catch (ReflectiveOperationException | java.io.IOException missing) {
             throw new IllegalStateException("ChatModuleChecks: missing native copy hook entrypoint", missing);
         }
     }

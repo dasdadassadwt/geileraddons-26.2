@@ -3,6 +3,7 @@ package geiler.addons.client.chat
 import geiler.addons.client.mixin.ChatComponentPresentationAccessor
 import geiler.addons.client.module.impl.ChatChannelsModule
 import geiler.addons.client.module.impl.ChatModule
+import geiler.addons.client.tree.ChatText
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.screens.ChatScreen
 import net.minecraft.client.multiplayer.chat.GuiMessage
@@ -50,7 +51,7 @@ object ChatNativeCopy {
         if (lineIndex < 0) return false
         val message = lines[lineIndex].parent()
 
-        mc.keyboardHandler.setClipboard(message.content().getString())
+        mc.keyboardHandler.setClipboard(ChatText.stripSection(message.content().getString()))
         val channelId = if (ChatChannelsModule.INSTANCE.isEnabled()) {
             ChatChannelsBackend.selectedChannel().id()
         } else {

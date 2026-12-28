@@ -24,7 +24,7 @@ private val dianaSpec = ModuleSettingsSpec.of("Diana Profit Tracker")
 object DianaProfitModule : ListedProfitTracker(
     "Diana Profit Tracker",
     "Value of your Mythological Ritual drops and dug-out coins, with burrows and mobs per hour and since stats.",
-    Category.MISCELLANEOUS,
+    Category.EVENTS,
     "diana",
     "DianaDrops",
     "diana_drops",

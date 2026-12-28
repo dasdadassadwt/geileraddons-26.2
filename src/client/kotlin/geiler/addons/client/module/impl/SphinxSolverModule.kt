@@ -18,7 +18,7 @@ import java.util.concurrent.ThreadLocalRandom
 class SphinxSolverModule private constructor(private val spec: ModuleSettingsSpec.Spec) : Module(
     "Sphinx Solver",
     "Highlights the right answer to the Sphinx's question and answers it with a click anywhere in chat or automatically.",
-    Category.DIANA,
+    Category.EVENTS,
     false,
     *spec.settings.toTypedArray(),
 ) {
@@ -27,7 +27,7 @@ class SphinxSolverModule private constructor(private val spec: ModuleSettingsSpe
     val minDelay = spec.slider("minDelay")
     val maxDelay = spec.slider("maxDelay")
 
-    private val diagnostics = moduleDiagnostics(Category.DIANA, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.EVENTS, 8, 100L, 240)
     private var answer: String? = null
     private var askedAt = 0L
     private var afterHeader = false

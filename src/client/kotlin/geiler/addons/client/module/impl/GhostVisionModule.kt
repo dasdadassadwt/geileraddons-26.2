@@ -20,7 +20,7 @@ import net.minecraft.world.entity.monster.Creeper
 class GhostVisionModule private constructor() : Module(
     "Ghost Vision",
     "Makes the ghosts of the Dwarven Mines easier to see.",
-    Category.VISUAL,
+    Category.COMBAT,
     false,
     *spec.settings.toTypedArray(),
 ) {
@@ -32,7 +32,7 @@ class GhostVisionModule private constructor() : Module(
 
     private var ghosts: Set<Int> = emptySet()
     private var drawn = 0
-    private val diagnostics = moduleDiagnostics(Category.VISUAL, 8, 100L, 240)
+    private val diagnostics = moduleDiagnostics(Category.COMBAT, 8, 100L, 240)
 
     override fun onEnable() {
         ghosts = emptySet()

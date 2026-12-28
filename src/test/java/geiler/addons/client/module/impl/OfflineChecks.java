@@ -185,6 +185,7 @@ public final class OfflineChecks {
 		step("SafariFloorDropsChecks.run", () -> SafariFloorDropsChecks.run());
 		step("SparklingCritterModuleChecks.run", () -> SparklingCritterModuleChecks.run());
 		step("CritterSafariChecks.run", () -> geiler.addons.client.hunting.CritterSafariChecks.run());
+		step("CapsuleFlightChecks.run", () -> geiler.addons.client.hunting.CapsuleFlightChecks.run());
 		step("HuntingTargetsChecks.run", () -> geiler.addons.client.hunting.HuntingTargetsChecks.run());
 		step("FishingBobberChecks.run", () -> geiler.addons.client.fishing.FishingBobberChecks.run());
 		step("FishingHookChecks.run", () -> geiler.addons.client.fishing.FishingHookChecks.run());
@@ -516,6 +517,7 @@ public final class OfflineChecks {
 		step("AudioPartStreamChecks.run", () -> geiler.addons.client.utility.AudioPartStreamChecks.run());
 		step("CustomSoundPlaybackChecks.run", () -> geiler.addons.client.utility.CustomSoundPlaybackChecks.run());
 		step("HuntingMethodsChecks.run", () -> geiler.addons.client.hunting.HuntingMethodsChecks.run());
+		step("HuntingShardsChecks.run", () -> geiler.addons.client.hunting.HuntingShardsChecks.run());
 		step("ItemPullOutChecks.run", () -> ItemPullOutChecks.run());
 		step("ItemAnimationScaleChecks.run", () -> ItemAnimationScaleChecks.run());
 		step("DungeonAutoSplitChecks.run", () -> geiler.addons.client.dungeon.DungeonAutoSplitChecks.run());

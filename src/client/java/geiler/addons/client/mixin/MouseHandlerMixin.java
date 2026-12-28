@@ -5,6 +5,7 @@ import geiler.addons.client.chat.ChatNativeCopy;
 import geiler.addons.client.module.ModuleKeybindManager;
 import geiler.addons.client.module.impl.CursorTrackerModule;
 import geiler.addons.client.module.impl.FreecamModule;
+import geiler.addons.client.module.impl.GeneralModule;
 import geiler.addons.client.module.impl.MouseLockModule;
 import geiler.addons.client.module.impl.NoCursorResetModule;
 import geiler.addons.client.module.impl.ThirdPersonCameraModule;
@@ -79,6 +80,12 @@ public abstract class MouseHandlerMixin {
 			return;
 		}
 		if (ModuleKeybindManager.handleMouseButtonEvent(Minecraft.getInstance(), action, button)) ci.cancel();
+	}
+
+	/** No Pause: Windows sends the wheel to the window under the cursor, which would change the hotbar slot while unfocused. */
+	@Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)
+	private void geileraddons$ignoreUnfocusedScroll(long window, double xOffset, double yOffset, CallbackInfo ci) {
+		if (GeneralModule.INSTANCE.noPause().value() && !Minecraft.getInstance().isWindowActive()) ci.cancel();
 	}
 
 	/** Zoom: scrolling while the zoom key is held changes the zoom instead of the hotbar slot. */

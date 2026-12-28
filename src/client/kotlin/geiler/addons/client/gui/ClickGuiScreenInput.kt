@@ -186,17 +186,19 @@ internal fun ClickGuiScreen.handleMouseClicked(event: MouseButtonEvent, doubleCl
         return settingsClicked(settingsModule, mouseX, mouseY, rightX, panelY, left, right, doubleClick, clickCount)
     }
 
-    if (left) {
-        val filters = chipFilters(selectedCategory)
-        val chips = chipRects(selectedCategory, rightX, panelY)
-        for (i in filters.indices) {
-            if (!chips[i].contains(mouseX, mouseY)) continue
-            selectFilterChip(selectedCategory, filters[i])
-            return true
-        }
+    val filterId = ClickGuiState.moduleFilter(selectedCategory)
+    if (isTilePage(selectedCategory, filterId)) {
+        if (!gridViewport(rightX, panelY).contains(mouseX, mouseY)) return superMouseClicked(event, doubleClick)
+        val index = tileRects(selectedCategory, rightX, panelY, gridScrollVisual).indexOfFirst { it.contains(mouseX, mouseY) }
+        if (left && index >= 0) openSubcategory(selectedCategory, tileSections(selectedCategory)[index].filterId!!, 1)
+        return true
+    }
+    if (left && hasBackRow(selectedCategory, filterId) && settingsBackRect(rightX, panelY).contains(mouseX, mouseY)) {
+        openSubcategory(selectedCategory, "all", -1)
+        return true
     }
 
-    // Cards scrolled under the chips or margins are scissor-clipped; only the visible viewport takes clicks.
+    // Cards scrolled under the back row or margins are scissor-clipped; only the visible viewport takes clicks.
     val cardsVisible = gridCardViewport(rightX, panelY, selectedCategory).contains(mouseX, mouseY)
     if (cardsVisible) for (card in cardRects(selectedCategory, modules, rightX, panelY,
         if (transitionFrom == null) gridScrollVisual else currentView().gridScroll.toDouble())) {

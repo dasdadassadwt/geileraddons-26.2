@@ -182,7 +182,10 @@ import geiler.addons.client.module.impl.CritterAlertsModule
 import geiler.addons.client.module.impl.QueenAntAlertModule
 import geiler.addons.client.module.impl.BlueJayEspModule
 import geiler.addons.client.module.impl.LassoModule
+import geiler.addons.client.module.impl.CapsulePredictModule
+import geiler.addons.client.module.impl.CapsuleTargets
 import geiler.addons.client.module.impl.CritterMarkersModule
+import geiler.addons.client.module.impl.CritterPredictModule
 import geiler.addons.client.module.impl.CritterSafari
 import geiler.addons.client.module.impl.CritterTrackerModule
 import geiler.addons.client.module.impl.ForagingHighlightsModule
@@ -248,6 +251,7 @@ import geiler.addons.client.module.impl.PlayerSizeModule
 import geiler.addons.client.module.impl.CosmeticsModule
 import geiler.addons.client.cosmetics.CosmeticsRenderLayer
 import geiler.addons.client.module.impl.SafariFloorDropsModule
+import geiler.addons.client.module.impl.SafariMapModule
 import geiler.addons.client.module.impl.ScoreboardModule
 import geiler.addons.client.module.impl.SecretClickedModule
 import geiler.addons.client.module.impl.SecretCountModule
@@ -443,6 +447,7 @@ class GeilerAddonsClient : ClientModInitializer {
         HudManager.register(CritterTrackerModule.INSTANCE.progressHud, 0.01f, 0.20f)
         HudManager.register(CritterTrackerModule.INSTANCE.missingHud, 0.01f, 0.52f)
         HudManager.register(CritterTrackerModule.INSTANCE.tradesHud, 0.01f, 0.66f)
+        HudManager.register(SafariMapModule.INSTANCE, 0.86f, 0.05f)
         HudManager.register(UtilityTimerModule.INSTANCE, Category.MISCELLANEOUS, 0.50f, 0.82f)
         HudManager.register(SlotIdsModule.INSTANCE, 0.72f, 0.72f)
         HudManager.register(TickTimersModule.INSTANCE.goldorHud, Category.F7, 0.62f, 0.42f)
@@ -709,6 +714,10 @@ class GeilerAddonsClient : ClientModInitializer {
             guarded("CritterMarkersModule") { CritterMarkersModule.INSTANCE.tick() }
             guarded("CritterMarkersModule") { CritterMarkersModule.INSTANCE.diagnose() }
             guarded("CritterAlertsModule") { CritterAlertsModule.INSTANCE.diagnose() }
+            guarded("CapsuleTargets") { CapsuleTargets.tick() }
+            guarded("CapsulePredictModule") { CapsulePredictModule.INSTANCE.diagnose() }
+            guarded("CritterPredictModule") { CritterPredictModule.INSTANCE.tick() }
+            guarded("SafariMapModule") { SafariMapModule.INSTANCE.diagnose() }
             guarded("QueenAntAlertModule") { QueenAntAlertModule.INSTANCE.tick() }
             guarded("BlueJayEspModule") { BlueJayEspModule.INSTANCE.tick() }
             guarded("LassoModule") { LassoModule.INSTANCE.tick() }
@@ -982,6 +991,8 @@ class GeilerAddonsClient : ClientModInitializer {
                 QueenAntAlertModule.INSTANCE.render(context)
                 BlueJayEspModule.INSTANCE.render(context)
                 CritterMarkersModule.INSTANCE.render(context)
+                CapsulePredictModule.INSTANCE.render(context)
+                CritterPredictModule.INSTANCE.render(context)
                 SeaCreatureAlertModule.INSTANCE.render(context)
                 GeyserFishingModule.INSTANCE.render(context)
                 AshfangHelperModule.INSTANCE.render(context)
@@ -1205,6 +1216,9 @@ class GeilerAddonsClient : ClientModInitializer {
             registerModule(CritterTrackerModule.INSTANCE)
             registerModule(CritterMarkersModule.INSTANCE)
             registerModule(CritterAlertsModule.INSTANCE)
+            registerModule(CapsulePredictModule.INSTANCE)
+            registerModule(CritterPredictModule.INSTANCE)
+            registerModule(SafariMapModule.INSTANCE)
             registerModule(QueenAntAlertModule.INSTANCE)
             registerModule(BlueJayEspModule.INSTANCE)
             registerModule(LassoModule.INSTANCE)

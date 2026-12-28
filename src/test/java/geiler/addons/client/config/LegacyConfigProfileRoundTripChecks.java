@@ -139,12 +139,8 @@ public final class LegacyConfigProfileRoundTripChecks {
 		Category expectedCategory = Category.values()[0];
 		String categoryName = readString(data.get("uiCategory"));
 		if (categoryName != null) {
-			for (Category category : Category.values()) {
-				if (category.name().equals(categoryName)) {
-					expectedCategory = category;
-					break;
-				}
-			}
+			Category saved = Category.fromSavedName(categoryName);
+			if (saved != null) expectedCategory = saved;
 		}
 		int expectedCategoryScroll = Math.max(0, readInt(data.get("uiCategoryScroll")));
 		Map<Category, Integer> expectedGridScrolls = new java.util.EnumMap<>(Category.class);
@@ -160,8 +156,9 @@ public final class LegacyConfigProfileRoundTripChecks {
 		}
 		Set<String> expectedFavoriteCategories = new HashSet<>();
 		Set<String> savedCategoryIds = new HashSet<>(readStringList(data.get("uiFavoriteCategories")));
-		for (Category category : Category.values()) {
-			if (savedCategoryIds.contains(category.name())) expectedFavoriteCategories.add(category.name());
+		for (String savedId : savedCategoryIds) {
+			Category category = Category.fromSavedName(savedId);
+			if (category != null) expectedFavoriteCategories.add(category.name());
 		}
 		Set<String> expectedFavoriteModules = new HashSet<>();
 		for (String moduleId : readStringList(data.get("uiFavoriteModules"))) {

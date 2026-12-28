@@ -1,6 +1,6 @@
 package geiler.addons.client.module
 
-/** Named module groups shown as section headings inside their category's Click GUI grid. */
+/** Named module groups: a category's Click GUI page shows one tile for each, and its modules open behind it. */
 @ConsistentCopyVisibility
 data class ModuleCategoryFilter private constructor(
     private val idValue: String?,
@@ -48,8 +48,14 @@ data class ModuleCategoryFilter private constructor(
         private val layout: Map<Category, List<ModuleCategoryFilter>> by lazy {
             val resource = ModuleCategoryFilter::class.java.getResourceAsStream("/geileraddons/module-layout.json")
             val parsed = resource?.use { parseLayout(String(it.readAllBytes(), Charsets.UTF_8)) } ?: emptyMap()
-            parsed.mapValues { (_, filters) -> java.util.List.copyOf(listOf(all) + filters) }
+            parsed.mapValues { (category, filters) -> java.util.List.copyOf(listOf(all) + withCatchAll(category, filters)) }
         }
+
+        /** Adds "Other" for modules no subcategory lists, unless the data has its own `except` group, so none is unreachable. */
+        @JvmStatic
+        fun withCatchAll(category: Category, filters: List<ModuleCategoryFilter>): List<ModuleCategoryFilter> =
+            if (filters.any { it.includedNamesValue.isEmpty() }) filters
+            else filters + of("other", "Other", category, null, filters.flatMapTo(HashSet()) { it.includedNamesValue })
 
         /** Parses subcategory definitions; unknown categories and malformed data are ignored. Entries keep file order. */
         @JvmStatic
