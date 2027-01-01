@@ -332,8 +332,9 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
     }
 
     /**
-     * Croesus preview tooltip: an unrolled chest's loot and price lines become obfuscated text of the same length, so
-     * hovering it does not spoil the roll. The name and key lines stay readable.
+     * Croesus preview tooltip: an unrolled chest's loot block is replaced with a fixed number of obfuscated lines (so
+     * the line count never leaks rare drops), the cost is obfuscated to a fixed width, and RNG Meter reward lines are
+     * hidden completely. The name and key lines stay readable.
      */
     fun onTooltip(stack: ItemStack, lines: MutableList<Component>) {
         if (!isEnabled() || stack.item != Items.PLAYER_HEAD) return
@@ -342,11 +343,19 @@ class ChestRollModule private constructor(private val s: Settings) : Module(
         val plain = lines.map { it.string }
         val range = ChestRollRules.lootLineRange(plain) ?: return
         if (revealedInPreview(stack.hoverName.string, plain.slice(range))) return
-        val spoilers = range.toList() + listOfNotNull(ChestRollRules.costLine(plain))
-        for (i in spoilers) {
-            lines[i] = Component.literal(plain[i]).withStyle(ChatFormatting.GRAY, ChatFormatting.OBFUSCATED)
+        val hidden = ChestRollRules.hidePreviewLines(plain) ?: return
+        val original = lines.toList()
+        lines.clear()
+        var obfuscatedCount = 0
+        for (entry in hidden) {
+            if (entry.obfuscated) {
+                lines.add(Component.literal(entry.text).withStyle(ChatFormatting.GRAY, ChatFormatting.OBFUSCATED))
+                obfuscatedCount++
+            } else if (entry.originalIndex in original.indices) {
+                lines.add(original[entry.originalIndex])
+            }
         }
-        if (scrambledLogged.add(stack.hoverName.string)) notePreviewHidden(0, spoilers.size)
+        if (scrambledLogged.add(stack.hoverName.string)) notePreviewHidden(0, obfuscatedCount)
         if (scrambledLogged.size > MAX_ROLLED_CONTENTS) scrambledLogged.clear()
     }
 

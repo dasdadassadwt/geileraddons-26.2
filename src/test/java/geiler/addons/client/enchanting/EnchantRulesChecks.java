@@ -49,6 +49,8 @@ public final class EnchantRulesChecks {
 		check(EnchantRules.itemType(List.of("just text"), data) == null, "no type line gives no item type");
 		check("CHESTPLATE".equals(EnchantRules.itemType(List.of("Some lore", "a LEGENDARY CHESTPLATE a"), data)),
 			"a recombobulated rarity line, with a lone letter at each end, still names the type");
+		check("SWORD".equals(EnchantRules.itemType(List.of("§d§l§kA§r §d§lMYTHIC DUNGEON SWORD §d§l§kA"), data)),
+			"a legacy section-coded recombobulated rarity line still names the type");
 		check("CHESTPLATE".equals(EnchantRules.itemTypeFromId("SUPERIOR_DRAGON_CHESTPLATE", data)) && EnchantRules.itemTypeFromId("ASPECT_OF_THE_END", data) == null,
 			"an item without a type line takes its type from the end of its SkyBlock id");
 

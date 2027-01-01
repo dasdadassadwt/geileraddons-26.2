@@ -39,7 +39,7 @@ object CosmeticProfileCodec {
         for ((key, value) in cosmetics.asJsonObject.entrySet()) {
             if (key == "body") {
                 try {
-                    body = body(value)
+                    body = body(value, problems)
                 } catch (invalid: IllegalArgumentException) {
                     problems.add("body: ${invalid.message}")
                 }
@@ -55,7 +55,7 @@ object CosmeticProfileCodec {
                 continue
             }
             try {
-                pieces.add(piece(slot, value.asJsonObject))
+                pieces.add(piece(slot, value.asJsonObject, problems))
             } catch (invalid: IllegalArgumentException) {
                 problems.add("$key: ${invalid.message}")
             }
@@ -103,19 +103,23 @@ object CosmeticProfileCodec {
         if (Math.abs(value - default) > 0.005f) json.addProperty(key, round(value))
     }
 
-    /** `"body": {"chest": 0.5, "waist": 0.3, "belly": 0.4}`, each 0..1 and optional. */
-    private fun body(value: JsonElement): BodyShape {
+    /** `"body": {"chest": 0.5, "waist": 0.3, "belly": 0.4}`, each 0..1 and optional; unknown fields from newer versions are noted and ignored. */
+    private fun body(value: JsonElement, problems: MutableList<String>): BodyShape {
         require(value.isJsonObject) { "must be an object" }
         val json = value.asJsonObject
-        for (key in json.keySet()) require(key == "chest" || key == "waist" || key == "belly") { "unknown field $key" }
+        for (key in json.keySet()) {
+            if (key != "chest" && key != "waist" && key != "belly") problems.add("body: unknown field $key")
+        }
         return BodyShape(
             number(json.get("chest"), 0f, 1f, 0f, "chest"), number(json.get("waist"), 0f, 1f, 0f, "waist"),
             number(json.get("belly"), 0f, 1f, 0f, "belly"),
         )
     }
 
-    private fun piece(slot: CosmeticSlot, json: JsonObject): CosmeticPiece {
-        for (key in json.keySet()) require(key in PIECE_KEYS) { "unknown field $key" }
+    private fun piece(slot: CosmeticSlot, json: JsonObject, problems: MutableList<String>): CosmeticPiece {
+        for (key in json.keySet()) {
+            if (key !in PIECE_KEYS) problems.add("${slot.id}: unknown field $key")
+        }
         val styles = slot.styles()
         val styleId = text(json.get("style"))
         val style = if (styleId == null) {

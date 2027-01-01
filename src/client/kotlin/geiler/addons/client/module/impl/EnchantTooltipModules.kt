@@ -70,7 +70,8 @@ class EnchantColorsModule private constructor() : Module(
         tooltips++
         var changed = 0
         for (i in lines.indices) {
-            val line = lines[i]
+            val raw = lines[i]
+            val line = if (raw.string.indexOf('§') >= 0) geiler.addons.client.itemlist.LegacyItemStacks.legacyText(raw.string) else raw
             val tokens = EnchantRules.tokens(line.string, data)
             if (tokens.isEmpty()) continue
             lines[i] = recolour(line, tokens)
@@ -176,7 +177,9 @@ class MissingEnchantsModule private constructor() : Module(
         if (!isEnabled() || stack.isEmpty) return
         if (!Minecraft.getInstance().hasShiftDown()) return
         val data = EnchantRules.data()
-        val enchantments = SkyblockItems.readTag(stack)?.getCompoundOrEmpty("enchantments")
+        val tag = SkyblockItems.readTag(stack)
+        val enchantments = tag?.getCompound("enchantments")?.orElse(null)
+            ?: tag?.getCompoundOrEmpty("ExtraAttributes")?.getCompoundOrEmpty("enchantments")
         val levels = enchantments?.keySet()?.associate { it.lowercase(Locale.ROOT) to enchantments.getIntOr(it, 0) }.orEmpty()
         val type = EnchantRules.itemType(lines.map { it.string }, data)
             ?: EnchantRules.itemTypeFromId(SkyblockItems.skyBlockId(stack), data)

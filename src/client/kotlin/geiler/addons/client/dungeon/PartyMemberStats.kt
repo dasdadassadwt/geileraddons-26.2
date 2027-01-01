@@ -7,13 +7,15 @@ import java.util.function.Consumer
 import java.util.function.LongSupplier
 
 /**
- * Member stats for Party Finder Listings and Custom Party Finder. The profile provider allows about one player a
- * second, so every listed player waits in one queue, the hovered party in front, with a single lookup in flight to
- * leave [DungeonStatsService]'s queue to the other modules. Client thread only.
+ * Member stats for Party Finder Listings and Custom Party Finder. Listed players wait in one bounded queue with the
+ * hovered party prioritized in front; [shared] runs up to [SHARED_CONCURRENCY] lookups in parallel and prefetches
+ * Mojang UUIDs in bulk so whole Party Finder pages populate quickly. Client thread only.
  */
-class PartyMemberStats(
+class PartyMemberStats @JvmOverloads constructor(
     private val fetch: BiConsumer<String, Consumer<DungeonStats?>>,
     private val clock: LongSupplier,
+    private val maxInFlight: Int = 1,
+    private val prefetch: Consumer<List<String>>? = null,
 ) {
     /** [stats] is null when the lookup failed. */
     class Entry(val stats: DungeonStats?, val at: Long)
@@ -26,7 +28,7 @@ class PartyMemberStats(
     class Part(val text: String, val color: Int)
 
     private val queue = ArrayList<String>()
-    private var inFlight: String? = null
+    private val inFlight = LinkedHashSet<String>()
     private val entries = object : LinkedHashMap<String, Entry>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>) = size > MAX_ENTRIES
     }
@@ -42,10 +44,15 @@ class PartyMemberStats(
 
     /** Queues every name that has no fresh answer. */
     fun want(names: List<String>) {
+        val added = ArrayList<String>()
         for (name in names) {
             val key = key(name)
-            if (needed(key) && key !in queue && queue.size < MAX_QUEUE) queue.add(key)
+            if (needed(key) && key !in queue && queue.size < MAX_QUEUE) {
+                queue.add(key)
+                added.add(name)
+            }
         }
+        if (added.isNotEmpty()) prefetch?.accept(added)
         pump()
     }
 
@@ -67,21 +74,23 @@ class PartyMemberStats(
     private fun key(name: String) = name.lowercase(Locale.ROOT)
 
     private fun needed(key: String): Boolean {
-        if (key == inFlight) return false
+        if (key in inFlight) return false
         val entry = entries[key] ?: return true
         return clock.asLong - entry.at >= if (entry.stats == null) FAILURE_TTL_MS else RESULT_TTL_MS
     }
 
     private fun pump() {
-        if (inFlight != null) return
-        val next = queue.removeFirstOrNull() ?: return
-        inFlight = next
-        fetch.accept(next, Consumer { stats ->
-            entries[next] = Entry(stats, clock.asLong)
-            if (stats == null) failed++ else done++
-            inFlight = null
-            pump()
-        })
+        val limit = maxInFlight.coerceAtLeast(1)
+        while (inFlight.size < limit) {
+            val next = queue.removeFirstOrNull() ?: return
+            inFlight.add(next)
+            fetch.accept(next, Consumer { stats ->
+                entries[next] = Entry(stats, clock.asLong)
+                if (stats == null) failed++ else done++
+                inFlight.remove(next)
+                pump()
+            })
+        }
     }
 
     companion object {
@@ -89,6 +98,7 @@ class PartyMemberStats(
         private const val FAILURE_TTL_MS = 60_000L
         private const val MAX_ENTRIES = 256
         private const val MAX_QUEUE = 128
+        private const val SHARED_CONCURRENCY = 6
         private const val WHITE = 0xFFFFFF
         private const val GRAY = 0xAAAAAA
 
@@ -97,6 +107,8 @@ class PartyMemberStats(
             PartyMemberStats(
                 { name, callback -> DungeonStatsService.fetch(name) { callback.accept(it.stats) } },
                 System::currentTimeMillis,
+                SHARED_CONCURRENCY,
+                { names -> DungeonStatsService.prefetchUuids(names) },
             )
         }
 

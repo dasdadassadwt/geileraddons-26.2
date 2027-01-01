@@ -61,7 +61,25 @@ object PvItems {
         stack.remove(DataComponents.ENCHANTMENTS)
         stack.remove(DataComponents.STORED_ENCHANTMENTS)
         if (enchanted) stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true)
+        normalizeLegacyComponents(stack)
         return stack
+    }
+
+    /**
+     * Legacy Item DFU leaves `§` formatting codes inside literal Component strings. Converting them to styled
+     * components lets tooltip modules (such as Enchant Colors) read and recolour enchantments cleanly.
+     */
+    private fun normalizeLegacyComponents(stack: ItemStack) {
+        val name = stack.get(DataComponents.CUSTOM_NAME)
+        if (name != null && name.string.indexOf('§') >= 0) {
+            stack.set(DataComponents.CUSTOM_NAME, LegacyItemStacks.legacyText(name.string))
+        }
+        val lore = stack.get(DataComponents.LORE)
+        if (lore != null && lore.lines().any { it.string.indexOf('§') >= 0 }) {
+            stack.set(DataComponents.LORE, ItemLore(lore.lines().map {
+                if (it.string.indexOf('§') >= 0) LegacyItemStacks.legacyText(it.string) else it
+            }))
+        }
     }
 
     /** Soulbound items say so in their lore (`* Soulbound *` or `* Co-op Soulbound *`). */
@@ -76,10 +94,13 @@ object PvItems {
         val stack = (if (id.isEmpty()) null else byId(id)) ?: ItemStack(Items.BARRIER).also {
             it.set(DataComponents.CUSTOM_NAME, Component.literal("Unreadable item ${id.ifEmpty { "?" }}"))
         }
-        val display = tag.getCompoundOrEmpty("tag").getCompoundOrEmpty("display")
+        val itemTag = tag.getCompoundOrEmpty("tag")
+        val display = itemTag.getCompoundOrEmpty("display")
         display.getString("Name").ifPresent { stack.set(DataComponents.CUSTOM_NAME, LegacyItemStacks.legacyText(it)) }
         val lore = display.getListOrEmpty("Lore")
         if (!lore.isEmpty()) stack.set(DataComponents.LORE, ItemLore((0 until lore.size).map { LegacyItemStacks.legacyText(lore.getStringOr(it, "")) }))
+        val extra = itemTag.getCompoundOrEmpty("ExtraAttributes")
+        if (!extra.isEmpty) stack.set(DataComponents.CUSTOM_DATA, net.minecraft.world.item.component.CustomData.of(extra.copy()))
         stack.count = tag.getByteOr("Count", 1).toInt().coerceIn(1, 99)
         return stack
     }

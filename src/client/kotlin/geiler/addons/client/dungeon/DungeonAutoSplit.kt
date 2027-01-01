@@ -22,8 +22,24 @@ object DungeonAutoSplit {
     const val RUSH_SECONDS = 15
 
     /** Seconds per room cell (mobs) and per secret. Tuned by the user in tools/auto-split-tuner.html (2026-11-28). */
-    private const val CELL_SECONDS = 3
-    private const val SECRET_SECONDS = 2
+    const val CELL_SECONDS = 3
+    const val SECRET_SECONDS = 2
+
+    /** Per-class pacing in seconds per secret and seconds per room cell (mob clear). */
+    data class ClassSpeed(val secretSeconds: Double = SECRET_SECONDS.toDouble(), val clearSeconds: Double = CELL_SECONDS.toDouble())
+
+    /** Configured speeds per clearer class; missing classes fall back to the default pacing. */
+    data class ClassSpeeds(val byClass: Map<DungeonClass, ClassSpeed> = emptyMap()) {
+        fun of(c: DungeonClass): ClassSpeed = byClass[c] ?: DEFAULT_SPEED
+
+        companion object {
+            @JvmField
+            val DEFAULT_SPEED = ClassSpeed(SECRET_SECONDS.toDouble(), CELL_SECONDS.toDouble())
+
+            @JvmField
+            val DEFAULT = ClassSpeeds(emptyMap())
+        }
+    }
 
     /** Puzzle solve times (below) are scaled by this. */
     private const val PUZZLE_SCALE = 0.6
@@ -43,9 +59,13 @@ object DungeonAutoSplit {
         "boulder" to 20, "weirdos" to 5, "blaze" to 20, "quiz" to 30, "bomb" to 20,
     )
 
-    /** Work in a room in seconds: its secrets, its mobs (per cell), and a puzzle, trap or miniboss. */
+    /** Work in a room in seconds using the default pacing: its secrets, its mobs (per cell), and a puzzle, trap or miniboss. */
     @JvmStatic
-    fun weight(room: Room): Int {
+    fun weight(room: Room): Int = Math.round(weightFor(room, ClassSpeeds.DEFAULT_SPEED)).toInt()
+
+    /** Work in a room in seconds for a class with [speed]. */
+    @JvmStatic
+    fun weightFor(room: Room, speed: ClassSpeed): Double {
         val cells = room.footprint().size.coerceAtLeast(1)
         val secrets = when {
             room.maxSecrets() > 0 -> room.maxSecrets()
@@ -61,7 +81,22 @@ object DungeonAutoSplit {
             DungeonMapGeometry.RoomType.MINIBOSS, DungeonMapGeometry.RoomType.CHAMPION -> 3
             else -> 0
         }
-        return secrets * SECRET_SECONDS + cells * CELL_SECONDS + extra
+        return secrets * speed.secretSeconds.coerceAtLeast(0.1) + cells * speed.clearSeconds.coerceAtLeast(0.1) + extra
+    }
+
+    /** True when a room is already cleared on the map (green check, or white check on a 0-secret / miniboss / blood room). */
+    @JvmStatic
+    fun isRoomCleared(room: Room): Boolean {
+        val mark = room.checkmark() ?: return false
+        if (mark.equals("GREEN", ignoreCase = true)) return true
+        if (mark.equals("WHITE", ignoreCase = true)) {
+            return room.maxSecrets() <= 0 ||
+                room.type() == DungeonMapGeometry.RoomType.MINIBOSS ||
+                room.type() == DungeonMapGeometry.RoomType.BLOOD ||
+                room.type() == DungeonMapGeometry.RoomType.PUZZLE ||
+                room.type() == DungeonMapGeometry.RoomType.TRAP
+        }
+        return false
     }
 
     private val UNNAMED_SECRET_TYPES = setOf(
@@ -73,14 +108,19 @@ object DungeonAutoSplit {
      * them, and Archer and Healer add the blood rush.
      */
     @JvmStatic
-    fun loads(split: Map<String, Set<DungeonClass>>, rooms: List<Room>): Map<DungeonClass, Double> {
+    @JvmOverloads
+    fun loads(
+        split: Map<String, Set<DungeonClass>>,
+        rooms: List<Room>,
+        speeds: ClassSpeeds = ClassSpeeds.DEFAULT,
+    ): Map<DungeonClass, Double> {
         val out = java.util.EnumMap<DungeonClass, Double>(DungeonClass::class.java)
         for (c in CLEARERS) out[c] = 0.0
         out[DungeonClass.ARCHER] = RUSH_SECONDS.toDouble()
         out[DungeonClass.HEALER] = RUSH_SECONDS.toDouble()
         for (room in rooms) {
             val owners = split[key(room)] ?: continue
-            for (c in owners) if (c in CLEARERS) out.merge(c, weight(room).toDouble() / owners.size, Double::plus)
+            for (c in owners) if (c in CLEARERS) out.merge(c, weightFor(room, speeds.of(c)) / owners.size, Double::plus)
         }
         return out
     }
@@ -91,7 +131,8 @@ object DungeonAutoSplit {
      * split instead of redrawing it. [gridWidth] and [gridHeight] (0 when unknown) give the dungeon size: every grid
      * cell no known room covers is a room nobody has seen yet ("unseen:x,z"); those count as typical rooms, and before
      * blood is found the unseen cell farthest from the entrance is taken as blood. Without a grid size the known room
-     * farthest from the entrance stands in for blood.
+     * farthest from the entrance stands in for blood. [speeds] lets each clearer class specify its seconds per secret
+     * and per room cell so faster classes take more work.
      */
     @JvmStatic
     @JvmOverloads
@@ -100,6 +141,7 @@ object DungeonAutoSplit {
         pinned: Map<String, Set<DungeonClass>> = emptyMap(),
         gridWidth: Int = 0,
         gridHeight: Int = 0,
+        speeds: ClassSpeeds = ClassSpeeds.DEFAULT,
     ): Map<String, Set<DungeonClass>> {
         val known = rooms.map { Node(key(it), it) }.distinctBy { it.key }
         val nodes = (known + unseenNodes(known, gridWidth, gridHeight)).sortedBy { it.key }
@@ -128,15 +170,20 @@ object DungeonAutoSplit {
         val rest = nodes.map { it.key }.filter { it !in shared && it in fromEntrance }
 
         val weights = nodes.associate { it.key to weight(it.room) }
+        val weightsByClass = CLEARERS.associateWith { c ->
+            val s = speeds.of(c)
+            nodes.associate { it.key to weightFor(it.room, s) }
+        }
         val owner = HashMap<String, DungeonClass>()
         val locked = HashSet<String>()
         // Rooms Berserk and Tank share where their areas meet (each counts half); [owner] keeps one of them.
         val stacked = HashSet<String>()
         fun walksIn(c: DungeonClass) = c == DungeonClass.BERSERK || c == DungeonClass.TANK
         fun load(c: DungeonClass): Double {
+            val cw = weightsByClass.getValue(c)
             var sum = if (walksIn(c)) 0.0 else RUSH_SECONDS.toDouble()
             for ((k, o) in owner) {
-                val w = weights.getValue(k).toDouble()
+                val w = cw.getValue(k)
                 if (k in stacked) {
                     if (walksIn(c)) sum += w / 2
                 } else if (o == c) {

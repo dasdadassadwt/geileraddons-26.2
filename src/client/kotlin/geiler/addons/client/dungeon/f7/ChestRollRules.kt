@@ -267,6 +267,63 @@ object ChestRollRules {
         return if (lines.getOrNull(header)?.trim() == "Cost" && header + 1 < lines.size) header + 1 else null
     }
 
+    /** True when a preview lore line reveals an RNG Meter drop (e.g. "Rolled RNG Meter rewards!"). */
+    @JvmStatic
+    fun isRngMeterLine(line: String): Boolean =
+        ChatText.stripSection(line).trim().lowercase(Locale.ROOT).contains("rolled rng meter")
+
+    /**
+     * Fixed obfuscated placeholder lines that replace a Croesus preview chest's loot block, so neither the number of
+     * loot lines nor their lengths leak whether a rare drop is inside.
+     */
+    @JvmField
+    val HIDDEN_LOOT_PLACEHOLDERS: List<String> = listOf("??????????????", "????????????", "???????????????")
+
+    /** Fixed obfuscated placeholder for the cost line so the coin digit count does not leak the drop. */
+    const val HIDDEN_COST_PLACEHOLDER: String = "????????????"
+
+    /**
+     * Rewrites a Croesus preview chest's plain lines for an unrolled chest: replaces the variable-length loot block
+     * with [HIDDEN_LOOT_PLACEHOLDERS], replaces the cost value with [HIDDEN_COST_PLACEHOLDER], and removes RNG Meter
+     * spoiler lines (collapsing any duplicate blank line they leave behind).
+     * Returns null when the tooltip has no recognizable loot block.
+     */
+    @JvmStatic
+    fun hidePreviewLines(lines: List<String>): List<PreviewLine>? {
+        val range = lootLineRange(lines) ?: return null
+        val cost = costLine(lines)
+        val out = ArrayList<PreviewLine>(lines.size)
+        var i = 0
+        while (i < lines.size) {
+            when {
+                i == range.first -> {
+                    for (placeholder in HIDDEN_LOOT_PLACEHOLDERS) out.add(PreviewLine(placeholder, true))
+                    i = range.last + 1
+                }
+                cost != null && i == cost -> {
+                    out.add(PreviewLine(HIDDEN_COST_PLACEHOLDER, true))
+                    i++
+                }
+                isRngMeterLine(lines[i]) -> {
+                    // Drop the RNG Meter line and a redundant adjacent blank line so layout stays identical.
+                    if (out.isNotEmpty() && out.last().text.isBlank() && lines.getOrNull(i + 1)?.isBlank() == true) {
+                        i += 2
+                    } else {
+                        i++
+                    }
+                }
+                else -> {
+                    out.add(PreviewLine(lines[i], false, i))
+                    i++
+                }
+            }
+        }
+        return out
+    }
+
+    /** One line of a masked preview tooltip: either an obfuscated placeholder or the original line at [originalIndex]. */
+    data class PreviewLine(val text: String, val obfuscated: Boolean, val originalIndex: Int = -1)
+
     private val COUNT_SUFFIX = Regex("""\s+x\d+$""")
 
     /** A loot name compared across the preview lore and the opened chest: no colour codes, counts or book enchant names. */

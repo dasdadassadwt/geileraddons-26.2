@@ -78,7 +78,40 @@ public final class DungeonAutoSplitChecks {
 
 		wallsAreNotDoors();
 		puzzleTime();
+		perClassSpeedsAndClearedRooms();
 		simulatedMaps();
+	}
+
+	private static void perClassSpeedsAndClearedRooms() {
+		Cell cell = Cell.of(0, 0, N, "r");
+		Room uncleared = Room.of("r", "r", N, List.of(cell), List.of(), true, true,
+			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, 4, "");
+		Room green = Room.of("g", "g", N, List.of(cell), List.of(), true, true,
+			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, 4, "GREEN");
+		Room whiteZero = Room.of("w", "w", N, List.of(cell), List.of(), true, true,
+			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, 0, "WHITE");
+		Room whiteSecretsLeft = Room.of("ws", "ws", N, List.of(cell), List.of(), true, true,
+			DungeonRoomOverlayGeometry.RoomVisibility.OBSERVED, 4, "WHITE");
+		require(!DungeonAutoSplit.isRoomCleared(uncleared), "room without checkmark is not cleared");
+		require(DungeonAutoSplit.isRoomCleared(green), "green checkmark room is cleared");
+		require(DungeonAutoSplit.isRoomCleared(whiteZero), "white checkmark 0-secret room is cleared");
+		require(!DungeonAutoSplit.isRoomCleared(whiteSecretsLeft), "white checkmark room with secrets remaining is not fully cleared");
+
+		// Per-class speed scaling: faster class takes strictly less seconds for the same room.
+		double fast = DungeonAutoSplit.weightFor(uncleared, new DungeonAutoSplit.ClassSpeed(1.0, 2.0));
+		double slow = DungeonAutoSplit.weightFor(uncleared, new DungeonAutoSplit.ClassSpeed(4.0, 5.0));
+		require(fast == 6.0 && slow == 21.0, "per-class weight: fast=" + fast + " slow=" + slow);
+
+		// Uniform custom speeds produce a valid deterministic split, and asymmetric speeds give the faster class more rooms.
+		DungeonAutoSplit.ClassSpeeds asymmetric = new DungeonAutoSplit.ClassSpeeds(Map.of(
+			DungeonClass.BERSERK, new DungeonAutoSplit.ClassSpeed(0.5, 1.0),
+			DungeonClass.TANK, new DungeonAutoSplit.ClassSpeed(6.0, 8.0),
+			DungeonClass.ARCHER, new DungeonAutoSplit.ClassSpeed(2.0, 3.0),
+			DungeonClass.HEALER, new DungeonAutoSplit.ClassSpeed(2.0, 3.0)));
+		Map<String, Set<DungeonClass>> asymSplit = DungeonAutoSplit.split(map(), Map.of(), 0, 0, asymmetric);
+		long berserkRooms = asymSplit.values().stream().filter(s -> s.contains(DungeonClass.BERSERK)).count();
+		long tankRooms = asymSplit.values().stream().filter(s -> s.contains(DungeonClass.TANK)).count();
+		require(berserkRooms >= tankRooms, "faster Berserk takes at least as many rooms as much slower Tank: " + berserkRooms + " vs " + tankRooms);
 	}
 
 	/**

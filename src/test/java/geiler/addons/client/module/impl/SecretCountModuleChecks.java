@@ -31,6 +31,10 @@ public final class SecretCountModuleChecks {
 			&& "1 secret".equals(SecretCountRules.amount(1L))
 			&& "0 secrets".equals(SecretCountRules.amount(0L))
 			&& "unknown".equals(SecretCountRules.amount(null)), "count wording");
+		check(Long.valueOf(14L).equals(SecretCountRules.parseExtraStatsSecrets("   Secrets Found: 14"))
+			&& SecretCountRules.parseExtraStatsSecrets("Deaths: 0") == null, "Extra Stats secrets line parses");
+		check(SecretCountRules.rows(Map.of("Me", "Archer"), Map.of("Me", 100L), Map.of("Me", 100L), Map.of("Me", 14L))
+			.get(0).getSecrets() == 14L, "exact Extra Stats override wins over stale API diff");
 		check(!new SecretCountModule().isEnabled(), "Secret Count starts off");
 	}
 

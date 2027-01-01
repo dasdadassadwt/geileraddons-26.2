@@ -104,7 +104,40 @@
     "Fishing Hook Display": {
       "settings": [
         { "id": "scale", "type": "slider", "name": "Text Scale", "min": 1, "max": 4, "default": 2, "integer": true },
-        { "id": "sound", "type": "toggle", "name": "Bite Sound", "default": true }
+        { "id": "sound", "type": "toggle", "name": "Bite Sound", "default": true },
+        { "id": "pingAdjuster", "type": "toggle", "name": "Ping Adjuster", "label": "Subtract Ping From Countdown", "default": false },
+        { "id": "pingDelayMs", "type": "slider", "name": "Ping Delay (ms)", "label": "Ping Delay (ms, 0 = Auto)", "min": 0, "max": 500, "default": 0, "integer": true },
+        { "id": "autoHook", "type": "toggle", "name": "Auto Hook", "default": false },
+        { "id": "autoHookMode", "type": "dropdown", "name": "Activation", "default": "Hold Right Click", "choices": ["Always", "Hold Right Click", "Hold Keybind"] },
+        { "id": "autoHookKey", "type": "text", "name": "Hold Key", "default": "", "maxLength": 64, "keybind": true },
+        { "id": "autoHookTiming", "type": "dropdown", "name": "Reel Timing", "default": "Pre-fire", "choices": ["Pre-fire", "Reaction Delay"] },
+        { "id": "reactionMinMs", "type": "slider", "name": "Min Reaction (ms)", "min": 0, "max": 500, "default": 80, "integer": true },
+        { "id": "reactionMaxMs", "type": "slider", "name": "Max Reaction (ms)", "min": 0, "max": 600, "default": 180, "integer": true },
+        { "id": "afterReelAction", "type": "dropdown", "name": "After Reel", "default": "Nothing", "choices": ["Nothing", "Hyperion", "Flaming Flay"] },
+        { "id": "hypeClicks", "type": "slider", "name": "Hyperion Clicks", "min": 1, "max": 5, "default": 2, "integer": true },
+        { "id": "hypeDelay1Ms", "type": "slider", "name": "Hyperion Click 1 Delay (ms)", "min": 0, "max": 1000, "default": 120, "integer": true },
+        { "id": "hypeDelay2Ms", "type": "slider", "name": "Hyperion Click 2 Delay (ms)", "min": 0, "max": 1000, "default": 150, "integer": true },
+        { "id": "hypeDelay3Ms", "type": "slider", "name": "Hyperion Click 3 Delay (ms)", "min": 0, "max": 1000, "default": 150, "integer": true },
+        { "id": "hypeDelay4Ms", "type": "slider", "name": "Hyperion Click 4 Delay (ms)", "min": 0, "max": 1000, "default": 150, "integer": true },
+        { "id": "hypeDelay5Ms", "type": "slider", "name": "Hyperion Click 5 Delay (ms)", "min": 0, "max": 1000, "default": 150, "integer": true },
+        { "id": "flayHits", "type": "dropdown", "name": "Flaming Flay Hits", "default": "Once", "choices": ["None", "Once", "Twice"] },
+        { "id": "flayDelay1Ms", "type": "slider", "name": "Flaming Flay Hit 1 Delay (ms)", "min": 0, "max": 1000, "default": 120, "integer": true },
+        { "id": "flayDelay2Ms", "type": "slider", "name": "Flaming Flay Hit 2 Delay (ms)", "min": 0, "max": 1000, "default": 250, "integer": true },
+        { "id": "autoRecast", "type": "toggle", "name": "Auto Recast", "default": true },
+        { "id": "recastDelayMs", "type": "slider", "name": "Recast Delay (ms)", "min": 0, "max": 2000, "default": 250, "integer": true }
+      ],
+      "groups": [
+        { "name": "Display", "settings": ["scale", "sound", "pingAdjuster", "pingDelayMs"] },
+        {
+          "name": "Auto Hook",
+          "toggle": "autoHook",
+          "settings": [
+            "autoHookMode", "autoHookKey", "autoHookTiming", "reactionMinMs", "reactionMaxMs",
+            "afterReelAction", "hypeClicks", "hypeDelay1Ms", "hypeDelay2Ms", "hypeDelay3Ms", "hypeDelay4Ms", "hypeDelay5Ms",
+            "flayHits", "flayDelay1Ms", "flayDelay2Ms",
+            "autoRecast", "recastDelayMs"
+          ]
+        }
       ]
     },
     "Fishing Bait": {
@@ -931,7 +964,7 @@
     },
     "Legacy Textures": {
       "settings": [
-        {"id": "blockServerPack", "type": "toggle", "name": "Block Server Pack", "label": "Decline The Hypixel Server Resource Pack", "default": true},
+        {"id": "blockServerPack", "type": "toggle", "name": "Block Server Pack", "label": "Decline The Hypixel Server Resource Pack", "default": false},
         {"id": "oldModels", "type": "toggle", "name": "Old Item Models", "label": "Show SkyBlock Items With Their Old Vanilla Models", "default": true},
         {"id": "weapons", "type": "toggle", "name": "Weapons And Tools", "default": true},
         {"id": "armor", "type": "toggle", "name": "Armor", "default": true},

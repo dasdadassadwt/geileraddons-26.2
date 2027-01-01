@@ -204,7 +204,20 @@ object SyncRules {
             val cos = profile.get("cos")
             if (cos != null && cos.isJsonObject) {
                 val wrapped = JsonObject().also { it.add("cosmetics", cos) }.toString()
-                if (wrapped.length <= PlayerPresentationProfiles.MAX_EFFECT_METADATA_CHARS) effect = wrapped
+                if (wrapped.length <= PlayerPresentationProfiles.MAX_EFFECT_METADATA_CHARS) {
+                    effect = wrapped
+                } else {
+                    // Keep every cosmetic entry that fits within the bound instead of dropping the whole loadout.
+                    val trimmed = JsonObject()
+                    for ((slotKey, slotVal) in cos.asJsonObject.entrySet()) {
+                        trimmed.add(slotKey, slotVal)
+                        val candidate = JsonObject().also { it.add("cosmetics", trimmed) }.toString()
+                        if (candidate.length > PlayerPresentationProfiles.MAX_EFFECT_METADATA_CHARS) {
+                            trimmed.remove(slotKey)
+                        }
+                    }
+                    if (trimmed.size() > 0) effect = JsonObject().also { it.add("cosmetics", trimmed) }.toString()
+                }
             }
         }
         if (alias == null && color == null && gradient.isEmpty() && size == null && effect == null) return null

@@ -910,6 +910,8 @@ class ProfileViewerScreen(private val parent: Screen?, private var requested: St
             tooltipFallbackLogged = true
             val lines = mutableListOf<Component>(stack.hoverName)
             stack.get(DataComponents.LORE)?.lines()?.let(lines::addAll)
+            geiler.addons.client.module.impl.EnchantColorsModule.INSTANCE.onTooltip(stack, lines)
+            geiler.addons.client.module.impl.MissingEnchantsModule.INSTANCE.onTooltip(stack, lines)
             graphics.setTooltipForNextFrame(font, lines, java.util.Optional.empty(), mouseX, mouseY)
         }
     }

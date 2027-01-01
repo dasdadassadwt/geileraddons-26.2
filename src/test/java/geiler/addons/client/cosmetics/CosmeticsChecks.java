@@ -79,8 +79,15 @@ public final class CosmeticsChecks {
 		check(!CosmeticProfileCodec.parse("{broken").problems().isEmpty()
 			&& !CosmeticProfileCodec.parse("{\"x\":\"" + "a".repeat(3000) + "\"}").problems().isEmpty(),
 			"invalid or oversized effect JSON is reported, never thrown");
-		check(!CosmeticProfileCodec.parse("{\"cosmetics\":{\"wings\":{\"style\":\"angel\",\"glow\":1}}}").problems().isEmpty(),
-			"unknown piece fields are rejected so typos in the hosted file are visible");
+		CosmeticProfileCodec.Result extraField = CosmeticProfileCodec.parse(
+			"{\"cosmetics\":{\"wings\":{\"style\":\"angel\",\"glow\":1},\"hat\":{\"style\":\"future_hat_v9\"},\"future_slot\":{\"style\":\"x\"},\"body\":{\"chest\":0.5,\"futureAxis\":0.2}}}");
+		check(!extraField.problems().isEmpty()
+			&& extraField.loadout().piece(CosmeticSlot.WINGS) != null
+			&& extraField.loadout().piece(CosmeticSlot.WINGS).style() == CosmeticStyle.ANGEL_WINGS
+			&& extraField.loadout().piece(CosmeticSlot.HAT) == null
+			&& extraField.loadout().body() != null
+			&& extraField.loadout().body().chest() == 0.5f,
+			"unknown fields/styles/slots from newer mod versions are reported without blocking available cosmetics");
 	}
 
 	private static void checkMeshing() {

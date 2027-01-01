@@ -13,17 +13,35 @@ import net.minecraft.network.chat.Component
 internal object SecretCountRules {
     const val RUN_START = "[NPC] Mort: Good luck."
     const val RUN_END = "> EXTRA STATS <"
+    private val EXTRA_STATS_SECRETS = Regex("""^\s*Secrets Found:\s*(\d+)\s*$""")
 
     /** [secrets] is null when the start or the end total could not be read. */
     data class Row(val name: String, val dungeonClass: String, val secrets: Long?)
 
-    /** Most secrets first, unknown last; [party] maps name to class. */
+    /** Parses the exact local player count from Hypixel's Extra Stats chat line, or null. */
     @JvmStatic
-    fun rows(party: Map<String, String>, before: Map<String, Long>, after: Map<String, Long>): List<Row> =
+    fun parseExtraStatsSecrets(line: String): Long? =
+        EXTRA_STATS_SECRETS.matchEntire(line)?.groupValues?.get(1)?.toLongOrNull()
+
+    /** Most secrets first, unknown last; [party] maps name to class. [exactOverrides] wins over API diffs (e.g. local Extra Stats). */
+    @JvmStatic
+    @JvmOverloads
+    fun rows(
+        party: Map<String, String>,
+        before: Map<String, Long>,
+        after: Map<String, Long>,
+        exactOverrides: Map<String, Long> = emptyMap(),
+    ): List<Row> =
         party.map { (name, dungeonClass) ->
-            val start = before[name]
-            val end = after[name]
-            Row(name, dungeonClass, if (start == null || end == null) null else maxOf(0L, end - start))
+            val exact = exactOverrides[name]
+            val delta = if (exact != null) {
+                exact
+            } else {
+                val start = before[name]
+                val end = after[name]
+                if (start == null || end == null) null else maxOf(0L, end - start)
+            }
+            Row(name, dungeonClass, delta)
         }.sortedByDescending { it.secrets ?: -1L }
 
     @JvmStatic
@@ -36,7 +54,8 @@ internal object SecretCountRules {
 
 /**
  * Prints each party member's secrets when a run ends, names in the Spirit Leap Menu class colors.
- * Hypixel shows no per-player count, so the lifetime total is read at the start and again at the end.
+ * Hypixel shows no per-player count for teammates, so lifetime totals are read in parallel right as the run starts
+ * and again after Extra Stats; the local player uses the exact Extra Stats count when available.
  */
 class SecretCountModule internal constructor() : Module(
     "Secret Count",
@@ -46,6 +65,7 @@ class SecretCountModule internal constructor() : Module(
 ) {
     private class Run(val party: Map<String, String>) {
         var before: Map<String, Long> = emptyMap()
+        val exactOverrides = HashMap<String, Long>()
     }
 
     private var run: Run? = null
@@ -81,7 +101,7 @@ class SecretCountModule internal constructor() : Module(
     fun onChatMessage(line: String) {
         if (!isEnabled()) return
         if (line == SecretCountRules.RUN_START) {
-            // The tab list fills in the classes shortly after the run begins.
+            // Capture the baseline quickly before teammates grab early secrets.
             startTicks = START_DELAY_TICKS
         } else if (line == SecretCountRules.RUN_END && DungeonContextTracker.inDungeon()) {
             finished = run
@@ -90,8 +110,18 @@ class SecretCountModule internal constructor() : Module(
                 diagnostics.event("END baseline=missing")
                 ChatNotice.send("Secret Count: no starting count for this run.")
             } else {
-                // Hypixel needs a moment to add the last secrets to the totals.
+                // Give Hypixel a moment to flush the final secrets to the API.
                 reportTicks = REPORT_DELAY_TICKS
+            }
+        } else {
+            val extra = SecretCountRules.parseExtraStatsSecrets(line)
+            if (extra != null) {
+                val localName = net.minecraft.client.Minecraft.getInstance().player?.gameProfile?.name
+                val target = finished ?: run
+                if (localName != null && target != null) {
+                    val matched = target.party.keys.firstOrNull { it.equals(localName, ignoreCase = true) }
+                    if (matched != null) target.exactOverrides[matched] = extra
+                }
             }
         }
     }
@@ -120,8 +150,8 @@ class SecretCountModule internal constructor() : Module(
         finished = null
         DungeonStatsService.fetchSecretTotals(ended.party.keys.toList()) { after ->
             if (!isEnabled()) return@fetchSecretTotals
-            val rows = SecretCountRules.rows(ended.party, ended.before, after)
-            diagnostics.event("REPORT known=${rows.count { it.secrets != null }}/${rows.size}")
+            val rows = SecretCountRules.rows(ended.party, ended.before, after, ended.exactOverrides)
+            diagnostics.event("REPORT known=${rows.count { it.secrets != null }}/${rows.size} exact=${ended.exactOverrides.size}")
             ChatNotice.send("Secrets this run:")
             for (row in rows) {
                 val color = SpiritLeapMenuModule.classColorArgb(row.dungeonClass) and 0xFFFFFF
@@ -134,8 +164,8 @@ class SecretCountModule internal constructor() : Module(
     }
 
     companion object {
-        private const val START_DELAY_TICKS = 40
-        private const val REPORT_DELAY_TICKS = 40
+        private const val START_DELAY_TICKS = 15
+        private const val REPORT_DELAY_TICKS = 60
 
         @JvmField
         val INSTANCE = SecretCountModule()

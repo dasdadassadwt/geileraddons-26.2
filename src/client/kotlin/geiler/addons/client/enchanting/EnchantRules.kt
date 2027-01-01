@@ -113,7 +113,8 @@ object EnchantRules {
 
     /** The line in capitals without a lone character at either end: a recombobulated item's rarity line is `a LEGENDARY HELMET a`. */
     private fun typeText(line: String): String {
-        val words = line.trim().uppercase(Locale.ROOT).split(' ').filter { it.isNotEmpty() }
+        val plain = geiler.addons.client.tree.ChatText.stripSection(line)
+        val words = plain.trim().uppercase(Locale.ROOT).split(' ').filter { it.isNotEmpty() }
         return words.dropWhile { it.length == 1 }.dropLastWhile { it.length == 1 }.joinToString(" ")
     }
 

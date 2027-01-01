@@ -41,6 +41,24 @@ public final class ChestRollChecks {
 		require(ChestRollRules.lootLineRange(List.of("Bedrock Chest", "Cost")) == null, "no Contents line has no loot");
 		require(ChestRollRules.lootLineRange(List.of("Contents", "A")) == null, "an unfinished lore has no loot");
 		require(ChestRollRules.lootLineRange(List.of("Contents", "")) == null, "an empty Contents block has no loot");
+
+		// RNG Meter spoiler lines are detected and removed, and obfuscated loot lines always use a fixed count.
+		require(ChestRollRules.isRngMeterLine("§dRolled RNG Meter rewards!"), "RNG Meter line is recognised");
+		require(!ChestRollRules.isRngMeterLine("Already opened!"), "ordinary footer is not RNG Meter");
+		List<String> bigChest = List.of("Bedrock", "Contents", "Necron's Handle", "Enchanted Book (Rejuvenate III)",
+			"Apex Dragon Shard", "Wither Essence x103", "Undead Essence x129", "", "Rolled RNG Meter rewards!", "", "Already opened!");
+		List<String> smallChest = List.of("Bedrock", "Contents", "Wither Essence x31", "", "Already opened!");
+		List<ChestRollRules.PreviewLine> hiddenBig = ChestRollRules.hidePreviewLines(bigChest);
+		List<ChestRollRules.PreviewLine> hiddenSmall = ChestRollRules.hidePreviewLines(smallChest);
+		require(hiddenBig != null && hiddenSmall != null, "both chests mask cleanly");
+		long bigObf = hiddenBig.stream().filter(ChestRollRules.PreviewLine::getObfuscated).count();
+		long smallObf = hiddenSmall.stream().filter(ChestRollRules.PreviewLine::getObfuscated).count();
+		require(bigObf == ChestRollRules.HIDDEN_LOOT_PLACEHOLDERS.size() && smallObf == bigObf,
+			"obfuscated loot line count is fixed regardless of actual loot count: " + bigObf + " vs " + smallObf);
+		require(hiddenBig.stream().noneMatch(l -> l.getText().contains("RNG Meter")),
+			"RNG Meter rewards line is hidden from the preview tooltip");
+		require(hiddenBig.size() == hiddenSmall.size(),
+			"a chest with RNG Meter rewards has the same masked line count as a normal chest");
 	}
 
 	/** A preview chest matches an opened chest when the item names agree, ignoring counts, colour codes and book names. */

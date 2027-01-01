@@ -13,25 +13,38 @@ import geiler.addons.client.module.SettingGroup
 import net.minecraft.client.gui.GuiGraphicsExtractor
 
 /**
- * Dungeon Map auto split for no-duplicate runs: dims the rooms another class does, so the map shows your job. The
- * split comes from the map alone ([DungeonAutoSplit]), so every player sees the same one; players of the same class
- * see the same rooms. Needs Dungeon Map enabled.
+ * Dungeon Map auto split for no-duplicate runs: tints your class's rooms in your class color so it is immediately
+ * clear what you should clear (cleared rooms drop the tint so cleared state stays readable), with optional borders
+ * and per-class secret/clear speed weights. The split comes from the map alone ([DungeonAutoSplit]), so every player
+ * with the same speed settings sees the same split. Needs Dungeon Map enabled.
  */
 class DungeonAutoSplitModule private constructor(
+    private val tintMyRooms: BooleanSetting,
+    private val tintOpacity: NumberSetting,
     private val dim: NumberSetting,
     private val sharedBorders: BooleanSetting,
     private val hideOthers: BooleanSetting,
     private val classBorders: BooleanSetting,
+    private val berserkSecret: NumberSetting,
+    private val berserkClear: NumberSetting,
+    private val tankSecret: NumberSetting,
+    private val tankClear: NumberSetting,
+    private val archerSecret: NumberSetting,
+    private val archerClear: NumberSetting,
+    private val healerSecret: NumberSetting,
+    private val healerClear: NumberSetting,
 ) : Module(
     "Map Auto Split",
-    "Dungeon Map shows only your class's rooms (even work by secrets and puzzle time; Mage camps blood).",
+    "Tints your class's assigned rooms on the Dungeon Map (even work by per-class secret and clear speeds; Mage camps blood).",
     Category.F7,
     false,
-    dim, sharedBorders, hideOthers, classBorders,
+    tintMyRooms, tintOpacity, dim, sharedBorders, hideOthers, classBorders,
+    berserkSecret, berserkClear, tankSecret, tankClear, archerSecret, archerClear, healerSecret, healerClear,
 ) {
     private val diagnostics = moduleDiagnostics(Category.F7, 8, 100L, 400)
     private var lastRooms: List<DungeonRoomOverlayGeometry.Room>? = null
     private var lastGrid: Pair<Int, Int>? = null
+    private var lastSpeeds: DungeonAutoSplit.ClassSpeeds? = null
     private var split: Map<String, Set<DungeonClass>> = emptyMap()
     private var cellKeys: Map<Pair<Int, Int>, String> = emptyMap()
     private var lastClass: DungeonClass? = null
@@ -41,21 +54,38 @@ class DungeonAutoSplitModule private constructor(
     private var pinRun: Pair<Any?, String?>? = null
 
     init {
-        group(SettingGroup("Display", hideOthers, dim, sharedBorders, classBorders))
+        group(
+            SettingGroup("Display", tintMyRooms, tintOpacity, classBorders, sharedBorders, hideOthers, dim),
+            SettingGroup(
+                "Class Speeds (s)",
+                berserkSecret, berserkClear, tankSecret, tankClear, archerSecret, archerClear, healerSecret, healerClear,
+            ),
+        )
     }
+
+    private fun configuredSpeeds(): DungeonAutoSplit.ClassSpeeds = DungeonAutoSplit.ClassSpeeds(
+        mapOf(
+            DungeonClass.BERSERK to DungeonAutoSplit.ClassSpeed(berserkSecret.value().toDouble(), berserkClear.value().toDouble()),
+            DungeonClass.TANK to DungeonAutoSplit.ClassSpeed(tankSecret.value().toDouble(), tankClear.value().toDouble()),
+            DungeonClass.ARCHER to DungeonAutoSplit.ClassSpeed(archerSecret.value().toDouble(), archerClear.value().toDouble()),
+            DungeonClass.HEALER to DungeonAutoSplit.ClassSpeed(healerSecret.value().toDouble(), healerClear.value().toDouble()),
+        ),
+    )
 
     override fun onEnable() {
         lastRooms = null
         lastGrid = null
+        lastSpeeds = null
         pins = emptyMap()
         pinRun = null
-        diagnostics.enable("dim=${dim.value()} sharedBorders=${sharedBorders.value()} hideOthers=${hideOthers.value()} " +
-            "classBorders=${classBorders.value()}")
+        diagnostics.enable("tint=${tintMyRooms.value()}(${tintOpacity.intValue()}%) dim=${dim.value()} " +
+            "sharedBorders=${sharedBorders.value()} hideOthers=${hideOthers.value()} classBorders=${classBorders.value()}")
     }
 
     override fun onDisable() {
         lastRooms = null
         lastGrid = null
+        lastSpeeds = null
         split = emptyMap()
         cellKeys = emptyMap()
         pins = emptyMap()
@@ -74,7 +104,7 @@ class DungeonAutoSplitModule private constructor(
         }
     }
 
-    /** Dungeon Map hook, after rooms and doors and before text: dims other classes' rooms, borders shared ones. */
+    /** Dungeon Map hook, after rooms and doors and before text: tints your uncleared rooms, optionally dims others or draws borders. */
     fun drawOverlay(
         graphics: GuiGraphicsExtractor, state: DungeonRoomOverlayGeometry.Snapshot, gridX: Int, gridY: Int,
         cellSize: Int, cellGap: Int, visible: (Int, Int) -> Boolean,
@@ -83,7 +113,14 @@ class DungeonAutoSplitModule private constructor(
         val mine = mineFor(state) ?: return
         update(state.rooms(), mine)
         if (split.isEmpty()) return
-        val shade = ((dim.value() / 100f).coerceIn(0f, 1f) * 255).toInt() shl 24
+        val cleared = HashSet<String>()
+        for (room in state.rooms()) {
+            if (DungeonAutoSplit.isRoomCleared(room)) cleared.add(DungeonAutoSplit.key(room))
+        }
+        val shadeAlpha = ((dim.value() / 100f).coerceIn(0f, 1f) * 255).toInt()
+        val shade = shadeAlpha shl 24
+        val tintAlpha = ((tintOpacity.value() / 100f).coerceIn(0f, 1f) * 255).toInt()
+        val myTint = (tintAlpha shl 24) or (SpiritLeapMenuModule.classColorArgb(mine.displayName()) and 0xFFFFFF)
         val step = cellSize + cellGap
         for ((cell, key) in cellKeys) {
             val (x, z) = cell
@@ -91,16 +128,19 @@ class DungeonAutoSplitModule private constructor(
             val owners = split[key] ?: continue
             val left = gridX + x * step
             val top = gridY + z * step
-            // With Class Borders the outlines show the jobs, so rooms keep their colour (puzzle, trap, fairy stay readable).
-            if (mine !in owners && !classBorders.value()) {
-                if (hideOthers.value()) continue
-                // The cell plus the gaps it shares with the same room, so the room darkens as one piece.
+            val fillColor = when {
+                mine in owners && tintMyRooms.value() && !classBorders.value() && tintAlpha > 0 && key !in cleared -> myTint
+                mine !in owners && !classBorders.value() && !hideOthers.value() && shadeAlpha > 0 && key !in cleared -> shade
+                else -> 0
+            }
+            if (fillColor != 0) {
+                // The cell plus the gaps it shares with the same room, so the room fills as one piece.
                 val right = cellKeys[x + 1 to z] == key && visible(x + 1, z)
                 val below = cellKeys[x to z + 1] == key && visible(x, z + 1)
-                graphics.fill(left, top, left + cellSize + (if (right) cellGap else 0), top + cellSize, shade)
-                if (below) graphics.fill(left, top + cellSize, left + cellSize, top + cellSize + cellGap, shade)
+                graphics.fill(left, top, left + cellSize + (if (right) cellGap else 0), top + cellSize, fillColor)
+                if (below) graphics.fill(left, top + cellSize, left + cellSize, top + cellSize + cellGap, fillColor)
                 if (right && below && cellKeys[x + 1 to z + 1] == key && visible(x + 1, z + 1)) {
-                    graphics.fill(left + cellSize, top + cellSize, left + step, top + step, shade)
+                    graphics.fill(left + cellSize, top + cellSize, left + step, top + step, fillColor)
                 }
             }
         }
@@ -213,9 +253,14 @@ class DungeonAutoSplitModule private constructor(
             diagnostics.event("CLASS class=$mine")
         }
         val grid = gridSize(rooms)
-        if (rooms == lastRooms && grid == lastGrid) return
+        val speeds = configuredSpeeds()
+        if (rooms == lastRooms && grid == lastGrid && speeds == lastSpeeds) return
+        if (speeds != lastSpeeds && lastSpeeds != null) {
+            pins = emptyMap()
+        }
         lastRooms = rooms
         lastGrid = grid
+        lastSpeeds = speeds
         // A new world or entrance is a new run: drop the pins.
         val entrance = rooms.firstOrNull { it.type() == DungeonMapGeometry.RoomType.ENTRANCE }
             ?.footprint()?.firstOrNull()?.let { "${it.x()},${it.z()}" }
@@ -226,14 +271,14 @@ class DungeonAutoSplitModule private constructor(
             pins = emptyMap()
             pinRun = run
         }
-        split = DungeonAutoSplit.split(rooms, pins, grid.first, grid.second)
+        split = DungeonAutoSplit.split(rooms, pins, grid.first, grid.second, speeds)
         val keys = HashMap<Pair<Int, Int>, String>()
         for (room in rooms) {
             val key = DungeonAutoSplit.key(room)
             for (c in room.footprint()) keys[c.x() to c.z()] = key
         }
         cellKeys = keys
-        val loads = DungeonAutoSplit.loads(split, rooms)
+        val loads = DungeonAutoSplit.loads(split, rooms, speeds)
         val unseen = split.keys.count { it.startsWith("unseen:") }
         val bloodKey = split.entries.firstOrNull { it.value == setOf(DungeonClass.MAGE) }?.key
         val stacked = split.entries.filter { it.value.size == 2 && DungeonClass.TANK in it.value }.joinToString("|") { it.key }
@@ -264,10 +309,20 @@ class DungeonAutoSplitModule private constructor(
     companion object {
         @JvmField
         val INSTANCE: DungeonAutoSplitModule = DungeonAutoSplitModule(
-            NumberSetting("Dim Other Rooms", 0f, 100f, 60f, true),
-            BooleanSetting("Shared Room Borders", true),
+            BooleanSetting("Tint My Rooms", true),
+            NumberSetting("Room Tint Opacity", 0f, 100f, 45f, true),
+            NumberSetting("Dim Other Rooms", 0f, 100f, 0f, true),
+            BooleanSetting("Shared Room Borders", false),
             BooleanSetting("Hide Other Rooms", false),
             BooleanSetting("Class Borders", false),
+            NumberSetting("Berserk Secret Time", 0.5f, 10f, 2f),
+            NumberSetting("Berserk Clear Time", 0.5f, 10f, 3f),
+            NumberSetting("Tank Secret Time", 0.5f, 10f, 2f),
+            NumberSetting("Tank Clear Time", 0.5f, 10f, 3f),
+            NumberSetting("Archer Secret Time", 0.5f, 10f, 2f),
+            NumberSetting("Archer Clear Time", 0.5f, 10f, 3f),
+            NumberSetting("Healer Secret Time", 0.5f, 10f, 2f),
+            NumberSetting("Healer Clear Time", 0.5f, 10f, 3f),
         )
     }
 }

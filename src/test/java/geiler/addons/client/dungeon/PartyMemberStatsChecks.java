@@ -63,6 +63,14 @@ public final class PartyMemberStatsChecks {
 		equal(0, ScaledItems.textureScale(3, 0.5f, 0f, 0f, 0.5f), "shrunk items keep the atlas");
 		equal(0, ScaledItems.textureScale(3, 1.4f, 1.4f, -1.4f, 1.4f), "rotated items keep the atlas");
 		equal(0, ScaledItems.textureScale(3, 2f, 0f, 0f, 1.2f), "stretched items keep the atlas");
+
+		// Parallel queue dispatches up to maxInFlight lookups at once and invokes prefetch once per newly queued batch.
+		List<String> parallelStarted = new ArrayList<>();
+		List<List<String>> prefetched = new ArrayList<>();
+		PartyMemberStats parallel = new PartyMemberStats((name, done) -> parallelStarted.add(name), now::get, 3, prefetched::add);
+		parallel.want(List.of("P1", "P2", "P3", "P4"));
+		equal(List.of("p1", "p2", "p3"), parallelStarted, "parallel queue starts up to maxInFlight immediately");
+		equal(1, prefetched.size(), "prefetch receives the newly queued batch");
 		System.out.println("Party member stats checks passed");
 	}
 

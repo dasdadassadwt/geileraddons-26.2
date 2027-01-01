@@ -17,6 +17,7 @@ public abstract class MinecraftEtherwarpUseMixin {
 	@Inject(method = "startUseItem", at = @At("HEAD"), cancellable = true)
 	private void geileraddons$etherwarpUse(CallbackInfo info) {
 		if (geiler.addons.client.macros.area.PaintBrush.onUse() || geiler.addons.client.worldpaint.WorldPaintModule.INSTANCE.onUse() || EtherwarpModule.INSTANCE.onUse()
-			|| geiler.addons.client.module.impl.HuntingAxeBlockerModule.INSTANCE.blocksUse()) info.cancel();
+			|| geiler.addons.client.module.impl.HuntingAxeBlockerModule.INSTANCE.blocksUse()
+			|| geiler.addons.client.module.impl.FishingHookDisplayModule.INSTANCE.blocksUse()) info.cancel();
 	}
 }

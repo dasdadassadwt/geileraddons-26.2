@@ -115,6 +115,9 @@ class CosmeticsRenderLayer(parent: RenderLayerParent<AvatarRenderState, PlayerMo
                         }
                         collector.submitCustomGeometry(pose, type) { last, consumer -> emit(mesh, last, consumer, color, color2, alpha, faceLight) }
                     }
+                } catch (error: RuntimeException) {
+                    // One incompatible or failing cosmetic piece must never hide the player's other valid cosmetics.
+                    module.noteRenderFailure(error)
                 } finally {
                     pose.popPose()
                 }

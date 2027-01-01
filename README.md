@@ -625,7 +625,7 @@ Tracks crop/pest drops, spray costs, and includes a **Pest Fortune** countdown t
 <summary><b>Fishing Bobber Timer & Fishing Hook Display</b> — cast and bite HUDs</summary>
 
 * **Fishing Bobber Timer:** Movable `Bobber: 5.3s` timer (can start on cast or liquid touch).
-* **Fishing Hook Display:** Mirrors the vanilla hook countdown and `!!!` bite prompt as a large movable HUD with an optional bite sound.
+* **Fishing Hook Display:** Mirrors the vanilla hook countdown and `!!!` bite prompt as a large movable HUD with an optional bite sound, a Ping Adjuster (off by default, with a configurable **Ping Delay (ms)** slider where `0` uses live ping) that subtracts ping from the countdown and triggers `!!!` earlier, and an optional Auto Hook with pre-fire or randomized reaction delay, Always / Hold Right Click (cancels normal right-clicks while armed) / Hold Keybind activation, post-reel Hyperion (1–5 clicks with per-click delays) or Flaming Flay (None / Once / Twice with per-hit delays) actions, and Auto Recast.
 
 </details>
 

@@ -81,6 +81,7 @@ object DungeonStatsService {
 
     private const val API_BASE = "https://api.odtheking.com/hypixel/"
     private const val UUID_BASE = "https://api.minecraftservices.com/minecraft/profile/lookup/name/"
+    private const val UUID_BULK_URL = "https://api.minecraftservices.com/minecraft/profile/lookup/bulk/byname"
     private const val CACHE_TTL_MILLIS = 5 * 60 * 1000L
     private const val MAX_CACHE_ENTRIES = 512
     private val TIMEOUT: Duration = Duration.ofSeconds(10)
@@ -99,9 +100,10 @@ object DungeonStatsService {
     private const val MAX_GEAR_TOOLTIP_LINE_CHARS = 2_048
     private const val MAX_GEAR_TOOLTIP_CHARS = 64 * 1024
     private const val MAX_GOLDEN_DRAGON_PETS = 32
-    private const val MAX_QUEUED_LOOKUPS = 32
-    private val LOOKUP_START_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(1_000)
-    private val HTTP_START_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(800)
+    private const val MAX_QUEUED_LOOKUPS = 64
+    private const val WORKER_THREADS = 6
+    private val LOOKUP_START_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(50)
+    private val HTTP_START_INTERVAL_NANOS = TimeUnit.MILLISECONDS.toNanos(50)
     private const val ELECTION_URL = "https://api.hypixel.net/v2/resources/skyblock/election"
     private const val MILLIS_PER_DAY = 86_400_000L
     private const val DAILY_BONUS_RUNS = 5L
@@ -121,21 +123,21 @@ object DungeonStatsService {
         285559640, 360559640, 453559640, 569809640,
     )
     private val REQUEST_LIMITER = DungeonRequestLimiter(
-        MAX_QUEUED_LOOKUPS + 1,
+        MAX_QUEUED_LOOKUPS + WORKER_THREADS,
         LOOKUP_START_INTERVAL_NANOS,
     )
-    private val HTTP_REQUEST_PACER = DungeonRequestLimiter(1, HTTP_START_INTERVAL_NANOS)
+    private val HTTP_REQUEST_PACER = DungeonRequestLimiter(WORKER_THREADS, HTTP_START_INTERVAL_NANOS)
     private val EXECUTOR: ExecutorService = ThreadPoolExecutor(
-        1,
-        1,
-        0L,
-        TimeUnit.MILLISECONDS,
+        WORKER_THREADS,
+        WORKER_THREADS,
+        30L,
+        TimeUnit.SECONDS,
         ArrayBlockingQueue<Runnable>(MAX_QUEUED_LOOKUPS),
         ThreadFactory { runnable ->
             Thread(runnable, "GeilerAddons dungeon stats").apply { isDaemon = true }
         },
         ThreadPoolExecutor.AbortPolicy(),
-    )
+    ).also { it.allowCoreThreadTimeOut(true) }
     /** `/pv` has its own lane, so queued Party Finder lookups never hold it up; requests are still paced together. */
     private val PROFILE_EXECUTOR: ExecutorService = ThreadPoolExecutor(
         1,
@@ -153,7 +155,7 @@ object DungeonStatsService {
         .followRedirects(HttpClient.Redirect.NEVER)
         .build()
     private val CACHE = ConcurrentHashMap<String, CacheEntry>()
-    private val SECRET_IDS = ConcurrentHashMap<String, String>()
+    private val SECRET_IDS = ConcurrentHashMap<String, Pair<String, String>>()
     private val IN_FLIGHT = ConcurrentHashMap<String, CompletableFuture<DungeonStatsService.Result>>()
 
     fun fetch(name: String?, callback: Consumer<DungeonStatsService.Result>?, forceRefresh: Boolean) {
@@ -199,33 +201,137 @@ object DungeonStatsService {
         SECRET_IDS.clear()
     }
 
-    /** Uncached lifetime secret total per name; a failed lookup is left out. Callback on the client thread. */
-    fun fetchSecretTotals(names: List<String>, callback: Consumer<Map<String, Long>>) {
-        val finish = { totals: Map<String, Long> -> Minecraft.getInstance().execute { callback.accept(totals) } }
-        submit(onQueueFull = { finish(emptyMap()) }, onError = { finish(emptyMap()) }) {
-            val totals = LinkedHashMap<String, Long>()
-            for (name in names) {
-                val id = secretId(name) ?: continue
-                fetchEndpointSecrets(id)?.let { totals[name] = it }
+    /**
+     * Pre-resolves UUIDs for a batch of player names in one Mojang bulk lookup (up to 10 per request),
+     * skipping names already known from the cache or the live client player list.
+     */
+    @JvmStatic
+    fun prefetchUuids(names: List<String>) {
+        if (names.isEmpty()) return
+        val unknown = names.map { it.trim() }
+            .filter { it.isNotEmpty() && !SECRET_IDS.containsKey(it.lowercase(Locale.ROOT)) }
+            .distinctBy { it.lowercase(Locale.ROOT) }
+        if (unknown.isEmpty()) return
+        // First try resolving from the client's online player list (instant, no network).
+        seedClientUuids(unknown)
+        val remaining = unknown.filter { !SECRET_IDS.containsKey(it.lowercase(Locale.ROOT)) }
+        if (remaining.isEmpty()) return
+        for (chunk in remaining.chunked(10)) {
+            submit(onQueueFull = {}, onError = {}) {
+                resolveBulkUuids(chunk)
             }
-            finish(totals)
         }
     }
 
-    /** The UUID behind [name], remembered so a run's closing read skips the lookup. */
-    private fun secretId(name: String): String? {
+    /** Uncached lifetime secret total per name, fetched concurrently so all party members settle together. */
+    fun fetchSecretTotals(names: List<String>, callback: Consumer<Map<String, Long>>) {
+        val finish = { totals: Map<String, Long> -> Minecraft.getInstance().execute { callback.accept(totals) } }
+        if (names.isEmpty()) {
+            finish(emptyMap())
+            return
+        }
+        // Capture any known client UUIDs while still on the client thread.
+        seedClientUuids(names)
+        val totals = ConcurrentHashMap<String, Long>()
+        submit(onQueueFull = { finish(emptyMap()) }, onError = { finish(emptyMap()) }) {
+            // Bulk-resolve any names whose UUID isn't cached yet in one Mojang call.
+            val unresolved = names.filter { !SECRET_IDS.containsKey(it.lowercase(Locale.ROOT)) }
+            if (unresolved.isNotEmpty()) resolveBulkUuids(unresolved)
+            val futures = names.map { name ->
+                CompletableFuture.runAsync({
+                    val id = resolveIdentity(name)?.first ?: return@runAsync
+                    fetchEndpointSecrets(id)?.let { totals[name] = it }
+                }, EXECUTOR)
+            }
+            try {
+                CompletableFuture.allOf(*futures.toTypedArray()).get(12, TimeUnit.SECONDS)
+            } catch (_: Exception) {
+                // Return whatever completed in time.
+            }
+            val ordered = LinkedHashMap<String, Long>()
+            for (name in names) totals[name]?.let { ordered[name] = it }
+            finish(ordered)
+        }
+    }
+
+    /** Reads already-known UUIDs from the live client tab list / party roster to avoid unnecessary Mojang calls. */
+    private fun seedClientUuids(names: List<String>) {
+        val mc = Minecraft.getInstance() ?: return
+        val wanted = names.associateBy { it.lowercase(Locale.ROOT) }
+        try {
+            val online = mc.connection?.onlinePlayers
+            if (online != null) {
+                for (info in online) {
+                    val profile = info.profile
+                    val key = profile.name.lowercase(Locale.ROOT)
+                    if (key in wanted) {
+                        val id = profile.id.toString().replace("-", "")
+                        if (id.length == 32 && id != "00000000000000000000000000000000") {
+                            rememberIdentity(profile.name, id)
+                        }
+                    }
+                }
+            }
+        } catch (_: RuntimeException) {
+            // Safe when called off-thread or before a connection exists.
+        }
+    }
+
+    private fun rememberIdentity(name: String, compactId: String) {
+        if (SECRET_IDS.size >= MAX_CACHE_ENTRIES) SECRET_IDS.clear()
+        SECRET_IDS[name.lowercase(Locale.ROOT)] = compactId to name
+    }
+
+    /** Resolves up to 10 Minecraft usernames in one Mojang bulk POST request. */
+    private fun resolveBulkUuids(names: List<String>) {
+        for (chunk in names.chunked(10)) {
+            if (chunk.isEmpty()) continue
+            val uri = URI.create(UUID_BULK_URL)
+            if (!allowedUri(uri)) return
+            val payload = JsonArray().apply { chunk.forEach { add(it) } }.toString()
+            try {
+                val request = HttpRequest.newBuilder(uri)
+                    .timeout(TIMEOUT)
+                    .header("User-Agent", "GeilerAddons")
+                    .header("Content-Type", "application/json")
+                    .header("Accept", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(payload, StandardCharsets.UTF_8))
+                    .build()
+                val response = BoundedHttpBodyReader.send(HTTP, request, MAX_RESPONSE_BYTES, TIMEOUT)
+                if (response.statusCode() !in 200..299) continue
+                val encoding = response.headers().firstValue("Content-Encoding").orElse(null)
+                val body = String(BoundedHttpBodyReader.decode(response.body(), encoding, MAX_RESPONSE_BYTES), StandardCharsets.UTF_8)
+                val parsed = BoundedDungeonJsonParser.parse(body, MAX_JSON_DEPTH, MAX_JSON_NODES)
+                if (!parsed.isJsonArray) continue
+                for (item in parsed.asJsonArray) {
+                    if (!item.isJsonObject) continue
+                    val obj = item.asJsonObject
+                    val id = string(obj, "id") ?: continue
+                    val resolvedName = string(obj, "name") ?: continue
+                    rememberIdentity(resolvedName, id)
+                }
+            } catch (_: Exception) {
+                // Individual lookups still fall back to single-name Mojang resolution.
+            }
+        }
+    }
+
+    /** The compact UUID and canonical name behind [name], cached across profile and secret lookups. */
+    private fun resolveIdentity(name: String): Pair<String, String>? {
         val key = name.lowercase(Locale.ROOT)
         SECRET_IDS[key]?.let { return it }
-        val id = try {
-            string(getJson(UUID_BASE + encodePath(name)), "id")
+        val json = try {
+            getJson(UUID_BASE + encodePath(name))
         } catch (exception: IOException) {
             null
         } catch (exception: RuntimeException) {
             null
         } ?: return null
-        if (SECRET_IDS.size >= MAX_CACHE_ENTRIES) SECRET_IDS.clear()
-        SECRET_IDS[key] = id
-        return id
+        val id = string(json, "id") ?: return null
+        val canonical = string(json, "name") ?: name
+        rememberIdentity(canonical, id)
+        if (!canonical.equals(name, ignoreCase = true)) SECRET_IDS[key] = id to canonical
+        return id to canonical
     }
 
     /** Cancels profile work when the client is stopping; callbacks stay detached from Minecraft state. */
@@ -524,12 +630,22 @@ object DungeonStatsService {
     private fun load(name: String): DungeonStatsService.Result {
         try {
             GeilerAddons.LOGGER.debug("[Dungeon Stats] Resolving profile identity")
-            val uuidJson = getJson(UUID_BASE + encodePath(name))
-            val id = string(uuidJson, "id")
-            val returnedName = string(uuidJson, "name")
-            if (id == null) {
-                GeilerAddons.LOGGER.debug("[Dungeon Stats] Identity provider returned no UUID")
-                return DungeonStatsService.Result.failure("Mojang did not return a UUID")
+            val cachedIdentity = SECRET_IDS[name.lowercase(Locale.ROOT)]
+            val id: String
+            val returnedName: String
+            if (cachedIdentity != null) {
+                id = cachedIdentity.first
+                returnedName = cachedIdentity.second
+            } else {
+                val uuidJson = getJson(UUID_BASE + encodePath(name))
+                val resolvedId = string(uuidJson, "id")
+                if (resolvedId == null) {
+                    GeilerAddons.LOGGER.debug("[Dungeon Stats] Identity provider returned no UUID")
+                    return DungeonStatsService.Result.failure("Mojang did not return a UUID")
+                }
+                id = resolvedId
+                returnedName = string(uuidJson, "name") ?: name
+                rememberIdentity(returnedName, id)
             }
             val uuid = UUID.fromString(withDashes(id))
             GeilerAddons.LOGGER.debug("[Dungeon Stats] Loading profile data")
